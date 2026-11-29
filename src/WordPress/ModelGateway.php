@@ -253,6 +253,16 @@ final class ModelGateway
      * @param list<int> $records
      * @return list<int>|null
      */
+    /**
+     * Live-Check 53: the records of a node dated `$from` to `$to` (both included); null on a modeller without the read.
+     *
+     * @return list<int>|null
+     */
+    public function recordsDated(int $node, int $relation, string $from, string $to): ?array
+    {
+        return method_exists($this->door, 'recordsDated') ? $this->ask(fn (): array => $this->door->recordsDated($node, $relation, $from, $to)) : null;
+    }
+
     public function referrers(array $records, int $relation): ?array
     {
         return method_exists($this->door, 'referrers') ? $this->door->referrers($records, $relation) : null;

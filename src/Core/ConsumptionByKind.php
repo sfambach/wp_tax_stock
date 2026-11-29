@@ -75,6 +75,43 @@ final class ConsumptionByKind
         return new self($cells);
     }
 
+    /**
+     * The cells as plain figures, `kind|year|value` and `kind|year|unvalued` — what the modeller's tile counts keep until a record
+     * changes (D-1198), so the cockpit reads the whole book once, not on every view (Live-Check 53).
+     *
+     * @return array<string, int|float>
+     */
+    public function figures(): array
+    {
+        $out = [];
+
+        foreach ($this->cells as $kind => $byYear) {
+            foreach ($byYear as $year => $cell) {
+                $out[$kind . '|' . $year . '|value']    = $cell['value'];
+                $out[$kind . '|' . $year . '|unvalued'] = $cell['unvalued'];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, int|float> $figures {@see figures()} */
+    public static function fromFigures(array $figures): self
+    {
+        $cells = [];
+
+        foreach ($figures as $key => $figure) {
+            $parts = explode('|', (string) $key);
+
+            if (count($parts) === 3 && in_array($parts[2], ['value', 'unvalued'], true)) {
+                $cells[(int) $parts[0]][$parts[1]] ??= ['value' => 0.0, 'unvalued' => 0];
+                $cells[(int) $parts[0]][$parts[1]][$parts[2]] = $parts[2] === 'value' ? (float) $figure : (int) $figure;
+            }
+        }
+
+        return new self($cells);
+    }
+
     /** @return array<int, array<string, array{value: float, unvalued: int}>> kind → year → cell */
     public function cells(): array
     {

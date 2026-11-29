@@ -3103,7 +3103,9 @@ final class StockPage
 
         try {
             $term = sanitize_text_field(wp_unslash((string) ($_GET['term'] ?? '')));
-            $hits = empty($_GET['stock']) ? $this->stock->searchThings($term, 30, ! empty($_GET['groups'])) : $this->stock->stockHits($term, 12);
+            // D-1590 (3): the chips the picker opens with, each a whole part of a hit's name (`mixed`: a query value, made a string here).
+            $chips = array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field(wp_unslash((string) $chip)), is_array($_GET['chips'] ?? null) ? $_GET['chips'] : []), static fn (string $chip): bool => $chip !== ''));
+            $hits  = empty($_GET['stock']) ? $this->stock->searchThings($term, 30, ! empty($_GET['groups'])) : ($chips === [] ? $this->stock->stockHits($term, 12) : $this->stock->chipHits(array_slice($chips, 0, 8), $term, 12));
 
             // D-1387: materials a module prefers (compatible replacements) stand first, as their own group.
             $preferred = array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['preferred'] ?? '')))))));

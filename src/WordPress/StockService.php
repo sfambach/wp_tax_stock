@@ -1252,6 +1252,32 @@ final class StockService
         return array_slice([...$stocked, ...$rest], 0, $limit);
     }
 
+    /** D-1590 (3): the chips of the material chooser, split and compared as the modeller writes computed names. */
+    public static function searchChips(): \TaxmodStock\Core\SearchChips
+    {
+        return new \TaxmodStock\Core\SearchChips(\Taxmod\Core\Renderer\SummaryRenderer::SEPARATOR, \Closure::fromCallable([\Taxmod\Core\Listing\Wildcard::class, 'canonical']));
+    }
+
+    /**
+     * D-1590 (3): the picker's hits under chips — every chip a whole part of the hit's name, the typed words found too; stocked
+     * first. Nothing is dropped when nothing fits: the person takes a chip away (his sketch «nichts gefunden → Chip × löschen»).
+     *
+     * @param list<string> $chips
+     * @return list<array{id: int, word: string, node: string, quantity: string}>
+     */
+    public function chipHits(array $chips, string $term, int $limit = 12): array
+    {
+        $rule = self::searchChips();
+        $hits = array_values(array_filter(
+            $this->withStock($this->searchThings(trim(\TaxmodStock\Core\SearchChips::words($chips, 4) . ' ' . $term), 200)),
+            static fn (array $hit): bool => $rule->keeps($hit['word'], $chips)
+        ));
+        $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) > 0));
+        $rest    = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) <= 0));
+
+        return array_slice([...$stocked, ...$rest], 0, $limit);
+    }
+
     /**
      * D-1385: the material hits of the search with what is in stock of each — one ledger for all hits (CD-7).
      *

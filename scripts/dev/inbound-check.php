@@ -420,6 +420,8 @@ $pruefe(! str_contains($test, 'taxmod-row-actions') || str_contains($test, 'clas
 $wePage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
 $pruefe(! str_contains($html, 'name="purchases[]"') || preg_match('/value="wareneingangzurueck-\d+"/', $html) === 1, '«Eingebucht»: «Rückgängig» per position as in the bulk bar');
 $pruefe((! preg_match('/value="positioneinlagern-\d+"/', $angekommen) || preg_match('/value="nichtangekommen-\d+"/', $angekommen) === 1) && preg_match('/value="nichtangekommen-\d+"/', $assignForm) === 0, '«Angekommen»: «Auf Versendet zurückstellen» per position, not before arrival');
+$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "in_array(\$lock, ['purchase_undetermined', 'purchase_without_thing'], true) ? \$this->arrivedButton(\$assign, \$purchase) . \$this->notArrivedButton(\$assign, \$purchase)")
+    && preg_match('/value="nichtangekommen-\d+"[^>]*>.{0,200}Zurück zu Versendet/s', $angekommen) === 1, 'Live-Check 43: «Zurück zu Versendet» by that word, also on a lot or a purchase without material');
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
 $pruefe(str_contains($wePage, "ListPage::icon('format-image', __('Bild übernehmen', 'taxmod-stock'))"), '«Bild übernehmen» is a square with its icon');
@@ -640,7 +642,8 @@ try {
 // *Measured with the trees shared: 3 statements and 4562 bytes a row (24337 bytes with a tree per row). The bytes have some room
 // because record ids of another length move them; the three statements a row are what is left to take out (`CD-7`).*
 // *D-1592 (Stefan 29.11.): «Zurückstellen» und «Rückgängig» je Position heben die Bytes auf 5194; die Decke steigt auf 5200, die Abfragen bleiben.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5200];
+// *D-1593 (Live-Check 43): «Zurück zu Versendet» ausgeschrieben, 5206 Bytes; die Decke steigt auf 5210.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5210];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

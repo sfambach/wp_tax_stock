@@ -81,9 +81,10 @@ final class MaterialPicker
             . ' data-strips="' . esc_attr__('%d Leiste(n) anbrechen', 'taxmod-stock') . '" data-no-fit="' . esc_attr__('Stücke passen hier in keine Leiste', 'taxmod-stock') . '"'
             /* translators: %s: the criterion */
             . ' data-chips="' . esc_attr((string) wp_json_encode($chips)) . '" data-chip-remove="' . esc_attr__('Kriterium entfernen: %s', 'taxmod-stock') . '">'
-            // Live-Check 41: the chips stand above the field and its hits, not below them.
-            . '<p class="taxmod-material-search-chips"' . ($chips === [] ? ' hidden' : '') . '></p>'
             . self::field($id . '-input', '', $chips === [] ? $term : '', __('Material aus dem Bestand wählen', 'taxmod-stock'), false)
+            // Live-Check 41: the chips are drawn above the field (CSS order); Live-Check 43: they follow it in the markup, so a dialog
+            // that opens focuses the field and searches at once, not the first chip.
+            . '<p class="taxmod-material-search-chips"' . ($chips === [] ? ' hidden' : '') . '></p>'
             . self::hint()
             // Stefan 20.11. 20:39 «Aus Bestand wählen» shows the material tree: the stock's standard material chooser (RecordPick::remote,
             // in a dialog inline under its field, D-1467/D-1488) beside the search; its choice goes on to the places like a hit.
@@ -199,7 +200,7 @@ final class MaterialPicker
         self::$assets = true;
 
         return '<style>'
-            . '.taxmod-material-search{position:relative;box-sizing:border-box}'
+            . '.taxmod-material-search{position:relative;box-sizing:border-box}.taxmod-material-search.is-picker{display:flex;flex-direction:column}.taxmod-material-search.is-picker>.taxmod-material-search-chips{order:-1}'
             . '.taxmod-material-search.is-page{max-width:640px;margin:20px 0 8px;padding:16px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px}'
             . '.taxmod-material-search-title{display:block;margin:0 0 10px;font-size:15px;font-weight:600}.taxmod-material-search-title.is-small{font-size:13px;margin-bottom:6px}'
             . '.taxmod-material-search-field{position:relative;display:block}'

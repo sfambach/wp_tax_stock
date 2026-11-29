@@ -222,7 +222,7 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(positioneinlagern|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(positioneinlagern|angekommen|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
         // D-1585 step 3: each kind of booking asks its own right, the same one its tab and button are drawn with.
@@ -239,6 +239,10 @@ final class StockPage
         $emptySource = $kind === 'umbuchen' && ($_POST['source_empty'] ?? '') === '1';
         $today = current_time('Y-m-d');
         $arrivedPick = array_values(array_filter(array_map('absint', (array) ($_POST['purchases'] ?? []))));
+        // His word 2026-11-29 «der Angekommen-Button ist ja pro Position»: a row's own «Angekommen» moves just that purchase.
+        if ($kind === 'angekommen' && $rowPurchase > 0) {
+            $arrivedPick = [$rowPurchase];
+        }
         $undone      = ['done' => [], 'skipped' => []];
         // The goods receipt sends «thing» as a list (one per purchase); only the other forms send one thing.
         $thing = is_array($_POST['thing'] ?? null) ? 0 : absint($_POST['thing'] ?? 0);
@@ -3607,7 +3611,7 @@ final class StockPage
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '1', 'step' => '1']) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
-            . $actions($store . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
+            . $actions($store . $this->arrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 . (isset($look['takable'][$purchase]) ? '<button type="submit" class="button" name="booking" value="bilduebernehmen-' . esc_attr((string) $purchase) . '">' . esc_html__('Bild übernehmen', 'taxmod-stock') . '</button>' : '')) . '</tr>';
     }
 
@@ -5546,6 +5550,16 @@ final class StockPage
         }
 
         return $text;
+    }
+
+    /**
+     * His word 2026-11-29 «der Angekommen-Button ist ja pro Position … da oben … ist es aber eigentlich die Mehrfachaktion»: before
+     * arrival each purchase has its own «Angekommen»; the bulk choice stays for the ticked ones. Its material choice is saved first.
+     */
+    private function arrivedButton(bool $assign, int $purchase): string
+    {
+        return $assign ? '<button type="submit" class="button" title="' . esc_attr__('Angekommen', 'taxmod-stock') . '" name="booking" value="angekommen-' . esc_attr((string) $purchase) . '">'
+            . ListPage::icon('yes-alt', __('Angekommen', 'taxmod-stock')) . '</button> ' : '';
     }
 
     private function closeControls(int $purchase): string

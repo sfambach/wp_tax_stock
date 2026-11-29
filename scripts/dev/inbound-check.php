@@ -359,6 +359,10 @@ $receiptBar = substr($receiptForm, 0, (int) strpos($receiptForm, 'id="taxmod-sto
 // D-1462: the bar is «tablenav top taxmod-list-bar» since the modeller 0.2.146, so the class is counted by its start.
 $pruefe(substr_count($receiptForm, 'class="tablenav top') === 1 && substr_count($receiptForm, 'class="taxmod-toolbar"') === 1 && str_contains($receiptBar, 'class="taxmod-toolbar"')
     && str_contains($receiptBar, 'value="wareneingang" form="taxmod-stock-receipt-' . $r['o4'] . '"') && (! (new StockService())->canCloseWithoutStock() || str_contains($receiptBar, 'value="ask:taxmod-stock-close-all-' . $r['o4'] . '"')), 'D-1403: the receipt has one bar: the bulk choice, saving and booking in one row before the form');
+// His word 2026-11-29 «der Angekommen-Button ist ja pro Position»: on its way each purchase has its own «Angekommen», the bulk stays.
+$pruefe(preg_match('/name="booking" value="angekommen-\d+"/', $assignForm) === 1 && preg_match('/value="angekommen-\d+"/', $receiptForm) === 0
+    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "if (\$kind === 'angekommen' && \$rowPurchase > 0) {"),
+    'each purchase on its way has its own «Angekommen», moving just that purchase; none once arrived');
 $pruefe(str_contains($assignForm, 'value="ask:taxmod-stock-arrive-') && ! str_contains($assignForm, '>Angehakte angekommen</button>'), 'D-1403: «Angehakte angekommen …» is a choice of the bulk bar, not a button of its own');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
 $oneView = (new InboundPage())->render();

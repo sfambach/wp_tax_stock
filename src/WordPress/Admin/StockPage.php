@@ -83,6 +83,9 @@ final class StockPage
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
     public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
+
+    /** D-1597: the lots the last «Zerlegen» brought in, per user, until the next Bestand page offers their labels. */
+    private const SPLIT_LOTS = 'taxmod_stock_split_lots_';
     /** D-1574: the hosted list's way back, posted with its bulk form. */
     private const HOST_RETURN = 'host_return';
 
@@ -495,6 +498,11 @@ final class StockPage
                 /* translators: %d: number of changes the modeller applied */
                 default     => sprintf(__('Gebucht: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))),
             });
+
+            // D-1597: the new lots' labels are offered on the next Bestand page, never printed by themselves.
+            if ($kind === 'zerlegen' && is_int($result)) {
+                set_transient(self::SPLIT_LOTS . get_current_user_id(), $this->stock->lotsBroughtInBy($result), 10 * MINUTE_IN_SECONDS);
+            }
 
             // D-1158: hung where it does not fit — done all the same, but said.
             $misfits = match ($kind) {
@@ -1818,6 +1826,7 @@ final class StockPage
             $tile(__('Wert', 'taxmod-stock'), $this->number($worth)),
             $tile(__('Mindestbestand', 'taxmod-stock'), $min === null ? '—' : $min . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ])
+            . $this->splitLabels()
             . $this->reservedOf($thing, $ledger, $flags)
             . $this->misplacedNotice(array_values(array_intersect($ledger->misplaced(), $ledger->lotsOf($thing))))
             . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
@@ -2878,6 +2887,34 @@ final class StockPage
             // ⚠️ *INFERRED: the modeller has no scissors icon; «image-crop» stands for cutting until it names one.*
             . ListPage::dialogAction($switch, __('Zerlegen', 'taxmod-stock'), $this->dialogTitle(__('Zerlegen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'zerlegen', __('Jetzt zerlegen', 'taxmod-stock'), '', 'image-crop', true)
             . '</form>';
+    }
+
+    /** D-1597: after «Zerlegen» one «Etikett drucken» per new lot (the label module prints through the Druckdienst); shown once. */
+    private function splitLabels(): string
+    {
+        $key  = self::SPLIT_LOTS . get_current_user_id();
+        $lots = get_transient($key);
+
+        if (! is_array($lots) || $lots === []) {
+            return '';
+        }
+
+        delete_transient($key);
+        $buttons = array_filter($this->lotLabelButtons(array_map('intval', $lots)));
+
+        if ($buttons === []) {
+            return '';
+        }
+
+        $ledger = $this->stock->ledger();
+        $names  = $this->stock->recordLabels(array_values(array_unique(array_map(static fn (int $lot): int => (int) ($ledger->thingOf($lot) ?? 0), array_keys($buttons)))));
+        $items  = '';
+
+        foreach ($buttons as $lot => $button) {
+            $items .= '<li>' . esc_html('P-' . $lot . ' · ' . ($names[(int) ($ledger->thingOf($lot) ?? 0)] ?? '')) . ' ' . $button . '</li>';
+        }
+
+        return '<div class="taxmod-stock-split-labels-new"><h3>' . esc_html__('Etiketten für die neuen Posten', 'taxmod-stock') . '</h3><ul>' . $items . '</ul></div>';
     }
 
     /**

@@ -889,6 +889,12 @@ try {
     $pruefe(in_array($e->reason, ['nothing_to_book', 'cut_too_short', 'cut_not_possible'], true), 'D-1596: a split without connector fields is refused (' . $e->reason . ')');
 }
 
+// D-1597: after «Zerlegen» the labels of the lots it brought in are offered — those are the lots a Vorgang adds, read from its lines.
+$st       = $split->structure();
+$receipts = array_values(array_filter(array_map('intval', $split->table('transaction')->ids()), static fn (int $deal): bool => (int) $split->table('transaction')->first($deal, $st->field('transaction_kind')) === $st->value('kind_receipt')));
+$brought  = $receipts === [] ? [] : $split->lotsBroughtInBy($receipts[0]);
+$pruefe($brought !== [] && array_filter($brought, static fn (int $lot): bool => $split->ledger()->thingOf($lot) === null) === [], 'D-1597: a receipt names the lots it brought in, each a lot of the ledger');
+
 // Stefan 16.11. «findet die nicht»: the picker finds a material in stock though the term names details it lacks.
 $lmWord   = (new StockService())->recordLabels([$r['lm']])[$r['lm']] ?? '';
 $pickHits = $lmWord === '' ? [] : (new StockService())->stockHits($lmWord . ' zzdetail zzmehr', 12);

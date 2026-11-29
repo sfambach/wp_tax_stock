@@ -1851,6 +1851,15 @@ $pruefe(str_contains($pk1, 'class="taxmod-material-search-tree"') && str_contain
     && str_contains($pk1, 'taxmod-material-pick-pos1-tree') && str_contains($pk2, 'taxmod-material-pick-pos2-tree')
     && substr_count($pk1 . $pk2, 'id="taxmod-words"') === 1 && str_contains($pk1, 'data-record-branch=') && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php'), 'root.addEventListener("taxmod-record-picked",fromTree)'),
     'Aus Bestand wählen: every picker has the material tree of the standard chooser, its endpoints drawn once, its choice heard');
+// D-1590 (3), his answer 29.11. «1-4 ok»: the chooser opens with chips from the position — the parts of its material's computed name,
+// each removable; a hit keeps a chip only as a whole part of its own name, and nothing is dropped when nothing fits.
+$pk3      = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos3', 'name' => 'wahl[3]', 'term' => '1 kΩ · ±1 % · 0603']);
+$chipJson = esc_attr((string) wp_json_encode(['1 kΩ', '±1 %', '0603']));
+$pruefe(str_contains($pk3, 'data-chips="' . $chipJson . '"') && str_contains($pk3, 'class="taxmod-material-search-input" value=""') && str_contains($pk1, 'data-chips="[]"') && str_contains($pk1, 'value="BC327"')
+    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php'), '"&chips[]="'),
+    'D-1590: a computed name opens the picker with one chip per part and an empty field; a plain name stays the search text');
+$pruefe($lmWord !== '' && in_array($r['lm'], array_column((new StockService())->chipHits([$lmWord], ''), 'id'), true) && (new StockService())->chipHits([$lmWord, 'zzkeinteil'], '') === [],
+    'D-1590: under chips a hit keeps every chip as a whole part of its name; nothing fitting gives no hit, no chip is dropped');
 
 // D-1139 (CD-7), asked by the manufacturing 2026-11-15: presentInEach reads once for many boxes and says for each what presentIn says.
 $s      = new StockService();

@@ -32,4 +32,4 @@ if (! is_readable($taxmodStockAutoloader)) {
 
 require $taxmodStockAutoloader;
 
-(new TaxmodStock\WordPress\Plugin())->boot();
+TaxmodStock\WordPress\Plugin::boot();

@@ -135,11 +135,23 @@ final class Plugin
     /** «Aus Bestand zuweisen»: the materials with free stock below a group, for the Fertigung's chooser. */
     public const THINGS_IN_STOCK = 'taxmod_stock_things_in_stock';
 
-    public function boot(): void
+    public static function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins»: WordPress matches that header against the folder name, and the
         // modeller lives in a versioned folder on fambach.net, so activation was refused although it was active.
-        add_action('plugins_loaded', [$this, 'bootWhenModellerIsThere']);
+        // ⚠️ `new self()` waits for plugins_loaded and the modeller: it resolves every class constant, and MODELLER_STYLED names the
+        // modeller's pages, which load after this file when the folder sorts before the modeller's (outage 26.11.2026).
+        add_action('plugins_loaded', static function (): void {
+            if (! self::modellerIsThere()) {
+                add_action('admin_notices', static function (): void {
+                    echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.238.', 'taxmod-stock') . '</p></div>';
+                });
+
+                return;
+            }
+
+            (new self())->bootWhenModellerIsThere();
+        });
     }
 
     /** The modeller's answer whether admin-post.php or admin-ajax.php serve this request (D-1187). */
@@ -148,20 +160,17 @@ final class Plugin
         return \Taxmod\WordPress\Plugin::handlesAdminActions();
     }
 
-    public function bootWhenModellerIsThere(): void
+    private static function modellerIsThere(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class, false) && version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.238', '>=');
+    }
+
+    private function bootWhenModellerIsThere(): void
     {
         // *The one door into the model and the shared confirm dialog (D-1186) came with the modeller 0.1.175; the Ausbuchen form needs the narrowed choosers of 0.2.64 (D-1298), every form the toolbar of 0.2.67 (D-1308), the view dialog of 0.2.68 and its script of 0.2.69 (D-1309; the 0.2.69 release still says 0.2.68 in its header, so the gate asks 0.2.68); ListPage::grid of 0.2.120 (D-1409); ListPage::number of 0.2.130 (D-1423); ModelDoor::remembering of 0.2.132 (D-1186, G5); DialogNumber at the edge of 0.2.133 (D-1431); number columns, the complete answer and the searched texts of a row of 0.2.146 (D-1462); listBar, iconButton, date, dateCell, money of 0.2.172 (D-1500); an older one is named
         // rather than failing on a page.*
         // Asked by version, not by loading the classes: method_exists() compiled the 43 KB list page on every page view (D-1187).
         // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238.
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.238', '<')) {
-            add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.238.', 'taxmod-stock') . '</p></div>';
-            });
-
-            return;
-        }
-
         // D-1585 step 3: the stock's own right «Wareneingang», derived from purchasing or booking stock.
         \TaxmodStock\WordPress\Admin\StockRights::boot();
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);

@@ -81,8 +81,9 @@ final class MaterialPicker
             . ' data-strips="' . esc_attr__('%d Leiste(n) anbrechen', 'taxmod-stock') . '" data-no-fit="' . esc_attr__('Stücke passen hier in keine Leiste', 'taxmod-stock') . '"'
             /* translators: %s: the criterion */
             . ' data-chips="' . esc_attr((string) wp_json_encode($chips)) . '" data-chip-remove="' . esc_attr__('Kriterium entfernen: %s', 'taxmod-stock') . '">'
-            . self::field($id . '-input', '', $chips === [] ? $term : '', __('Material aus dem Bestand wählen', 'taxmod-stock'), false)
+            // Live-Check 41: the chips stand above the field and its hits, not below them.
             . '<p class="taxmod-material-search-chips"' . ($chips === [] ? ' hidden' : '') . '></p>'
+            . self::field($id . '-input', '', $chips === [] ? $term : '', __('Material aus dem Bestand wählen', 'taxmod-stock'), false)
             . self::hint()
             // Stefan 20.11. 20:39 «Aus Bestand wählen» shows the material tree: the stock's standard material chooser (RecordPick::remote,
             // in a dialog inline under its field, D-1467/D-1488) beside the search; its choice goes on to the places like a hit.
@@ -202,7 +203,7 @@ final class MaterialPicker
             . '.taxmod-material-search.is-page{max-width:640px;margin:20px 0 8px;padding:16px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px}'
             . '.taxmod-material-search-title{display:block;margin:0 0 10px;font-size:15px;font-weight:600}.taxmod-material-search-title.is-small{font-size:13px;margin-bottom:6px}'
             . '.taxmod-material-search-field{position:relative;display:block}'
-            . '.taxmod-material-search-field .dashicons{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#8c8f94;pointer-events:none}'
+            . '.taxmod-material-search-field .dashicons{position:absolute;left:12px;top:20px;transform:translateY(-50%);color:#8c8f94;pointer-events:none}'
             . '.taxmod-material-search input[type=search]{width:100%;box-sizing:border-box;padding:6px 12px 6px 38px;min-height:40px;font-size:15px;border-radius:20px}'
             . '.taxmod-material-search-hits{position:absolute;z-index:100;left:0;right:0;top:calc(100% + 4px);margin:0;max-height:22em;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-radius:4px;box-shadow:0 4px 12px rgba(0,0,0,.15)}'
             . '.taxmod-material-search.is-picker .taxmod-material-search-hits{position:static;max-height:18em;box-shadow:none}'
@@ -212,6 +213,7 @@ final class MaterialPicker
             . '.taxmod-material-search-hits .w{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.taxmod-material-search-hits .q{color:#007017;white-space:nowrap}'
             . '.taxmod-material-search-hits .q.is-zero{color:#8c8f94}.taxmod-material-search-hits .m{grid-column:1/-1;font-size:12px;color:#646970}'
             . '.taxmod-material-search-hits li.is-active a,.taxmod-material-search-hits a:hover{background:#f0f6fc}.taxmod-material-search-hits .is-empty{padding:8px 10px;color:#646970}'
+            . '.taxmod-material-search-tree .taxmod-record-quick{display:none}'
             . '.taxmod-material-search-chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0}.taxmod-material-search-chips .button{min-height:26px;line-height:24px;padding:0 8px;border-radius:13px}'
             . '.taxmod-material-search-hint{margin:6px 4px 0;font-size:12px;color:#646970}'
             . '.taxmod-material-search-pick{margin-top:10px;padding:10px 12px;background:#f6f7f7;border-radius:4px}.taxmod-material-search-chosen{margin:0 0 8px;font-weight:600}'

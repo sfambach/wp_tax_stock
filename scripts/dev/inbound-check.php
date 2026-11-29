@@ -361,7 +361,7 @@ $pruefe(substr_count($receiptForm, 'class="tablenav top') === 1 && substr_count(
     && str_contains($receiptBar, 'value="wareneingang" form="taxmod-stock-receipt-' . $r['o4'] . '"') && (! (new StockService())->canCloseWithoutStock() || str_contains($receiptBar, 'value="ask:taxmod-stock-close-all-' . $r['o4'] . '"')), 'D-1403: the receipt has one bar: the bulk choice, saving and booking in one row before the form');
 // His word 2026-11-29 «der Angekommen-Button ist ja pro Position»: on its way each purchase has its own «Angekommen», the bulk stays.
 $pruefe(preg_match('/name="booking" value="angekommen-\d+"/', $assignForm) === 1 && preg_match('/value="angekommen-\d+"/', $receiptForm) === 0
-    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "if (\$kind === 'angekommen' && \$rowPurchase > 0) {"),
+    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "if (in_array(\$kind, ['angekommen', 'nichtangekommen'], true) && \$rowPurchase > 0) {"),
     'each purchase on its way has its own «Angekommen», moving just that purchase; none once arrived');
 $pruefe(str_contains($assignForm, 'value="ask:taxmod-stock-arrive-') && ! str_contains($assignForm, '>Angehakte angekommen</button>'), 'D-1403: «Angehakte angekommen …» is a choice of the bulk bar, not a button of its own');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
@@ -396,11 +396,11 @@ $html = (new InboundPage())->render();
 $pruefe(str_contains($html, '1 unbestimmt'), 'it counts the purchases not yet determined (R1)');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
 $html = (new InboundPage())->render();
+$angekommen = $html;
 $pruefe(! str_contains($html, 'taxmod-stock-order-head') && ! str_contains($html, 'name="orders[]"') && str_contains($html, '>Bestellung</th>'), 'D-1448: «Angekommen» is one list of purchases with a column «Bestellung», no line and no tick per order');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
 $html = (new InboundPage())->render();
 $_GET = [];
-file_put_contents('/tmp/claude-0/booked.html', $html);
 $pruefe(str_contains($html, 'id="taxmod-stock-receipt-all"') && ! str_contains($html, 'taxmod-stock-order-head') && str_contains($html, '>Bestellung</th>')
     && ! str_contains($html, 'Angehakte einlagern …') && ! str_contains($html, 'Lagerort für alle …'), 'D-1452: «Eingebucht» is the same list of purchases as «Angekommen», its bar without the acts of booking');
 // D-1461, his wishes 2026-11-18 18:41/19:00: «Eingebucht» shows only what was booked, each lot with its label button.
@@ -415,6 +415,14 @@ $_GET = [];
 remove_filter('taxmod_label_button', $marke, 99);
 $pruefe(str_contains($html, 'class="taxmod-check-label"') && ! str_contains($html, '(nicht eingelagert)') && ! str_contains($html, 'value="einlagern-'), 'D-1461: «Eingebucht» holds the lot label button and none of the purchases decided without stock');
 $pruefe(! str_contains($test, 'taxmod-row-actions') || str_contains($test, 'class="taxmod-check-label"'), 'D-1461: «Test» holds the lot label button');
+// His word 2026-11-29 «bitte lass doch mal die konsistenz des ganzen we prüfen»: what the bulk bar does, each position does too —
+// «Rückgängig» once booked, back to «Versendet» once arrived; «Bild übernehmen» is a square with its icon like the others.
+$wePage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
+$pruefe(! str_contains($html, 'name="purchases[]"') || preg_match('/value="wareneingangzurueck-\d+"/', $html) === 1, '«Eingebucht»: «Rückgängig» per position as in the bulk bar');
+$pruefe((! preg_match('/value="positioneinlagern-\d+"/', $angekommen) || preg_match('/value="nichtangekommen-\d+"/', $angekommen) === 1) && preg_match('/value="nichtangekommen-\d+"/', $assignForm) === 0, '«Angekommen»: «Auf Versendet zurückstellen» per position, not before arrival');
+$pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
+    'after every act the order stays in the stage its form stood in; no act jumps on by itself');
+$pruefe(str_contains($wePage, "ListPage::icon('format-image', __('Bild übernehmen', 'taxmod-stock'))"), '«Bild übernehmen» is a square with its icon');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered', 'filter' => 'overdue', 's' => 'retro'];
 $html = (new InboundPage())->render();
@@ -631,7 +639,8 @@ try {
 // and the difference per row. Above a ceiling is red; below, the ceiling may follow. **A ceiling rises only with a decision.***
 // *Measured with the trees shared: 3 statements and 4562 bytes a row (24337 bytes with a tree per row). The bytes have some room
 // because record ids of another length move them; the three statements a row are what is left to take out (`CD-7`).*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5000];
+// *D-1592 (Stefan 29.11.): «Zurückstellen» und «Rückgängig» je Position heben die Bytes auf 5194; die Decke steigt auf 5200, die Abfragen bleiben.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5200];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

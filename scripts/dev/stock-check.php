@@ -1858,6 +1858,10 @@ $chipJson = esc_attr((string) wp_json_encode(['1 kΩ', '±1 %', '0603']));
 $pruefe(str_contains($pk3, 'data-chips="' . $chipJson . '"') && str_contains($pk3, 'class="taxmod-material-search-input" value=""') && str_contains($pk1, 'data-chips="[]"') && str_contains($pk1, 'value="BC327"')
     && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php'), '"&chips[]="'),
     'D-1590: a computed name opens the picker with one chip per part and an empty field; a plain name stays the search text');
+// Live-Check 41: the chips above the field, the magnifier at the field's height (not over the hits), the tree without a second search field.
+$pickerSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php');
+$pruefe(strpos($pk3, 'taxmod-material-search-chips') < strpos($pk3, 'taxmod-material-search-input') && str_contains($pickerSource, '.taxmod-material-search-field .dashicons{position:absolute;left:12px;top:20px;')
+    && str_contains($pickerSource, '.taxmod-material-search-tree .taxmod-record-quick{display:none}'), 'Live-Check 41: chips above the field, the magnifier not over the hits, one search field');
 $pruefe($lmWord !== '' && in_array($r['lm'], array_column((new StockService())->chipHits([$lmWord], ''), 'id'), true) && (new StockService())->chipHits([$lmWord, 'zzkeinteil'], '') === [],
     'D-1590: under chips a hit keeps every chip as a whole part of its name; nothing fitting gives no hit, no chip is dropped');
 

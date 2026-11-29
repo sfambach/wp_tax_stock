@@ -309,11 +309,12 @@ final class InboundService
      *
      * @return array{done: list<int>, skipped: array<int, int>} purchases taken back; skipped purchase → its lot
      */
-    public function unbookFree(int $id): array
+    /** @param list<int> $only the purchases to take back; empty means every one of the order */
+    public function unbookFree(int $id, array $only = []): array
     {
         $stock = $this->stock;
         $this->pick([$id]);
-        $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'));
+        $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $only);
         $stock->write($plan['changes']);
 
         return ['done' => $plan['done'], 'skipped' => $plan['skipped']];

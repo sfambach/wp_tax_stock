@@ -222,7 +222,7 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(positioneinlagern|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(positioneinlagern|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
         // D-1585 step 3: each kind of booking asks its own right, the same one its tab and button are drawn with.
@@ -239,6 +239,11 @@ final class StockPage
         $emptySource = $kind === 'umbuchen' && ($_POST['source_empty'] ?? '') === '1';
         $today = current_time('Y-m-d');
         $arrivedPick = array_values(array_filter(array_map('absint', (array) ($_POST['purchases'] ?? []))));
+        // His word 2026-11-29 «der Angekommen-Button ist ja pro Position»: a row's own «Angekommen» moves just that purchase.
+        // His word 2026-11-29 «konsistenz des ganzen we»: each act of the bulk bar also per position — back to «Versendet» likewise.
+        if (in_array($kind, ['angekommen', 'nichtangekommen'], true) && $rowPurchase > 0) {
+            $arrivedPick = [$rowPurchase];
+        }
         $undone      = ['done' => [], 'skipped' => []];
         // The goods receipt sends «thing» as a list (one per purchase); only the other forms send one thing.
         $thing = is_array($_POST['thing'] ?? null) ? 0 : absint($_POST['thing'] ?? 0);
@@ -399,7 +404,10 @@ final class StockPage
                 'kopieren'     => $copy = $this->stock->copyThing($thing),
                 'sammelnichteinlagern' => array_map(fn (int $purchase): array => $this->stock->closeWithoutStock($multi ? absint(((array) ($_POST['order_of'] ?? []))[$purchase] ?? 0) : absint($_POST['order'] ?? 0), $purchase, sanitize_text_field(wp_unslash((string) ($_POST['bulk_reason'] ?? '')))),
                     array_values(array_filter(array_map('absint', (array) ($_POST['purchases'] ?? [])))) ?: throw StockError::nothingToBook()),
-                'wareneingangzurueck' => $undone = $multi ? $this->unbookOrders() : (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree(absint($_POST['order'] ?? 0)),
+                // His word 2026-11-29: «Rückgängig» per position takes back just that purchase; the order's others stay booked.
+                'wareneingangzurueck' => $undone = $rowPurchase > 0
+                    ? (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree($multi ? absint(((array) ($_POST['order_of'] ?? []))[$rowPurchase] ?? 0) : absint($_POST['order'] ?? 0), [$rowPurchase])
+                    : ($multi ? $this->unbookOrders() : (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree(absint($_POST['order'] ?? 0))),
                 // Stefan 16.11. «nicht möglich zu sagen dass einzelne teile angekommen sind»: the choice is kept, the order
                 // arrives («Eingegangen am» only when empty), and the receipt opens with the ticked purchases alone.
                 'angekommen'   => $this->arriveTicked(absint($_POST['order'] ?? 0), $arrivedPick, $today),
@@ -567,8 +575,11 @@ final class StockPage
         }
 
         if ($fromCockpit) {
-            // D-1411: booked goes on to «Eingebucht», the rest stays under «Angekommen» while something is still there.
-            $to = InboundPage::orderUrl(absint($_POST['order'] ?? 0), $kind === 'wareneingang' && ! ($failed ?? false) ? 'booked' : 'arrived');
+            // His word 2026-11-29 «manchmal … springt die gui zu der position im anderen status und manchmal nicht. das sollte konsistent
+            // sein»: after every act the order stays in the stage its form stood in, while something is still there (D-1411); the
+            // notice says where the purchases went. Only an order with nothing left there moves to where it stands now.
+            $stay = sanitize_key((string) ($_POST['stage'] ?? ''));
+            $to   = InboundPage::orderUrl(absint($_POST['order'] ?? 0), \TaxmodStock\Core\InboundStage::tryFrom($stay) !== null ? $stay : \TaxmodStock\Core\InboundStage::Arrived->value);
             wp_safe_redirect($open > 0 ? add_query_arg('material', $open, $to) : $to);
             exit;
         }
@@ -3582,8 +3593,11 @@ final class StockPage
             // D-1452, his wish 2026-11-09: once booked, where it went — material, place and day, each linked (as in the order view before).
             if ($lock === 'received' && ($look['went'] ?? null) instanceof \Closure) {
                 $cells = ($look['went'])($purchase);
+                // His word 2026-11-29 «konsistenz des ganzen we»: «Rückgängig» per position as in the bulk bar.
+                $undo  = '<button type="submit" class="button" title="' . esc_attr__('Rückgängig', 'taxmod-stock') . '" name="booking" value="wareneingangzurueck-' . esc_attr((string) $purchase) . '">'
+                    . $this->iconOrWord('ICON_UNDO', __('Rückgängig', 'taxmod-stock')) . '</button>';
 
-                return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . '</td></tr>';
+                return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . ' ' . $undo . '</td></tr>';
             }
 
             return $html . '<td>' . ($model === null ? esc_html('—') : $this->materialLink($purchase, $model, '#' . $model . ' · ' . ($models[$model] ?? ''))) . '</td>'
@@ -3607,8 +3621,9 @@ final class StockPage
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '1', 'step' => '1']) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
-            . $actions($store . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
-                . (isset($look['takable'][$purchase]) ? '<button type="submit" class="button" name="booking" value="bilduebernehmen-' . esc_attr((string) $purchase) . '">' . esc_html__('Bild übernehmen', 'taxmod-stock') . '</button>' : '')) . '</tr>';
+            . $actions($store . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
+                // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
+                . (isset($look['takable'][$purchase]) ? '<button type="submit" class="button" title="' . esc_attr__('Bild übernehmen', 'taxmod-stock') . '" name="booking" value="bilduebernehmen-' . esc_attr((string) $purchase) . '">' . ListPage::icon('format-image', __('Bild übernehmen', 'taxmod-stock')) . '</button>' : '')) . '</tr>';
     }
 
     /**
@@ -5546,6 +5561,24 @@ final class StockPage
         }
 
         return $text;
+    }
+
+    /**
+     * His word 2026-11-29 «der Angekommen-Button ist ja pro Position … da oben … ist es aber eigentlich die Mehrfachaktion»: before
+     * arrival each purchase has its own «Angekommen»; the bulk choice stays for the ticked ones. Its material choice is saved first.
+     */
+    private function arrivedButton(bool $assign, int $purchase): string
+    {
+        return $assign ? '<button type="submit" class="button" title="' . esc_attr__('Angekommen', 'taxmod-stock') . '" name="booking" value="angekommen-' . esc_attr((string) $purchase) . '">'
+            . ListPage::icon('yes-alt', __('Angekommen', 'taxmod-stock')) . '</button> ' : '';
+    }
+
+    /** His word 2026-11-29 «zurück zu versendet gibts nicht nur als massen operation»: once arrived, each purchase steps back on its own. */
+    private function notArrivedButton(bool $assign, int $purchase): string
+    {
+        // The icon carries the word as its tooltip; the rows of «Angekommen» are held to a byte ceiling (D-1447).
+        return $assign ? '' : '<button type="submit" class="button" name="booking" value="nichtangekommen-' . esc_attr((string) $purchase) . '">'
+            . ListPage::icon('controls-back', __('Zurückstellen', 'taxmod-stock')) . '</button> ';
     }
 
     private function closeControls(int $purchase): string

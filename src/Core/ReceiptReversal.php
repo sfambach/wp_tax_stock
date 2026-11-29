@@ -46,9 +46,13 @@ final class ReceiptReversal
      * Architecture 16.11. (Stefan «alle rückgängig»): every purchase whose lots are still untouched goes back; one whose
      * lot was used is skipped and named, the others go on. All skipped is refused like before.
      *
+     * His word 2026-11-29 «bitte lass doch mal die konsistenz des ganzen we prüfen»: with `$only` just those purchases go back, the
+     * order's other booked purchases stay booked (the order stays «teilweise»).
+     *
+     * @param list<int> $only the purchases to take back; empty means every one of the order
      * @return array{changes: list<array<string, mixed>>, skipped: array<int, int>, done: list<int>} skipped: purchase → its used lot
      */
-    public function reverseFree(int $order, Table $orders, Table $lots, Table $lines, Table $transactions): array
+    public function reverseFree(int $order, Table $orders, Table $lots, Table $lines, Table $transactions, array $only = []): array
     {
         $s         = $this->structure;
         $purchases = array_map('intval', $orders->all($order, $s->field('order_lines')));
@@ -140,21 +144,25 @@ final class ReceiptReversal
         }
 
         $skipped = [];
+        $asked   = static fn (int $lot): bool => $only === [] || in_array($purchaseOf[$lot], $only, true);
 
         foreach (array_keys($used) as $lot) {
-            $skipped[$purchaseOf[$lot]] ??= $lot;
+            if ($asked($lot)) {
+                $skipped[$purchaseOf[$lot]] ??= $lot;
+            }
         }
 
-        $free = array_values(array_filter($mine, static fn (int $lot): bool => ! isset($skipped[$purchaseOf[$lot]])));
+        $others = array_values(array_filter($mine, static fn (int $lot): bool => ! $asked($lot)));
+        $free   = array_values(array_filter($mine, static fn (int $lot): bool => $asked($lot) && ! isset($skipped[$purchaseOf[$lot]])));
 
         if ($free === []) {
-            throw StockError::lotAlreadyUsed((int) array_key_first($used));
+            throw $skipped === [] ? StockError::nothingToUnbook() : StockError::lotAlreadyUsed((int) array_values($skipped)[0]);
         }
 
         $remove = static fn (int $id): array => ['op' => 'remove_record', 'record' => (string) $id];
         $done   = array_values(array_unique(array_map(static fn (int $lot): int => $purchaseOf[$lot], $free)));
 
-        if ($skipped === []) {
+        if ($skipped === [] && $others === []) {
             $changes = $this->withoutMoves(array_replace([], ...array_values($moved)), $transactions, $lines);
             $changes = [
                 ...$changes,

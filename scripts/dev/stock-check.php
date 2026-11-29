@@ -781,13 +781,25 @@ $zuviel  = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_OUTPUT, null, ['refe
 $pruefe($zuviel instanceof WP_Error && $zuviel->get_error_code() === 'taxmod_stock_not_produced_for_order', 'D-1143: cancelling what another order brought in is refused');
 
 // D-1168, his word «das ist dann ein verlust»: the goods of a resend leave as a consumption naming its Bezug, and come back with the Storno.
-add_filter(TaxmodStock\WordPress\Plugin::LOSS_LOTS, [TaxmodStock\WordPress\Plugin::class, 'lossLots']);
+add_filter(TaxmodStock\WordPress\Plugin::LOSS_LOTS, [TaxmodStock\WordPress\Plugin::class, 'lossLots'], 10, 2);
 add_filter(TaxmodStock\WordPress\Plugin::BOOK_LOSS, [TaxmodStock\WordPress\Plugin::class, 'bookLoss'], 10, 2);
 add_filter(TaxmodStock\WordPress\Plugin::CANCEL_LOSS, [TaxmodStock\WordPress\Plugin::class, 'cancelLoss'], 10, 2);
 $s       = new StockService();
 $lose    = apply_filters(TaxmodStock\WordPress\Plugin::LOSS_LOTS, []);
 $losLot  = (int) (array_values(array_filter(array_keys($lose), static fn (int $lot): bool => $s->ledger()->thingOf($lot) === $r['t1']))[0] ?? 0);
 $pruefe($losLot > 0 && str_contains((string) $lose[$losLot], ' · '), 'a resend offers the lots with a rest, named by material, date and rest');
+// Live-Check 50 (70–78 MB on eBay's «Versendet»): asked for the sale's materials, only their lots, read by id — not the whole book.
+$ledger  = (new StockService())->ledger();
+$sollLos = array_filter($lose, static fn (string $word, int $lot): bool => $ledger->thingOf($lot) === $r['t1'], ARRAY_FILTER_USE_BOTH);
+$vorher  = $wpdb->num_queries;
+$ganz    = (new StockService())->lotChoices();
+$fuerAll = $wpdb->num_queries - $vorher;
+$vorher  = $wpdb->num_queries;
+$gezielt = apply_filters(TaxmodStock\WordPress\Plugin::LOSS_LOTS, [], ['things' => [$r['t1'], 0]]);
+$fuerEin = $wpdb->num_queries - $vorher;
+printf("       loss lots: whole book %d lots / %d queries, one material %d lots / %d queries\n", count($ganz), $fuerAll, count($gezielt), $fuerEin);
+$pruefe($sollLos !== [] && $gezielt === $sollLos && apply_filters(TaxmodStock\WordPress\Plugin::LOSS_LOTS, [], ['things' => []]) === $lose,
+    'Live-Check 50: «things» answers just the lots of those materials, the same words as the whole book; without it, the whole book');
 $vorher  = $s->ledger()->stockOf($r['t1']);
 $verlust = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_LOSS, null, ['sale' => $auftrag, 'lot' => $losLot, 'quantity' => '1', 'reason' => 'Verlust: Ersatzversand', 'date' => '2026-11-04', 'title' => 'Verlust Ersatzversand']);
 $s       = new StockService();

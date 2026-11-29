@@ -262,11 +262,21 @@ final class StockService
      */
     public function scopedTo(int $thing): self
     {
+        return $this->scopedToThings([$thing]);
+    }
+
+    /**
+     * {@see scopedTo()} for several things in the same few reads — a resend's goods (D-1168) name the materials of one sale.
+     *
+     * @param list<int> $things
+     */
+    public function scopedToThings(array $things): self
+    {
         $s       = $this->structure();
         $refs    = fn (array $records, string $field): ?array => $s->hasField($field) ? $this->model->referrers($records, $s->field($field)) : [];
-        $lots    = $refs([$thing], 'lot_thing');
-        $bought  = $refs([$thing], 'purchase_model');
-        $lager   = $refs([$thing], 'lager_thing');
+        $lots    = $refs($things, 'lot_thing');
+        $bought  = $refs($things, 'purchase_model');
+        $lager   = $refs($things, 'lager_thing');
 
         if ($lots === null || $bought === null || $lager === null) {
             return $this;
@@ -277,7 +287,7 @@ final class StockService
         $orders  = $refs($bought, 'order_lines') ?? [];
         $scoped  = new self($this->model);
         $read    = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->model->records($ids) ?? new Table([]));
-        $nodes   = $this->model->nodesOf([$thing]);
+        $nodes   = $this->model->nodesOf($things);
 
         $scoped->structure = $s;
         $scoped->tables    = [
@@ -310,8 +320,20 @@ final class StockService
             $scoped->tables[$s->node('money')] = $read(array_values(array_unique(array_filter($money))));
         }
 
-        if (isset($nodes[$thing]) && ! isset($scoped->tables[$nodes[$thing]])) {
-            $scoped->tables[$nodes[$thing]] = $read([$thing]);
+        $byNode = [];
+
+        foreach ($things as $thing) {
+            if (isset($nodes[$thing]) && ! isset($scoped->tables[$nodes[$thing]])) {
+                $byNode[$nodes[$thing]][] = $thing;
+            }
+        }
+
+        // One read for all things of the scope; a node read per node they live in would be one per material (CD-7).
+        $own = $read(array_merge(...array_values($byNode ?: [[]])));
+
+        foreach ($byNode as $node => $members) {
+            $members = array_values(array_filter($members, $own->has(...)));
+            $scoped->tables[$node] = new Table($members === [] ? [] : array_combine($members, array_map($own->valuesOf(...), $members)));
         }
 
         return $scoped;

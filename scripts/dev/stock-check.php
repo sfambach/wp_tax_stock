@@ -808,6 +808,7 @@ $s       = new StockService();
 $lose    = apply_filters(TaxmodStock\WordPress\Plugin::LOSS_LOTS, []);
 $losLot  = (int) (array_values(array_filter(array_keys($lose), static fn (int $lot): bool => $s->ledger()->thingOf($lot) === $r['t1']))[0] ?? 0);
 $pruefe($losLot > 0 && str_contains((string) $lose[$losLot], ' · '), 'a resend offers the lots with a rest, named by material, date and rest');
+$pruefe(array_filter($lose, static fn (string $word): bool => str_contains($word, ' ·  · ')) === [] && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/StockService.php'), "(\$day === '' ? '' : ' · ' . \$day)"), 'Live-Check 57: a lot without a date leaves the date out, no empty «· ·»');
 // Live-Check 50 (70–78 MB on eBay's «Versendet»): asked for the sale's materials, only their lots, read by id — not the whole book.
 $ledger  = (new StockService())->ledger();
 $sollLos = array_filter($lose, static fn (string $word, int $lot): bool => $ledger->thingOf($lot) === $r['t1'], ARRAY_FILTER_USE_BOTH);

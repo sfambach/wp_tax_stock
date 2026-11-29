@@ -5937,7 +5937,9 @@ final class StockService
                 $rest = $ledger->restOf($lot);
 
                 if ($rest > 0.0) {
-                    $out[$lot] = $label . ' · ' . substr((string) $lots->first($lot, $date), 0, 10) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . ListPage::number($rest);
+                    // Live-Check 57: a lot without a date leaves the date out, not an empty «· ·».
+                    $day       = substr((string) $lots->first($lot, $date), 0, 10);
+                    $out[$lot] = $label . ($day === '' ? '' : ' · ' . $day) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . ListPage::number($rest);
                 }
             }
         }

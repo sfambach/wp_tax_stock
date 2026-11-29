@@ -387,14 +387,14 @@ final class Bookings
      * D-1398: a strip counted in pins may also take from rest lots (`more`), and its rests go back as lots of the same
      * material where their strip lay (`rests[].place`).
      *
-     * @param list<array{lot: int, place: int, take: int, thing: int, pieces: int, into: int, name: string, more?: list<array{lot: int, place: int, take: int}>, value?: array{amount: string, unit: string|null}|null, rests: list<array{thing: string, quantity: int, name: string, place?: int, value?: array{amount: string, unit: string|null}|null}>}> $rows
+     * @param list<array{lot: int, place: int, take: int, thing: int|string, pieces: int, into: int, name: string, more?: list<array{lot: int, place: int, take: int}>, value?: array{amount: string, unit: string|null}|null, rests: list<array{thing: string, quantity: int, name: string, place?: int, value?: array{amount: string, unit: string|null}|null}>}> $rows
      * D-1535 (P2): a rest shorter than 2 pins (`scrap`) is not taken in this Vorgang; it goes in a second one of
      * the kind «Defekt/Ausschuss» (D-1297) with the same Bezug and `$scrapReason` as description — both in one act.
      *
      * @param list<array<string, mixed>> $prelude
      * @return list<array<string, mixed>>
      */
-    public function cut(array $rows, int $reference, string $title, array $prelude = [], string $scrapReason = ''): array
+    public function cut(array $rows, int $reference, string $title, array $prelude = [], string $scrapReason = '', string $note = ''): array
     {
         $s = $this->structure;
 
@@ -436,7 +436,14 @@ final class Bookings
             }
         }
 
-        $cut = $this->finish($title, 'kind_consumption', [(string) $s->field('transaction_reference') => (string) $reference]);
+        $head = [(string) $s->field('transaction_reference') => (string) $reference];
+
+        // D-1596: what the booking cannot show in whole strips — the loss of a split — is written into its description.
+        if (trim($note) !== '' && $s->hasField('description')) {
+            $head[(string) $s->field('description')] = trim($note);
+        }
+
+        $cut = $this->finish($title, 'kind_consumption', $head);
 
         if ($scrap === []) {
             return $cut;

@@ -10,6 +10,7 @@ use TaxmodStock\Core\CutPlan;
 use TaxmodStock\Core\CutSources;
 use TaxmodStock\Core\RoundContact;
 use TaxmodStock\Core\StripCut;
+use TaxmodStock\Core\StripSplit;
 use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\BuildPlan;
 use TaxmodStock\Core\BuildPrices;
@@ -6115,33 +6116,10 @@ final class StockService
             $sources[$cut['from']] = $ledger->thingOf($cut['from']) ?? throw StockError::cutNoLot($cut['from']);
         }
 
-        $ids   = array_values(array_unique([...array_values($sources), ...array_column($cuts, 'thing')]));
-        $nodes = $this->model->nodesOf($ids);
-
-        // Every strip of these nodes, so a rest finds a material of its length that has no stock yet.
-        $all = [];
-
-        foreach (array_unique(array_values($nodes)) as $node) {
-            $all = [...$all, ...$this->model->table($node)->ids()];
-        }
-
-        $all   = array_values(array_unique([...$ids, ...$all]));
-        $facts = $this->stripFacts($all, $nodes + $this->model->nodesOf(array_values(array_diff($all, $ids))));
-
-        if ($facts === null) {
-            throw StockError::notConfigured('modeller.records');
-        }
+        [$facts, $byKind] = $this->stripsOfKind(array_values(array_unique([...array_values($sources), ...array_column($cuts, 'thing')])));
 
         $lager   = $this->table('lager');
         $known   = $this->things();
-        $byKind  = [];
-
-        foreach ($all as $thing) {
-            if (($facts['kinds'][$thing] ?? null) !== null && $facts['poles'][$thing] > 0) {
-                $byKind[$facts['kinds'][$thing]][$facts['poles'][$thing]] ??= (string) $thing;
-            }
-        }
-
         $prelude = [];
         $rows    = [];
         $label   = static fn (int $thing): string => (string) ($facts['things']->first($thing, $s->field('label')) ?? '#' . $thing);
@@ -6177,25 +6155,204 @@ final class StockService
             $perPin   = $perStrip === null ? null : ['amount' => $perStrip['amount'] / max(1, $facts['poles'][$source]), 'unit' => $perStrip['unit']];
 
             foreach ($plan->rests as $poles => $count) {
-                if (! isset($byKind[$kind][$poles])) {
-                    $ref     = 'rest' . count($prelude);
-                    $part    = (int) $facts['things']->first($source, $s->field('connector_poles'));
-                    $unit    = $facts['values']->valuesOf($part);
-                    $prelude[] = ['op' => 'duplicate_record', 'record' => (string) $source, 'ref' => $ref];
-                    $prelude[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [
-                        // The copied part «0» overwritten: its unit and prefix stay, the number of poles changes.
-                        (string) $s->field('connector_poles') => ['0' => [(string) $s->field('money_amount') => (string) $poles] + array_map(static fn (array $v): string => (string) ($v[0] ?? ''), $unit)],
-                    ] + ($s->hasField('description') ? [(string) $s->field('description') => sprintf('Rest aus dem Ablängen von «%s», %d polig.', $label($source), $poles)] : [])];
-                    $byKind[$kind][$poles] = '@' . $ref;
-                }
-
-                $rests[] = ['thing' => $byKind[$kind][$poles], 'quantity' => $count, 'name' => sprintf('%s · Rest %d polig', $label($source), $poles), 'value' => self::scaled($perPin, (float) $poles)];
+                $rests[] = ['thing' => $this->lengthThing($source, $poles, $facts, $byKind, $prelude, sprintf('Rest aus dem Ablängen von «%s», %d polig.', $label($source), $poles)), 'quantity' => $count, 'name' => sprintf('%s · Rest %d polig', $label($source), $poles), 'value' => self::scaled($perPin, (float) $poles)];
             }
 
             $rows[] = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $cut['thing'], 'pieces' => $cut['pieces'], 'into' => $into, 'name' => $label($cut['thing']), 'value' => self::scaled($perPin, (float) $facts['poles'][$cut['thing']]), 'rests' => $rests];
         }
 
         return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+    }
+
+    /**
+     * D-1596: «Zerlegen» — `$strips` strips of a lot at one place, each split by hand into the same pieces (columns, in
+     * cut order); every length is a material of its own (found among the strips of the same kind, else copied from the
+     * strip with its number of poles changed), the rest behind the last cut too. One Vorgang at the same place, the
+     * material as its Bezug.
+     *
+     * ⚠️ *INFERRED: the strip is counted in whole strips, so the loss per cut and the extra loss he enters cost no stock
+     * of their own; they are written into the Vorgang's description.*
+     *
+     * @param list<int> $pattern pieces in columns, in the order they are cut
+     * @return int the Vorgang
+     */
+    public function splitStrips(int $lot, int $place, array $pattern, int $strips, int $extraLoss, string $today, string $title): int
+    {
+        $s = $this->structure();
+
+        if ($strips < 1 || ! $s->hasField('connector_poles')) {
+            throw StockError::nothingToBook();
+        }
+
+        $ledger = $this->ledger();
+        $source = $ledger->thingOf($lot) ?? throw StockError::cutNoLot($lot);
+
+        if ((float) ($ledger->placesOf($lot)[$place] ?? 0.0) + 1e-9 < $strips) {
+            throw StockError::cutTooShort($lot, $strips);
+        }
+
+        if (! $this->splitBy($source)) {
+            throw StockError::cutNotPossible(0, 0);
+        }
+
+        [$facts, $byKind] = $this->stripsOfKind([$source]);
+        $poles = $facts['poles'][$source] ?? 0;
+        $rows  = $facts['rows'][$source] ?? 1;
+
+        if (($facts['kinds'][$source] ?? null) === null || $poles < 2 || $poles % $rows !== 0) {
+            throw StockError::cutNotPossible(0, $poles);
+        }
+
+        $split    = StripSplit::of(intdiv($poles, $rows), $pattern, $this->cutLossOf($source), self::minRestColumns($rows));
+        $perStrip = $this->valuesPerPiece([$lot])[$lot] ?? null;
+        $perPin   = $perStrip === null ? null : ['amount' => $perStrip['amount'] / $poles, 'unit' => $perStrip['unit']];
+        $name     = (string) ($facts['things']->first($source, $s->field('label')) ?? '#' . $source);
+        $prelude  = [];
+        $out      = [];
+
+        foreach ($split->pieces as $columns => $count) {
+            $pins  = $columns * $rows;
+            $out[] = ['thing' => $this->lengthThing($source, $pins, $facts, $byKind, $prelude, sprintf('Zerlegt aus «%s», %d polig.', $name, $pins)),
+                'quantity' => $count * $strips, 'name' => sprintf('%s · %d polig', $name, $pins), 'value' => self::scaled($perPin, (float) $pins), 'place' => $place];
+        }
+
+        $first = array_shift($out);
+        $loss  = $split->scrap * $rows * $strips + max(0, $extraLoss);
+        $note  = sprintf(
+            /* translators: 1: strips, 2: the pieces of one strip, 3: pins lost */
+            __('Zerlegt: %1$d × (%2$s); Schwund %3$d Pins.', 'taxmod-stock'),
+            $strips,
+            implode(' + ', array_map(static fn (int $columns): string => ($rows > 1 ? $rows . '×' : '') . $columns, $pattern)),
+            $loss
+        );
+
+        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut(
+            [['lot' => $lot, 'place' => $place, 'take' => $strips, 'thing' => $first['thing'], 'pieces' => $first['quantity'], 'into' => $place, 'name' => $first['name'], 'value' => $first['value'], 'rests' => $out]],
+            $source,
+            $title,
+            $prelude,
+            '',
+            $note
+        )));
+    }
+
+    /**
+     * D-1596: whether «Zerlegen» is offered for these materials — a strip with poles and a kind (D-1328), read once.
+     *
+     * @param list<int> $things
+     * @return array<int, array{poles: int, rows: int, loss: int}> only the materials that can be split
+     */
+    public function splittable(array $things): array
+    {
+        if ($things === [] || ! $this->structure()->hasField('connector_poles')) {
+            return [];
+        }
+
+        $facts = $this->stripFacts($things, $this->model->nodesOf($things));
+        $out   = [];
+
+        foreach ($things as $thing) {
+            $poles = $facts['poles'][$thing] ?? 0;
+            $rows  = $facts['rows'][$thing] ?? 1;
+
+            if ($facts !== null && ($facts['kinds'][$thing] ?? null) !== null && $poles >= 2 && $poles % $rows === 0 && intdiv($poles, $rows) >= 2 && $this->splitBy($thing)) {
+                $out[$thing] = ['poles' => $poles, 'rows' => $rows, 'loss' => $this->cutLossOf($thing)];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1596: «Teilbar nach» at the material's Lager record names the field that counts the parts; empty is «not
+     * splittable». Only «Polzahl» is counted so far (Flachband follows).
+     *
+     * ⚠️ *Assumption named for the Prüftor (29.11.): while the model has no «Teilbar nach», every strip with poles and a
+     * kind (D-1328) can be split.*
+     */
+    private function splitBy(int $thing): bool
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_split_by')) {
+            return true;
+        }
+
+        $record = $this->things()->lagerOf($thing);
+        $by     = $record === null ? '' : trim((string) $this->table('lager')->first($record, $s->field('lager_split_by')));
+
+        return $by !== '' && $by === (string) $s->field('connector_poles');
+    }
+
+    /** D-1178: the loss per cut named in the material's Lager record, 0 without one. */
+    private function cutLossOf(int $thing): int
+    {
+        $s      = $this->structure();
+        $record = $this->things()->lagerOf($thing);
+
+        return $s->hasField('lager_cut_loss') && $record !== null ? max(0, (int) $this->table('lager')->first($record, $s->field('lager_cut_loss'))) : 0;
+    }
+
+    /**
+     * Every strip of the nodes of these things with its facts, and per kind the material of each number of poles — so a
+     * piece or rest finds a material of its length that has no stock yet (D-1398, D-1596). One read (CD-7).
+     *
+     * @param list<int> $ids
+     * @return array{0: array{kinds: array<int, ?string>, poles: array<int, int>, rows: array<int, int>, things: Table, values: Table}, 1: array<string, array<int, string>>}
+     */
+    private function stripsOfKind(array $ids): array
+    {
+        $nodes = $this->model->nodesOf($ids);
+        $all   = [];
+
+        foreach (array_unique(array_values($nodes)) as $node) {
+            $all = [...$all, ...$this->model->table($node)->ids()];
+        }
+
+        $all   = array_values(array_unique([...$ids, ...$all]));
+        $facts = $this->stripFacts($all, $nodes + $this->model->nodesOf(array_values(array_diff($all, $ids))));
+
+        if ($facts === null) {
+            throw StockError::notConfigured('modeller.records');
+        }
+
+        $byKind = [];
+
+        foreach ($all as $thing) {
+            if (($facts['kinds'][$thing] ?? null) !== null && $facts['poles'][$thing] > 0) {
+                $byKind[$facts['kinds'][$thing]][$facts['poles'][$thing]] ??= (string) $thing;
+            }
+        }
+
+        return [$facts, $byKind];
+    }
+
+    /**
+     * The material of `$poles` of the strip's kind; where there is none, a copy of the strip with its number of poles
+     * changed is written ahead of the booking and found again by its ref.
+     *
+     * @param array{kinds: array<int, ?string>, things: Table, values: Table} $facts
+     * @param array<string, array<int, string>>                              $byKind
+     * @param list<array<string, mixed>>                                     $prelude
+     */
+    private function lengthThing(int $source, int $poles, array $facts, array &$byKind, array &$prelude, string $description): string
+    {
+        $s    = $this->structure();
+        $kind = (string) $facts['kinds'][$source];
+
+        if (! isset($byKind[$kind][$poles])) {
+            $ref       = 'rest' . count($prelude);
+            $part      = (int) $facts['things']->first($source, $s->field('connector_poles'));
+            $unit      = $facts['values']->valuesOf($part);
+            $prelude[] = ['op' => 'duplicate_record', 'record' => (string) $source, 'ref' => $ref];
+            $prelude[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [
+                // The copied part «0» overwritten: its unit and prefix stay, the number of poles changes.
+                (string) $s->field('connector_poles') => ['0' => [(string) $s->field('money_amount') => (string) $poles] + array_map(static fn (array $v): string => (string) ($v[0] ?? ''), $unit)],
+            ] + ($s->hasField('description') ? [(string) $s->field('description') => $description] : [])];
+            $byKind[$kind][$poles] = '@' . $ref;
+        }
+
+        return $byKind[$kind][$poles];
     }
 
     /**

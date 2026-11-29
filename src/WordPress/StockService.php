@@ -340,6 +340,62 @@ final class StockService
     }
 
     /**
+     * The same service, reading only the book of `$from` to `$to` (both included) — Live-Check 53: the cockpit's period view read
+     * the whole book (214 MB) to show one day. The Vorgänge and orders dated in the window, their lines and the lines that
+     * cancel them later (a Storno outside the window still hides its pair), their lots, and the Lager records of their
+     * materials. A modeller without the dated read gets the service unchanged.
+     */
+    public function scopedToPeriod(string $from, string $to): self
+    {
+        $s     = $this->structure();
+        $deals = $this->model->recordsDated($s->node('transaction'), $s->field('transaction_date'), $from, $to);
+
+        if ($deals === null) {
+            return $this;
+        }
+
+        $read     = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->model->records($ids) ?? new Table([]));
+        $refs     = fn (array $records, string $field): array => $records !== [] && $s->hasField($field) ? ($this->model->referrers($records, $s->field($field)) ?? []) : [];
+        $dealRows = $read($deals);
+        $own      = [];
+
+        foreach ($dealRows->ids() as $deal) {
+            foreach ($dealRows->all($deal, $s->field('transaction_lines')) as $line) {
+                $own[] = (int) $line;
+            }
+        }
+
+        $own      = array_values(array_unique(array_filter($own)));
+        $lineRows = $read(array_values(array_unique([...$own, ...$refs($own, 'line_reverses')])));
+        $lots     = [];
+
+        foreach ($lineRows->ids() as $line) {
+            $lots[] = (int) $lineRows->first($line, $s->field('line_lot'));
+        }
+
+        $lotRows = $read(array_values(array_unique(array_filter($lots))));
+        $things  = [];
+
+        foreach ($lotRows->ids() as $lot) {
+            $things[] = (int) $lotRows->first($lot, $s->field('lot_thing'));
+        }
+
+        $orders = $s->hasField('order_date') ? ($this->model->recordsDated($s->node('order'), $s->field('order_date'), $from, $to) ?? []) : [];
+        $scoped = new self($this->model);
+
+        $scoped->structure = $s;
+        $scoped->tables    = [
+            $s->node('transaction') => $dealRows,
+            $s->node('line')        => $lineRows,
+            $s->node('lot')         => $lotRows,
+            $s->node('order')       => $read($orders),
+            $s->node('lager')       => $read($refs(array_values(array_unique(array_filter($things))), 'lager_thing')),
+        ] + $this->tables;
+
+        return $scoped;
+    }
+
+    /**
      * The structure, told which position lists the model holds as compositions (D-1097) — read from the fields of their
      * nodes, once per request, so the module writes positions right before and after the switch. Anything that writes
      * positions builds on this one.

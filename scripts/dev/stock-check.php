@@ -588,6 +588,26 @@ $_GET     = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE, 'span' => 
 $zeitraum = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
 $_GET     = [];
 $pruefe(! str_contains($zeitraum, 'notice-error') && str_contains($zeitraum, '<span class="taxmod-tile-label">Wareneingang</span>') && str_contains($zeitraum, 'class="taxmod-chart"'), 'Zeitraum: the day of the receipts has its tiles and its chart (D-1167)');
+// Live-Check 53 (the cockpit 214 MB for one day): the period reads the book of its window by id, never a whole node of the book;
+// «Verbrauch nach Art und Jahr» reads it once and keeps the figures until a record changes (D-1198).
+$buchKnoten = array_map(static fn (string $k): int => (new StockService())->structure()->node($k), ['transaction', 'line', 'lot', 'order', 'lager']);
+$ganzGelesen = [];
+$horcher     = static function (string $q) use (&$ganzGelesen, $buchKnoten): string {
+    // The first statement of reading a node whole (`ModelDoor::records`): its record ids.
+    if (preg_match('/SELECT id FROM \S*taxmod_node_records WHERE node_id = (\d+) AND relation_id = 0 ORDER BY id ASC/', $q, $m) === 1) {
+        $ganzGelesen = [...$ganzGelesen, ...array_intersect($buchKnoten, [(int) $m[1]])];
+    }
+
+    return $q;
+};
+$_GET = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE, 'span' => 'day', 'day' => '2026-10-21'];
+(new TaxmodStock\WordPress\Admin\CockpitPage())->render();
+add_filter('query', $horcher);
+$fenster = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
+remove_filter('query', $horcher);
+$_GET = [];
+$pruefe(! method_exists(\Taxmod\WordPress\ModelDoor::class, 'recordsDated') || ($ganzGelesen === [] && $fenster === $zeitraum),
+    'Live-Check 53: the cockpit\'s period reads no whole node of the book, and shows the same' . ($ganzGelesen === [] ? '' : ' (read whole: ' . implode(',', array_map(static fn (int $n): string => (string) array_search($n, array_combine(['transaction', 'line', 'lot', 'order', 'lager'], $buchKnoten), true), array_unique($ganzGelesen))) . ')') . ($fenster === $zeitraum ? '' : ' (drawn differently)'));
 // D-1500: the day stands in the shared date cell (the site's date format, sortable by its moment).
 $pruefe(substr_count($zeitraum, '<td>' . ListPage::dateCell('2026-10-21') . '</td>') >= 2 && str_contains($zeitraum, 'aria-current="true">Day</a>'), 'Zeitraum: the Vorgänge of the day are listed, the span «Day» is marked');
 

@@ -351,6 +351,9 @@ $pruefe(str_contains($assignForm, 'class="taxmod-stock-assign"') && str_contains
 $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="purchases\[\]" value="\d+" checked/', $assignForm), 'D-1400: on its way the one table says which purchases arrived, none ticked beforehand');
 $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [(int) $r['kaufE']]);
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');
+// His word 2026-11-29 «mal private vorbelegen»: the reason opens as «privat», in the bulk dialog as in each row's.
+$pruefe(! (new StockService())->canCloseWithoutStock() || (preg_match('/<input[^>]*name="bulk_reason"[^>]*value="privat"|<input[^>]*value="privat"[^>]*name="bulk_reason"/', $receiptForm) === 1
+    && (! str_contains($receiptForm, 'name="reason[') || preg_match('/<input[^>]*name="reason\[\d+\]"[^>]*value="privat"|<input[^>]*value="privat"[^>]*name="reason\[\d+\]"/', $receiptForm) === 1)), '«Nicht einlagern» opens with the reason «privat»');
 // D-1403, his words 2026-11-16 «wir haben bulk funktionen und du machst zwei buttons dahin», «alles in eine zeile»: one bar.
 $receiptBar = substr($receiptForm, 0, (int) strpos($receiptForm, 'id="taxmod-stock-receipt-' . $r['o4'] . '"'));
 // D-1462: the bar is «tablenav top taxmod-list-bar» since the modeller 0.2.146, so the class is counted by its start.

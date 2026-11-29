@@ -3292,7 +3292,7 @@ final class StockPage
 
         if ($canClose) {
             $asks['taxmod-stock-close-all-' . $order] = $ask('taxmod-stock-close-all-' . $order, __('Nicht einlagern …', 'taxmod-stock'), __('Angehakte ohne Lager abschließen', 'taxmod-stock'),
-                self::actForm([['label' => __('Grund', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'bulk_reason', '', ['form' => $formId, 'list' => 'taxmod-stock-reasons', 'size' => 40]),
+                self::actForm([['label' => __('Grund', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'bulk_reason', self::presetReason(), ['form' => $formId, 'list' => 'taxmod-stock-reasons', 'size' => 40]),
                     'hint' => __('Gilt für alle angehakten Käufe.', 'taxmod-stock')]]), 'sammelnichteinlagern', __('Nicht einlagern', 'taxmod-stock'));
         }
 
@@ -5442,6 +5442,12 @@ final class StockPage
         return [__('privat', 'taxmod-stock'), __('sofort verbaut', 'taxmod-stock'), __('verschenkt', 'taxmod-stock'), __('zurückgeschickt', 'taxmod-stock'), __('defekt entsorgt', 'taxmod-stock')];
     }
 
+    /** His word 2026-11-29 «mal private vorbelegen»: the reason «Nicht einlagern» opens with — the first of the offered ones, changeable. */
+    private static function presetReason(): string
+    {
+        return self::notStockedReasons()[0];
+    }
+
     /**
      * D-1111: the material's text as a link with the effect of the row's «Material» button — it toggles the same dialog
      * switch, so the same frame loads; without the modeller's dialog it opens the same page the button opens.
@@ -5545,7 +5551,7 @@ final class StockPage
     private function closeControls(int $purchase): string
     {
         $id     = (string) $purchase;
-        $field  = self::actForm([['label' => __('Grund', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', '', ['list' => 'taxmod-stock-reasons', 'size' => 40])]]);
+        $field  = self::actForm([['label' => __('Grund', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', self::presetReason(), ['list' => 'taxmod-stock-reasons', 'size' => 40])]]);
         $action = 'nichteinlagern-' . $id;
 
         // D-1063: the reason is asked in the one dialog every list uses.

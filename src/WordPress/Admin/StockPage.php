@@ -2792,6 +2792,9 @@ final class StockPage
     /** @var array<int, array{poles: int, rows: int, loss: int}|false> D-1596: per material whether «Zerlegen» is offered, read once. */
     private array $splittable = [];
 
+    /** D-1596: one dialog opened per page, the first that the link names. */
+    private bool $splitOpened = false;
+
     /**
      * CD-7: the names, units and packs of the materials whose rows get dialogs, one read each for all of them.
      *
@@ -2846,7 +2849,10 @@ final class StockPage
         $columns = intdiv($strip['poles'], $strip['rows']);
         $most    = (int) floor($quantity + 1e-9);
         // D-1596: the manufacturing module opens the same dialog by linking here with «zerlegen=<lot>-<place>».
-        $open    = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? ''))) === $lot . '-' . $place ? ' data-open="' . esc_attr($switch) . '"' : '';
+        // «0-<place>» opens the first such lot at that place: the Bereitstellung knows the place, not the lot.
+        $asked   = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? '')));
+        $open    = ! $this->splitOpened && ($asked === $lot . '-' . $place || $asked === '0-' . $place) ? ' data-open="' . esc_attr($switch) . '"' : '';
+        $this->splitOpened = $this->splitOpened || $open !== '';
         $rows    = [
             ['label' => __('Schnitte', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
                 . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>',
@@ -3010,10 +3016,10 @@ final class StockPage
         )) . '</p></div>';
     }
 
-    /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module. */
+    /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module; lot 0 is the first there. */
     public static function splitUrl(int $thing, int $lot, int $place): string
     {
-        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot;
+        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . ($lot > 0 ? '#taxmod-stock-lot-' . $lot : '');
     }
 
     /** A lot's own line in its material's Bestand. */

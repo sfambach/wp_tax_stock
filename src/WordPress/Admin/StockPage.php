@@ -422,6 +422,15 @@ final class StockPage
                     array_intersect_key($this->newThings(), array_flip($only)),
                     array_intersect_key($this->receiptQuantities(), array_flip($only))
                 )) : $this->stock->assignPurchases(absint($_POST['order'] ?? 0), $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities()),
+                'zerlegen'     => $this->stock->splitStrips(
+                    absint($_POST['lot'] ?? 0),
+                    absint($_POST['place'] ?? 0),
+                    self::splitPattern(sanitize_text_field(wp_unslash((string) ($_POST['pattern'] ?? '')))),
+                    absint($_POST['strips'] ?? 0),
+                    absint($_POST['extra_loss'] ?? 0),
+                    $today,
+                    $this->title(__('Zerlegen', 'taxmod-stock'), $today)
+                ),
                 'verbrauch'    => $this->stock->bookConsumption(
                     $thing,
                     absint($_POST['lot'] ?? 0) ?: null,
@@ -473,6 +482,7 @@ final class StockPage
                     : sprintf(__('Gebucht: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))),
                 'nichteinlagern' => __('Abgeschlossen ohne Lager: kein Bestand, der Grund steht am Kauf.', 'taxmod-stock'),
                 'einlagern'      => __('Zurückgenommen: der Kauf kann wieder eingebucht werden.', 'taxmod-stock'),
+                'zerlegen'  => __('Zerlegt: die Stücke liegen als eigene Posten am selben Platz, je Länge ein Material.', 'taxmod-stock'),
                 'aufteilen' => __('Aufgeteilt: jede Zeile ist jetzt ein Kauf mit seinem Material und kann eingebucht werden.', 'taxmod-stock'),
                 'zuordnen'  => __('Zuordnung gespeichert: Material und Lagerort bleiben stehen, noch nichts eingebucht.', 'taxmod-stock'),
                 /* translators: %d: number of purchases */
@@ -505,7 +515,7 @@ final class StockPage
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
-                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno' => ['material', ['thing' => $thing, 'view' => 'bestand']],
+                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
@@ -528,7 +538,7 @@ final class StockPage
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
-                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
+                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'verbrauch'         => ['verbrauch', ['thing' => $thing]],
@@ -1789,6 +1799,7 @@ final class StockPage
                     . '<td>' . ($first ? ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) : '') . '</td>'
                     . '<td style="text-align:right;white-space:nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)
+                    . $this->splitDialog($thing, $lot, $place, $quantity)
                     . ($first ? ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') : '') . '</td></tr>';
                 $first = false;
             }
@@ -2778,6 +2789,9 @@ final class StockPage
     /** @var array{name: array<int, string>, unit: array<int, string>, pack: array<int, bool>} what the row dialogs need per material */
     private array $rowFacts = ['name' => [], 'unit' => [], 'pack' => []];
 
+    /** @var array<int, array{poles: int, rows: int, loss: int}|false> D-1596: per material whether «Zerlegen» is offered, read once. */
+    private array $splittable = [];
+
     /**
      * CD-7: the names, units and packs of the materials whose rows get dialogs, one read each for all of them.
      *
@@ -2811,6 +2825,106 @@ final class StockPage
         $name = $this->rowFacts['name'][$thing];
 
         return sprintf('%s: %s (P-%d)', $verb, $name === '' ? '#' . $thing : $name, $lot);
+    }
+
+    /**
+     * D-1596: «Zerlegen» of one row — a strip split by hand. The strip is drawn pin by pin: a click cuts (on the pin where
+     * a cut costs one, between the pins where it costs none), a click on a cut takes it back; the same pieces for as many
+     * strips as he says, at most what lies here. Only for a material that can be split.
+     */
+    private function splitDialog(int $thing, int $lot, int $place, float $quantity): string
+    {
+        $this->splittable[$thing] ??= $this->stock->splittable([$thing])[$thing] ?? false;
+        $strip = $this->splittable[$thing];
+
+        if ($strip === false || $quantity < 1.0) {
+            return '';
+        }
+
+        $switch  = 'taxmod-stock-split-' . $lot . '-' . $place;
+        $form    = $switch . '-form';
+        $columns = intdiv($strip['poles'], $strip['rows']);
+        $most    = (int) floor($quantity + 1e-9);
+        // D-1596: the manufacturing module opens the same dialog by linking here with «zerlegen=<lot>-<place>».
+        $open    = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? ''))) === $lot . '-' . $place ? ' data-open="' . esc_attr($switch) . '"' : '';
+        $rows    = [
+            ['label' => __('Schnitte', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
+                . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>',
+                'hint' => $strip['loss'] > 0
+                    /* translators: %d: pins lost per cut */
+                    ? sprintf(__('Klick auf einen Pin schneidet dort, der Pin geht verloren (Schwund %d je Schnitt). Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock'), $strip['loss'])
+                    : __('Klick zwischen zwei Pins schneidet dort. Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock')],
+            ['label' => __('Leisten so zerlegen', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', (string) $most, ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
+                /* translators: %s: strips at this place */
+                'hint' => sprintf(__('An diesem Platz liegen %s.', 'taxmod-stock'), ListPage::number($quantity))],
+            ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split-result">—</div>'],
+            ['label' => __('Zusätzlicher Schwund (Pins)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'extra_loss', '0', ['min' => 0, 'step' => 1]),
+                'hint' => __('Falls beim Brechen etwas kaputt ging.', 'taxmod-stock')],
+        ];
+        $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
+            . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
+            . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(self::returnUrl(rawurlencode(self::here()))) . '">')
+            . self::actForm($rows);
+        self::splitAssets();
+
+        return ' <form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            // ⚠️ *INFERRED: the modeller has no scissors icon; «image-crop» stands for cutting until it names one.*
+            . ListPage::dialogAction($switch, __('Zerlegen', 'taxmod-stock'), $this->dialogTitle(__('Zerlegen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'zerlegen', __('Jetzt zerlegen', 'taxmod-stock'), '', 'image-crop', true)
+            . '</form>';
+    }
+
+    /**
+     * D-1596: the pieces as posted («12,12»), each a whole number of columns.
+     *
+     * @return list<int>
+     */
+    private static function splitPattern(string $posted): array
+    {
+        return array_values(array_filter(array_map('intval', explode(',', $posted)), static fn (int $columns): bool => $columns > 0));
+    }
+
+    /** The drawing of «Zerlegen», once per page; each dialog's strip reads its columns, rows and loss from its own data. */
+    private static function splitAssets(): void
+    {
+        if (wp_script_is('taxmod-stock-split')) {
+            return;
+        }
+
+        $words = ['piece' => __('%d polig', 'taxmod-stock'), 'rest' => __('Rest %d', 'taxmod-stock'), 'loss' => __('Schwund: %d Pins', 'taxmod-stock'), 'cut' => __('Schnitt entfernen', 'taxmod-stock'),
+            'here' => __('Hier schneiden', 'taxmod-stock'), 'none' => __('Noch kein Schnitt.', 'taxmod-stock')];
+
+        wp_register_style('taxmod-stock-split', false, [], (string) TAXMOD_STOCK_VERSION);
+        wp_enqueue_style('taxmod-stock-split');
+        wp_register_script('taxmod-stock-split', false, [], (string) TAXMOD_STOCK_VERSION, true);
+        wp_enqueue_script('taxmod-stock-split');
+        wp_add_inline_style('taxmod-stock-split', '.taxmod-stock-split-strip,.taxmod-stock-split-labels{display:grid;min-width:520px}.taxmod-stock-split{overflow-x:auto;padding-top:20px}'
+            . '.taxmod-stock-split-pin{height:30px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;position:relative;overflow:visible;user-select:none;font-variant-numeric:tabular-nums}'
+            . '.taxmod-stock-split-pin.p0{background:#2271b1}.taxmod-stock-split-pin.p1{background:#72aee6}.taxmod-stock-split-pin.rest{background:#00a32a}.taxmod-stock-split-pin.scrap,.taxmod-stock-split-pin.loss{background:repeating-linear-gradient(45deg,#d63638 0 3px,#f6c9ca 3px 6px)}'
+            . '[data-cut],[data-merge]{cursor:pointer}.taxmod-stock-split-pin[data-cut]:hover{outline:2px solid #1d2327}.taxmod-stock-split-gap{position:relative}.taxmod-stock-split-gap[data-cut]:hover{background:#2271b1}'
+            . '.taxmod-stock-split-gap.cut{background:linear-gradient(#1d2327,#1d2327) center/2px 100% no-repeat}'
+            . '[data-cut]:hover::after,.taxmod-stock-split-gap.cut::after{content:"\2702";position:absolute;left:50%;top:-20px;transform:translateX(-50%);font-size:14px;color:#1d2327;pointer-events:none}'
+            . '.taxmod-stock-split-gap.lower::after,.taxmod-stock-split-pin.lower[data-cut]:hover::after{content:none}.taxmod-stock-split-labels div{text-align:center;font-size:12px;color:#646970}');
+        wp_add_inline_script('taxmod-stock-split', '(function(){var w=' . wp_json_encode($words) . ';function f(t,n){return t.replace("%d",n);}'
+            . 'function plan(c,cuts,loss,min){var used=0,seg=[];cuts.forEach(function(p,i){seg.push({k:"p"+(i%2),n:p,i:i});used+=p;seg.push({k:"loss",n:loss,m:i});used+=loss;});var left=c-used;'
+            . 'if(cuts.length&&left<=0&&left+loss===0){seg.pop();left=0;}if(left<0)return null;if(left>0)seg.push({k:left<min?"scrap":"rest",n:left});return {seg:seg,left:left};}'
+            . 'function draw(box){var c=+box.dataset.columns,r=+box.dataset.rows,loss=+box.dataset.loss,min=+box.dataset.min,cuts=box._cuts||(box._cuts=[]),p=plan(c,cuts,loss,min);'
+            . 'if(!p){cuts.pop();return draw(box);}var s=box.querySelector(".taxmod-stock-split-strip"),l=box.querySelector(".taxmod-stock-split-labels"),on=loss>0;s.innerHTML="";l.innerHTML="";'
+            . 's.style.gridTemplateColumns=l.style.gridTemplateColumns=on?"repeat("+c+",minmax(0,1fr))":"repeat("+(c-1)+",minmax(0,1fr) 6px) minmax(0,1fr)";s.style.gap=on?"2px":"0";s.style.rowGap="4px";l.style.gap=s.style.gap;'
+            . 'for(var row=0;row<r;row++){var pin=1,col=1;p.seg.forEach(function(g){if(!g.n)return;var from=col;for(var i=0;i<g.n;i++){var d=document.createElement("div");d.className="taxmod-stock-split-pin "+g.k+(row?" lower":"");d.style.gridRow=row+1;d.style.gridColumn=col;d.textContent=pin+row*c;'
+            . 'if(on&&g.k==="loss"){d.dataset.merge=g.m;d.title=w.cut;}if(on&&g.k!=="loss"){d.dataset.cut=1;d.dataset.at=i+1;if(g.i!==undefined)d.dataset.piece=g.i;d.title=w.here;}s.appendChild(d);col++;'
+            . 'if(!on&&pin<c){var x=document.createElement("div");x.style.gridRow=row+1;x.style.gridColumn=col;x.className="taxmod-stock-split-gap"+(row?" lower":"");if(i===g.n-1){x.className+=" cut";x.title=w.cut;if(g.i!==undefined)x.dataset.merge=g.i;}else{x.dataset.cut=1;x.dataset.at=i+1;if(g.i!==undefined)x.dataset.piece=g.i;x.title=w.here;}s.appendChild(x);col++;}pin++;}'
+            . 'if(!row){var t=document.createElement("div");t.style.gridColumn=from+" / "+(on?col:col-(pin<=c?1:0));t.textContent=g.k==="loss"?"":(g.k==="scrap"?"":(r>1?r+"×"+g.n:(g.k==="rest"?f(w.rest,g.n):f(w.piece,g.n))));l.appendChild(t);}});}'
+            . 'box.querySelector("input[name=pattern]").value=cuts.join(",");var form=box.closest("form"),n=+(form.querySelector("input[name=strips]").value||1),out={};cuts.forEach(function(k){out[k]=(out[k]||0)+1;});if(p.left>=min)out[p.left]=(out[p.left]||0)+1;'
+            . 'var lost=(p.seg.filter(function(g){return g.k==="loss";}).length*loss+(p.left<min?p.left:0))*r*n+(+(form.querySelector("input[name=extra_loss]").value||0));'
+            . 'form.querySelector(".taxmod-stock-split-result").textContent=cuts.length?Object.keys(out).sort(function(a,b){return b-a;}).map(function(k){return (out[k]*n)+" × "+(r>1?r+"×"+k:f(w.piece,k));}).join(", ")+" · "+f(w.loss,lost):w.none;}'
+            . 'document.addEventListener("click",function(e){var box=e.target.closest(".taxmod-stock-split");if(!box)return;var loss=+box.dataset.loss,cuts=box._cuts||(box._cuts=[]),m=e.target.closest("[data-merge]");'
+            . 'if(m){var i=+m.dataset.merge;if(i+1<cuts.length)cuts.splice(i,2,cuts[i]+loss+cuts[i+1]);else cuts.splice(i,1);draw(box);return;}var d=e.target.closest("[data-cut]");if(!d)return;var at=+d.dataset.at,first=loss>0?at-1:at;if(first<1)return;'
+            . 'if(d.dataset.piece!==undefined){var j=+d.dataset.piece,rest=cuts[j]-first-loss;if(rest>0)cuts.splice(j,1,first,rest);}else cuts.push(first);draw(box);});'
+            . 'document.addEventListener("input",function(e){var form=e.target.closest("form");var box=form&&form.querySelector(".taxmod-stock-split");if(box)draw(box);});'
+            . 'function all(r){(r||document).querySelectorAll(".taxmod-stock-split").forEach(function(b){draw(b);if(b.dataset.open){var o=document.getElementById(b.dataset.open);if(o){o.checked=true;}delete b.dataset.open;}});}'
+            // D-1408: a dialog the modeller swapped in after an act is drawn again.
+            . 'document.addEventListener("taxmod:replaced",function(e){all(e.target&&e.target.querySelectorAll?e.target:document);});if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){all();});else all();})();');
     }
 
     /**
@@ -2894,6 +3008,12 @@ final class StockPage
             __('Posten %s: der Lagerort wurde nach einer Umbuchung direkt geändert, darum ist ein Platz negativ und ein anderer doppelt gezählt. Bitte den Lagerort des Postens zurücksetzen und nur per «Umbuchen» bewegen.', 'taxmod-stock'),
             implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $lots))
         )) . '</p></div>';
+    }
+
+    /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module. */
+    public static function splitUrl(int $thing, int $lot, int $place): string
+    {
+        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot;
     }
 
     /** A lot's own line in its material's Bestand. */
@@ -4302,6 +4422,7 @@ final class StockPage
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'
                 . '<td style="text-align:right;white-space:nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place)
                 . ' ' . $this->bookOutDialog($thing, $lot, $where, $quantity)
+                . $this->splitDialog($thing, $lot, $where, $quantity)
                 // His word 2026-11-08: «Massenfunktion ist da, aber das Drucken pro Posten».
                 . ' ' . $this->lotLabel($thing, $lot, (string) ($things[$thing] ?? ''), $charges[$lot] ?? '') . '</td></tr>';
         }

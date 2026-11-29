@@ -290,7 +290,7 @@ final class Plugin
         add_filter(self::PLACES_WITH_FUNCTION, [self::class, 'placesWithFunction'], 10, 2);
         add_filter(self::BOOK_OUTPUT, [self::class, 'bookOutput'], 10, 2);
         add_filter(self::CREATE_THING, [self::class, 'createThing'], 10, 2);
-        add_filter(self::LOSS_LOTS, [self::class, 'lossLots']);
+        add_filter(self::LOSS_LOTS, [self::class, 'lossLots'], 10, 2);
         add_filter(self::BOOK_LOSS, [self::class, 'bookLoss'], 10, 2);
         add_filter(self::CANCEL_LOSS, [self::class, 'cancelLoss'], 10, 2);
         add_filter(self::BOOK_SALE, [self::class, 'bookSale'], 10, 2);
@@ -1458,11 +1458,14 @@ final class Plugin
      */
     /**
      * D-1168: `apply_filters('taxmod_stock_loss_lots', [])` answers lot → «Material · Datum · Rest n», lots with a rest only.
+     * With `['things' => [id, …]]` only the lots of those materials, read by id instead of the whole book (Live-Check 50:
+     * the whole book took 70–78 MB on eBay's «Versendet»).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `['things' => list<int>]` or nothing; `mixed`: as the caller sends it, checked here
      * @return array<int, string>
      */
-    public static function lossLots(mixed $previous): array
+    public static function lossLots(mixed $previous, mixed $args = null): array
     {
         if (is_array($previous) && $previous !== []) {
             return $previous;
@@ -1472,8 +1475,10 @@ final class Plugin
             return [];
         }
 
+        $things = is_array($args) && is_array($args['things'] ?? null) ? array_values(array_unique(array_filter(array_map(absint(...), $args['things'])))) : [];
+
         try {
-            return self::reading()->lotChoices();
+            return $things === [] ? self::reading()->lotChoices() : self::reading()->scopedToThings($things)->lotChoices();
         } catch (StockError) {
             return [];
         }

@@ -6317,6 +6317,26 @@ final class StockService
     }
 
     /**
+     * D-1597: the lots a Vorgang brought in (its lines with a positive quantity) — after «Zerlegen» the pieces and the rest.
+     *
+     * @return list<int>
+     */
+    public function lotsBroughtInBy(int $deal): array
+    {
+        $s     = $this->structure();
+        $lines = $this->table('line');
+        $out   = [];
+
+        foreach (array_map('intval', $this->table('transaction')->all($deal, $s->field('transaction_lines'))) as $line) {
+            if ((float) $lines->first($line, $s->field('line_quantity')) > 0.0) {
+                $out[] = (int) $lines->first($line, $s->field('line_lot'));
+            }
+        }
+
+        return array_values(array_unique(array_filter($out)));
+    }
+
+    /**
      * D-1596: whether «Zerlegen» is offered for these materials — a strip with poles and a kind (D-1328), read once.
      *
      * @param list<int> $things

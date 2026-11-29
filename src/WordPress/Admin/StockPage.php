@@ -83,6 +83,9 @@ final class StockPage
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
     public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
+
+    /** D-1597: the lots the last «Zerlegen» brought in, per user, until the next Bestand page offers their labels. */
+    private const SPLIT_LOTS = 'taxmod_stock_split_lots_';
     /** D-1574: the hosted list's way back, posted with its bulk form. */
     private const HOST_RETURN = 'host_return';
 
@@ -495,6 +498,11 @@ final class StockPage
                 /* translators: %d: number of changes the modeller applied */
                 default     => sprintf(__('Gebucht: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))),
             });
+
+            // D-1597: the new lots' labels are offered on the next Bestand page, never printed by themselves.
+            if ($kind === 'zerlegen' && is_int($result)) {
+                set_transient(self::SPLIT_LOTS . get_current_user_id(), $this->stock->lotsBroughtInBy($result), 10 * MINUTE_IN_SECONDS);
+            }
 
             // D-1158: hung where it does not fit — done all the same, but said.
             $misfits = match ($kind) {
@@ -1818,6 +1826,7 @@ final class StockPage
             $tile(__('Wert', 'taxmod-stock'), $this->number($worth)),
             $tile(__('Mindestbestand', 'taxmod-stock'), $min === null ? '—' : $min . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ])
+            . $this->splitLabels()
             . $this->reservedOf($thing, $ledger, $flags)
             . $this->misplacedNotice(array_values(array_intersect($ledger->misplaced(), $ledger->lotsOf($thing))))
             . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
@@ -2792,6 +2801,9 @@ final class StockPage
     /** @var array<int, array{poles: int, rows: int, loss: int}|false> D-1596: per material whether «Zerlegen» is offered, read once. */
     private array $splittable = [];
 
+    /** D-1596: one dialog opened per page, the first that the link names. */
+    private bool $splitOpened = false;
+
     /**
      * CD-7: the names, units and packs of the materials whose rows get dialogs, one read each for all of them.
      *
@@ -2846,7 +2858,10 @@ final class StockPage
         $columns = intdiv($strip['poles'], $strip['rows']);
         $most    = (int) floor($quantity + 1e-9);
         // D-1596: the manufacturing module opens the same dialog by linking here with «zerlegen=<lot>-<place>».
-        $open    = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? ''))) === $lot . '-' . $place ? ' data-open="' . esc_attr($switch) . '"' : '';
+        // «0-<place>» opens the first such lot at that place: the Bereitstellung knows the place, not the lot.
+        $asked   = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? '')));
+        $open    = ! $this->splitOpened && ($asked === $lot . '-' . $place || $asked === '0-' . $place) ? ' data-open="' . esc_attr($switch) . '"' : '';
+        $this->splitOpened = $this->splitOpened || $open !== '';
         $rows    = [
             ['label' => __('Schnitte', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
                 . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>',
@@ -2872,6 +2887,34 @@ final class StockPage
             // ⚠️ *INFERRED: the modeller has no scissors icon; «image-crop» stands for cutting until it names one.*
             . ListPage::dialogAction($switch, __('Zerlegen', 'taxmod-stock'), $this->dialogTitle(__('Zerlegen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'zerlegen', __('Jetzt zerlegen', 'taxmod-stock'), '', 'image-crop', true)
             . '</form>';
+    }
+
+    /** D-1597: after «Zerlegen» one «Etikett drucken» per new lot (the label module prints through the Druckdienst); shown once. */
+    private function splitLabels(): string
+    {
+        $key  = self::SPLIT_LOTS . get_current_user_id();
+        $lots = get_transient($key);
+
+        if (! is_array($lots) || $lots === []) {
+            return '';
+        }
+
+        delete_transient($key);
+        $buttons = array_filter($this->lotLabelButtons(array_map('intval', $lots)));
+
+        if ($buttons === []) {
+            return '';
+        }
+
+        $ledger = $this->stock->ledger();
+        $names  = $this->stock->recordLabels(array_values(array_unique(array_map(static fn (int $lot): int => (int) ($ledger->thingOf($lot) ?? 0), array_keys($buttons)))));
+        $items  = '';
+
+        foreach ($buttons as $lot => $button) {
+            $items .= '<li>' . esc_html('P-' . $lot . ' · ' . ($names[(int) ($ledger->thingOf($lot) ?? 0)] ?? '')) . ' ' . $button . '</li>';
+        }
+
+        return '<div class="taxmod-stock-split-labels-new"><h3>' . esc_html__('Etiketten für die neuen Posten', 'taxmod-stock') . '</h3><ul>' . $items . '</ul></div>';
     }
 
     /**
@@ -3010,10 +3053,10 @@ final class StockPage
         )) . '</p></div>';
     }
 
-    /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module. */
+    /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module; lot 0 is the first there. */
     public static function splitUrl(int $thing, int $lot, int $place): string
     {
-        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot;
+        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . ($lot > 0 ? '#taxmod-stock-lot-' . $lot : '');
     }
 
     /** A lot's own line in its material's Bestand. */

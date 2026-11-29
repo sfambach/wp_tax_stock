@@ -3297,7 +3297,7 @@ final class StockPage
             } else {
                 // D-1411: a purchase ticked as arrived by mistake steps back; the others stay. His word 2026-11-18 17:13: the choice says where it goes.
                 $asks['taxmod-stock-notarrived-' . $order] = $ask('taxmod-stock-notarrived-' . $order, __('Auf «Versendet» zurückstellen …', 'taxmod-stock'), __('Angehakte Käufe auf «Versendet» zurückstellen', 'taxmod-stock'),
-                    '<p>' . esc_html__('Die angehakten Käufe gehen zurück unter «Versendet» bzw. «Bestellt»; die anderen bleiben unter «Angekommen».', 'taxmod-stock') . '</p>', 'nichtangekommen', __('Zurückstellen', 'taxmod-stock'));
+                    '<p>' . esc_html__('Die angehakten Käufe gehen zurück unter «Versendet» bzw. «Bestellt»; die anderen bleiben unter «Angekommen».', 'taxmod-stock') . '</p>', 'nichtangekommen', __('Zurück zu Versendet', 'taxmod-stock'));
             }
         }
 
@@ -3603,7 +3603,9 @@ final class StockPage
             return $html . '<td>' . ($model === null ? esc_html('—') : $this->materialLink($purchase, $model, '#' . $model . ' · ' . ($models[$model] ?? ''))) . '</td>'
                 . '<td>' . esc_html($quantity) . '</td>'
                 . '<td>' . ($lock === 'not_stocked' ? esc_html($this->stock->notStockedReason($purchase)) : esc_html(implode(', ', $look['lying'][$purchase] ?? []))) . '</td>'
-                . $actions(($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . $split . ' ' . $again) . '</tr>';
+                // Live-Check 43: a lot or a purchase without material steps forward and back like the bookable ones.
+                . $actions(($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . $split . ' ' . $again
+                    . (in_array($lock, ['purchase_undetermined', 'purchase_without_thing'], true) ? $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) : '')) . '</tr>';
         }
 
         // D-1440, his word 2026-11-18 11:33: «Und hier müsst ihr dann einen Einlagern geben. Und wenn kein Lagerort angegeben ist,
@@ -5578,7 +5580,7 @@ final class StockPage
     {
         // The icon carries the word as its tooltip; the rows of «Angekommen» are held to a byte ceiling (D-1447).
         return $assign ? '' : '<button type="submit" class="button" name="booking" value="nichtangekommen-' . esc_attr((string) $purchase) . '">'
-            . ListPage::icon('controls-back', __('Zurückstellen', 'taxmod-stock')) . '</button> ';
+            . ListPage::icon('controls-back', __('Zurück zu Versendet', 'taxmod-stock')) . '</button> ';
     }
 
     private function closeControls(int $purchase): string

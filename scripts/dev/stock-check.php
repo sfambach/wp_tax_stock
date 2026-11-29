@@ -878,6 +878,17 @@ $cutAnswer  = apply_filters('taxmod_stock_cut_sources', null, ['things' => [$bc 
 $cutRefused = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['lager'], 'cuts' => [['from' => 999999999, 'thing' => $bc, 'pieces' => 1]], 'date' => '2026-11-13']);
 $pruefe($cutAnswer === [] && $cutRefused instanceof WP_Error, 'D9: cut_sources answers none without connector fields, book_cut refuses a cut without lot (D-1328)');
 
+// D-1596: «Zerlegen» is offered only for a strip; without the connector fields nothing is splittable and a split is refused.
+$split = new StockService();
+$pruefe($split->splittable([$bc]) === [], 'D-1596: without connector fields no material offers «Zerlegen»');
+
+try {
+    $split->splitStrips($split->ledger()->lotsOf($bc)[0] ?? 0, $r['lager'], [12, 12], 1, 0, '2026-11-29', 'Zerlegen');
+    $pruefe(false, 'D-1596: a split without connector fields is refused');
+} catch (StockError $e) {
+    $pruefe(in_array($e->reason, ['nothing_to_book', 'cut_too_short', 'cut_not_possible'], true), 'D-1596: a split without connector fields is refused (' . $e->reason . ')');
+}
+
 // Stefan 16.11. «findet die nicht»: the picker finds a material in stock though the term names details it lacks.
 $lmWord   = (new StockService())->recordLabels([$r['lm']])[$r['lm']] ?? '';
 $pickHits = $lmWord === '' ? [] : (new StockService())->stockHits($lmWord . ' zzdetail zzmehr', 12);

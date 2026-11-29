@@ -142,6 +142,8 @@ final class Structure
         'test_rule_position', 'test_rule_node', 'test_rule_filters', 'test_filter_kind', 'test_filter_field', 'test_filter_operator', 'test_filter_value',
         // D-1178: a material handled in packs — the pack's name, how many pieces it holds, and the pieces lost per cut.
         'lager_pack_name', 'lager_pack_content', 'lager_cut_loss',
+        // D-1596: «Teilbar nach» — the material field that counts the parts; empty is «not splittable».
+        'lager_split_by',
         // D-1328: what makes two strips the same kind, and how many poles a strip has.
         'connector_poles', 'connector_rows', 'connector_pitch', 'connector_orientation',
         // D-1303: the stage of a lot on the production's receipt line.

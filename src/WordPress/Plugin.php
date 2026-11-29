@@ -135,11 +135,17 @@ final class Plugin
     /** «Aus Bestand zuweisen»: the materials with free stock below a group, for the Fertigung's chooser. */
     public const THINGS_IN_STOCK = 'taxmod_stock_things_in_stock';
 
-    public function boot(): void
+    public static function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins»: WordPress matches that header against the folder name, and the
         // modeller lives in a versioned folder on fambach.net, so activation was refused although it was active.
-        add_action('plugins_loaded', [$this, 'bootWhenModellerIsThere']);
+        // The instance waits as well: `new self()` evaluates every constant of this class, MODELLER_STYLED among them, which
+        // names the modeller's rules page — fatal while the modeller is not loaded yet (outage of 26.11.2026 in Taxmod Mail).
+        add_action('plugins_loaded', static function (): void {
+            if (self::modellerIsThere()) {
+                (new self())->bootWhenModellerIsThere();
+            }
+        });
     }
 
     /** The modeller's answer whether admin-post.php or admin-ajax.php serve this request (D-1187). */
@@ -148,7 +154,8 @@ final class Plugin
         return \Taxmod\WordPress\Plugin::handlesAdminActions();
     }
 
-    public function bootWhenModellerIsThere(): void
+    /** Whether the modeller this release stands on is loaded; an older or missing one is named rather than failing on a page. */
+    private static function modellerIsThere(): bool
     {
         // *The one door into the model and the shared confirm dialog (D-1186) came with the modeller 0.1.175; the Ausbuchen form needs the narrowed choosers of 0.2.64 (D-1298), every form the toolbar of 0.2.67 (D-1308), the view dialog of 0.2.68 and its script of 0.2.69 (D-1309; the 0.2.69 release still says 0.2.68 in its header, so the gate asks 0.2.68); ListPage::grid of 0.2.120 (D-1409); ListPage::number of 0.2.130 (D-1423); ModelDoor::remembering of 0.2.132 (D-1186, G5); DialogNumber at the edge of 0.2.133 (D-1431); number columns, the complete answer and the searched texts of a row of 0.2.146 (D-1462); listBar, iconButton, date, dateCell, money of 0.2.172 (D-1500); an older one is named
         // rather than failing on a page.*
@@ -159,9 +166,14 @@ final class Plugin
                 echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.238.', 'taxmod-stock') . '</p></div>';
             });
 
-            return;
+            return false;
         }
 
+        return true;
+    }
+
+    public function bootWhenModellerIsThere(): void
+    {
         // D-1585 step 3: the stock's own right «Wareneingang», derived from purchasing or booking stock.
         \TaxmodStock\WordPress\Admin\StockRights::boot();
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);

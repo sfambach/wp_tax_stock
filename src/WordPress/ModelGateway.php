@@ -319,23 +319,6 @@ final class ModelGateway
     }
 
     /**
-     * Several writes of one booking as one act: whole or not at all (D-1419), and one undo (D-1410).
-     *
-     * @template T
-     * @param callable(): T $work
-     * @return T
-     */
-    public function whole(callable $work): mixed
-    {
-        // ⚠️ *An older modeller without the bracket: the writes stand one by one, as before.*
-        if (! method_exists(ModelDoor::class, 'inAct')) {
-            return $work();
-        }
-
-        return ModelDoor::inAct($work)['result'];
-    }
-
-    /**
      * @param callable(): array<mixed> $read
      * @return array<mixed>
      */

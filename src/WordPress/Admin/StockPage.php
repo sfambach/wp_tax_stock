@@ -93,6 +93,9 @@ final class StockPage
     private const TAKE_OVER = 'uebernehmen';
     /** The address word of a search begun on the page «Bestand» ({@see self::asksStock()}). */
     public const ASKS_STOCK = 'bestand';
+    /** The address word of «Auch leere Posten zeigen» in a material's «Bestand» — without it, empty lots stay out. */
+    private const SHOWS_EMPTY = 'leere';
+    private const LOT_FILTER_FORM = 'taxmod-stock-lot-filter';
     /** D-1438: the Umbuchung held back by the question «Platz leer?», per user, until the page draws it. */
     private const EMPTY_QUESTION = 'taxmod_stock_empty_question_';
 
@@ -1781,8 +1784,15 @@ final class StockPage
         $orderOf = $this->ordersOfPurchases();
         // D-1342, his wish «ein Kreis mit einem Strich durch in Rot … Tooltip … muss noch getestet werden».
         $blocked = $this->stock->blockedLots($ledger->lotsOf($thing));
+        // His question 2026-11-30 «'Ne Position mit Menge null»: a lot that lies nowhere stays out unless asked for.
+        $empties = array_values(array_filter($ledger->lotsOf($thing), $ledger->isEmpty(...)));
+        $showAll = ($_GET[self::SHOWS_EMPTY] ?? '') === '1';
 
         foreach ($ledger->lotsOf($thing) as $lot) {
+            if (! $showAll && in_array($lot, $empties, true)) {
+                continue;
+            }
+
             $value    = $lots->first($lot, $s->field('lot_value'));
             $amount   = $value === null ? null : $money->first((int) $value, $s->field('money_amount'));
             $purchase = $lots->first($lot, $s->field('lot_purchase'));
@@ -1829,12 +1839,36 @@ final class StockPage
             . $this->splitLabels()
             . $this->reservedOf($thing, $ledger, $flags)
             . $this->misplacedNotice(array_values(array_intersect($ledger->misplaced(), $ledger->lotsOf($thing))))
+            . $this->emptyLotsFilter($thing, count($empties), $showAll)
             . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
                 [__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], [__('Wert je Stück', 'taxmod-stock'), '8em'],
                 [__('Kauf', 'taxmod-stock'), '7em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
             ], $rows))
             . $this->setSection($thing, $ledger->lotsOf($thing))
             . $this->costSection($ledger->lotsOf($thing));
+    }
+
+    /**
+     * The shared list filter (ListPage::filters) over a material's lots: without a choice, empty lots stay out; drawn only
+     * where there are any.
+     */
+    private function emptyLotsFilter(int $thing, int $empty, bool $showAll): string
+    {
+        if ($empty === 0) {
+            return '';
+        }
+
+        $form = '<form method="get" id="' . esc_attr(self::LOT_FILTER_FORM) . '" action="' . esc_url(admin_url('admin.php')) . '">';
+
+        foreach (['page' => self::PAGE, 'tab' => 'material', 'thing' => (string) $thing, 'view' => 'bestand'] as $name => $value) {
+            $form .= '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '">';
+        }
+
+        return $form . '</form>' . ListPage::toolbar([[ListPage::filters(self::LOT_FILTER_FORM, [[self::SHOWS_EMPTY, [
+            ''  => __('Ohne leere Posten', 'taxmod-stock'),
+            /* translators: %d: number of empty lots */
+            '1' => sprintf(__('Auch leere Posten zeigen (%d)', 'taxmod-stock'), $empty),
+        ], $showAll ? '1' : '', __('Leere Posten', 'taxmod-stock')]])]]);
     }
 
     /**

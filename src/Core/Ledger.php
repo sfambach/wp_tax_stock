@@ -106,6 +106,15 @@ final class Ledger
     }
 
     /**
+     * A lot that lies nowhere any more — e.g. counted in and merged into another lot at once (his question 2026-11-30 «'Ne
+     * Position mit Menge null»). A lot below nothing somewhere is not empty: it must stay in sight to be put right.
+     */
+    public function isEmpty(int $lot): bool
+    {
+        return $this->placesOf($lot) === [];
+    }
+
+    /**
      * Lots below nothing at some place — what an Umbuchung leaves when the lot's «Lagerort» was changed by hand afterwards
      * (his report 2026-11-08): the old place goes negative, the new one counts twice.
      *

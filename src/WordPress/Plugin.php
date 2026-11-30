@@ -196,6 +196,7 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new RuleProposalsAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
         // Only where a setting is saved (options.php) or read over REST: naming the options compiled the 100 KB stock service on every page view (D-1187).
         if (($GLOBALS['pagenow'] ?? '') === 'options.php') {
             add_action('admin_init', [$this, 'registerSettings']);
@@ -280,22 +281,22 @@ final class Plugin
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
-        add_filter(self::BOOK_BUILD, [self::class, 'bookBuild'], 10, 2);
+        add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
         // D-1387: the material search as a building block for other modules' dialogs.
         add_filter(MaterialPicker::FILTER, [MaterialPicker::class, 'filter'], 10, 2);
-        add_filter(self::BOOK_PICK, [self::class, 'bookPick'], 10, 2);
-        add_filter(self::CANCEL_PICK, [self::class, 'cancelPick'], 10, 2);
+        add_filter(self::BOOK_PICK, self::booked([self::class, 'bookPick']), 10, 2);
+        add_filter(self::CANCEL_PICK, self::booked([self::class, 'cancelPick']), 10, 2);
         add_filter(self::PLACES_WITH_FUNCTION, [self::class, 'placesWithFunction'], 10, 2);
-        add_filter(self::BOOK_OUTPUT, [self::class, 'bookOutput'], 10, 2);
-        add_filter(self::CREATE_THING, [self::class, 'createThing'], 10, 2);
+        add_filter(self::BOOK_OUTPUT, self::booked([self::class, 'bookOutput']), 10, 2);
+        add_filter(self::CREATE_THING, self::booked([self::class, 'createThing']), 10, 2);
         add_filter(self::LOSS_LOTS, [self::class, 'lossLots'], 10, 2);
-        add_filter(self::BOOK_LOSS, [self::class, 'bookLoss'], 10, 2);
-        add_filter(self::CANCEL_LOSS, [self::class, 'cancelLoss'], 10, 2);
-        add_filter(self::BOOK_SALE, [self::class, 'bookSale'], 10, 2);
-        add_filter(self::CANCEL_SALE, [self::class, 'cancelSale'], 10, 2);
-        add_filter(self::BOOK_BACKFILL, [self::class, 'bookBackfill'], 10, 2);
+        add_filter(self::BOOK_LOSS, self::booked([self::class, 'bookLoss']), 10, 2);
+        add_filter(self::CANCEL_LOSS, self::booked([self::class, 'cancelLoss']), 10, 2);
+        add_filter(self::BOOK_SALE, self::booked([self::class, 'bookSale']), 10, 2);
+        add_filter(self::CANCEL_SALE, self::booked([self::class, 'cancelSale']), 10, 2);
+        add_filter(self::BOOK_BACKFILL, self::booked([self::class, 'bookBackfill']), 10, 2);
         add_filter(self::LOTS_OF, [self::class, 'lotsOf'], 10, 2);
         // D-1499: the inbox's report as a core event where the modeller sends one; the action only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\OrderReported::class)) {
@@ -308,22 +309,22 @@ final class Plugin
         add_filter(self::CUT_SOURCES, [self::class, 'cutSources'], 10, 2);
         add_filter(self::PIN_CUT_PLANS, [self::class, 'pinCutPlans'], 10, 2);
         add_filter(self::ROUND_COUNTERPARTS, [self::class, 'roundCounterparts'], 10, 2);
-        add_filter(self::BOOK_CUT, [self::class, 'bookCut'], 10, 2);
+        add_filter(self::BOOK_CUT, self::booked([self::class, 'bookCut']), 10, 2);
         add_filter(self::PROJECT_BOXES, [self::class, 'projectBoxes'], 10, 2);
-        add_filter(self::RESERVE, [self::class, 'reserve'], 10, 2);
+        add_filter(self::RESERVE, self::booked([self::class, 'reserve']), 10, 2);
         add_filter(self::RESERVATIONS_OF, [self::class, 'reservationsOf'], 10, 2);
-        add_filter(self::RELEASE, [self::class, 'release'], 10, 2);
-        add_filter(self::BOOK_RETURN, [self::class, 'bookReturn'], 10, 2);
-        add_filter(self::BOOK_SCRAP, [self::class, 'bookScrap'], 10, 2);
-        add_filter(self::TEST_RESULT, [self::class, 'testResult'], 10, 2);
-        add_filter(self::SCRAP_LOTS, [self::class, 'scrapLots'], 10, 2);
+        add_filter(self::RELEASE, self::booked([self::class, 'release']), 10, 2);
+        add_filter(self::BOOK_RETURN, self::booked([self::class, 'bookReturn']), 10, 2);
+        add_filter(self::BOOK_SCRAP, self::booked([self::class, 'bookScrap']), 10, 2);
+        add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
+        add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
         add_filter(self::TEST_LOTS, [self::class, 'testLots'], 10, 2);
-        add_filter(self::MOVE_LOTS, [self::class, 'moveLots'], 10, 2);
+        add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
         add_filter(self::LOT_STAGES, [self::class, 'lotStages'], 10, 2);
-        add_filter(self::SET_LOT_STAGE, [self::class, 'setLotStage'], 10, 2);
+        add_filter(self::SET_LOT_STAGE, self::booked([self::class, 'setLotStage']), 10, 2);
         add_filter(self::PRODUCTION_INBOUND, [self::class, 'productionInbound'], 10, 1);
         add_filter(self::TEST_PLACE, [self::class, 'testPlace'], 10, 1);
         add_filter(self::THINGS_IN_STOCK, [self::class, 'thingsInStock'], 10, 2);
@@ -1351,13 +1352,95 @@ final class Plugin
     public static function serially(callable $work, bool $answers = false): void
     {
         try {
-            \Taxmod\WordPress\ModelDoor::serially('stock', $work);
+            self::locked($work);
         } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
             if ($answers) {
                 throw $e;
             }
 
             Acts::deny($e->getMessage(), 409);
+        }
+    }
+
+    /** How deep this request is inside the stock's lock: a booking inside a booking does not wait for itself. */
+    private static int $lockDepth = 0;
+
+    /**
+     * The Verbucher (his word 2026-11-30 19:18 «Buchung … LUW … wenn eins davon schief geht, muss es zurückgerollt werden»): one booking
+     * is one unit — it waits for every other booking of the stock, and everything it writes stands whole or not at all, one undo.
+     * Every write filter and write ability of the stock runs through here (`scripts/dev/booking-check.php`).
+     *
+     * ```mermaid
+     * flowchart LR
+     *   C["filter · ability · page"] --> L["lock «stock» (D-1147)"] --> A["one act (D-1419): write · write …"]
+     *   A -->|all ok| K[COMMIT]
+     *   A -->|throws or WP_Error| R["ROLLBACK all"]
+     * ```
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T|\WP_Error a WP_Error `$work` answered comes back after everything it wrote was rolled back
+     */
+    public static function booking(callable $work): mixed
+    {
+        $whole = static function () use ($work): mixed {
+            if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+                return $work();
+            }
+
+            try {
+                return \Taxmod\WordPress\ModelDoor::inAct(static function () use ($work): mixed {
+                    $answer = $work();
+
+                    // A refusal after a first write must not leave that write standing.
+                    if ($answer instanceof \WP_Error) {
+                        throw new BookingRefused($answer);
+                    }
+
+                    return $answer;
+                })['result'];
+            } catch (BookingRefused $refused) {
+                return $refused->error;
+            }
+        };
+
+        try {
+            return self::locked($whole);
+        } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
+            return new \WP_Error('taxmod_stock_busy', $e->getMessage(), ['status' => 409]);
+        }
+    }
+
+    /**
+     * A write filter as a booking of the Verbucher.
+     *
+     * @param callable(mixed, mixed): mixed $filter
+     */
+    private static function booked(callable $filter): \Closure
+    {
+        // *An answer another callback gave already is handed on by the filter itself, without waiting for the lock.*
+        return static fn (mixed $previous, mixed $args = null): mixed => $previous !== null
+            ? $filter($previous, $args)
+            : self::booking(static fn (): mixed => $filter($previous, $args));
+    }
+
+    /**
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private static function locked(callable $work): mixed
+    {
+        if (self::$lockDepth > 0) {
+            return $work();
+        }
+
+        ++self::$lockDepth;
+
+        try {
+            return \Taxmod\WordPress\ModelDoor::serially('stock', $work);
+        } finally {
+            --self::$lockDepth;
         }
     }
 

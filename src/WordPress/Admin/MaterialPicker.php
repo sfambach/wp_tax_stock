@@ -248,7 +248,8 @@ final class MaterialPicker
             . 'if(e.key==="ArrowDown"){e.preventDefault();mark((at+1)%o.length);}else if(e.key==="ArrowUp"){e.preventDefault();mark(at<=0?o.length-1:at-1);}'
             . 'else if(e.key==="Enter"&&at>=0){e.preventDefault();choose(rows[at]);}else if(e.key==="Escape"){show(false);}});'
             . 'f.addEventListener("blur",function(){if(d.mode!=="pick"){setTimeout(function(){show(false);},200);}});'
-            . 'f.addEventListener("focus",function(){if(rows.length&&(d.mode==="pick"||f.value.trim()!==""||chips.length)){show(true);}else if(d.mode==="pick"&&!rows.length&&!busy){search();}});if(d.mode==="pick"){search();}}'
+            . 'f.addEventListener("focus",function(){if(rows.length&&(d.mode==="pick"||f.value.trim()!==""||chips.length)){show(true);}else if(d.mode==="pick"&&!ask){search();}});if(d.mode==="pick"&&window.IntersectionObserver){var seen=new IntersectionObserver(function(es){if(es.some(function(x){return x.isIntersecting;})){seen.disconnect();if(!ask){search();}}});seen.observe(root);}}'
+            // Live-Check 68: one picker per position searched as the page loaded (16 requests); it searches when it is first seen.
             . 'function all(){document.querySelectorAll(".taxmod-material-search[data-mode]").forEach(setup);}'
             . 'var wait=null;all();document.addEventListener("DOMContentLoaded",all);new MutationObserver(function(){if(!wait){wait=setTimeout(function(){wait=null;all();},100);}}).observe(document.documentElement,{childList:true,subtree:true});})();</script>';
     }

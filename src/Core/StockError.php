@@ -215,6 +215,12 @@ final class StockError extends \RuntimeException
         return new self('variants_need_two', '');
     }
 
+    /** Stefan 30.11.: «An Standard-Lagerort» — these lots' materials have none (outside the goods receipt); a target is chosen. */
+    public static function noStandardPlace(array $lots): self
+    {
+        return new self('no_standard_place', implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $lots)));
+    }
+
     public static function nothingToBook(): self
     {
         return new self('nothing_to_book', '');

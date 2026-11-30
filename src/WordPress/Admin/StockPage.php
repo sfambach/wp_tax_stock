@@ -3281,10 +3281,17 @@ final class StockPage
             $chips = array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field(wp_unslash((string) $chip)), is_array($_GET['chips'] ?? null) ? $_GET['chips'] : []), static fn (string $chip): bool => $chip !== ''));
             // Stefan 30.11. «alles, was diese Filter enthalten, soll dann angezeigt werden»: the picker shows its hits as a tree, so more.
             $many  = empty($_GET['where']) ? 12 : 100;
-            $hits  = empty($_GET['stock']) ? $this->stock->searchThings($term, 30, ! empty($_GET['groups'])) : ($chips === [] ? $this->stock->stockHits($term, $many) : $this->stock->chipHits(array_slice($chips, 0, 8), $term, $many));
-
             // D-1387: materials a module prefers (compatible replacements) stand first, as their own group.
             $preferred = array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['preferred'] ?? '')))))));
+            // Stefan 30.11. «indem man dann einzelne Filter entfernt, kriegt man vielleicht mehr Materialien»: with every chip removed and
+            // nothing typed, the picker shows the stock of the wanted material's own branch of the tree — the widest the chips narrow.
+            $branch = ! empty($_GET['where']) && $chips === [] && $term === '' && $preferred !== [];
+            $hits   = match (true) {
+                empty($_GET['stock']) => $this->stock->searchThings($term, 30, ! empty($_GET['groups'])),
+                $branch               => $this->stock->branchStock($preferred, $many),
+                $chips === []         => $this->stock->stockHits($term, $many),
+                default               => $this->stock->chipHits(array_slice($chips, 0, 8), $term, $many),
+            };
             $first     = $preferred === [] ? [] : array_map(static fn (array $hit): array => $hit + ['preferred' => true], $this->stock->thingHits($preferred));
             $hits      = [...$first, ...array_values(array_filter($hits, static fn (array $hit): bool => ! in_array($hit['id'], $preferred, true)))];
 

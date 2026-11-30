@@ -1353,7 +1353,8 @@ final class StockService
         $rule = self::searchChips();
         $hits = array_values(array_filter(
             $this->withStock($this->searchThings(trim(\TaxmodStock\Core\SearchChips::words($chips, 4) . ' ' . $term), 200)),
-            static fn (array $hit): bool => $rule->keeps($hit['word'], $chips)
+            // Stefan 30.11.: a chip may name the group too («Sicherung»), not only a part of the name.
+            static fn (array $hit): bool => $rule->keeps($hit['word'] . \Taxmod\Core\Renderer\SummaryRenderer::SEPARATOR . $hit['node'], $chips)
         ));
         $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) > 0));
         $rest    = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) <= 0));
@@ -1456,6 +1457,27 @@ final class StockService
         }
 
         return $out;
+    }
+
+    /**
+     * The materials of the branches the given ones live in, with what is in stock of each — the picker's view with no chip and
+     * no word (Stefan 30.11.).
+     *
+     * @param list<int> $things
+     * @return list<array{id: int, word: string, node: string, quantity: string}>
+     */
+    public function branchStock(array $things, int $limit): array
+    {
+        $tree = $this->pickerTree();
+        $hits = [];
+
+        foreach (array_unique(array_values($this->nodesOf($things))) as $node) {
+            foreach ($this->branchThings((int) $node, $limit) as $hit) {
+                $hits[$hit['id']] = ['id' => (int) $hit['id'], 'word' => $hit['word'], 'node' => (string) ($tree[$hit['node']]['name'] ?? '')];
+            }
+        }
+
+        return $this->withStock(array_slice(array_values($hits), 0, $limit));
     }
 
     /** @return array<int, string> every node under the root of things, with its name — whether it holds material or not */

@@ -17,6 +17,9 @@ final class ConsistencyAbility
     /** How far back Vorgänge are compared by default. */
     private const DAYS = 28;
 
+    /** At most this many rows per kind of finding; `counts` still counts them all. */
+    private const LIMIT = 200;
+
     public function register(): void
     {
         if (! function_exists('wp_register_ability')) {
@@ -25,7 +28,7 @@ final class ConsistencyAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Check the stock bookings', 'taxmod-stock'),
-            'description'         => __('Read only. Lists what in the stock bookings does not add up: negative (lot below nothing at a place, always the whole stock), unbalanced (Umbuchung whose lines per lot do not sum to nothing), doubles (Vorgänge of the same kind, day and reference with the same lots, quantities and places — suspected second click), orphans (line without lot or without Vorgang). days 1–366 (default 28): how far back Vorgänge are compared.', 'taxmod-stock'),
+            'description'         => __('Read only. Lists what in the stock bookings does not add up: negative (lot below nothing at a place, always the whole stock), unbalanced (Umbuchung whose lines per lot do not sum to nothing), doubles (Vorgänge of the same kind, day and reference with the same lots, quantities and places — suspected second click), orphans (line without lot or without Vorgang). days 1–366 (default 28): how far back Vorgänge are compared. At most 200 rows per kind; counts has all, more names how many per kind were left out.', 'taxmod-stock'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'                 => 'object',
@@ -53,6 +56,17 @@ final class ConsistencyAbility
             return new \WP_Error('taxmod_stock_refused', $e->getMessage());
         }
 
-        return ['since' => $since, 'counts' => array_map('count', $found)] + $found;
+        $answer = ['since' => $since, 'counts' => array_map('count', $found)];
+
+        // Prüftor 2026-11-30: at most LIMIT rows per kind; `more` names what was left out.
+        foreach ($found as $kind => $rows) {
+            $answer[$kind] = array_slice($rows, 0, self::LIMIT);
+
+            if (count($rows) > self::LIMIT) {
+                $answer['more'][$kind] = count($rows) - self::LIMIT;
+            }
+        }
+
+        return $answer;
     }
 }

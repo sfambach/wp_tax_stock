@@ -118,6 +118,8 @@ final class Plugin
     public const TEST_RESULT = 'taxmod_stock_test_result';
     public const SCRAP_LOTS  = 'taxmod_stock_scrap_lots';
     public const TEST_LOTS   = 'taxmod_stock_test_lots';
+    /** Stefan 30.11.: what an order booked — `apply_filters('taxmod_stock_bookings_of', null, ['reference' => order])`. */
+    public const BOOKINGS_OF = 'taxmod_stock_bookings_of';
     /** D-1433: whole lots to a place, with their test result in the same act. */
     public const MOVE_LOTS   = 'taxmod_stock_move_lots';
     /** D-1433 (E): the label button of one lot, the stock page's own (D-1296). */
@@ -319,6 +321,7 @@ final class Plugin
         add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
         add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
         add_filter(self::TEST_LOTS, [self::class, 'testLots'], 10, 2);
+        add_filter(self::BOOKINGS_OF, [self::class, 'bookingsOf'], 10, 2);
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
@@ -1053,6 +1056,24 @@ final class Plugin
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the question as the caller sends it; `mixed`: checked here
      */
+    /** {@see StockService::bookingsOf()}, read only. */
+    public static function bookingsOf(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        try {
+            return self::reading()->bookingsOf(absint((is_array($args) ? $args : [])['reference'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
     public static function testLots(mixed $previous, mixed $args): array|\WP_Error
     {
         if (is_array($previous) || $previous instanceof \WP_Error) {

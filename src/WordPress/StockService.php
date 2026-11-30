@@ -1373,6 +1373,32 @@ final class StockService
     }
 
     /**
+     * Stefan 30.11. «hier brauchen wir den Baum in der Bestandsübersicht»: the groups above each thing, top first, from the
+     * groups of things only — one read of the nodes for all things (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, list<string>> thing → names of its groups, top first
+     */
+    public function groupPaths(array $things): array
+    {
+        $tree  = $this->pickerTree();
+        $nodes = $things === [] ? [] : $this->nodesOf($things);
+        $out   = [];
+
+        foreach ($nodes as $thing => $node) {
+            $path = [];
+
+            for ($at = $node; isset($tree[$at]) && count($path) < 12; $at = $tree[$at]['parent']) {
+                array_unshift($path, $tree[$at]['name']);
+            }
+
+            $out[$thing] = $path;
+        }
+
+        return $out;
+    }
+
+    /**
      * The groups of things as rows of a tree, depth first, for the tree beside the material search (D-1011).
      *
      * @return list<array{id: int, name: string, depth: int}>

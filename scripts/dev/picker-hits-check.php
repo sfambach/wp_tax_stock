@@ -16,15 +16,13 @@ $red    = 0;
 
 foreach ([
     'the hits close when the picker\'s field loses focus' => str_contains($picker, 'f.addEventListener("blur",function(){if(d.mode!=="pick"){'),
-    'choosing a hit closes the others'                   => ! str_contains($picker, 'show(false);chosen=h;'),
     'a chip alone shows no hits on focus'                 => str_contains($picker, 'if(rows.length&&(f.value.trim()!==""||chips.length)){show(true);}'),
     'a chip does not search when the picker opens'        => str_contains($picker, 'if(d.mode==="pick"&&chips.length){search();}}'),
-    'a hit does not say where it lies'                    => str_contains($picker, 'el("span","m is-where",h.where||d.noPlace)') && str_contains($picker, "['where' => 1, 'except' =>"),
-    'the search does not answer where a hit lies'         => str_contains($page, "\$this->freeWhere(\$ids,") && str_contains($page, '$this->stock->freeStockByPlace($things, $except, $within)'),
-    // Stefan 30.11. «hier brauchen wir den Baum in der Bestandsübersicht … dann übernehme ich das Material».
-    'the picker\'s hits stand in no tree'               => str_contains($picker, 'head=el("li","is-node")') && str_contains($page, '$this->stock->groupPaths($ids)'),
-    'a picker cannot hand on the material alone'          => str_contains($picker, "\$materialOnly = ! empty(\$args['material_only']);") && str_contains($picker, 'if(d.only==="material"){material(h);return;}places(h);'),
-    'a picker without place and quantity breaks its script' => str_contains($picker, 'var label=pick&&pick.querySelector(".taxmod-material-search-qty-label");if(label){'),
+    'the picker\'s hits stand in no tree'                 => str_contains($picker, 'head=el("li","is-node")') && str_contains($page, '$this->stock->groupPaths($ids)'),
+    // Stefan 30.11. 19:34 «einen Bestand wählst du aus … ein Bestand besteht ja aus Material, Ort»; the amount is the module's.
+    'a hit does not carry its stocks'                     => str_contains($page, "['places' => \$where[(int) \$hit['id']] ?? []]") && str_contains($page, '$this->stock->freeStockByPlace($things, $except, $within)'),
+    'a stock is not taken with one click'                 => str_contains($picker, 'b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();take(h,p);});'),
+    'the picker hands on more than thing and place'       => str_contains($picker, 'var v={thing:h.id,place:p.place};') && ! str_contains($picker, 'data-part="quantity"'),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

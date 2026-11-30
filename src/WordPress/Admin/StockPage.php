@@ -3296,14 +3296,14 @@ final class StockPage
             }
 
             $hits  = [...$this->stock->withStock(array_values(array_filter($hits, static fn (array $hit): bool => ! isset($hit['quantity'])))), ...array_values(array_filter($hits, static fn (array $hit): bool => isset($hit['quantity'])))];
-            // Stefan 30.11. «Dann steht der Lagerort nicht mit dabei»: in «Aus Bestand wählen» every hit says where it lies free, read
-            // once for all hits with the same rules as the places of the chosen one (D-1146, D-1582).
+            // Stefan 30.11. «Dann steht der Lagerort nicht mit dabei», 19:34 «einen Bestand wählst du aus»: in «Aus Bestand wählen» every
+            // hit carries its stocks — where it lies free, read once for all hits with the rules of the picker's places (D-1146, D-1582).
             $ids   = array_map(static fn (array $hit): int => (int) $hit['id'], $hits);
             $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units);
             $group = empty($_GET['where']) ? [] : $this->stock->groupPaths($ids);
 
             wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
-                + (isset($where[(int) $hit['id']]) ? ['where' => $where[(int) $hit['id']]] : [])
+                + (empty($_GET['where']) ? [] : ['places' => $where[(int) $hit['id']] ?? []])
                 + (isset($group[(int) $hit['id']]) ? ['group' => $group[(int) $hit['id']]] : []), $hits));
         } catch (StockError $e) {
             wp_send_json_error(['message' => Messages::of($e)]);
@@ -3311,11 +3311,11 @@ final class StockPage
     }
 
     /**
-     * Where each thing lies free, most first: «place (quantity unit)», the first three and how many more.
+     * The stocks of each thing: where it lies free, most first.
      *
      * @param list<int>          $things
      * @param array<int, string> $units thing → unit word
-     * @return array<int, string> thing → places, only things that lie somewhere free
+     * @return array<int, list<array{place: int, path: string, quantity: string, unit: string}>> thing → its stocks
      */
     private function freeWhere(array $things, int $except, int $within, array $units): array
     {
@@ -3325,11 +3325,12 @@ final class StockPage
 
         foreach ($free as $thing => $byPlace) {
             arsort($byPlace);
-            $shown = array_map(static fn (int $place, float $quantity): string => ($places[$place] ?? '#' . $place) . ' (' . trim(ListPage::number($quantity) . ' ' . ($units[$thing] ?? '')) . ')',
-                array_keys(array_slice($byPlace, 0, 3, true)), array_values(array_slice($byPlace, 0, 3, true)));
-            $more  = count($byPlace) - count($shown);
-            /* translators: %d: further places */
-            $out[$thing] = implode(' · ', $shown) . ($more > 0 ? ' · ' . sprintf(__('+%d weitere', 'taxmod-stock'), $more) : '');
+            $out[$thing] = array_map(static fn (int $place, float $quantity): array => [
+                'place'    => $place,
+                'path'     => (string) ($places[$place] ?? '#' . $place),
+                'quantity' => ListPage::number($quantity),
+                'unit'     => $units[$thing] ?? '',
+            ], array_keys($byPlace), array_values($byPlace));
         }
 
         return $out;

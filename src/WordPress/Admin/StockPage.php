@@ -3289,11 +3289,45 @@ final class StockPage
             // D-1500: a hit with stock says its quantity in the material's own unit — shown only; bookings take the unit of the material.
             $units = $this->stock->unitWords(array_map(static fn (array $hit): int => (int) $hit['id'], $hits));
 
-            wp_send_json_success(empty($_GET['stock']) ? array_map(static fn (array $hit): array => $hit + ['unit' => $units[(int) $hit['id']] ?? ''], $hits)
-                : array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? ''], [...$this->stock->withStock(array_values(array_filter($hits, static fn (array $hit): bool => ! isset($hit['quantity'])))), ...array_values(array_filter($hits, static fn (array $hit): bool => isset($hit['quantity'])))]));
+            if (empty($_GET['stock'])) {
+                wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['unit' => $units[(int) $hit['id']] ?? ''], $hits));
+            }
+
+            $hits  = [...$this->stock->withStock(array_values(array_filter($hits, static fn (array $hit): bool => ! isset($hit['quantity'])))), ...array_values(array_filter($hits, static fn (array $hit): bool => isset($hit['quantity'])))];
+            // Stefan 30.11. «Dann steht der Lagerort nicht mit dabei»: in «Aus Bestand wählen» every hit says where it lies free, read
+            // once for all hits with the same rules as the places of the chosen one (D-1146, D-1582).
+            $where = empty($_GET['where']) ? [] : $this->freeWhere(array_map(static fn (array $hit): int => (int) $hit['id'], $hits), absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units);
+
+            wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
+                + (isset($where[(int) $hit['id']]) ? ['where' => $where[(int) $hit['id']]] : []), $hits));
         } catch (StockError $e) {
             wp_send_json_error(['message' => Messages::of($e)]);
         }
+    }
+
+    /**
+     * Where each thing lies free, most first: «place (quantity unit)», the first three and how many more.
+     *
+     * @param list<int>          $things
+     * @param array<int, string> $units thing → unit word
+     * @return array<int, string> thing → places, only things that lie somewhere free
+     */
+    private function freeWhere(array $things, int $except, int $within, array $units): array
+    {
+        $free   = $things === [] ? [] : $this->stock->freeStockByPlace($things, $except, $within);
+        $places = $free === [] ? [] : $this->stock->places();
+        $out    = [];
+
+        foreach ($free as $thing => $byPlace) {
+            arsort($byPlace);
+            $shown = array_map(static fn (int $place, float $quantity): string => ($places[$place] ?? '#' . $place) . ' (' . trim(ListPage::number($quantity) . ' ' . ($units[$thing] ?? '')) . ')',
+                array_keys(array_slice($byPlace, 0, 3, true)), array_values(array_slice($byPlace, 0, 3, true)));
+            $more  = count($byPlace) - count($shown);
+            /* translators: %d: further places */
+            $out[$thing] = implode(' · ', $shown) . ($more > 0 ? ' · ' . sprintf(__('+%d weitere', 'taxmod-stock'), $more) : '');
+        }
+
+        return $out;
     }
 
     /** D-1504: admin-post handler for the unit word of one material: capability → nonce → validate → act. */

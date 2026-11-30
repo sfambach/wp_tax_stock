@@ -73,7 +73,7 @@ final class MaterialPicker
             : \TaxmodStock\WordPress\StockService::searchChips()->of($term);
 
         return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-mode="pick" data-key="' . esc_attr($key) . '"'
-            . self::data($preferred) . ' data-places="' . esc_url(add_query_arg(['action' => self::PLACES, '_ajax_nonce' => wp_create_nonce(self::PLACES), 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)] + ($pieces > 0 ? ['piece' => $piece, 'pieces' => $pieces] : []), admin_url('admin-post.php'))) . '"'
+            . self::data($preferred, ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)]) . ' data-places="' . esc_url(add_query_arg(['action' => self::PLACES, '_ajax_nonce' => wp_create_nonce(self::PLACES), 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)] + ($pieces > 0 ? ['piece' => $piece, 'pieces' => $pieces] : []), admin_url('admin-post.php'))) . '"'
             . ' data-wanted="' . esc_attr($wanted) . '" data-piece="' . esc_attr((string) $piece) . '" data-pieces="' . esc_attr((string) $pieces) . '"'
             /* translators: %d: pins per piece */
             . ' data-pieces-label="' . esc_attr(sprintf(__('Stücke à %d Pins', 'taxmod-stock'), $piece)) . '"'
@@ -165,11 +165,14 @@ final class MaterialPicker
         return $html;
     }
 
-    /** @param list<int> $preferred */
-    private static function data(array $preferred): string
+    /**
+     * @param list<int>          $preferred
+     * @param array<string, int> $where the picker's hits also say where they lie free, with the rules of its places
+     */
+    private static function data(array $preferred, array $where = []): string
     {
         $hits = add_query_arg(array_filter(['action' => StockPage::THING_SEARCH, '_ajax_nonce' => wp_create_nonce(StockPage::THING_SEARCH), 'stock' => '1',
-            'preferred' => implode(',', $preferred)]), admin_url('admin-post.php'));
+            'preferred' => implode(',', $preferred)] + $where), admin_url('admin-post.php'));
 
         return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('St.', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
             . ' data-preferred-label="' . esc_attr__('Bevorzugt', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"'
@@ -213,7 +216,7 @@ final class MaterialPicker
             . '.taxmod-material-search-hits a{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:6px 10px;color:#1d2327;text-decoration:none}'
             . '.taxmod-material-search-hits .w{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.taxmod-material-search-hits .q{color:#007017;white-space:nowrap}'
             . '.taxmod-material-search-hits .q.is-zero{color:#8c8f94}.taxmod-material-search-hits .m{grid-column:1/-1;font-size:12px;color:#646970}'
-            . '.taxmod-material-search-hits li.is-active a,.taxmod-material-search-hits a:hover{background:#f0f6fc}.taxmod-material-search-hits .is-empty{padding:8px 10px;color:#646970}'
+            . '.taxmod-material-search-hits li.is-active a,.taxmod-material-search-hits a:hover{background:#f0f6fc}.taxmod-material-search-hits li.is-chosen a{background:#f0f6fc;box-shadow:inset 3px 0 0 #2271b1}.taxmod-material-search-hits .m.is-where{color:#1d2327}.taxmod-material-search-hits .is-empty{padding:8px 10px;color:#646970}'
             . '.taxmod-material-search-tree .taxmod-record-quick{display:none}'
             . '.taxmod-material-search-chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0}.taxmod-material-search-chips .button{min-height:26px;line-height:24px;padding:0 8px;border-radius:13px}'
             . '.taxmod-material-search-hint{margin:6px 4px 0;font-size:12px;color:#646970}'
@@ -230,11 +233,11 @@ final class MaterialPicker
             . 'function opts(){return Array.prototype.filter.call(list.children,function(li){return li.getAttribute("role")==="option";});}'
             . 'function mark(i){var o=opts();at=i;o.forEach(function(li,n){li.setAttribute("aria-selected",n===i?"true":"false");li.classList.toggle("is-active",n===i);});'
             . 'if(i>=0&&o[i]){f.setAttribute("aria-activedescendant",o[i].id);o[i].scrollIntoView({block:"nearest"});}else{f.removeAttribute("aria-activedescendant");}}'
-            . 'function choose(h){if(d.mode!=="pick"){window.location.href=h.url;return;}show(false);chosen=h;f.value=h.word;places(h);}'
+            . 'function choose(h){if(d.mode!=="pick"){window.location.href=h.url;return;}chosen=h;opts().forEach(function(li,n){li.classList.toggle("is-chosen",rows[n]===h);});places(h);}'
             . 'function draw(hits){rows=hits;list.innerHTML="";at=-1;if(!hits.length){list.appendChild(el("li","is-empty",d.none));show(true);return;}var group=null;'
             . 'hits.forEach(function(h,n){if(h.preferred&&group===null){group=1;list.appendChild(el("li","is-group",d.preferredLabel));}else if(!h.preferred&&group===1){group=2;list.appendChild(el("li","is-group",""));}'
             . 'var li=el("li"),a=el("a"),q=el("span","q"+(num(h.quantity)>0?"":" is-zero"),h.quantity+" "+(h.unit||d.unit));li.id=f.id+"-hit-"+n;li.setAttribute("role","option");a.href=h.url||"#";'
-            . 'a.appendChild(el("span","w",h.word));a.appendChild(q);a.appendChild(el("span","m",h.node));a.addEventListener("click",function(e){if(d.mode==="pick"){e.preventDefault();choose(h);}});'
+            . 'a.appendChild(el("span","w",h.word));a.appendChild(q);a.appendChild(el("span","m",h.node));if(d.mode==="pick"){a.appendChild(el("span","m is-where",h.where||d.noPlace));}if(chosen&&chosen.id===h.id){li.classList.add("is-chosen");}a.addEventListener("click",function(e){if(d.mode==="pick"){e.preventDefault();choose(h);}});'
             . 'li.appendChild(a);li.addEventListener("mouseenter",function(){mark(n);});list.appendChild(li);});show(true);}'
             . 'function drawChips(){if(!bar){return;}bar.innerHTML="";bar.hidden=!chips.length;chips.forEach(function(c,i){var b=el("button","button",c+" \u00d7");b.type="button";b.setAttribute("aria-label",(d.chipRemove||"%s").replace("%s",c));'
             . 'b.addEventListener("click",function(){chips.splice(i,1);drawChips();rows=[];search();f.focus();});bar.appendChild(b);});}drawChips();'
@@ -256,8 +259,8 @@ final class MaterialPicker
             . 'f.addEventListener("keydown",function(e){var o=opts();if(e.key==="Enter"&&at<0&&rows.length===1){e.preventDefault();choose(rows[0]);return;}if(e.key==="Enter"&&d.mode==="pick"){e.preventDefault();}if(list.hidden||!o.length){return;}'
             . 'if(e.key==="ArrowDown"){e.preventDefault();mark((at+1)%o.length);}else if(e.key==="ArrowUp"){e.preventDefault();mark(at<=0?o.length-1:at-1);}'
             . 'else if(e.key==="Enter"&&at>=0){e.preventDefault();choose(rows[at]);}else if(e.key==="Escape"){show(false);}});'
-            . 'f.addEventListener("blur",function(){setTimeout(function(){show(false);},200);});'
-            . 'f.addEventListener("focus",function(){if(rows.length&&f.value.trim()!==""){show(true);}else if(d.mode==="pick"&&(f.value.trim()!==""||chips.length)&&!rows.length){search();}});}'
+            . 'f.addEventListener("blur",function(){if(d.mode!=="pick"){setTimeout(function(){show(false);},200);}});'
+            . 'f.addEventListener("focus",function(){if(rows.length&&(f.value.trim()!==""||chips.length)){show(true);}else if(d.mode==="pick"&&(f.value.trim()!==""||chips.length)&&!rows.length){search();}});if(d.mode==="pick"&&chips.length){search();}}'
             . 'function all(){document.querySelectorAll(".taxmod-material-search[data-mode]").forEach(setup);}'
             . 'var wait=null;all();document.addEventListener("DOMContentLoaded",all);new MutationObserver(function(){if(!wait){wait=setTimeout(function(){wait=null;all();},100);}}).observe(document.documentElement,{childList:true,subtree:true});})();</script>';
     }

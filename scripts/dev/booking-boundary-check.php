@@ -18,6 +18,7 @@ define('WP_USE_THEMES', false);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
+require_once ABSPATH . 'wp-admin/includes/template.php';
 require __DIR__ . '/../../vendor/autoload.php';
 
 use Taxmod\WordPress\Admin\OnceMark;
@@ -91,6 +92,36 @@ $pruefe($erster === null && is_array($gebucht), 'two POSTs: the first acts');
 $pruefe($zweiter === 'https://example.test/after' && $gebuchtZweimal === null, 'two POSTs: the second is not acted on and goes where the first went');
 $pruefe($vorgaenge() === $vorher + 1, 'two POSTs: one booking');
 $_POST = [];
+
+
+// 6. The lock is free again after a booking that threw, and after one that was refused (Prüftor 2026-11-30, 503 suspicion).
+$frei = static fn (): bool => (string) $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SELECT IS_FREE_LOCK(%s)', \Taxmod\WordPress\Persistence\WriteLock::name('stock'))) === '1';
+try {
+    Plugin::booking(static function (): never {
+        throw new \RuntimeException('probe');
+    });
+} catch (\RuntimeException) {
+}
+$pruefe($frei(), 'lock: free again after a booking that threw');
+Plugin::booking(static fn (): \WP_Error => new \WP_Error('taxmod_stock_probe', 'refused'));
+$pruefe($frei(), 'lock: free again after a booking that was refused');
+
+// 7. Drawing pages (GET) takes no lock: no GET_LOCK is asked while the stock pages render.
+$sperren = 0;
+$zaehler = static function (string $query) use (&$sperren): string {
+    $sperren += stripos($query, 'GET_LOCK(') !== false ? 1 : 0;
+
+    return $query;
+};
+add_filter('query', $zaehler);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+foreach (['', 'gruppenbestand', 'lagerstruktur'] as $tab) {
+    $_GET = ['page' => \TaxmodStock\WordPress\Admin\StockPage::PAGE, 'tab' => $tab];
+    (new \TaxmodStock\WordPress\Admin\StockPage())->render();
+}
+$_GET = [];
+remove_filter('query', $zaehler);
+$pruefe($sperren === 0, "lock: drawing the stock pages (GET) asks for no lock ({$sperren} GET_LOCK)");
 
 echo $fehler === 0 ? "booking-boundary-check: green\n" : "booking-boundary-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

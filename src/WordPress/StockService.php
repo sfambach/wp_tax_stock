@@ -7332,6 +7332,78 @@ final class StockService
     }
 
     /**
+     * «An Standard-Lagerort» for the ticked lots of «Platzbestand» (Stefan 30.11. 20:27): each lot whole to its material's
+     * {@see homePlaces()}; one without stops the act and is named. One Vorgang «Umbuchung», one write.
+     *
+     * @param list<array{0: int, 1: int}> $lotsAt lot and the place it lies at
+     * @return array<string, mixed>
+     */
+    public function moveLotsHome(array $lotsAt, string $today, string $title): array
+    {
+        $ledger = $this->ledger();
+        $homes  = $this->homePlaces(array_values(array_unique(array_filter(array_map(static fn (array $at): ?int => $ledger->thingOf($at[0]), $lotsAt)))));
+        $to     = [];
+        $none   = [];
+
+        foreach ($lotsAt as [$lot, $from]) {
+            $home = $homes[$ledger->thingOf($lot) ?? 0] ?? 0;
+
+            if ($home > 0) {
+                $to[$home][] = [$lot, $from];
+            } else {
+                $none[] = $lot;
+            }
+        }
+
+        if ($none !== []) {
+            throw StockError::noStandardPlace(array_values(array_unique($none)));
+        }
+
+        $this->guardUnblocked(array_column($lotsAt, 0));
+        $rows = [];
+
+        foreach ($to as $home => $lots) {
+            foreach ($lots as [$lot, $from]) {
+                $rest = $ledger->restAt($lot, $from);
+
+                if ($rest > 0.0 && $from !== $home) {
+                    $rows[] = new TransferRow($lot, $from, $home, DecimalText::stored($rest));
+                }
+            }
+        }
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+    }
+
+    /**
+     * Stefan 30.11. 20:27 «Standard-Lagerort, sonst selbst wählen», Wareneingang nie: each material's first Standard-Lagerort
+     * that is no goods-receipt place; a material without one is left out.
+     *
+     * @param list<int> $things
+     * @return array<int, int> material → place
+     */
+    public function homePlaces(array $things): array
+    {
+        $functions = $this->placeFunctions();
+        $out       = [];
+
+        foreach ($this->standardPlaces($things) as $thing => $places) {
+            foreach ($places as $place) {
+                if (! $functions->is($place, PlaceFunctions::INBOUND) && $this->table('location')->has($place)) {
+                    $out[$thing] = $place;
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1224: «Umbuchen nach …» for the ticked lots of «Platzbestand» — each lot whole, from the place it lies at, to one
      * place: one Vorgang «Umbuchung», one write.
      *

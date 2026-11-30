@@ -112,7 +112,7 @@ final class StockPage
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
     private const RECEIPT_KINDS = ['positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
-    private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
+    private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
@@ -297,16 +297,8 @@ final class StockPage
                 'inventur'     => $this->stock->bookInventory($this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
                 'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
-                'postenumbuchen' => $this->stock->moveLotsWhole(
-                    array_values(array_filter(array_map(static function (string $one): ?array {
-                        $parts = array_map('absint', explode(':', $one));
-
-                        return count($parts) === 3 && $parts[0] > 0 && $parts[1] > 0 ? [$parts[0], $parts[1]] : null;
-                    }, array_map('strval', (array) ($_POST['selected'] ?? []))))),
-                    absint($_POST['location'] ?? 0),
-                    $today,
-                    $this->title(__('Umbuchung', 'taxmod-stock'), $today)
-                ),
+                'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
+                'postenheim'     => $this->stock->moveLotsHome(self::lotsAt(), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'sammelvarianten' => $this->stock->makeVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 'uebernehmen' => $this->stock->takeOver(absint($_POST['group'] ?? 0), $this->takeOverRequest(absint($_POST['parent'] ?? 0)), TakeOver::skipped(self::ids('skip'), self::ids('shown'), self::ids('selected'))),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
@@ -466,6 +458,7 @@ final class StockPage
                 'gruppeanlegen'  => __('Gruppe angelegt.', 'taxmod-stock'),
                 'sammelumbuchen' => __('Umgebucht: alle gewählten Materialien liegen jetzt am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenumbuchen' => __('Umgebucht: die gewählten Posten liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
+                'postenheim'     => __('Umgebucht: jeder gewählte Posten liegt jetzt ganz an seinem Standard-Lagerort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'storno', 'reservierungstorno', 'reservierungensammelstorno', 'verbrauchstorno', 'inventurstorno' => __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'),
                 'reservieren'    => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt.', 'taxmod-stock'),
                 'ort'            => __('Lagerort angelegt.', 'taxmod-stock'),
@@ -2114,7 +2107,7 @@ final class StockPage
      *
      * @param array<int, string> $places
      */
-    private function transferDialog(int $thing, int $lot, int $from, float $quantity, array $places, int $returnPlace = 0, bool $toList = false, array $merged = []): string
+    private function transferDialog(int $thing, int $lot, int $from, float $quantity, array $places, int $returnPlace = 0, bool $toList = false, array $merged = [], int $preset = 0): string
     {
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             // D-1181: a line standing for several lots of the same data moves from them oldest first.
@@ -2123,7 +2116,7 @@ final class StockPage
             . self::actForm([
                 ['label' => __('Menge', 'taxmod-stock'), 'control' => ListPage::quantity('quantity', $this->stock->unitWords([$thing])[$thing] ?? '', DecimalText::stored($quantity, 3)),
                     'hint' => __('Weniger als alles teilt den Posten auf zwei Orte.', 'taxmod-stock')],
-                ['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, '', [$from]),
+                ['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $preset !== $from ? $preset : 0, '', [$from]),
                     'hint' => __('Bucht die Menge vom bisherigen Ort ab und am neuen zu, als Vorgang «Umbuchung»; «Stornieren» bei den Vorgängen nimmt es zurück.', 'taxmod-stock')],
                 // D-1414, changed by his word 2026-11-18 08:08 «eher … so eine Checkbox … Wenn der Benutzer sagt, ach, jetzt ist der
                 // Platz leer, dann kann er das ticken. Ansonsten wird nichts Inventur gebucht»: off by default; the tick is the consent.
@@ -4276,6 +4269,10 @@ final class StockPage
             'hint' => __('Bucht jeden angehakten Posten ganz vom Ort, an dem er liegt, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock')]]);
         $move  = ['taxmod-stock-place-lots-move' => [__('Umbuchen nach …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-place-lots-move', __('Umbuchen nach …', 'taxmod-stock'), __('Ausgewählte umbuchen', 'taxmod-stock'),
             $body, 'booking', 'postenumbuchen', __('Umbuchen', 'taxmod-stock'), self::PLACE_FORM) . '</div>']];
+        // Stefan 30.11. 20:27: «Gebinde leer räumen» ends here — each lot to its material's Standard-Lagerort, never the goods receipt.
+        $home  = ['taxmod-stock-place-lots-home' => [__('An Standard-Lagerort', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-place-lots-home', __('An Standard-Lagerort', 'taxmod-stock'), __('Ausgewählte an ihren Standard-Lagerort umbuchen', 'taxmod-stock'),
+            '<p>' . esc_html__('Bucht jeden angehakten Posten ganz an den Standard-Lagerort seines Materials, nie in den Wareneingang: ein Vorgang «Umbuchung». Hat ein Material keinen, bucht nichts und nennt die Posten; für sie das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock') . '</p>',
+            'booking', 'postenheim', __('Umbuchen', 'taxmod-stock'), self::PLACE_FORM) . '</div>']];
         $label = $this->materialLabelsAsk(self::PLACE_FORM, __('Ein Etikett je angehaktem Posten: mit den Feldern seines Materials, seiner Charge und dem Code P-…', 'taxmod-stock'));
         $text  = sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count);
 
@@ -4283,8 +4280,22 @@ final class StockPage
             ['name="action" id="' . self::PLACE_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::PLACE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
                 . '<input type="hidden" name="return_tab" value="lagerorte"><input type="hidden" name="return_ort" value="' . esc_attr((string) $place) . '"></form>'],
-            self::bulkBar(self::PLACE_FORM, $text, $beside, $label + $move)
+            self::bulkBar(self::PLACE_FORM, $text, $beside, $label + $move + $home)
         );
+    }
+
+    /**
+     * The ticked rows of «Platzbestand» as lot and place, from `lot:place:thing`.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function lotsAt(): array
+    {
+        return array_values(array_filter(array_map(static function (string $one): ?array {
+            $parts = array_map('absint', explode(':', $one));
+
+            return count($parts) === 3 && $parts[0] > 0 && $parts[1] > 0 ? [$parts[0], $parts[1]] : null;
+        }, array_map('strval', (array) ($_POST['selected'] ?? [])))));
     }
 
     /** A child's row details: what its label would say, so the bulk print holds no surprise. */
@@ -4542,6 +4553,8 @@ final class StockPage
         $this->prefetchRowFacts($rowThings);
         // D-1504: the unit each row's quantity is in, for the Umbuchen dialog a drop opens — shown only, never read back.
         $rowUnits = $this->stock->unitWords(array_values(array_unique($rowThings)));
+        // Stefan 30.11. 20:27: «Umbuchen» proposes the material's Standard-Lagerort, never the goods receipt; without one he chooses.
+        $homes    = $this->stock->homePlaces(array_values(array_unique($rowThings)));
 
         foreach ($rows as [$where, $lot, $quantity]) {
             $thing = (int) $lots->first($lot, $s->field('lot_thing'));
@@ -4555,7 +4568,7 @@ final class StockPage
                 . '<td>' . esc_html($inner) . $this->reservedMark($where, $flags) . '</td>'
                 . '<td>' . esc_html($this->number($quantity)) . '</td>'
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'
-                . '<td style="text-align:right;white-space:nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place)
+                . '<td style="text-align:right;white-space:nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place, preset: $homes[$thing] ?? 0)
                 . ' ' . $this->bookOutDialog($thing, $lot, $where, $quantity)
                 . $this->splitDialog($thing, $lot, $where, $quantity)
                 // His word 2026-11-08: «Massenfunktion ist da, aber das Drucken pro Posten».

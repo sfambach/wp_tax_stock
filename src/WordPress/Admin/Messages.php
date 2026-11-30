@@ -74,6 +74,8 @@ final class Messages
             /* translators: %s: the material and its variants */
             'choose_variant'            => sprintf(__('Das Material hat Varianten; eingelagert wird eine Variante. Bitte beim Kauf eine Variante zuordnen — %s', 'taxmod-stock'), $error->detail),
             'variants_need_two'         => __('Mindestens zwei Materialien anhaken, um sie als Varianten zusammenzufassen.', 'taxmod-stock'),
+            /* translators: %s: lot numbers */
+            'no_standard_place'         => sprintf(__('Ohne Standard-Lagerort: %s. Für diese Posten das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock'), $error->detail),
             'nothing_to_book'           => __('Nichts zu buchen: keine Zeile ausgefüllt.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
             'no_lot'                    => sprintf(__('Material #%s hat keinen passenden Bestandsposten.', 'taxmod-stock'), $error->detail),

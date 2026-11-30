@@ -3279,7 +3279,9 @@ final class StockPage
             $term = sanitize_text_field(wp_unslash((string) ($_GET['term'] ?? '')));
             // D-1590 (3): the chips the picker opens with, each a whole part of a hit's name (`mixed`: a query value, made a string here).
             $chips = array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field(wp_unslash((string) $chip)), is_array($_GET['chips'] ?? null) ? $_GET['chips'] : []), static fn (string $chip): bool => $chip !== ''));
-            $hits  = empty($_GET['stock']) ? $this->stock->searchThings($term, 30, ! empty($_GET['groups'])) : ($chips === [] ? $this->stock->stockHits($term, 12) : $this->stock->chipHits(array_slice($chips, 0, 8), $term, 12));
+            // Stefan 30.11. «alles, was diese Filter enthalten, soll dann angezeigt werden»: the picker shows its hits as a tree, so more.
+            $many  = empty($_GET['where']) ? 12 : 100;
+            $hits  = empty($_GET['stock']) ? $this->stock->searchThings($term, 30, ! empty($_GET['groups'])) : ($chips === [] ? $this->stock->stockHits($term, $many) : $this->stock->chipHits(array_slice($chips, 0, 8), $term, $many));
 
             // D-1387: materials a module prefers (compatible replacements) stand first, as their own group.
             $preferred = array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['preferred'] ?? '')))))));
@@ -3296,10 +3298,13 @@ final class StockPage
             $hits  = [...$this->stock->withStock(array_values(array_filter($hits, static fn (array $hit): bool => ! isset($hit['quantity'])))), ...array_values(array_filter($hits, static fn (array $hit): bool => isset($hit['quantity'])))];
             // Stefan 30.11. «Dann steht der Lagerort nicht mit dabei»: in «Aus Bestand wählen» every hit says where it lies free, read
             // once for all hits with the same rules as the places of the chosen one (D-1146, D-1582).
-            $where = empty($_GET['where']) ? [] : $this->freeWhere(array_map(static fn (array $hit): int => (int) $hit['id'], $hits), absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units);
+            $ids   = array_map(static fn (array $hit): int => (int) $hit['id'], $hits);
+            $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units);
+            $group = empty($_GET['where']) ? [] : $this->stock->groupPaths($ids);
 
             wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
-                + (isset($where[(int) $hit['id']]) ? ['where' => $where[(int) $hit['id']]] : []), $hits));
+                + (isset($where[(int) $hit['id']]) ? ['where' => $where[(int) $hit['id']]] : [])
+                + (isset($group[(int) $hit['id']]) ? ['group' => $group[(int) $hit['id']]] : []), $hits));
         } catch (StockError $e) {
             wp_send_json_error(['message' => Messages::of($e)]);
         }

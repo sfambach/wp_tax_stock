@@ -45,19 +45,17 @@ final class MaterialPicker
     }
 
     /**
-     * D-1387: the picker for another module's dialog — several on one page, each with its own `key`. The chosen values travel
-     * as `{name}[thing]`, `{name}[place]` and `{name}[quantity]`; the event carries them with the words shown.
-     *
-     * D-1398: with `piece` (pins per piece, from the BOM line) and `pieces`, a strip counted in pins is picked in pieces:
-     * the quantity asked is pieces, `{name}[quantity]` carries their pins, `{name}[pieces]` and `{name}[piece]` travel too,
-     * and each place says how many strips the cut opens.
+     * D-1387: the picker for another module's dialog — several on one page, each with its own `key`. It picks a stock: the chosen
+     * values travel as `{name}[thing]` and `{name}[place]`; the event carries them with the words shown. ⚠️ Stefan 30.11. 19:34
+     * «einen Bestand wählst du aus … dann sagst du, ich möchte die Menge … dann sage ich reservieren, wie ich es auch tun würde, wenn er
+     * automatisch was finden würde»: the amount (and with it the pieces of a strip, D-1398) is asked by the module, not here.
      *
      * D-1582: `within` (the project of an order) also offers that project's boxes, with what no order was given there.
      *
      * D-1590 (3): `chips` are the criteria it opens with, each removable with ×; without them the parts of `term`, the position's
      * computed material name, become the chips ({@see \TaxmodStock\Core\SearchChips}), and the field stays free for more words.
      *
-     * @param array{key?: string, name?: string, term?: string, material_only?: bool, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, quantity?: float|int|string, piece?: int, pieces?: int} $args
+     * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, } $args
      */
     public static function picker(array $args): string
     {
@@ -65,24 +63,12 @@ final class MaterialPicker
         $name      = preg_replace('/[^A-Za-z0-9_\[\]-]/', '', (string) ($args['name'] ?? 'taxmod_pick_' . $key)) ?: 'taxmod_pick_' . $key;
         $preferred = array_values(array_filter(array_map('absint', is_array($args['preferred'] ?? null) ? $args['preferred'] : [])));
         $id        = 'taxmod-material-pick-' . $key;
-        $wanted    = is_numeric($args['quantity'] ?? null) ? (string) (float) $args['quantity'] : '';
-        $piece     = absint($args['piece'] ?? 0);
-        $pieces    = $piece > 0 ? absint($args['pieces'] ?? 0) : 0;
         $term      = sanitize_text_field((string) ($args['term'] ?? ''));
-        // Stefan 30.11. «dann übernehme ich das Material … dann kann ich sagen, reservieren oder umbuchen»: with `material_only` the
-        // picker hands on the material alone; where it comes from is the module's next step.
-        $materialOnly = ! empty($args['material_only']);
         $chips     = is_array($args['chips'] ?? null) ? array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field((string) $chip), $args['chips']) /* mixed: a caller's list, made strings here */, static fn (string $chip): bool => $chip !== ''))
             : \TaxmodStock\WordPress\StockService::searchChips()->of($term);
 
         return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-mode="pick" data-key="' . esc_attr($key) . '"'
-            . self::data($preferred, ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)]) . ' data-places="' . esc_url(add_query_arg(['action' => self::PLACES, '_ajax_nonce' => wp_create_nonce(self::PLACES), 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)] + ($pieces > 0 ? ['piece' => $piece, 'pieces' => $pieces] : []), admin_url('admin-post.php'))) . '"'
-            . ($materialOnly ? ' data-only="material"' : '')
-            . ' data-wanted="' . esc_attr($wanted) . '" data-piece="' . esc_attr((string) $piece) . '" data-pieces="' . esc_attr((string) $pieces) . '"'
-            /* translators: %d: pins per piece */
-            . ' data-pieces-label="' . esc_attr(sprintf(__('Stücke à %d Pins', 'taxmod-stock'), $piece)) . '"'
-            /* translators: %d: strips the cut opens */
-            . ' data-strips="' . esc_attr__('%d Leiste(n) anbrechen', 'taxmod-stock') . '" data-no-fit="' . esc_attr__('Stücke passen hier in keine Leiste', 'taxmod-stock') . '"'
+            . self::data($preferred, ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)]) . ' data-places="' . esc_url(add_query_arg(['action' => self::PLACES, '_ajax_nonce' => wp_create_nonce(self::PLACES), 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)], admin_url('admin-post.php'))) . '"'
             /* translators: %s: the criterion */
             . ' data-chips="' . esc_attr((string) wp_json_encode($chips)) . '" data-chip-remove="' . esc_attr__('Kriterium entfernen: %s', 'taxmod-stock') . '">'
             . self::field($id . '-input', '', $chips === [] ? $term : '', __('Material aus dem Bestand wählen', 'taxmod-stock'), false)
@@ -93,16 +79,11 @@ final class MaterialPicker
             // Stefan 20.11. 20:39 «Aus Bestand wählen» shows the material tree: the stock's standard material chooser (RecordPick::remote,
             // in a dialog inline under its field, D-1467/D-1488) beside the search; its choice goes on to the places like a hit.
             . '<div class="taxmod-material-search-tree">' . self::tree($id . '-tree') . '</div>'
-            . '<div class="taxmod-material-search-pick" hidden><p class="taxmod-material-search-chosen"></p>'
-            . ($materialOnly ? '</div>' : '<fieldset class="taxmod-material-search-places"><legend>' . esc_html__('Lagerort', 'taxmod-stock') . '</legend><ul></ul></fieldset>'
-            . '<p><label><span class="taxmod-material-search-qty-label">' . esc_html__('Menge', 'taxmod-stock') . '</span> <input type="number" class="small-text taxmod-material-search-qty" min="0" step="any"> <span class="taxmod-material-search-qty-unit"></span></label> '
-            . '<button type="button" class="button button-primary taxmod-material-search-take">' . esc_html__('Übernehmen', 'taxmod-stock') . '</button></p>'
-            . '<p class="taxmod-material-search-msg" role="alert"></p></div>')
+            // Stefan 30.11. 19:34 «einen Bestand wählst du aus … ein Bestand besteht ja aus Material, Ort»: a click takes a stock — thing and
+            // place; the amount and the reservation are the module's next step, as for a stock it found itself (no quantity here).
+            . '<div class="taxmod-material-search-pick" hidden><p class="taxmod-material-search-chosen"></p><ul class="taxmod-material-search-stocks"></ul></div>'
             . '<input type="hidden" class="taxmod-material-search-out" data-part="thing" name="' . esc_attr($name . '[thing]') . '">'
             . '<input type="hidden" class="taxmod-material-search-out" data-part="place" name="' . esc_attr($name . '[place]') . '">'
-            . '<input type="hidden" class="taxmod-material-search-out" data-part="quantity" name="' . esc_attr($name . '[quantity]') . '">'
-            . '<input type="hidden" class="taxmod-material-search-out" data-part="pieces" name="' . esc_attr($name . '[pieces]') . '">'
-            . '<input type="hidden" class="taxmod-material-search-out" data-part="piece" name="' . esc_attr($name . '[piece]') . '">'
             . '</div>' . self::assets();
     }
 
@@ -180,7 +161,7 @@ final class MaterialPicker
 
         return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('St.', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
             . ' data-preferred-label="' . esc_attr__('Bevorzugt', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"'
-            . ' data-ask-place="' . esc_attr__('Bitte Lagerort und Menge wählen.', 'taxmod-stock') . '"';
+            ;
     }
 
     private static function field(string $id, string $name, string $value, string $title, bool $big): string
@@ -220,7 +201,7 @@ final class MaterialPicker
             . '.taxmod-material-search-hits a{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:6px 10px;color:#1d2327;text-decoration:none}'
             . '.taxmod-material-search-hits .w{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.taxmod-material-search-hits .q{color:#007017;white-space:nowrap}'
             . '.taxmod-material-search-hits .q.is-zero{color:#8c8f94}.taxmod-material-search-hits .m{grid-column:1/-1;font-size:12px;color:#646970}'
-            . '.taxmod-material-search-hits li.is-active a,.taxmod-material-search-hits a:hover{background:#f0f6fc}.taxmod-material-search-hits li.is-node{padding:5px 10px;font-weight:600;color:#1d2327;background:#f6f7f7;cursor:pointer;user-select:none}.taxmod-material-search-hits li.is-node .t{color:#646970}.taxmod-material-search-hits li.is-chosen a{background:#f0f6fc;box-shadow:inset 3px 0 0 #2271b1}.taxmod-material-search-hits .m.is-where{color:#1d2327}.taxmod-material-search-hits .is-empty{padding:8px 10px;color:#646970}'
+            . '.taxmod-material-search-hits li.is-active a,.taxmod-material-search-hits a:hover{background:#f0f6fc}.taxmod-material-search-hits li.is-node{padding:5px 10px;font-weight:600;color:#1d2327;background:#f6f7f7;cursor:pointer;user-select:none}.taxmod-material-search-hits li.is-node .t{color:#646970}.taxmod-material-search-hits li.is-chosen a{background:#f0f6fc;box-shadow:inset 3px 0 0 #2271b1}.taxmod-material-search-hits .m.is-where{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 6px;color:#646970}.taxmod-material-search-stock{border:1px solid #c3c4c7!important;border-radius:12px;padding:1px 8px!important;background:#fff!important;text-decoration:none!important;cursor:pointer}.taxmod-material-search-stock.is-taken{border-color:#2271b1!important;background:#f0f6fc!important;box-shadow:inset 0 0 0 1px #2271b1}.taxmod-material-search-stocks{display:flex;flex-wrap:wrap;gap:4px;margin:0}.taxmod-material-search-hits .is-empty{padding:8px 10px;color:#646970}'
             . '.taxmod-material-search-tree .taxmod-record-quick{display:none}'
             . '.taxmod-material-search-chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0}.taxmod-material-search-chips .button{min-height:26px;line-height:24px;padding:0 8px;border-radius:13px}'
             . '.taxmod-material-search-hint{margin:6px 4px 0;font-size:12px;color:#646970}'
@@ -232,17 +213,17 @@ final class MaterialPicker
             . 'function el(t,c,x){var e=document.createElement(t);if(c){e.className=c;}if(x!==undefined){e.textContent=x;}return e;}'
             . 'function num(v){return parseFloat(String(v).replace(",","."))||0;}'
             . 'function setup(root){if(ready.has(root)){return;}ready.add(root);var d=root.dataset,f=root.querySelector(".taxmod-material-search-input"),list=root.querySelector(".taxmod-material-search-hits"),'
-            . 'pick=root.querySelector(".taxmod-material-search-pick"),bar=root.querySelector(".taxmod-material-search-chips"),chips=[],timer=null,ask=0,at=-1,rows=[],chosen=null;try{chips=JSON.parse(d.chips||"[]")||[];}catch(e){chips=[];}var label=pick&&pick.querySelector(".taxmod-material-search-qty-label");if(label){pick.dataset.qtyLabel=label.textContent;}'
+            . 'pick=root.querySelector(".taxmod-material-search-pick"),bar=root.querySelector(".taxmod-material-search-chips"),chips=[],timer=null,ask=0,at=-1,rows=[],chosen=null;try{chips=JSON.parse(d.chips||"[]")||[];}catch(e){chips=[];}'
             . 'function show(o){list.hidden=!o;f.setAttribute("aria-expanded",o?"true":"false");}'
             . 'function opts(){return Array.prototype.filter.call(list.children,function(li){return li.getAttribute("role")==="option";});}'
             . 'function mark(i){var o=opts();at=i;o.forEach(function(li,n){li.setAttribute("aria-selected",n===i?"true":"false");li.classList.toggle("is-active",n===i);});'
             . 'if(i>=0&&o[i]){f.setAttribute("aria-activedescendant",o[i].id);o[i].scrollIntoView({block:"nearest"});}else{f.removeAttribute("aria-activedescendant");}}'
-            . 'function choose(h){if(d.mode!=="pick"){window.location.href=h.url;return;}chosen=h;opts().forEach(function(li,n){li.classList.toggle("is-chosen",rows[n]===h);});if(d.only==="material"){material(h);return;}places(h);}function material(h){var v={thing:h.id,place:"",quantity:"",pieces:"",piece:""};root.querySelectorAll(".taxmod-material-search-out").forEach(function(o){o.value=v[o.dataset.part];});if(pick){pick.hidden=false;pick.querySelector(".taxmod-material-search-chosen").textContent=h.word;}root.dispatchEvent(new CustomEvent("' . self::EVENT . '",{bubbles:true,detail:{key:d.key,thing:h.id,word:h.word}}));}'
+            . 'function choose(h){if(d.mode!=="pick"){window.location.href=h.url;return;}chosen=h;opts().forEach(function(li,n){li.classList.toggle("is-chosen",rows[n]===h);});if(h.places&&h.places.length===1){take(h,h.places[0]);return;}places(h);}function take(h,p){chosen=h;var v={thing:h.id,place:p.place};root.querySelectorAll(".taxmod-material-search-out").forEach(function(o){o.value=v[o.dataset.part];});root.querySelectorAll(".taxmod-material-search-stock").forEach(function(b){b.classList.toggle("is-taken",+b.dataset.thing===h.id&&+b.dataset.place===p.place);});pick.hidden=false;pick.querySelector(".taxmod-material-search-chosen").textContent=h.word+" \u00b7 "+p.path;root.dispatchEvent(new CustomEvent("' . self::EVENT . '",{bubbles:true,detail:{key:d.key,thing:h.id,word:h.word,place:p.place,path:p.path}}));}function stock(h,p){var b=el("button","button-link taxmod-material-search-stock",p.path+" \u00b7 "+p.quantity+" "+(p.unit||d.unit));b.type="button";b.dataset.thing=h.id;b.dataset.place=p.place;b.addEventListener("mousedown",function(e){e.preventDefault();});b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();take(h,p);});return b;}'
             // Stefan 30.11. «hier brauchen wir den Baum in der Bestandsübersicht»: in a picker the hits stand under their groups, each group
             // folds with a click; the preferred stay first. Without groups (the page's search) the list stays flat.
             . 'function item(h,n,depth){var li=el("li"),a=el("a"),q=el("span","q"+(num(h.quantity)>0?"":" is-zero"),h.quantity+" "+(h.unit||d.unit));li.id=f.id+"-hit-"+n;li.setAttribute("role","option");a.href=h.url||"#";if(depth){li.style.paddingLeft=depth*14+"px";}'
-            . 'a.appendChild(el("span","w",h.word));a.appendChild(q);a.appendChild(el("span","m",h.node));if(d.mode==="pick"){a.appendChild(el("span","m is-where",h.where||d.noPlace));}if(chosen&&chosen.id===h.id){li.classList.add("is-chosen");}a.addEventListener("click",function(e){if(d.mode==="pick"){e.preventDefault();choose(h);}});'
-            . 'li.appendChild(a);li.addEventListener("mouseenter",function(){mark(n);});return li;}'
+            . 'a.appendChild(el("span","w",h.word));a.appendChild(q);a.appendChild(el("span","m",h.node));if(chosen&&chosen.id===h.id){li.classList.add("is-chosen");}a.addEventListener("click",function(e){if(d.mode==="pick"){e.preventDefault();choose(h);}});'
+            . 'li.appendChild(a);if(d.mode==="pick"&&h.places){var at2=el("span","m is-where");if(!h.places.length){at2.textContent=d.noPlace;}h.places.forEach(function(p){at2.appendChild(stock(h,p));});li.appendChild(at2);}li.addEventListener("mouseenter",function(){mark(n);});return li;}'
             . 'var closed={};function fold(){Array.prototype.forEach.call(list.children,function(li){var k=li.dataset.key;if(k===undefined){return;}var head=li.classList.contains("is-node");li.hidden=Object.keys(closed).some(function(c){return closed[c]&&(k.indexOf(c+"\u0001")===0||(!head&&k===c));});if(head){li.firstChild.textContent=closed[k]?"▸ ":"▾ ";}});}'
             . 'function draw(hits){list.innerHTML="";at=-1;if(!hits.length){rows=hits;list.appendChild(el("li","is-empty",d.none));show(true);return;}'
             . 'var pre=hits.filter(function(h){return h.preferred;}),rest=hits.filter(function(h){return !h.preferred;}),tree=d.mode==="pick"&&rest.some(function(h){return h.group&&h.group.length;});'
@@ -256,18 +237,12 @@ final class MaterialPicker
             . 'b.addEventListener("click",function(){chips.splice(i,1);drawChips();rows=[];search();f.focus();});bar.appendChild(b);});}drawChips();'
             . 'function search(){var t=f.value.trim();if(!chips.length&&t.length<2&&!/^\d/.test(t)){show(false);return;}var me=++ask;'
             . 'fetch(d.hits+"&term="+encodeURIComponent(t)+chips.map(function(c){return "&chips[]="+encodeURIComponent(c);}).join(""),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(r){if(me===ask&&r&&r.success){draw(r.data||[]);}}).catch(function(){});}'
-            . 'function places(h){var ul=pick.querySelector("ul"),qty=pick.querySelector(".taxmod-material-search-qty");pick.hidden=false;pick.querySelector(".taxmod-material-search-chosen").textContent=h.word;ul.innerHTML="";'
-            . 'fetch(d.places+"&thing="+encodeURIComponent(h.id),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(r){var rows=r&&r.success?r.data:[];'
-            . 'var line=qty.closest("p");line.hidden=!rows.length;if(!rows.length){ul.appendChild(el("li","",d.noPlace));return;}var cut=rows[0].strips!==undefined;pick.dataset.cut=cut?"1":"";pick.querySelector(".taxmod-material-search-qty-label").textContent=cut?d.piecesLabel:pick.dataset.qtyLabel;pick.querySelector(".taxmod-material-search-qty-unit").textContent=cut?"":(rows[0].unit||d.unit);'
-            . 'rows.forEach(function(p,i){var li=el("li"),l=el("label"),c=document.createElement("input");c.type="radio";c.name=root.id+"-place";c.value=p.place;c.dataset.path=p.path;c.dataset.free=p.quantity;'
-            . 'if(i===0){c.checked=true;}c.addEventListener("change",function(){if(!cut&&num(qty.value)>num(p.quantity)){qty.value=p.quantity;}});l.appendChild(c);l.appendChild(document.createTextNode(" "+p.path));l.appendChild(el("span","n",p.quantity+" "+(p.unit||d.unit)));if(cut){l.appendChild(el("span","n",p.strips>0?d.strips.replace("%d",p.strips):d.noFit));}li.appendChild(l);ul.appendChild(li);});'
-            . 'qty.value=cut?num(d.pieces):(d.wanted&&num(d.wanted)>0?Math.min(num(d.wanted),num(rows[0].quantity)):rows[0].quantity);}).catch(function(){});}'
+            . 'function places(h){var ul=pick.querySelector(".taxmod-material-search-stocks");pick.hidden=false;pick.querySelector(".taxmod-material-search-chosen").textContent=h.word;ul.innerHTML="";'
+            . 'fetch(d.places+"&thing="+encodeURIComponent(h.id),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(r){var all=r&&r.success?r.data:[];if(!all.length){ul.appendChild(el("li","",d.noPlace));return;}'
+            . 'all.forEach(function(p){var li=el("li");li.appendChild(stock(h,p));ul.appendChild(li);});}).catch(function(){});}'
             . 'function fromTree(e){var t=e.target;if(!t||t.type!=="radio"||!t.value||!t.closest(".taxmod-material-search-tree")||!t.closest(".taxmod-record-choice")){return;}'
-            . 'setTimeout(function(){var w=root.querySelector(".taxmod-material-search-tree .taxmod-chooser-shows, .taxmod-material-search-tree .taxmod-dialog-open");var h={id:+t.value,word:w?w.textContent.trim():"#"+t.value};if(d.mode!=="pick"){return;}chosen=h;if(d.only==="material"){material(h);return;}f.value=h.word;places(h);},0);}'
+            . 'setTimeout(function(){var w=root.querySelector(".taxmod-material-search-tree .taxmod-chooser-shows, .taxmod-material-search-tree .taxmod-dialog-open");var h={id:+t.value,word:w?w.textContent.trim():"#"+t.value};if(d.mode!=="pick"){return;}chosen=h;places(h);},0);}'
             . 'root.addEventListener("change",fromTree);root.addEventListener("taxmod-record-picked",fromTree);'
-            . 'if(pick&&pick.querySelector(".taxmod-material-search-take")){pick.querySelector(".taxmod-material-search-take").addEventListener("click",function(){var c=pick.querySelector("input[type=radio]:checked"),q=num(pick.querySelector(".taxmod-material-search-qty").value);'
-            . 'var msg=pick.querySelector(".taxmod-material-search-msg");msg.textContent="";if(!chosen||!c||q<=0){msg.textContent=d.askPlace;return;}var cut=pick.dataset.cut==="1",v={thing:chosen.id,place:+c.value,quantity:cut?q*num(d.piece):q,pieces:cut?q:"",piece:cut?num(d.piece):""};root.querySelectorAll(".taxmod-material-search-out").forEach(function(o){o.value=v[o.dataset.part];});'
-            . 'root.dispatchEvent(new CustomEvent("' . self::EVENT . '",{bubbles:true,detail:{key:d.key,thing:chosen.id,word:chosen.word,place:+c.value,path:c.dataset.path,quantity:v.quantity,pieces:v.pieces,piece:v.piece}}));});}'
             . 'f.addEventListener("input",function(){clearTimeout(timer);timer=setTimeout(search,250);});'
             . 'f.addEventListener("keydown",function(e){var o=opts();if(e.key==="Enter"&&at<0&&rows.length===1){e.preventDefault();choose(rows[0]);return;}if(e.key==="Enter"&&d.mode==="pick"){e.preventDefault();}if(list.hidden||!o.length){return;}'
             . 'if(e.key==="ArrowDown"){e.preventDefault();mark((at+1)%o.length);}else if(e.key==="ArrowUp"){e.preventDefault();mark(at<=0?o.length-1:at-1);}'

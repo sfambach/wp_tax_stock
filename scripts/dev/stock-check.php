@@ -1505,7 +1505,9 @@ update_option('taxmod_stock_structure', $vor);
 
 // His wish 2026-11-11 «Absprung zum Kauf … in einem neuen Tab»: a lot's purchase in the Bestand list links to the purchase.
 $mitKauf = 0;
-foreach ((new StockService())->ledger()->lotsOf($r['t1']) as $l) {
+// Empty lots stay out of the list unless asked for (his question 2026-11-30), so only a lot that lies somewhere counts.
+$buch = (new StockService())->ledger();
+foreach (array_filter($buch->lotsOf($r['t1']), static fn (int $l): bool => ! $buch->isEmpty($l)) as $l) {
     $mitKauf = $mitKauf ?: (int) ((new StockService())->table('lot')->first($l, (new StockService())->structure()->field('lot_purchase')) ?? 0);
 }
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'bestand'];
@@ -2060,6 +2062,28 @@ $pruefe(! is_wp_error($fz) && ($anders[$platine] ?? true) === false, 'D-1541: an
 wp_get_ability('taxmod/apply')->execute(['changes' => array_map(static fn (array $b): array => ['op' => 'set_values', 'record' => (string) $b['id'], 'values' => [(string) $tr['tr_knoten'] => (string) $tr['unter']]], $buch)]);
 $weg     = (new StockService())->testRequired([$platine]);
 $pruefe(($weg[$platine] ?? true) === false, 'D-1541: rules exist but none holds for the board → «kein Test», the group property no longer counts');
+
+// His question 2026-11-30 «'Ne Position mit Menge null»: a material's Bestand leaves empty lots out; «Auch leere Posten zeigen» brings them back.
+$ledger   = (new StockService())->ledger();
+$leerDing = 0;
+$leerLot  = 0;
+foreach ($ledger->things() as $ding) {
+    foreach ($ledger->lotsOf($ding) as $l) {
+        if ($leerLot === 0 && $ledger->isEmpty($l)) {
+            [$leerDing, $leerLot] = [$ding, $l];
+        }
+    }
+}
+if ($leerLot === 0) {
+    echo "  skip kein leerer Posten in den Daten, Filter «Auch leere Posten zeigen» nicht geprüft\n";
+} else {
+    $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $leerDing, 'view' => 'bestand'];
+    $ohne  = (new StockPage())->render();
+    $_GET += ['leere' => '1'];
+    $mit   = (new StockPage())->render();
+    $pruefe(! str_contains($ohne, 'id="taxmod-stock-lot-' . $leerLot . '"') && str_contains($ohne, 'name="leere"') && str_contains($mit, 'id="taxmod-stock-lot-' . $leerLot . '"'),
+        'a material\'s Bestand hides an empty lot by default; «Auch leere Posten zeigen» shows it');
+}
 
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";

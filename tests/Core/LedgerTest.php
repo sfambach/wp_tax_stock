@@ -23,6 +23,17 @@ final class LedgerTest extends TestCase
     }
 
     #[Test]
+    public function a_lot_counted_in_and_moved_away_is_empty_and_one_below_nothing_is_not(): void
+    {
+        $ledger = $this->ledger([11 => ['3', '-3'], 12 => ['2', '-5'], 13 => ['1']]);
+
+        self::assertTrue($ledger->isEmpty(11));
+        self::assertFalse($ledger->isEmpty(12), 'below nothing stays in sight');
+        self::assertFalse($ledger->isEmpty(13));
+        self::assertTrue($ledger->isEmpty(99), 'an unknown lot lies nowhere');
+    }
+
+    #[Test]
     public function the_oldest_lot_with_a_rest_is_proposed(): void
     {
         self::assertSame(12, $this->ledger([11 => ['5', '-5'], 12 => ['3']])->proposedLot(50), 'the empty older lot is skipped');

@@ -1890,13 +1890,14 @@ $apply([['op' => 'set_values', 'record' => (string) $r['t1'], 'values' => [$lblF
 
 // D-1387 (asked by the manufacturing 2026-11-15): the material search as a picker for another module's dialog — prefilled,
 // the preferred materials first, several on one page, the choice as fields; the preferred hits name each material.
+// D-1602 (Stefan 30.11. 19:34): the picker picks a stock — material and place; the amount is the module's, so no quantity field.
 $pk1  = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos1', 'name' => 'wahl[1]', 'term' => 'BC327', 'preferred' => [$r['t1']]]);
 $pk2  = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos2', 'name' => 'wahl[2]']);
 $pkHt = (new StockService())->thingHits([$r['t1'], 999999999]);
-$pruefe(str_contains($pk1, 'value="BC327"') && str_contains($pk1, 'name="wahl[1][thing]"') && str_contains($pk1, 'name="wahl[1][place]"') && str_contains($pk1, 'name="wahl[1][quantity]"')
+$pruefe(str_contains($pk1, 'value="BC327"') && str_contains($pk1, 'name="wahl[1][thing]"') && str_contains($pk1, 'name="wahl[1][place]"') && ! str_contains($pk1, 'name="wahl[1][quantity]"')
     && str_contains($pk1, 'preferred=' . $r['t1']) && str_contains($pk1, 'action=' . TaxmodStock\WordPress\Admin\MaterialPicker::PLACES)
     && str_contains($pk2, 'id="taxmod-material-pick-pos2"') && substr_count($pk1 . $pk2, 'window.taxmodMaterialSearch') <= 1 && count($pkHt) === 1 && $pkHt[0]['id'] === $r['t1'],
-    'D-1387: the picker filter draws a prefilled search with the preferred materials first, place and quantity as fields, several on one page');
+    'D-1387/D-1602: the picker filter draws a prefilled search with the preferred materials first, material and place as fields (no quantity), several on one page');
 // Stefan 20.11. 20:39 («Aus Bestand wählen» soll den Material-Baum zeigen): each picker carries the stock's standard material
 // chooser with its tree (RecordPick::remote), the endpoints once per page; its choice goes on to the places like a search hit.
 $pruefe(str_contains($pk1, 'class="taxmod-material-search-tree"') && str_contains($pk2, 'class="taxmod-material-search-tree"')

@@ -5775,6 +5775,59 @@ final class StockService
         return $out;
     }
 
+    /**
+     * Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»: the
+     * consumptions and receipts naming `$reference`, oldest first, each with its date and what it moved per material. The
+     * Vorgänge are found by their reference in one query where the modeller can (D-1195), else read whole.
+     *
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>}> kind: consumption | receipt
+     */
+    public function bookingsOf(int $reference): array
+    {
+        $s = $this->structureWithKinds();
+
+        if ($reference <= 0 || ! $s->hasField('transaction_reference')) {
+            return [];
+        }
+
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $found  = $this->model->referrers([$reference], $s->field('transaction_reference'))
+            ?? array_values(array_filter($deals->ids(), static fn (int $deal): bool => (int) $deals->first($deal, $s->field('transaction_reference')) === $reference));
+        $out    = [];
+
+        foreach ($found as $deal) {
+            $kind = (int) $deals->first((int) $deal, $s->field('transaction_kind'));
+            $word = match (true) {
+                $s->isConsumption($kind)            => 'consumption',
+                $kind === $s->value('kind_receipt') => 'receipt',
+                default                             => '',
+            };
+
+            if ($word === '') {
+                continue;
+            }
+
+            $moved = [];
+
+            foreach ($deals->all((int) $deal, $s->field('transaction_lines')) as $line) {
+                $thing = $ledger->thingOf((int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0)) ?? 0;
+
+                if ($thing > 0) {
+                    $moved[$thing] = ($moved[$thing] ?? 0.0) + (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0);
+                }
+            }
+
+            $out[] = ['deal' => (int) $deal, 'date' => substr((string) ($deals->first((int) $deal, $s->field('transaction_date')) ?? ''), 0, 10),
+                'kind' => $word, 'title' => (string) ($deals->first((int) $deal, $s->field('label')) ?? ''), 'lines' => $moved];
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$a['date'], $a['deal']] <=> [$b['date'], $b['deal']]);
+
+        return $out;
+    }
+
     /** @return list<int> the lots the receipts naming `$reference` brought in (D-1303, book_output), one read of the Vorgänge */
     private function receivedFor(int $reference): array
     {
@@ -5900,6 +5953,12 @@ final class StockService
                 $rest      = $ledger->restOf($lot);
                 $result    = TestResult::ofValue($s, $condition);
                 $at        = array_keys(array_filter($stock[$lot] ?? [], static fn (float $q): bool => $q > 0.0));
+
+                // Stefan 30.11.: a completion taken back («Zurück in Bau») leaves its untested boards empty — they are no boards of
+                // the order any more. A tested one that left (sold, scrapped) stays.
+                if ($result === null && $rest <= 0.0) {
+                    continue;
+                }
 
                 $out[$lot] = [
                     'thing'     => (int) ($ledger->thingOf($lot) ?? 0),

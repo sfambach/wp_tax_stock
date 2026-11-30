@@ -3299,7 +3299,16 @@ final class StockPage
             // Stefan 30.11. «Dann steht der Lagerort nicht mit dabei», 19:34 «einen Bestand wählst du aus»: in «Aus Bestand wählen» every
             // hit carries its stocks — where it lies free, read once for all hits with the rules of the picker's places (D-1146, D-1582).
             $ids   = array_map(static fn (array $hit): int => (int) $hit['id'], $hits);
-            $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units);
+            $free  = [];
+            $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free);
+            // Stefan 19:36: stock reserved elsewhere does not show — the picker lists only what lies free, by the same source as the
+            // places (freeStockByPlace), and a hit's quantity is what lies free.
+            if (! empty($_GET['where'])) {
+                $hits = array_values(array_filter($hits, static fn (array $hit): bool => ($where[(int) $hit['id']] ?? []) !== []));
+                $hits = array_map(static fn (array $hit): array => ['quantity' => ListPage::number($free[(int) $hit['id']] ?? 0.0)] + $hit, $hits);
+                $ids  = array_map(static fn (array $hit): int => (int) $hit['id'], $hits);
+            }
+
             $group = empty($_GET['where']) ? [] : $this->stock->groupPaths($ids);
 
             wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
@@ -3315,9 +3324,10 @@ final class StockPage
      *
      * @param list<int>          $things
      * @param array<int, string> $units thing → unit word
+     * @param array<int, float>  $total filled: thing → all it has free
      * @return array<int, list<array{place: int, path: string, quantity: string, unit: string}>> thing → its stocks
      */
-    private function freeWhere(array $things, int $except, int $within, array $units): array
+    private function freeWhere(array $things, int $except, int $within, array $units, array &$total): array
     {
         $free   = $things === [] ? [] : $this->stock->freeStockByPlace($things, $except, $within);
         $places = $free === [] ? [] : $this->stock->places();
@@ -3325,7 +3335,8 @@ final class StockPage
 
         foreach ($free as $thing => $byPlace) {
             arsort($byPlace);
-            $out[$thing] = array_map(static fn (int $place, float $quantity): array => [
+            $total[$thing] = array_sum($byPlace);
+            $out[$thing]   = array_map(static fn (int $place, float $quantity): array => [
                 'place'    => $place,
                 'path'     => (string) ($places[$place] ?? '#' . $place),
                 'quantity' => ListPage::number($quantity),

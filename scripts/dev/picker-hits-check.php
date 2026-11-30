@@ -20,6 +20,7 @@ foreach ([
     'a chip does not search when the picker opens'        => str_contains($picker, 'if(d.mode==="pick"&&chips.length){search();}}'),
     'the picker\'s hits stand in no tree'                 => str_contains($picker, 'head=el("li","is-node")') && str_contains($page, '$this->stock->groupPaths($ids)'),
     // Stefan 30.11. 19:34 «einen Bestand wählst du aus … ein Bestand besteht ja aus Material, Ort»; the amount is the module's.
+    'stock reserved elsewhere shows in the picker'       => str_contains($page, "(\$where[(int) \$hit['id']] ?? []) !== []"),
     'a hit does not carry its stocks'                     => str_contains($page, "['places' => \$where[(int) \$hit['id']] ?? []]") && str_contains($page, '$this->stock->freeStockByPlace($things, $except, $within)'),
     'a stock is not taken with one click'                 => str_contains($picker, 'b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();take(h,p);});'),
     'the picker hands on more than thing and place'       => str_contains($picker, 'var v={thing:h.id,place:p.place};') && ! str_contains($picker, 'data-part="quantity"'),

@@ -1255,9 +1255,13 @@ final class StockService
             $conditions[] = ['text' => $word, 'nodes' => array_keys(array_filter($tree, static fn (array $node): bool => str_contains(mb_strtolower($node['name']), $word)))];
         }
 
-        $ids    = $this->model->recordsMatching(array_keys($tree), $conditions, $limit);
+        // Live-Check 66 (Prüftor 30.11.): «16 elektrolyt» showed 30 capacitors of any voltage in the order the database found them —
+        // the search reads wider and orders by the modeller's rule (D-1587: the whole word first), then cuts.
+        $ids    = $this->model->recordsMatching(array_keys($tree), $conditions, max($limit * 4, 120));
         $nodes  = $this->model->nodesOf($ids);
         $labels = $this->recordLabels($ids, $nodes);
+        $ids    = array_slice(\Taxmod\Core\Listing\SearchRank::ordered($ids, $labels, $words,
+            array_map(static fn (int $node): string => (string) ($tree[$node]['name'] ?? ''), $nodes)), 0, $limit);
         $out    = [];
 
         $out    = $byId;

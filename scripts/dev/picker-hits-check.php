@@ -24,6 +24,9 @@ foreach ([
     'a hit does not carry its stocks'                     => str_contains($page, "['places' => \$where[(int) \$hit['id']] ?? []]") && str_contains($page, '$this->stock->freeStockByPlace($things, $except, $within)'),
     'a stock is not taken with one click'                 => str_contains($picker, 'b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();take(h,p);});'),
     'the picker hands on more than thing and place'       => str_contains($picker, 'var v={thing:h.id,place:p.place};') && ! str_contains($picker, 'data-part="quantity"'),
+    // Live-Check 66: every search went out twice (open + focus), and «16 elektrolyt» came in the database's order.
+    'a search goes out twice when the picker opens'       => str_contains($picker, '&&!rows.length&&!busy){search();}'),
+    'the material search is not ordered by its words'     => str_contains((string) file_get_contents($root . '/src/WordPress/StockService.php'), '\\Taxmod\\Core\\Listing\\SearchRank::ordered($ids, $labels, $words,'),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

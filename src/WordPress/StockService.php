@@ -1598,6 +1598,16 @@ final class StockService
     }
 
     /**
+     * What in the bookings does not add up, read only (his word 2026-11-30 19:16).
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function consistency(string $since): array
+    {
+        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction')))->findings($since);
+    }
+
+    /**
      * The book, built once for the tables it is built from.
      *
      * Review 2026-11-17 (Befund 2): 65 callers built it anew, each over every lot and line. The tables are read once per service
@@ -3265,89 +3275,92 @@ final class StockService
      */
     public function changePlaceKind(int $place, int $type, string $way, string $today, string $title): void
     {
-        $s      = $this->structure();
-        $tree   = $this->locationTree();
-        $places = $this->table('location');
-        if (! $places->has($place)) {
-            throw StockError::notALocation($place);
-        }
+        // Several writes, one booking: whole or not at all (Verbucher, his word 2026-11-30 19:18).
+        $this->model->whole(function () use ($place, $type, $way, $today, $title): void {
+            $s      = $this->structure();
+            $tree   = $this->locationTree();
+            $places = $this->table('location');
+            if (! $places->has($place)) {
+                throw StockError::notALocation($place);
+            }
 
-        $plan   = $this->placeKindChange($place, $type);
+            $plan   = $this->placeKindChange($place, $type);
 
-        if ($plan['refused'] !== '') {
-            throw StockError::placeInUse($plan['refused']);
-        }
+            if ($plan['refused'] !== '') {
+                throw StockError::placeInUse($plan['refused']);
+            }
 
-        $targets = PlaceKindChange::targets($tree->nestedBelow($place), $this->placeTypes()->has($type) ? $this->placeTypes()->brought($type) : [], $way);
-        $gone    = array_keys($targets);
-        $lagerOf = $s->hasField('lager_location') ? $this->table('lager') : new Table([]);
-        $lager   = $s->hasField('lager_location') ? array_values(array_filter($lagerOf->ids(), static fn (int $id): bool => array_intersect(array_map('intval', $lagerOf->all($id, $s->field('lager_location'))), $gone) !== [])) : [];
-        $left    = [];
+            $targets = PlaceKindChange::targets($tree->nestedBelow($place), $this->placeTypes()->has($type) ? $this->placeTypes()->brought($type) : [], $way);
+            $gone    = array_keys($targets);
+            $lagerOf = $s->hasField('lager_location') ? $this->table('lager') : new Table([]);
+            $lager   = $s->hasField('lager_location') ? array_values(array_filter($lagerOf->ids(), static fn (int $id): bool => array_intersect(array_map('intval', $lagerOf->all($id, $s->field('lager_location'))), $gone) !== [])) : [];
+            $left    = [];
 
-        foreach ($gone === [] ? [] : $this->model->referrersOf($gone) as $referrers) {
-            foreach ($referrers as $id) {
-                if (! in_array($id, [...$gone, ...$lager], true) && ! $this->table('lot')->has($id) && ! $this->table('line')->has($id) && ! $this->table('transaction')->has($id)) {
-                    $left[$id] = $id;
+            foreach ($gone === [] ? [] : $this->model->referrersOf($gone) as $referrers) {
+                foreach ($referrers as $id) {
+                    if (! in_array($id, [...$gone, ...$lager], true) && ! $this->table('lot')->has($id) && ! $this->table('line')->has($id) && ! $this->table('transaction')->has($id)) {
+                        $left[$id] = $id;
+                    }
                 }
             }
-        }
 
-        if ($left !== []) {
-            throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('Sätze %s verweisen noch auf einen Unterplatz', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
-        }
+            if ($left !== []) {
+                throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('Sätze %s verweisen noch auf einen Unterplatz', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
+            }
 
-        $refs   = (array) ($this->model->write((new LocationChanges($s))->changeKind($place, $type, $this->placeTypes(), $places))['refs'] ?? []);
-        $to     = static fn (int $old): int => $targets[$old] === '' ? $place : (int) ($refs[$targets[$old]] ?? $place);
-        $rows   = [];
-        $ledger = $this->ledger();
+            $refs   = (array) ($this->model->write((new LocationChanges($s))->changeKind($place, $type, $this->placeTypes(), $places))['refs'] ?? []);
+            $to     = static fn (int $old): int => $targets[$old] === '' ? $place : (int) ($refs[$targets[$old]] ?? $place);
+            $rows   = [];
+            $ledger = $this->ledger();
 
-        foreach ($ledger->stockByPlace() as $lot => $at) {
-            foreach ($gone as $where) {
-                if (($at[$where] ?? 0.0) > 0.0) {
-                    $rows[] = new TransferRow($lot, $where, $to($where), DecimalText::stored($at[$where]));
+            foreach ($ledger->stockByPlace() as $lot => $at) {
+                foreach ($gone as $where) {
+                    if (($at[$where] ?? 0.0) > 0.0) {
+                        $rows[] = new TransferRow($lot, $where, $to($where), DecimalText::stored($at[$where]));
+                    }
                 }
             }
-        }
 
-        $bookings = new Bookings($this->structureWithKinds(), $today);
-        $changes  = $rows === [] ? [] : $bookings->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
+            $bookings = new Bookings($this->structureWithKinds(), $today);
+            $changes  = $rows === [] ? [] : $bookings->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
-        // A box put into an old place moves on to its new one, with what is in it (D-1091).
-        foreach ($gone as $old) {
-            foreach (array_filter($tree->childrenOf($old), static fn (int $child): bool => $tree->isMovable($child)) as $box) {
-                $changes[] = ['op' => 'set_values', 'record' => (string) $box, 'values' => [(string) $s->field('location_parent') => (string) $to($old)]];
+            // A box put into an old place moves on to its new one, with what is in it (D-1091).
+            foreach ($gone as $old) {
+                foreach (array_filter($tree->childrenOf($old), static fn (int $child): bool => $tree->isMovable($child)) as $box) {
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $box, 'values' => [(string) $s->field('location_parent') => (string) $to($old)]];
 
-                if ($this->relocates()) {
-                    $changes = [...$changes, ...$bookings->relocate($box, $old, $to($old), $title)];
+                    if ($this->relocates()) {
+                        $changes = [...$changes, ...$bookings->relocate($box, $old, $to($old), $title)];
+                    }
                 }
             }
-        }
 
-        foreach ($lager as $record) {
-            // D-1360: each Standard-Lagerort that goes follows its place; the others stay.
-            $changes[] = ['op' => 'set_values', 'record' => (string) $record, 'values' => [(string) $s->field('lager_location') => self::placesReplaced(
-                array_map('intval', $lagerOf->all($record, $s->field('lager_location'))),
-                static fn (int $at): int => in_array($at, $gone, true) ? (int) $to($at) : $at
-            )]];
-        }
+            foreach ($lager as $record) {
+                // D-1360: each Standard-Lagerort that goes follows its place; the others stay.
+                $changes[] = ['op' => 'set_values', 'record' => (string) $record, 'values' => [(string) $s->field('lager_location') => self::placesReplaced(
+                    array_map('intval', $lagerOf->all($record, $s->field('lager_location'))),
+                    static fn (int $at): int => in_array($at, $gone, true) ? (int) $to($at) : $at
+                )]];
+            }
 
-        foreach (array_filter($this->model->ownProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)) as $node => $at) {
-            $changes[] = ['op' => 'set_setting', 'node' => $node, 'attribute' => self::PLACE_PROPERTY, 'value' => (string) $to($at)];
-        }
+            foreach (array_filter($this->model->ownProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)) as $node => $at) {
+                $changes[] = ['op' => 'set_setting', 'node' => $node, 'attribute' => self::PLACE_PROPERTY, 'value' => (string) $to($at)];
+            }
 
-        foreach ($gone as $record) {
-            $changes[] = ['op' => 'remove_record', 'record' => (string) $record];
-        }
+            foreach ($gone as $record) {
+                $changes[] = ['op' => 'remove_record', 'record' => (string) $record];
+            }
 
-        if ($changes !== []) {
-            $this->model->write($changes);
-        }
+            if ($changes !== []) {
+                $this->model->write($changes);
+            }
 
-        $planned = array_filter($this->plannedPlaces(), static fn (int $at): bool => in_array($at, $gone, true));
+            $planned = array_filter($this->plannedPlaces(), static fn (int $at): bool => in_array($at, $gone, true));
 
-        if ($planned !== []) {
-            (new self($this->model))->planPlaces(array_map($to, $planned));
-        }
+            if ($planned !== []) {
+                (new self($this->model))->planPlaces(array_map($to, $planned));
+            }
+        });
     }
 
     public function copyPlace(int $place, string $name, bool $withBelow): int
@@ -5245,78 +5258,81 @@ final class StockService
      */
     public function bookPick(int $reference, int $box, array $lines, string $today, string $title): int
     {
-        if ($reference <= 0) {
-            throw StockError::noSubject();
-        }
+        // Several writes, one booking: whole or not at all (Verbucher, his word 2026-11-30 19:18).
+        return $this->model->whole(function () use ($reference, $box, $lines, $today, $title): int {
+            if ($reference <= 0) {
+                throw StockError::noSubject();
+            }
 
-        if (! $this->table('location')->has($box)) {
-            throw StockError::notALocation($box);
-        }
+            if (! $this->table('location')->has($box)) {
+                throw StockError::notALocation($box);
+            }
 
-        $ledger = $this->ledger();
-        // D-1387: what the order itself reserved is taken first and redeems its reservation; others' stays untouched.
-        $own    = $this->reservations()->boundLotsOf($reference);
-        $bound  = array_diff_key($this->boundLots(), $own);
-        $rows   = [];
-        $moved  = [];
-        $cuts   = [];
-        $cutLine = static fn (array $l): bool => ($l['cuts'] ?? []) !== [] || (($l['pieces'] ?? 0) > 0 && ($l['piece'] ?? 0) > 0);
-        $packs  = $this->packsOf(array_values(array_unique(array_column(array_filter($lines, $cutLine), 'thing'))));
+            $ledger = $this->ledger();
+            // D-1387: what the order itself reserved is taken first and redeems its reservation; others' stays untouched.
+            $own    = $this->reservations()->boundLotsOf($reference);
+            $bound  = array_diff_key($this->boundLots(), $own);
+            $rows   = [];
+            $moved  = [];
+            $cuts   = [];
+            $cutLine = static fn (array $l): bool => ($l['cuts'] ?? []) !== [] || (($l['pieces'] ?? 0) > 0 && ($l['piece'] ?? 0) > 0);
+            $packs  = $this->packsOf(array_values(array_unique(array_column(array_filter($lines, $cutLine), 'thing'))));
 
-        foreach ($lines as $line) {
-            // D-1398: a strip counted in pins is picked as pieces, each cut whole from one strip lying at that place.
-            if ($cutLine($line) && isset($packs[$line['thing']])) {
-                $cuts[] = $this->pickCut($line, $box, $packs[$line['thing']], $ledger, $bound, $own);
+            foreach ($lines as $line) {
+                // D-1398: a strip counted in pins is picked as pieces, each cut whole from one strip lying at that place.
+                if ($cutLine($line) && isset($packs[$line['thing']])) {
+                    $cuts[] = $this->pickCut($line, $box, $packs[$line['thing']], $ledger, $bound, $own);
 
-                foreach ([['lot' => $cuts[array_key_last($cuts)]['lot'], 'take' => $cuts[array_key_last($cuts)]['take']], ...$cuts[array_key_last($cuts)]['more']] as $take) {
-                    $moved[$take['lot']] = ($moved[$take['lot']] ?? 0.0) + $take['take'];
+                    foreach ([['lot' => $cuts[array_key_last($cuts)]['lot'], 'take' => $cuts[array_key_last($cuts)]['take']], ...$cuts[array_key_last($cuts)]['more']] as $take) {
+                        $moved[$take['lot']] = ($moved[$take['lot']] ?? 0.0) + $take['take'];
+                    }
+
+                    continue;
                 }
 
-                continue;
-            }
+                $left = $line['quantity'];
+                $lots = $ledger->lotsOf($line['thing']);
+                usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
 
-            $left = $line['quantity'];
-            $lots = $ledger->lotsOf($line['thing']);
-            usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
+                foreach ($lots as $lot) {
+                    $there = isset($bound[$lot]) ? 0.0 : $ledger->restAt($lot, $line['from']);
 
-            foreach ($lots as $lot) {
-                $there = isset($bound[$lot]) ? 0.0 : $ledger->restAt($lot, $line['from']);
+                    if ($left > 0.000001 && $there > 0.000001) {
+                        $part        = min($there, $left);
+                        $rows[]      = new TransferRow($lot, $line['from'], $box, DecimalText::stored($part));
+                        $moved[$lot] = ($moved[$lot] ?? 0.0) + $part;
+                        $left       -= $part;
+                    }
+                }
 
-                if ($left > 0.000001 && $there > 0.000001) {
-                    $part        = min($there, $left);
-                    $rows[]      = new TransferRow($lot, $line['from'], $box, DecimalText::stored($part));
-                    $moved[$lot] = ($moved[$lot] ?? 0.0) + $part;
-                    $left       -= $part;
+                if ($left > 0.000001) {
+                    throw StockError::notEnoughToPick($line['thing'], $line['from']);
                 }
             }
 
-            if ($left > 0.000001) {
-                throw StockError::notEnoughToPick($line['thing'], $line['from']);
+            $deal = $cuts === [] ? 0 : $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+
+            if ($rows !== []) {
+                $deal = $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
             }
-        }
 
-        $deal = $cuts === [] ? 0 : $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+            $redeem = [];
 
-        if ($rows !== []) {
-            $deal = $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
-        }
+            foreach ($this->reservationsOf([$reference])[$reference] ?? [] as $position) {
+                $lot = (int) $position['lot'];
 
-        $redeem = [];
-
-        foreach ($this->reservationsOf([$reference])[$reference] ?? [] as $position) {
-            $lot = (int) $position['lot'];
-
-            if ($lot > 0 && ($moved[$lot] ?? 0.0) + 0.000001 >= $position['quantity']) {
-                $redeem[]     = $position['line'];
-                $moved[$lot] -= $position['quantity'];
+                if ($lot > 0 && ($moved[$lot] ?? 0.0) + 0.000001 >= $position['quantity']) {
+                    $redeem[]     = $position['line'];
+                    $moved[$lot] -= $position['quantity'];
+                }
             }
-        }
 
-        if ($redeem !== []) {
-            $this->releaseReservations($reference, $redeem, $today, $title);
-        }
+            if ($redeem !== []) {
+                $this->releaseReservations($reference, $redeem, $today, $title);
+            }
 
-        return $deal;
+            return $deal;
+        });
     }
 
     /**

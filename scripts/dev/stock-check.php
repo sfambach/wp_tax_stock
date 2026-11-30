@@ -1505,7 +1505,9 @@ update_option('taxmod_stock_structure', $vor);
 
 // His wish 2026-11-11 «Absprung zum Kauf … in einem neuen Tab»: a lot's purchase in the Bestand list links to the purchase.
 $mitKauf = 0;
-foreach ((new StockService())->ledger()->lotsOf($r['t1']) as $l) {
+// Empty lots stay out of the list unless asked for (his question 2026-11-30), so only a lot that lies somewhere counts.
+$buch = (new StockService())->ledger();
+foreach (array_filter($buch->lotsOf($r['t1']), static fn (int $l): bool => ! $buch->isEmpty($l)) as $l) {
     $mitKauf = $mitKauf ?: (int) ((new StockService())->table('lot')->first($l, (new StockService())->structure()->field('lot_purchase')) ?? 0);
 }
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'bestand'];

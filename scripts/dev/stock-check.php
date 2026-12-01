@@ -1547,6 +1547,9 @@ $pruefe($mitKauf === 0 || str_contains($html, '#taxmod-stock-purchase-' . $mitKa
 // Stefan 01.12. «warum dann da kein Link zum Wareneingang ist»: a Vorgang links to its origin — the receipt to its order — with the way back.
 $pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress\Admin\InboundPage::PAGE, '~') . '[^"]*order=\\d+[^"]*taxmod_from_label=[^"]*">Wareneingang</a>~', $html),
     'Vorgänge: «Wareneingang» links to its order in the Wareneingang, with the way back to the Bestand');
+// Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to a row lands on it after the page settled, and the row is marked.
+$pruefe(str_contains($html, ':target>*{background:') && str_contains($html, 'addEventListener("load"') && str_contains($html, 'scrollIntoView({block:"center"})'),
+    'a link to one row (#taxmod-stock-…) is scrolled to after load and marked');
 // D-1310: Material › Einkauf links purchase and order to the order's own view in the Wareneingang.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf'];
 $html = (new StockPage())->render();

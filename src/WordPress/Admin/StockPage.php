@@ -5721,7 +5721,12 @@ final class StockPage
         $positions = add_query_arg(['action' => self::POSITIONS, '_ajax_nonce' => wp_create_nonce(self::POSITIONS)], admin_url('admin-post.php'));
         $failed    = __('Speichern fehlgeschlagen.', 'taxmod-stock');
 
-        return $this->modellerAssets($receipt) . '<script>(function(){'
+        // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to one row (a purchase, a lot) lands on it once the page has settled
+        // — pictures loading above it shift the list after the browser jumped — and the row stands out.
+        return $this->modellerAssets($receipt)
+            . '<style>tr[id^="taxmod-stock-"]:target>*{background:#fcf0c3}</style>'
+            . '<script>addEventListener("load",function(){var h=location.hash&&document.getElementById(location.hash.slice(1));if(h){h.scrollIntoView({block:"center"});}});</script>'
+            . '<script>(function(){'
             . 'var url=' . wp_json_encode($search) . ',pos=' . wp_json_encode($positions) . ',post=' . wp_json_encode(admin_url('admin-post.php')) . ';'
             // D-1256: the manufacturer row asks for the chosen group's own field; a group without one hides the row.
             . 'var mk=' . wp_json_encode(add_query_arg(['action' => self::MAKER, '_ajax_nonce' => wp_create_nonce(self::MAKER)], admin_url('admin-post.php'))) . ';'

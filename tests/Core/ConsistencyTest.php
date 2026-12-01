@@ -69,6 +69,45 @@ final class ConsistencyTest extends TestCase
         self::assertSame([['line' => 11, 'reason' => 'no_lot'], ['line' => 12, 'reason' => 'no_deal']], $found['orphans']);
     }
 
+    #[Test]
+    public function lots_of_one_material_put_together_are_no_finding_but_another_material_is(): void
+    {
+        $lots = new Table([50 => [105 => ['7'], 107 => ['60'], 109 => ['2026-11-01']], 51 => [105 => ['7'], 107 => ['60'], 109 => ['2026-11-01']], 52 => [105 => ['8'], 107 => ['60'], 109 => ['2026-11-01']]]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10, 11, 12]), 2 => $this->deal(209, '2026-11-30', [13, 14]), 3 => $this->deal(209, '2026-11-30', [15, 16])];
+        $lines = [10 => $this->line(50, '5'), 11 => $this->line(51, '5'), 12 => $this->line(52, '5'), 13 => $this->line(50, '-2'), 14 => $this->line(51, '2'), 15 => $this->line(51, '-1'), 16 => $this->line(52, '1')];
+
+        $found = (new Consistency(Fixture::structure(), $lots, new Table($lines), new Table($deals)))->findings('2026-11-02');
+
+        self::assertSame([['deal' => 3, 'date' => '2026-11-30', 'lot' => 51, 'sum' => -1.0], ['deal' => 3, 'date' => '2026-11-30', 'lot' => 52, 'sum' => 1.0]], $found['unbalanced']);
+    }
+
+    #[Test]
+    public function the_same_lines_under_another_title_are_no_double(): void
+    {
+        $deals = [1 => $this->deal(201, '2026-11-30', [10], 900) + [100 => ['74F245']], 2 => $this->deal(201, '2026-11-30', [11], 900) + [100 => ['74F245 Rest']]];
+
+        self::assertSame([], $this->check($deals, [10 => $this->line(50, '3'), 11 => $this->line(50, '3')])['doubles']);
+    }
+
+    #[Test]
+    public function a_booking_taken_back_and_booked_again_is_no_double(): void
+    {
+        $deals = [];
+        $lines = [];
+
+        foreach (['-9', '9', '-9', '9', '-9'] as $i => $quantity) {
+            $deals[$i + 1]  = $this->deal(201, '2026-11-30', [10 + $i], 900);
+            $lines[10 + $i] = $this->line(50, $quantity);
+        }
+
+        self::assertSame([], $this->check($deals, $lines)['doubles'], '3 takes, 2 back: one booking stands');
+
+        $deals[6]  = $this->deal(201, '2026-11-30', [15], 900);
+        $lines[15] = $this->line(50, '-9');
+
+        self::assertSame([1, 3, 5, 6], $this->check($deals, $lines)['doubles'][0]['deals'], '4 takes, 2 back: a double');
+    }
+
     /**
      * @param array<int, array<int, list<string>>> $deals
      * @param array<int, array<int, list<string>>> $lines

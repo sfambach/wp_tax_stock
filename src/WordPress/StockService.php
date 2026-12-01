@@ -216,21 +216,34 @@ final class StockService
 
         // And once per request for every service (review 2026-11-17, V3): a page builds several, each read and decoded the bundled
         // file. Keyed by the stored option, so a setting saved in this request gives its own.
-        $raw = get_option(self::OPTION, []);
-        $raw = is_array($raw) ? $raw : [];
-        $key = md5(serialize($raw));
+        $raw    = get_option(self::OPTION, []);
+        $raw    = is_array($raw) ? $raw : [];
+        $shared = self::sharedRoles();
+        $key    = md5(serialize([$raw, $shared]));
 
         if (! isset(self::$structures[$key])) {
             $file    = dirname(__DIR__, 2) . '/structure-live.json';
             $bundled = is_readable($file) ? json_decode((string) file_get_contents($file), true) : null;
 
-            $completed = Structure::completed($raw, is_array($bundled) ? $bundled : []);
+            // D-1394: a role set only in the modeller's one table (a data job writes there, e.g. «Platzfunktion», D-1544)
+            // is read too, by the same rule as the bundled file — only where every shared id is the same.
+            $completed = Structure::completed(Structure::completed($raw, $shared), is_array($bundled) ? $bundled : []);
             self::shareRoles($completed);
 
             self::$structures[$key] = Structure::fromArray($completed);
         }
 
         return $this->structure = self::$structures[$key];
+    }
+
+    /**
+     * D-1394: the modeller's one role table; empty with a modeller that has none.
+     *
+     * @return array<string, array<string, int>>
+     */
+    private static function sharedRoles(): array
+    {
+        return method_exists(\Taxmod\WordPress\ModelDoor::class, 'roles') ? \Taxmod\WordPress\ModelDoor::roles()->toArray() : [];
     }
 
     /** The option that remembers for which release this site's roles went into the modeller's role table. */

@@ -122,14 +122,41 @@ final class CostRecalculation
         return $changes;
     }
 
+    /**
+     * D-1624: the test time at the calculation — set (key «0» fills the part it holds), or cleared again (D-1611), in
+     * seconds like the other times; nothing when `$test` is null.
+     *
+     * @param array{calc: int, test: int} $records the calculation and the money part of its test time (0: none)
+     * @return list<array<string, mixed>>
+     */
+    public static function testChanges(Structure $s, array $records, ?TestTime $test): array
+    {
+        if ($test === null) {
+            return [];
+        }
+
+        if (! $s->hasField('calc_test_minutes')) {
+            throw StockError::notConfigured('fields.calc_test_minutes');
+        }
+
+        if ($test->seconds === null) {
+            return $records['test'] > 0 ? [['op' => 'remove_record', 'record' => (string) $records['test']]] : [];
+        }
+
+        $unit = $s->hasValue('unit_second') ? (string) $s->value('unit_second') : null;
+
+        return [['op' => 'set_values', 'record' => (string) $records['calc'], 'values' => [(string) $s->field('calc_test_minutes') => self::money($s, $test->seconds, $records['test'] > 0, $unit)]]];
+    }
+
     /** @return array<string, array<string, string>> */
-    private static function money(Structure $s, float $amount, bool $held): array
+    private static function money(Structure $s, float $amount, bool $held, ?string $unit = null): array
     {
         $text = rtrim(rtrim(number_format($amount, 4, '.', ''), '0'), '.');
         $part = [(string) $s->field('money_amount') => $text === '-0' ? '0' : $text];
+        $unit ??= $s->hasValue('currency_default') ? (string) $s->value('currency_default') : null;
 
-        if (! $held && $s->hasValue('currency_default')) {
-            $part[(string) $s->field('money_unit')] = (string) $s->value('currency_default');
+        if (! $held && $unit !== null) {
+            $part[(string) $s->field('money_unit')] = $unit;
         }
 
         return [$held ? '0' : 'neu' => $part];

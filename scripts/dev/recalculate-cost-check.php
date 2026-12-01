@@ -47,6 +47,7 @@ $kalk = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('c_ruest', '@calc', 'Rüstzeit', $money, 'composition', '0..1'),
     $field('c_teiler', '@calc', 'Teiler', $decimal, 'composition', '0..1'),
     $field('c_min', '@calc', 'Zeit je Stück', $money, 'composition', '0..1'),
+    $field('c_test', '@calc', 'Testzeit je Stück', $money, 'composition', '0..1'),
     $field('c_teile', '@calc', 'Teile', '@cpart', 'composition', '0..*'),
     $field('c_aus', '@calc', 'Ausschuss', '@cscrap', 'composition', '0..*'),
     $field('cp_mat', '@cpart', 'Material', 402, 'aggregation', '0..1'),
@@ -75,7 +76,7 @@ $k = $kalk['refs'];
 $struktur['nodes']  += ['calculation' => $k['calc'], 'calculation_part' => $k['cpart'], 'calculation_scrap' => $k['cscrap']];
 $struktur['fields'] += [
     'transaction_calculation' => $k['v_calc'], 'calc_wage' => $k['c_lohn'], 'calc_setup_hours' => $k['c_ruest'], 'calc_setup_divisor' => $k['c_teiler'],
-    'calc_minutes' => $k['c_min'], 'calc_parts' => $k['c_teile'], 'calc_scrap' => $k['c_aus'], 'calc_part_thing' => $k['cp_mat'], 'calc_part_lot' => $k['cp_lot'],
+    'calc_minutes' => $k['c_min'], 'calc_test_minutes' => $k['c_test'], 'calc_parts' => $k['c_teile'], 'calc_scrap' => $k['c_aus'], 'calc_part_thing' => $k['cp_mat'], 'calc_part_lot' => $k['cp_lot'],
     'calc_part_quantity' => $k['cp_menge'], 'calc_part_price' => $k['cp_preis'], 'calc_part_source' => $k['cp_quelle'],
     'calc_scrap_thing' => $k['cs_mat'], 'calc_scrap_quantity' => $k['cs_menge'],
 ];
@@ -157,6 +158,22 @@ $pruefe($vorgaenge() === $zahl, 'nothing booked: no new Vorgang');
 // 3. A second press: nothing new to price, nothing written.
 $antwort = $neu($riser);
 $pruefe(is_array($antwort) && $antwort['act'] === 0 && abs($antwort['total'] - 24.2) < 1e-6, 'a second press writes nothing');
+
+// D-1624: «Bestanden» adds the test time per board — its own line, in the total and the value.
+$test    = static fn (int $lot, ?float $minutes): mixed => Plugin::booking(static fn (): mixed => Plugin::recalculateCost(null, ['lot' => $lot, 'test_minutes' => $minutes]));
+$antwort = $test($riser, 6.0);
+$nachher = $breakdown($riser);
+$pruefe(is_array($antwort) && abs($antwort['total'] - 26.2) < 1e-6 && is_array($nachher) && abs((float) $nachher['test']['minutes'] - 6.0) < 1e-6 && abs($nachher['test']['amount'] - 2.0) < 1e-6,
+    'D-1624: the test time (6 min × 20 €/h) stands on its own line and in the total' . ($antwort instanceof WP_Error ? ': ' . $antwort->get_error_message() : ''));
+$pruefe(abs((float) $wert($riser) - 26.2) < 1e-6 && abs($nachher['work']['minutes'] - 30.0) < 1e-6, 'D-1624: the value per piece includes the test; the production time stays');
+$antwort = $test($riser, 6.0);
+$pruefe(is_array($antwort) && $antwort['act'] === 0, 'D-1624: the same test time again writes nothing');
+
+// D-1611: back into test, the price is the one before the test.
+$antwort = $test($riser, null);
+$nachher = $breakdown($riser);
+$pruefe(is_array($antwort) && is_array($nachher) && $nachher['test']['minutes'] === null && abs($nachher['total'] - 24.2) < 1e-6 && abs((float) $wert($riser) - 24.2) < 1e-6,
+    'D-1611: «Zurück in Test» clears the test time; total and value are those before the test' . ($antwort instanceof WP_Error ? ': ' . $antwort->get_error_message() : ''));
 
 // 4. No build for the receipt: refused, nothing written.
 $ohne = (function () use ($platz, $karte, $heute, $cost, $lotOf, $k): int {

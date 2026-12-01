@@ -544,6 +544,10 @@ final class Bookings
             $values[(string) $s->field('calc_minutes')] = $seconds($calculation->workSeconds);
         }
 
+        if ($calculation->testSeconds !== null && $s->hasField('calc_test_minutes')) {
+            $values[(string) $s->field('calc_test_minutes')] = $seconds($calculation->testSeconds);
+        }
+
         $sources = [
             BuildPrices::LOT           => $s->hasValue('price_source_lot') ? (string) $s->value('price_source_lot') : '',
             BuildPrices::LAST_PURCHASE => $s->hasValue('price_source_last_purchase') ? (string) $s->value('price_source_last_purchase') : '',

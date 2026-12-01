@@ -7,6 +7,7 @@ use TaxmodStock\Core\ReservationRow;
 use TaxmodStock\Core\PlaceFunctions;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\TestResult;
+use TaxmodStock\Core\TestTime;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\TestSettings;
 use TaxmodStock\WordPress\Admin\Acts;
@@ -1208,7 +1209,8 @@ final class Plugin
     /**
      * D-1609, Stefan 01.12. «Preis neu berechnen»: `apply_filters('taxmod_stock_recalculate_cost', null, ['lot' => id])` → the
      * completion's breakdown priced again with today's value per piece of the lots its build took, written into its
-     * calculation and the value of its lots in one act — nothing booked — or a WP_Error.
+     * calculation and the value of its lots in one act — nothing booked — or a WP_Error. D-1624: with `'test_minutes' =>
+     * minutes per board` the test time is set (the boards passed), with `'test_minutes' => null` it is cleared (D-1611).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -1227,7 +1229,11 @@ final class Plugin
         $args = is_array($args) ? $args : [];
 
         try {
-            return (new InboundService(self::writing()))->recalculateCost(absint($args['lot'] ?? 0));
+            // D-1624: 'test_minutes' per board sets the test time when the boards pass; given as null it clears it (D-1611).
+            $test = ! array_key_exists('test_minutes', $args) ? null : ($args['test_minutes'] === null ? TestTime::cleared()
+                : (is_numeric($args['test_minutes']) ? TestTime::perBoard((float) $args['test_minutes']) : throw StockError::notAQuantity(is_scalar($args['test_minutes']) ? (string) $args['test_minutes'] : '')));
+
+            return (new InboundService(self::writing()))->recalculateCost(absint($args['lot'] ?? 0), $test);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

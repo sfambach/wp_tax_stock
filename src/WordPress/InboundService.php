@@ -3,6 +3,8 @@
 namespace TaxmodStock\WordPress;
 
 use TaxmodStock\Core\BuildPrices;
+use TaxmodStock\Core\Calculation;
+use TaxmodStock\Core\CostRecalculation;
 use TaxmodStock\Core\InboundChanges;
 use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\NotStocked;
@@ -499,10 +501,44 @@ final class InboundService
      */
     public function buildPrices(int $reference, int $place, array $lines): array
     {
+        $taking = array_filter($lines, static fn (float $q): bool => $q > 0.0);
+
+        return [
+            'parts' => $this->pricesOf($taking === [] ? [] : $this->stock->buildPlan($reference, $place, $taking)),
+            'scrap' => $this->stock->scrappedFor($reference),
+        ];
+    }
+
+    /**
+     * D-1425, Stefan 01.12. «Preis neu berechnen»: the price of a completion again, each part at today's value per piece of
+     * the lots its build took ({@see pricesOf()}, the rule the completion was priced by); quantities, set-up and work stay
+     * as frozen. Nothing is booked.
+     *
+     * @return array<string, mixed> the new breakdown, with `order`, `deal` and the model's `act`
+     */
+    public function recalculateCost(int $lot): array
+    {
+        $completion = $this->stock->completionOf($lot);
+        $frozen     = $completion['breakdown'];
+        $parts      = CostRecalculation::parts($frozen['parts'], $this->pricesOf($completion['taken']));
+        $minutes    = $frozen['work']['minutes'];
+        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap']))->breakdown();
+        $answer     = $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total']);
+
+        return $breakdown + ['order' => $frozen['order'], 'deal' => $frozen['deal'], 'act' => (int) ($answer['act'] ?? 0)];
+    }
+
+    /**
+     * D-1425: the lots a build takes, each with its price per piece — its own value, else the price of the purchase it came
+     * from, else the material's last purchase ({@see BuildPrices}).
+     *
+     * @param list<array{lot: int, place: int, quantity: float}> $rows signed: negative is taken
+     * @return array<int, list<array{lot: int, quantity: float, unit_price: float|null, source: string}>> material → the lots taken
+     */
+    private function pricesOf(array $rows): array
+    {
         $stock  = $this->stock;
         $s      = $stock->structure();
-        $taking = array_filter($lines, static fn (float $q): bool => $q > 0.0);
-        $rows   = $taking === [] ? [] : $stock->buildPlan($reference, $place, $taking);
         $ledger = $stock->ledger();
         $lots   = array_values(array_unique(array_column($rows, 'lot')));
         $table  = $stock->table('lot');
@@ -532,10 +568,7 @@ final class InboundService
             }
         }
 
-        return [
-            'parts' => BuildPrices::of($rows, $thingOf, $lotPrice, BuildPrices::lastPurchase($facts)),
-            'scrap' => $stock->scrappedFor($reference),
-        ];
+        return BuildPrices::of($rows, $thingOf, $lotPrice, BuildPrices::lastPurchase($facts));
     }
 
     /** @return array<int, int> purchase → the order it is a line of */

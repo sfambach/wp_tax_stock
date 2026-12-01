@@ -125,6 +125,18 @@ final class StockError extends \RuntimeException
         return new self('unknown_lot', (string) $lot);
     }
 
+    /** D-1425 recalculation: the lot came in without a frozen calculation of a completion. */
+    public static function noCalculation(int $lot): self
+    {
+        return new self('no_calculation', (string) $lot);
+    }
+
+    /** D-1425 recalculation: the consumption the completion of this lot was booked with is not found. */
+    public static function noBuildFound(int $lot): self
+    {
+        return new self('no_build_found', (string) $lot);
+    }
+
     /** D-1303: a stage that is not one of the configured stages. */
     public static function notAStage(int $stage): self
     {

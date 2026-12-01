@@ -3427,7 +3427,21 @@ final class StockPage
         Acts::ajaxNonce(self::THING_BRANCH);
 
         try {
-            wp_send_json_success($this->stock->branchThings(absint($_GET['node'] ?? 0)));
+            $things = $this->stock->branchThings(absint($_GET['node'] ?? 0));
+
+            // D-1619: in the one tree dialog a group opened for «Aus Bestand wählen» shows the stocks like the search — only what lies
+            // free, each with its places (the same source, freeWhere).
+            if (! empty($_GET['where'])) {
+                $ids    = array_values(array_filter(array_map(static fn (array $hit): int => (int) $hit['id'], $things)));
+                $units  = $this->stock->unitWords($ids);
+                $free   = [];
+                $where  = $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free);
+                $things = array_values(array_map(static fn (array $hit): array => $hit + ['quantity' => ListPage::number($free[(int) $hit['id']] ?? 0.0),
+                    'unit' => $units[(int) $hit['id']] ?? '', 'places' => $where[(int) $hit['id']] ?? []],
+                    array_filter($things, static fn (array $hit): bool => ($where[(int) $hit['id']] ?? []) !== [])));
+            }
+
+            wp_send_json_success($things);
         } catch (StockError $e) {
             wp_send_json_error(['message' => Messages::of($e)]);
         }
@@ -5535,6 +5549,12 @@ final class StockPage
         return $this->recordPicker($name, null, '');
     }
 
+    /** D-1619: the words and endpoints the modeller's one tree dialog reads for materials, for a picker on another module's page. */
+    public function browseWords(): string
+    {
+        return $this->modellerAssets(false);
+    }
+
     /**
      * The modeller's stylesheet and script for {@see self::recordPicker()}, and the one element its script reads the material
      * endpoints from: search, the tree's groups and a group's things.
@@ -5569,7 +5589,8 @@ final class StockPage
             // Read by the modeller's script when a tree fetched for a chooser is gone (D-898).
             . ' data-reload-list="' . esc_attr__('Diese Liste ist nicht mehr verfügbar. Bitte die Seite neu laden.', 'taxmod-stock') . '"'
             . ' data-no-hits="' . esc_attr__('Nichts gefunden.', 'taxmod-stock') . '"'
-            . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"></span>'
+            . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"'
+            . ' data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"></span>'
             . self::unitScript($address(self::THING_UNIT));
     }
 

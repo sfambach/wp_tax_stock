@@ -1923,28 +1923,29 @@ $apply([['op' => 'set_values', 'record' => (string) $r['t1'], 'values' => [$lblF
 $pk1  = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos1', 'name' => 'wahl[1]', 'term' => 'BC327', 'preferred' => [$r['t1']]]);
 $pk2  = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos2', 'name' => 'wahl[2]']);
 $pkHt = (new StockService())->thingHits([$r['t1'], 999999999]);
-$pruefe(str_contains($pk1, 'value="BC327"') && str_contains($pk1, 'name="wahl[1][thing]"') && str_contains($pk1, 'name="wahl[1][place]"') && ! str_contains($pk1, 'name="wahl[1][quantity]"')
-    && str_contains($pk1, 'preferred=' . $r['t1']) && str_contains($pk1, 'action=' . TaxmodStock\WordPress\Admin\MaterialPicker::PLACES)
-    && str_contains($pk2, 'id="taxmod-material-pick-pos2"') && substr_count($pk1 . $pk2, 'window.taxmodMaterialSearch') <= 1 && count($pkHt) === 1 && $pkHt[0]['id'] === $r['t1'],
-    'D-1387/D-1602: the picker filter draws a prefilled search with the preferred materials first, material and place as fields (no quantity), several on one page');
-// Stefan 20.11. 20:39 («Aus Bestand wählen» soll den Material-Baum zeigen): each picker carries the stock's standard material
-// chooser with its tree (RecordPick::remote), the endpoints once per page; its choice goes on to the places like a search hit.
-$pruefe(str_contains($pk1, 'class="taxmod-material-search-tree"') && str_contains($pk2, 'class="taxmod-material-search-tree"')
-    && str_contains($pk1, 'taxmod-material-pick-pos1-tree') && str_contains($pk2, 'taxmod-material-pick-pos2-tree')
-    && substr_count($pk1 . $pk2, 'id="taxmod-words"') === 1 && str_contains($pk1, 'data-record-branch=') && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php'), 'root.addEventListener("taxmod-record-picked",fromTree)'),
-    'Aus Bestand wählen: every picker has the material tree of the standard chooser, its endpoints drawn once, its choice heard');
-// D-1590 (3), his answer 29.11. «1-4 ok»: the chooser opens with chips from the position — the parts of its material's computed name,
-// each removable; a hit keeps a chip only as a whole part of its own name, and nothing is dropped when nothing fits.
-$pk3      = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos3', 'name' => 'wahl[3]', 'term' => '1 kΩ · ±1 % · 0603']);
-$chipJson = esc_attr((string) wp_json_encode(['1 kΩ', '±1 %', '0603']));
-$pruefe(str_contains($pk3, 'data-chips="' . $chipJson . '"') && str_contains($pk3, 'class="taxmod-material-search-input" value=""') && str_contains($pk1, 'data-chips="[]"') && str_contains($pk1, 'value="BC327"')
-    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php'), '"&chips[]="'),
-    'D-1590: a computed name opens the picker with one chip per part and an empty field; a plain name stays the search text');
-// Live-Check 41: the chips above the field, the magnifier at the field's height (not over the hits), the tree without a second search field.
-// Live-Check 43: drawn above by CSS order, but after the field in the markup — an opening dialog focuses the field, which searches at once.
+// D-1619 (Stefan 01.12. «überall nur einen Dialog»): the picker is a button of the modeller's one tree dialog — its own field, hit
+// list and tree are gone, the checks below follow the new target state (PR-9). The search address carries stock, the preferred, where.
 $pickerSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/MaterialPicker.php');
-$pruefe(strpos($pk3, 'taxmod-material-search-input') < strpos($pk3, 'taxmod-material-search-chips') && str_contains($pickerSource, '.taxmod-material-search.is-picker>.taxmod-material-search-chips{order:-1}') && str_contains($pickerSource, '.taxmod-material-search-field .dashicons{position:absolute;left:12px;top:20px;')
-    && str_contains($pickerSource, '.taxmod-material-search-tree .taxmod-record-quick{display:none}'), 'Live-Check 41/43: chips above the field, after it in the markup, the magnifier not over the hits, one search field');
+$pruefe(str_contains($pk1, 'data-browse-term="BC327"') && str_contains($pk1, 'name="wahl[1][thing]"') && str_contains($pk1, 'name="wahl[1][place]"') && ! str_contains($pk1, 'name="wahl[1][quantity]"')
+    && str_contains($pk1, 'preferred=' . $r['t1']) && str_contains($pk1, 'action=' . StockPage::THING_SEARCH) && str_contains($pk1, 'stock=1') && str_contains($pk1, 'where=1')
+    && str_contains($pk2, 'id="taxmod-material-pick-pos2"') && count($pkHt) === 1 && $pkHt[0]['id'] === $r['t1'],
+    'D-1387/D-1602/D-1619: the picker opens the tree dialog with the plain name as search text, the preferred materials first, material and place as fields (no quantity), several on one page');
+// Stefan 20.11. 20:39 («Aus Bestand wählen» soll den Material-Baum zeigen), D-1619: each picker opens the one tree dialog with the
+// stock's branch, the words once per page; a stock chosen there fills its fields and is said on as before.
+$pruefe(str_contains($pk1, 'class="taxmod-record-pick taxmod-record-browse-only"') && str_contains($pk2, 'class="taxmod-record-pick taxmod-record-browse-only"')
+    && str_contains($pk1, 'data-browse-choose="stock"') && str_contains($pk1, 'data-record-branch=') && str_contains($pk1, 'action=' . StockPage::THING_BRANCH)
+    && str_contains($pickerSource, 'static $drawn = false;') && str_contains($pickerSource, 'document.addEventListener("taxmod-record-stock"') && str_contains($pickerSource, 'public const OPENS_TREE = true;'),
+    'Aus Bestand wählen: every picker opens the one tree dialog with the stock\'s tree, its words drawn once, its choice heard');
+// D-1590 (3), his answer 29.11. «1-4 ok»: the chooser opens with chips from the position — the parts of its material's computed name,
+// each removable (now in the tree dialog, D-1619); a plain name stays the search text.
+$pk3 = (string) apply_filters('taxmod_stock_material_picker', '', ['key' => 'pos3', 'name' => 'wahl[3]', 'term' => '1 kΩ · ±1 % · 0603']);
+$pruefe(str_contains($pk3, 'data-chips="' . esc_attr((string) wp_json_encode(['1 kΩ', '±1 %', '0603'], JSON_UNESCAPED_UNICODE)) . '"') && ! str_contains($pk3, 'data-browse-term=')
+    && ! str_contains($pk1, 'data-chips=') && str_contains($pk1, 'data-browse-term="BC327"'),
+    'D-1590: a computed name opens the picker with one chip per part and an empty field; a plain name stays the search text');
+// Live-Check 41/43 under D-1619: chips above the round field and one search field — the modeller's dialog draws them; the picker
+// draws neither its own field nor its own chips nor a second tree.
+$pruefe(! str_contains($pk3, 'taxmod-material-search-input') && ! str_contains($pk3, 'taxmod-material-search-chips') && ! str_contains($pk3, 'taxmod-material-search-tree'),
+    'Live-Check 41/43: the picker draws no search field, chips or tree of its own — the one tree dialog has them');
 $pruefe($lmWord !== '' && in_array($r['lm'], array_column((new StockService())->chipHits([$lmWord], ''), 'id'), true) && (new StockService())->chipHits([$lmWord, 'zzkeinteil'], '') === [],
     'D-1590: under chips a hit keeps every chip as a whole part of its name; nothing fitting gives no hit, no chip is dropped');
 

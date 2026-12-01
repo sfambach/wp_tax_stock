@@ -44,21 +44,26 @@ final class MaterialPicker
             . self::hint() . '</form>' . self::assets();
     }
 
+    /** D-1619: the picker opens the modeller's one tree dialog itself — a module draws no dialog of its own around it. */
+    public const OPENS_TREE = true;
+
     /**
-     * D-1387: the picker for another module's dialog — several on one page, each with its own `key`. It picks a stock: the chosen
-     * values travel as `{name}[thing]` and `{name}[place]`; the event carries them with the words shown. ⚠️ Stefan 30.11. 19:34
-     * «einen Bestand wählst du aus … dann sagst du, ich möchte die Menge … dann sage ich reservieren, wie ich es auch tun würde, wenn er
-     * automatisch was finden würde»: the amount (and with it the pieces of a strip, D-1398) is asked by the module, not here.
+     * D-1387, D-1619: «Aus Bestand wählen» — a button that opens the modeller's one tree dialog with this use's options: the chips
+     * on top (D-1590 (3), each removable), the round search, the tree; each hit shows where it lies free and a place is chosen
+     * (Stefan 30.11. 19:34 «ein Bestand besteht ja aus Material, Ort»). The chosen values travel as `{name}[thing]` and
+     * `{name}[place]`; the event {@see self::EVENT} carries them with the words shown. The amount is the module's (D-1602).
      *
-     * D-1582: `within` (the project of an order) also offers that project's boxes, with what no order was given there.
+     * D-1582: `within` (the project of an order) also offers that project's boxes. `ok`: the word of a confirming button in the
+     * dialog (a use that books); without it a chosen stock is taken at once. `label`, `title`: the button's and the dialog's words.
      *
-     * D-1590 (3): `chips` are the criteria it opens with, each removable with ×; without them the parts of `term`, the position's
-     * computed material name, become the chips ({@see \TaxmodStock\Core\SearchChips}), and the field stays free for more words.
-     *
-     * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, } $args
+     * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, ok?: string, label?: string, title?: string} $args
      */
     public static function picker(array $args): string
     {
+        if (! method_exists(\Taxmod\WordPress\Admin\RecordPick::class, 'browseButton')) {
+            return '';
+        }
+
         $key       = sanitize_key((string) ($args['key'] ?? '')) ?: 'p' . wp_rand(1000, 999999);
         $name      = preg_replace('/[^A-Za-z0-9_\[\]-]/', '', (string) ($args['name'] ?? 'taxmod_pick_' . $key)) ?: 'taxmod_pick_' . $key;
         $preferred = array_values(array_filter(array_map('absint', is_array($args['preferred'] ?? null) ? $args['preferred'] : [])));
@@ -66,25 +71,38 @@ final class MaterialPicker
         $term      = sanitize_text_field((string) ($args['term'] ?? ''));
         $chips     = is_array($args['chips'] ?? null) ? array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field((string) $chip), $args['chips']) /* mixed: a caller's list, made strings here */, static fn (string $chip): bool => $chip !== ''))
             : \TaxmodStock\WordPress\StockService::searchChips()->of($term);
+        $where     = ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)];
+        $address   = static fn (string $action, array $more): string => add_query_arg(array_filter(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)] + $more), admin_url('admin-post.php'));
 
-        return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-mode="pick" data-key="' . esc_attr($key) . '"'
-            . self::data($preferred, ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)]) . ' data-places="' . esc_url(add_query_arg(['action' => self::PLACES, '_ajax_nonce' => wp_create_nonce(self::PLACES), 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)], admin_url('admin-post.php'))) . '"'
-            /* translators: %s: the criterion */
-            . ' data-chips="' . esc_attr((string) wp_json_encode($chips)) . '" data-chip-remove="' . esc_attr__('Kriterium entfernen: %s', 'taxmod-stock') . '">'
-            . self::field($id . '-input', '', $chips === [] ? $term : '', __('Material aus dem Bestand wählen', 'taxmod-stock'), false)
-            // Live-Check 41: the chips are drawn above the field (CSS order); Live-Check 43: they follow it in the markup, so a dialog
-            // that opens focuses the field and searches at once, not the first chip.
-            . '<p class="taxmod-material-search-chips"' . ($chips === [] ? ' hidden' : '') . '></p>'
-            . self::hint()
-            // Stefan 20.11. 20:39 «Aus Bestand wählen» shows the material tree: the stock's standard material chooser (RecordPick::remote,
-            // in a dialog inline under its field, D-1467/D-1488) beside the search; its choice goes on to the places like a hit.
-            . '<div class="taxmod-material-search-tree">' . self::tree($id . '-tree') . '</div>'
-            // Stefan 30.11. 19:34 «einen Bestand wählst du aus … ein Bestand besteht ja aus Material, Ort»: a click takes a stock — thing and
-            // place; the amount and the reservation are the module's next step, as for a stock it found itself (no quantity here).
-            . '<div class="taxmod-material-search-pick" hidden><p class="taxmod-material-search-chosen"></p><ul class="taxmod-material-search-stocks"></ul></div>'
+        return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-key="' . esc_attr($key) . '">'
+            . \Taxmod\WordPress\Admin\RecordPick::browseButton((string) ($args['label'] ?? __('Aus Bestand wählen', 'taxmod-stock')), $chips, array_filter([
+                'search' => $address(StockPage::THING_SEARCH, ['stock' => 1, 'preferred' => implode(',', $preferred)] + $where),
+                'branch' => $address(StockPage::THING_BRANCH, $where),
+                'choose' => 'stock',
+                'ok'     => sanitize_text_field((string) ($args['ok'] ?? '')),
+                // D-1387: a plain name is no chip — it stays the dialog's search text.
+                'term'   => $chips === [] ? $term : '',
+                'title'  => sanitize_text_field((string) ($args['title'] ?? __('Bestand wählen', 'taxmod-stock'))),
+            ]), __('Bestand im Baum suchen und wählen', 'taxmod-stock'))
+            . self::words()
+            . '<p class="taxmod-material-search-chosen" hidden></p>'
             . '<input type="hidden" class="taxmod-material-search-out" data-part="thing" name="' . esc_attr($name . '[thing]') . '">'
             . '<input type="hidden" class="taxmod-material-search-out" data-part="place" name="' . esc_attr($name . '[place]') . '">'
             . '</div>' . self::assets();
+    }
+
+    /** The stock's words for the tree dialog (its nodes, «Nichts gefunden», failures) — once per page. */
+    private static function words(): string
+    {
+        static $drawn = false;
+
+        if ($drawn) {
+            return '';
+        }
+
+        $drawn = true;
+
+        return (new StockPage())->browseWords();
     }
 
     /**
@@ -137,17 +155,6 @@ final class MaterialPicker
             'path'     => (string) ($places[$place] ?? '#' . $place),
             'quantity' => ListPage::number($quantity),
         ] + ($cut ? ['strips' => $strips[$place] ?? 0] : []), array_keys($free), array_values($free)));
-    }
-
-    /** The stock's material chooser with the tree; the endpoints it reads are drawn once per page. */
-    private static function tree(string $name): string
-    {
-        static $assets = false;
-        $page = new StockPage();
-        $html = $assets ? $page->materialChooser($name) : $page->materialPicker($name);
-        $assets = true;
-
-        return $html;
     }
 
     /**
@@ -255,6 +262,10 @@ final class MaterialPicker
             . 'f.addEventListener("blur",function(){if(d.mode!=="pick"){setTimeout(function(){show(false);},200);}});'
             . 'f.addEventListener("focus",function(){if(rows.length&&(d.mode==="pick"||f.value.trim()!==""||chips.length)){show(true);}else if(d.mode==="pick"&&!ask){search();}});if(d.mode==="pick"&&window.IntersectionObserver){var seen=new IntersectionObserver(function(es){if(es.some(function(x){return x.isIntersecting;})){seen.disconnect();if(!ask){search();}}});seen.observe(root);}}'
             // Live-Check 68: one picker per position searched as the page loaded (16 requests); it searches when it is first seen.
+            // D-1619: a picker is a button of the one tree dialog; a stock chosen there fills its fields and says so as before.
+            . 'document.addEventListener("taxmod-record-stock",function(e){var root=e.target.closest&&e.target.closest(".taxmod-material-search.is-picker");if(!root||root.dataset.mode){return;}var v={thing:e.detail.thing,place:e.detail.place};'
+            . 'root.querySelectorAll(".taxmod-material-search-out").forEach(function(o){o.value=v[o.dataset.part];});var c=root.querySelector(".taxmod-material-search-chosen");if(c){c.hidden=false;c.textContent=e.detail.word+" \u00b7 "+e.detail.path;}'
+            . 'root.dispatchEvent(new CustomEvent("' . self::EVENT . '",{bubbles:true,detail:{key:root.dataset.key,thing:e.detail.thing,word:e.detail.word,place:e.detail.place,path:e.detail.path}}));});'
             . 'function all(){document.querySelectorAll(".taxmod-material-search[data-mode]").forEach(setup);}'
             . 'var wait=null;all();document.addEventListener("DOMContentLoaded",all);new MutationObserver(function(){if(!wait){wait=setTimeout(function(){wait=null;all();},100);}}).observe(document.documentElement,{childList:true,subtree:true});})();</script>';
     }

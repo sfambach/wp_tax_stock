@@ -29,6 +29,34 @@ final class PlaceFunctionsTest extends TestCase
         self::assertSame([], PlaceFunctions::none()->with(PlaceFunctions::OUTBOUND));
     }
 
+    public function testAPlacesFirstFunctionFollowsTheOrderOfTheList(): void
+    {
+        $functions = self::functions();
+
+        self::assertSame(PlaceFunctions::OUTBOUND, $functions->firstKeyOf(1), 'Warenausgang stands before Packplatz');
+        self::assertSame(PlaceFunctions::OUTBOUND, $functions->firstKeyOf(2), 'held inside its parent');
+        self::assertSame(PlaceFunctions::INBOUND, $functions->firstKeyOf(4));
+        self::assertNull($functions->firstKeyOf(3));
+    }
+
+    /** D-1613: a workplace's rows choose the places for a function; an empty function is the place's first one. */
+    public function testAWorkplaceNamesItsPlacesForAFunction(): void
+    {
+        $functions = self::functions();
+        $below     = static fn (int $place): array => $place === 1 ? [2] : [];
+        $rows      = [
+            ['place' => 3, 'key' => PlaceFunctions::OUTBOUND],
+            ['place' => 1, 'key' => null],
+            ['place' => 4, 'key' => PlaceFunctions::PACK],
+            ['place' => 5, 'key' => null],
+        ];
+
+        self::assertSame([3, 1, 2], $functions->atWorkplace(PlaceFunctions::OUTBOUND, $rows, $below), 'chosen first, then derived, with what lies inside');
+        self::assertSame([4], $functions->atWorkplace(PlaceFunctions::PACK, $rows, $below), 'a chosen function beats the place\'s own');
+        self::assertSame([], $functions->atWorkplace(PlaceFunctions::INBOUND, $rows, $below), 'no row: the caller keeps every place');
+        self::assertSame([], $functions->atWorkplace(PlaceFunctions::TEST, [], $below));
+    }
+
     public function testWhatLiesOnAWarenausgangPlaceIsProvidedNotAvailable(): void
     {
         $provided = self::functions()->providedByThing([

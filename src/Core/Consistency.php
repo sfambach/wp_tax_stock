@@ -112,8 +112,9 @@ final class Consistency
      */
     private function doubles(string $since): array
     {
-        $groups = [];
-        $meta   = [];
+        $groups  = [];
+        $meta    = [];
+        $mirrors = [];
 
         foreach ($this->dealsSince($since) as $deal => $date) {
             $signature = $this->signatureOf($deal);
@@ -125,13 +126,18 @@ final class Consistency
             // The title and the moved box belong to the booking: «74F245» and «74F245 Rest», or two boxes moved alike, are two acts.
             $key            = implode('|', [$this->kindOf($deal), $date, $this->referenceOf($deal), $this->textOf($deal, 'label'), $this->textOf($deal, 'transaction_carrier'), implode(',', $signature)]);
             $groups[$key][] = $deal;
+            $mirrors[$key]  = implode('|', [$this->kindOf($deal), $date, $this->referenceOf($deal), $this->textOf($deal, 'label'), $this->textOf($deal, 'transaction_carrier'), implode(',', $this->signatureOf($deal, -1.0))]);
             $meta[$key]     = ['kind' => $this->kindOf($deal), 'date' => $date, 'reference' => $this->referenceOf($deal), 'lines' => count($signature)];
         }
 
         $out = [];
 
         foreach ($groups as $key => $deals) {
-            if (count($deals) > 1) {
+            // A booking taken back with its mirror (Fertigung «zurück in Bau» 17.11.: −9, +9, −9, +9, −9) stands once: only what is
+            // left over the mirrors is a double.
+            $mirror = $groups[$mirrors[$key] ?? ''] ?? [];
+
+            if (count($deals) - count($mirror) > 1) {
                 sort($deals);
                 $out[] = ['deals' => $deals] + $meta[$key];
             }
@@ -215,7 +221,7 @@ final class Consistency
     }
 
     /** @return list<string> the lines as «lot:quantity:place», sorted — two Vorgänge with the same list booked the same */
-    private function signatureOf(int $deal): array
+    private function signatureOf(int $deal, float $sign = 1.0): array
     {
         $place = $this->s->hasField('line_location') ? $this->s->field('line_location') : null;
         $out   = [];
@@ -223,7 +229,7 @@ final class Consistency
         foreach ($this->linesOf($deal) as $line) {
             $out[] = implode(':', [
                 (int) $this->lines->first($line, $this->s->field('line_lot')),
-                (float) $this->lines->first($line, $this->s->field('line_quantity')),
+                $sign * (float) $this->lines->first($line, $this->s->field('line_quantity')),
                 $place === null ? 0 : (int) $this->lines->first($line, $place),
             ]);
         }

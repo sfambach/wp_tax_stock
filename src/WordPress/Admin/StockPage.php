@@ -4877,11 +4877,11 @@ final class StockPage
 
     private function copyPlaceDialog(int $place, LocationTree $tree, int $inside): string
     {
-        $name = sprintf(/* translators: %s: the name of the original place */ __('%s (Kopie)', 'taxmod-stock'), (string) (array_reverse(explode(' › ', $tree->pathOf($place)))[0]));
+        $name = sprintf(/* translators: %s: the name of the original place */ __('%s (Kopie)', 'taxmod-stock'), $tree->titleOf($place));
         $body = '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>'
             . ($inside > 0 ? '<label style="display:block;margin-top:.5em">' . ListPage::field(InputKind::Tick, 'below', '1') . ' '
                 . esc_html(sprintf(/* translators: %d: number of places inside */ _n('Unterort mitkopieren (%d)', 'Unterorte mitkopieren (%d)', $inside, 'taxmod-stock'), $inside)) . '</label>' : '')
-            . '<p class="description">' . esc_html__('Die Kopie steht neben dem Original, mit denselben Feldern. Was dort liegt, wird nicht kopiert.', 'taxmod-stock') . '</p>';
+            . '<p class="description">' . esc_html__('Die Kopie steht neben dem Original, mit denselben Feldern ohne Kurzzeichen. Was dort liegt, wird nicht kopiert.', 'taxmod-stock') . '</p>';
 
         return $this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place)
             . ListPage::dialogAction('taxmod-stock-copy-place-' . $place, __('Kopieren', 'taxmod-stock'), __('Lagerort kopieren', 'taxmod-stock'), $body, 'booking', 'ortkopieren-' . $place, __('Kopieren', 'taxmod-stock'), '', $this->copyIcon())

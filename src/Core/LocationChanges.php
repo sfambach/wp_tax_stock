@@ -168,7 +168,7 @@ final class LocationChanges
         $s       = $this->structure;
         $changes = [
             ['op' => 'duplicate_record', 'ref' => 'kopie0', 'record' => (string) $place],
-            ['op' => 'set_values', 'record' => '@kopie0', 'values' => [(string) $s->field('label') => $name]],
+            ['op' => 'set_values', 'record' => '@kopie0', 'values' => [(string) $s->field('label') => $name] + $this->noShortMark()],
         ];
 
         if (! $withBelow) {
@@ -186,10 +186,20 @@ final class LocationChanges
 
             $refs[$below] = 'kopie' . count($refs);
             $changes[]    = ['op' => 'duplicate_record', 'ref' => $refs[$below], 'record' => (string) $below];
-            $changes[]    = ['op' => 'set_values', 'record' => '@' . $refs[$below], 'values' => [(string) $s->field('location_parent') => '@' . $refs[$tree->parentOf($below)]]];
+            $changes[]    = ['op' => 'set_values', 'record' => '@' . $refs[$below], 'values' => [(string) $s->field('location_parent') => '@' . $refs[$tree->parentOf($below)]] + $this->noShortMark()];
         }
 
         return $changes;
+    }
+
+    /**
+     * His word 2026-12-01: a copy takes no short mark of the original — no two places share one; «Kurzzeichen erzeugen» gives it anew.
+     *
+     * @return array<string, string>
+     */
+    private function noShortMark(): array
+    {
+        return $this->structure->hasField('location_short') ? [(string) $this->structure->field('location_short') => ''] : [];
     }
 
     /**

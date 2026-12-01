@@ -116,7 +116,7 @@ final class CostRecalculation
         }
 
         foreach ($lotValues as $lot => $money) {
-            $changes[] = ['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_value') => self::money($s, $total, $money > 0)]];
+            $changes[] = ['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->lotValueInput() => self::money($s, $total, $money > 0)]];
         }
 
         return $changes;

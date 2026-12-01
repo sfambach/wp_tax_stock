@@ -1,7 +1,8 @@
 <?php declare(strict_types=1);
 /**
  * The stock checks its own rights (D-1585 step 3, D-1586): each kind of booking, tab and page asks one right, «Wareneingang»
- * follows from purchasing or booking stock, and the navigation shows a person only what it may open.
+ * follows from purchasing or booking stock, and the navigation shows a person only what it may open. The rights «Lager
+ * buchen» and «Einkauf» and their roles are the stock's own (D-1632).
  *
  *     php scripts/dev/rights-check.php [path/to/wordpress]
  *
@@ -36,15 +37,19 @@ $purchase = $user('__sr_purchase', 'taxmod_purchase');
 $reader   = $user('__sr_reader', 'taxmod_read_only');
 $maker    = $user('__sr_maker', 'taxmod_manufacture');
 
-$pruefe(StockRights::ofKind('umbuchen') === Rights::STOCK_BOOK && StockRights::ofKind('inventur') === Rights::STOCK_BOOK, 'booking stock needs stock_book');
+$pruefe(StockRights::ofKind('umbuchen') === StockRights::BOOK && StockRights::ofKind('inventur') === StockRights::BOOK, 'booking stock needs stock_book');
 $pruefe(StockRights::ofKind('einlagern') === StockRights::INBOUND && StockRights::ofKind('angekommen') === StockRights::INBOUND, 'goods arrival needs «Wareneingang»');
 $pruefe(StockRights::ofKind('lager') === Rights::WRITE_DATA && StockRights::ofKind('kopieren') === Rights::WRITE_DATA, 'a material is a record: write_data (Prüftor 23.11.)');
 $pruefe(StockRights::ofKind('ort') === Rights::CONFIGURE && StockRights::ofTab('lagerstruktur') === Rights::CONFIGURE, 'the structure of the store is configuration');
-$pruefe(StockRights::ofKind('unbekannt') === Rights::STOCK_BOOK, 'an unnamed kind books stock');
+$pruefe(StockRights::ofKind('unbekannt') === StockRights::BOOK, 'an unnamed kind books stock');
 
 $pruefe(user_can($stock, StockRights::INBOUND) && user_can($purchase, StockRights::INBOUND), '«Wareneingang» follows from stock_book and from purchase');
 $pruefe(! user_can($reader, StockRights::INBOUND) && ! user_can($maker, StockRights::INBOUND), 'not from seeing or manufacturing');
 $pruefe(isset(Rights::all()[StockRights::INBOUND]), 'the stock names its right through taxmod_rights');
+$pruefe(isset(Rights::all()[StockRights::BOOK], Rights::all()[StockRights::PURCHASE]), 'D-1632: «Lager buchen» and «Einkauf» are the stock\'s rights, named through taxmod_rights');
+$roles = StockRights::roles([]);
+$pruefe($roles['taxmod_stock']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::BOOK] && $roles['taxmod_purchase']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::PURCHASE], 'D-1632: the stock adds the roles Lager and Einkauf with the rights of D-1585');
+$pruefe(user_can($stock, StockRights::BOOK) && ! user_can($stock, StockRights::PURCHASE) && user_can($purchase, StockRights::PURCHASE) && ! user_can($purchase, StockRights::BOOK), 'D-1632: the Lager role books, the Einkauf role buys — not the other way round');
 
 // D-1615, Prüftor 01.12.: whoever may book a build's scrap may take it and its replacement back; reading alone may not.
 $code = static function (int $who, string $filter): string {

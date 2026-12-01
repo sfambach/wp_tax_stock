@@ -1031,7 +1031,7 @@ final class StockPage
      */
     public function listDetails(?string $html, string $source, array $args): ?string
     {
-        if ($source !== self::DETAILS_MATERIAL || ! current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK)) {
+        if ($source !== self::DETAILS_MATERIAL || ! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
             return $html;
         }
 
@@ -3512,7 +3512,7 @@ final class StockPage
      */
     public function assign(): void
     {
-        if (! current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK)) {
+        if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
             wp_send_json_error(['message' => __('Keine Berechtigung.', 'taxmod-stock')], 403);
         }
 

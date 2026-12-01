@@ -251,8 +251,8 @@ final class Plugin
         // ⚠️ *Needs the modeller of D-1585 step 2; against an older one the stock keeps working without these two.*
         if (class_exists(\Taxmod\WordPress\Admin\TaxmodUser::class)) {
             add_filter(\Taxmod\WordPress\Admin\TaxmodUser::START_PAGES_FILTER, static fn (array $pages): array => [...$pages,
-                ['right' => \Taxmod\WordPress\Rights::STOCK_BOOK, 'page' => Pages::STOCK],
-                ['right' => \Taxmod\WordPress\Rights::PURCHASE, 'page' => Pages::PURCHASE],
+                ['right' => \TaxmodStock\WordPress\Admin\StockRights::BOOK, 'page' => Pages::STOCK],
+                ['right' => \TaxmodStock\WordPress\Admin\StockRights::PURCHASE, 'page' => Pages::PURCHASE],
                 ['right' => \Taxmod\WordPress\Rights::VIEW, 'page' => Pages::COCKPIT],
             ]);
             add_filter(\Taxmod\WordPress\Admin\FullScreen::SETTINGS_URL_FILTER, static fn (string $url): string => $url !== '' ? $url : add_query_arg(['page' => Pages::SETTINGS, 'tab' => SettingsPage::USER_TAB], admin_url('admin.php')));
@@ -488,7 +488,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -560,7 +560,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -588,7 +588,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -654,7 +654,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -723,7 +723,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -747,7 +747,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -778,7 +778,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -866,7 +866,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -931,7 +931,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -986,7 +986,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1060,7 +1060,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1222,7 +1222,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1253,7 +1253,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1322,7 +1322,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1378,7 +1378,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1681,7 +1681,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK)) {
+        if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1720,7 +1720,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1761,7 +1761,7 @@ final class Plugin
             return self::cancelLoss($previous, $args);
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1786,7 +1786,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1854,7 +1854,7 @@ final class Plugin
         }
 
         // D-1615: whoever may book a build's scrap may take it back.
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1880,7 +1880,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1899,7 +1899,7 @@ final class Plugin
             return $previous;
         }
 
-        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::SELL) || current_user_can(\Taxmod\WordPress\Rights::SHIP))) {
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 

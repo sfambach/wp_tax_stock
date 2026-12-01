@@ -6,7 +6,8 @@ use Taxmod\WordPress\Rights;
 
 /**
  * Which right each part of the stock asks for (D-1585 step 3, D-1586): the stock's pages, its tabs and the kinds of its
- * one booking form. The menu entry, the navigation item and the handler read the same right from here.
+ * one booking form. The menu entry, the navigation item and the handler read the same right from here. The stock owns its
+ * process rights «Lager buchen» and «Einkauf» and the roles Lager and Einkauf; the modeller holds only the data rights (D-1632).
  *
  * ```mermaid
  * flowchart LR
@@ -19,6 +20,17 @@ use Taxmod\WordPress\Rights;
  */
 final class StockRights
 {
+    /** Book stock: take out, move, count — the stock's own right (D-1632, before in the modeller's table). */
+    public const BOOK = 'taxmod_stock_book';
+
+    /** Purchasing and goods arrival; the modeller's inbox asks it too, until the goods arrival moves (D-952). */
+    public const PURCHASE = 'taxmod_purchase';
+
+    /** Rights of other modules the stock lets in where they take or give material; named as the filter names are. */
+    public const MANUFACTURE = 'taxmod_manufacture';
+    public const SELL        = 'taxmod_sell';
+    public const SHIP        = 'taxmod_ship';
+
     /** Goods arrival belongs to purchasing and to the stock: whoever holds either may open «Wareneingang» (assumption C1). */
     public const INBOUND = 'taxmod_stock_inbound';
 
@@ -35,9 +47,9 @@ final class StockRights
     /** The right of each page of the stock interface; its menu entry and its navigation item both read it from here. */
     private const PAGES = [
         Pages::COCKPIT         => Rights::VIEW,
-        Pages::PURCHASE        => Rights::PURCHASE,
+        Pages::PURCHASE        => self::PURCHASE,
         Pages::INBOUND         => self::INBOUND,
-        Pages::STOCK           => Rights::STOCK_BOOK,
+        Pages::STOCK           => self::BOOK,
         Pages::CONTACTS        => Rights::WRITE_DATA,
         Pages::CHOICES         => Rights::CONFIGURE,
         Pages::MATERIAL_GROUPS => Rights::MODEL,
@@ -50,8 +62,27 @@ final class StockRights
 
     public static function boot(): void
     {
-        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [self::INBOUND => __('Wareneingang', 'taxmod-stock')]);
+        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [
+            self::BOOK     => __('Lager buchen', 'taxmod-stock'),
+            self::PURCHASE => __('Einkauf und Wareneingang', 'taxmod-stock'),
+            self::INBOUND  => __('Wareneingang', 'taxmod-stock'),
+        ]);
+        add_filter('taxmod_user_roles', [self::class, 'roles']);
         add_filter('user_has_cap', [self::class, 'derive']);
+    }
+
+    /**
+     * `taxmod_user_roles`: the roles of the stock, as D-1585 shipped them in the modeller (D-1632); the modeller keeps them.
+     *
+     * @param array<string, array{name: string, rights: list<string>}> $roles
+     * @return array<string, array{name: string, rights: list<string>}>
+     */
+    public static function roles(array $roles): array
+    {
+        return $roles + [
+            'taxmod_stock'    => ['name' => __('Taxmod: Lager', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::BOOK]],
+            'taxmod_purchase' => ['name' => __('Taxmod: Einkauf', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::PURCHASE]],
+        ];
     }
 
     /**
@@ -62,7 +93,7 @@ final class StockRights
      */
     public static function derive(array $allcaps): array
     {
-        if (! empty($allcaps[Rights::PURCHASE]) || ! empty($allcaps[Rights::STOCK_BOOK])) {
+        if (! empty($allcaps[self::PURCHASE]) || ! empty($allcaps[self::BOOK])) {
             $allcaps[self::INBOUND] = true;
         }
 
@@ -77,7 +108,7 @@ final class StockRights
             }
         }
 
-        return Rights::STOCK_BOOK;
+        return self::BOOK;
     }
 
     /** A page of another module hung into the navigation asks for what its menu entry asks; one nobody listed, for the model's right. */
@@ -88,6 +119,6 @@ final class StockRights
 
     public static function ofTab(string $tab): string
     {
-        return in_array($tab, self::STRUCTURE_TABS, true) ? Rights::CONFIGURE : Rights::STOCK_BOOK;
+        return in_array($tab, self::STRUCTURE_TABS, true) ? Rights::CONFIGURE : self::BOOK;
     }
 }

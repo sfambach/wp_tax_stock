@@ -3,6 +3,7 @@
 namespace TaxmodStock\WordPress;
 
 use TaxmodStock\Core\Calculation;
+use TaxmodStock\Core\LabelKind;
 use TaxmodStock\Core\ReservationRow;
 use TaxmodStock\Core\PlaceFunctions;
 use TaxmodStock\Core\StockError;
@@ -358,6 +359,8 @@ final class Plugin
         }, 10, 3);
         // D-1203: the modeller's scanner test page opens a scanned place, box or material here.
         add_filter('taxmod_scan_links', [self::class, 'scanLinks'], 10, 3);
+        // D-1632: the kinds of stock label are this module's; the modeller's scanner reads only the letters registered here.
+        add_filter('taxmod_label_kinds', [self::class, 'labelKinds']);
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
     }
@@ -428,6 +431,21 @@ final class Plugin
      * @param array<string, string> $links label → URL
      * @return array<string, string>
      */
+    /**
+     * @param array<string, string> $kinds
+     * @return array<string, string>
+     */
+    public static function labelKinds(array $kinds): array
+    {
+        return $kinds + [
+            LabelKind::Place->value    => __('Lagerort', 'taxmod-stock'),
+            LabelKind::Box->value      => __('Box', 'taxmod-stock'),
+            LabelKind::Material->value => __('Material', 'taxmod-stock'),
+            LabelKind::Copy->value     => __('Exemplar', 'taxmod-stock'),
+            LabelKind::Lot->value      => __('Posten', 'taxmod-stock'),
+        ];
+    }
+
     public static function scanLinks(array $links, string $kind, int $record): array
     {
         return $links + match ($kind) {

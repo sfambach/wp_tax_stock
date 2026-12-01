@@ -94,7 +94,7 @@ final class StockPage
     /** The address word of a search begun on the page «Bestand» ({@see self::asksStock()}). */
     public const ASKS_STOCK = 'bestand';
     /** The address word of «Auch leere Posten zeigen» in a material's «Bestand» — without it, empty lots stay out. */
-    private const SHOWS_EMPTY = 'leere';
+    public const SHOWS_EMPTY = 'leere';
     private const LOT_FILTER_FORM = 'taxmod-stock-lot-filter';
     /** D-1438: the Umbuchung held back by the question «Platz leer?», per user, until the page draws it. */
     private const EMPTY_QUESTION = 'taxmod_stock_empty_question_';
@@ -115,7 +115,7 @@ final class StockPage
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
-    private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
+    public const VIEWS      = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
     /** The bulk form of a place's list of Unterorte on «Lagerstruktur». */
@@ -3086,10 +3086,10 @@ final class StockPage
         return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . ($lot > 0 ? '#taxmod-stock-lot-' . $lot : '');
     }
 
-    /** A lot's own line in its material's Bestand. */
+    /** A lot's own line in its material's Bestand; with the empty lots shown, since a used-up lot has no line otherwise (Stefan 2026-12-01). */
     public static function lotUrl(int $thing, int $lot): string
     {
-        return self::thingUrl($thing, 'bestand') . '#taxmod-stock-lot-' . $lot;
+        return add_query_arg(self::SHOWS_EMPTY, '1', self::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot;
     }
 
     /**

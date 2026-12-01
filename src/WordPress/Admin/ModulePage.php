@@ -87,11 +87,61 @@ final class ModulePage
     {
         $module = self::all()[self::requested()] ?? null;
 
-        if ($module === null || $module['render'] !== null || ! current_user_can($module['capability'])) {
+        if ($module === null) {
+            self::leadStrayObject();
+
+            return;
+        }
+
+        if ($module['render'] !== null || ! current_user_can($module['capability'])) {
             return;
         }
 
         do_action('load-' . self::hook($module['slug']));
+    }
+
+    /**
+     * Stefan 2026-12-01, «die links die du mir gibst zum beispiel zum material funktionieren nicht»: links handed out as
+     * `module=material&thing=…` name a stock object, not a module. Such a link leads to where the object lives, the same
+     * address the stock page builds itself; a link naming no object stays «Diese Seite gibt es nicht».
+     *
+     * @param array<string, mixed> $query the request's query, unslashed
+     * @return array{args: array<string, int|string>, anchor: string}|null
+     */
+    public static function strayObjectTarget(array $query): ?array
+    {
+        $id = static fn (string $key): int => is_string($query[$key] ?? null) && ctype_digit($query[$key]) ? (int) $query[$key] : 0;
+
+        if ($id('thing') > 0) {
+            $view = is_string($query['view'] ?? null) && in_array($query['view'], StockPage::VIEWS, true) ? $query['view'] : 'bestand';
+
+            return $id('lot') > 0
+                ? ['args' => ['page' => Pages::STOCK, 'tab' => 'material', 'thing' => $id('thing'), 'view' => 'bestand', StockPage::SHOWS_EMPTY => '1'], 'anchor' => '#taxmod-stock-lot-' . $id('lot')]
+                : ['args' => ['page' => Pages::STOCK, 'tab' => 'material', 'thing' => $id('thing'), 'view' => $view], 'anchor' => ''];
+        }
+
+        if ($id('ort') > 0) {
+            return ['args' => ['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $id('ort')], 'anchor' => ''];
+        }
+
+        if ($id('order') > 0) {
+            return ['args' => ['page' => Pages::INBOUND, 'order' => $id('order')], 'anchor' => ''];
+        }
+
+        return null;
+    }
+
+    /** load-<our page> for a slug that is no module: a stray object link is redirected before anything is drawn. */
+    private static function leadStrayObject(): void
+    {
+        $target = self::strayObjectTarget(wp_unslash($_GET));
+
+        if ($target === null || ! current_user_can(StockRights::ofPage((string) $target['args']['page']))) {
+            return;
+        }
+
+        wp_safe_redirect(add_query_arg($target['args'], admin_url('admin.php')) . $target['anchor']);
+        exit;
     }
 
     public function render(string $slug): string

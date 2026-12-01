@@ -1781,7 +1781,7 @@ final class StockService
     public function receiptInbound(): int
     {
         // D-1528 (W6): a place with the function «Wareneingang» (D-1544: the place's own) comes first; the setting stays as the fallback until it is emptied.
-        $inbound = $this->placeFunctions()->with(PlaceFunctions::INBOUND);
+        $inbound = $this->placesFor(PlaceFunctions::INBOUND);
 
         if ($inbound !== []) {
             return $inbound[0];
@@ -3625,14 +3625,7 @@ final class StockService
             return $this->placeFunctions = PlaceFunctions::none();
         }
 
-        $keyOf = [];
-
-        foreach (PlaceFunctions::KEYS as $key) {
-            if ($s->hasValue($key)) {
-                $keyOf[$s->value($key)] = $key;
-            }
-        }
-
+        $keyOf      = $this->functionKeys();
         $places     = $this->table('location');
         $functionOf = [];
 
@@ -3641,6 +3634,70 @@ final class StockService
         }
 
         return $this->placeFunctions = PlaceFunctions::from($functionOf, $keyOf, $this->locationTree()->withAllBelow(...));
+    }
+
+    /** @return array<int, string> D-1544: the constant of each place function → its key, as far as the structure names them */
+    private function functionKeys(): array
+    {
+        $s     = $this->structure();
+        $keyOf = [];
+
+        foreach (PlaceFunctions::KEYS as $key) {
+            if ($s->hasValue($key)) {
+                $keyOf[$s->value($key)] = $key;
+            }
+        }
+
+        return $keyOf;
+    }
+
+    /** Label module's answer (D-1613): the rows «Platz · Funktion» of the current person's workplace. */
+    public const WORKPLACE_PLACES = 'taxmod_label_workplace_places';
+
+    /**
+     * D-1613: the places to offer or propose for a function — those the person's workplace names for it, else every place with
+     * it, as before. Only for choosing a place; what a place *is* (stock on a Warenausgang place is provided) stays global.
+     *
+     * @return list<int>
+     */
+    public function placesFor(string $key): array
+    {
+        $functions = $this->placeFunctions();
+        $keyOf     = $this->functionKeys();
+        $answer    = apply_filters(self::WORKPLACE_PLACES, null);
+        $rows      = [];
+
+        foreach (is_array($answer) ? $answer : [] as $row) {
+            $function = (int) ($row['function'] ?? 0);
+            $rows[]   = ['place' => (int) ($row['place'] ?? 0), 'key' => $function > 0 ? ($keyOf[$function] ?? '') : null];
+        }
+
+        $here = $rows === [] ? [] : $functions->atWorkplace($key, $rows, $this->locationTree()->withAllBelow(...));
+
+        return $here !== [] ? $here : $functions->with($key);
+    }
+
+    /**
+     * D-1613: each place's first function as its constant id, for the workplace's rows without a function of their own.
+     *
+     * @param list<int> $places
+     * @return array<int, int> place → constant id; a place without a function is left out
+     */
+    public function firstFunctionOf(array $places): array
+    {
+        $functions = $this->placeFunctions();
+        $idOf      = array_flip($this->functionKeys());
+        $out       = [];
+
+        foreach ($places as $place) {
+            $key = $functions->firstKeyOf((int) $place);
+
+            if ($key !== null && isset($idOf[$key])) {
+                $out[(int) $place] = (int) $idOf[$key];
+            }
+        }
+
+        return $out;
     }
 
     /**

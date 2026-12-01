@@ -138,6 +138,50 @@ final class PlaceFunctions
         return $top[0];
     }
 
+    /** D-1613: the place's first function in the order of {@see self::KEYS} — its own or one it holds inside another; null without one. */
+    public function firstKeyOf(int $place): ?string
+    {
+        foreach (self::KEYS as $key) {
+            if ($this->is($place, $key)) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * D-1613: the places a workplace names for this function, each with those inside it, in the order of its rows. A row
+     * without its own function stands for the place's first one ({@see self::firstKeyOf()}), never overriding a chosen one.
+     * Empty where no row has the function — the caller then keeps every place with it.
+     *
+     * ```mermaid
+     * flowchart LR
+     *   R["Arbeitsplatz: Platz · Funktion"] --> K{"Funktion leer?"} -->|ja| F["erste Funktion des Platzes"]
+     *   K -->|nein| G["gewählte"]
+     *   F --> M{"= gesuchte?"}
+     *   G --> M -->|ja| P["Platz und alle darunter"]
+     * ```
+     *
+     * @param list<array{place: int, key: ?string}> $rows
+     * @param \Closure(int): list<int>             $withAllBelow
+     * @return list<int>
+     */
+    public function atWorkplace(string $key, array $rows, \Closure $withAllBelow): array
+    {
+        $out = [];
+
+        foreach ($rows as $row) {
+            if ($row['place'] > 0 && ($row['key'] ?? $this->firstKeyOf($row['place'])) === $key) {
+                foreach ([$row['place'], ...$withAllBelow($row['place'])] as $one) {
+                    $out[$one] = true;
+                }
+            }
+        }
+
+        return array_keys($out);
+    }
+
     /**
      * What lies on the Warenausgang places, per material — not available any more (D-1528).
      *

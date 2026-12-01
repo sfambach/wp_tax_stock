@@ -60,6 +60,8 @@ final class Plugin
 
     /** D-1528 (W6): the places with a function (Wareneingang, Warenausgang), those inside them included. */
     public const PLACES_WITH_FUNCTION = 'taxmod_stock_places_with_function';
+    /** D-1613: `apply_filters(FIRST_PLACE_FUNCTION, null, ['places' => [ids]])` → place ⇒ the constant of its first function. */
+    public const FIRST_PLACE_FUNCTION = 'taxmod_stock_first_place_function';
 
     /** D-1143: the finished things of a build order go into stock. */
     public const BOOK_OUTPUT = 'taxmod_stock_book_output';
@@ -298,6 +300,7 @@ final class Plugin
         add_filter(self::BOOK_PICK, self::booked([self::class, 'bookPick']), 10, 2);
         add_filter(self::CANCEL_PICK, self::booked([self::class, 'cancelPick']), 10, 2);
         add_filter(self::PLACES_WITH_FUNCTION, [self::class, 'placesWithFunction'], 10, 2);
+        add_filter(self::FIRST_PLACE_FUNCTION, [self::class, 'firstPlaceFunction'], 10, 2);
         add_filter(self::BOOK_OUTPUT, self::booked([self::class, 'bookOutput']), 10, 2);
         add_filter(self::CREATE_THING, self::booked([self::class, 'createThing']), 10, 2);
         add_filter(self::LOSS_LOTS, [self::class, 'lossLots'], 10, 2);
@@ -790,7 +793,8 @@ final class Plugin
 
     /**
      * D-1528 (W6): `apply_filters('taxmod_stock_places_with_function', null, ['function' => 'outbound'|'inbound'])` → the place
-     * ids with that function, those inside them included. «Test» and «Klärung» are not answered until D-1503 is decided.
+     * ids with that function, those inside them included; D-1613: those the person's workplace names for it, where it names any.
+     * «Test» and «Klärung» are not answered until D-1503 is decided.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -813,7 +817,34 @@ final class Plugin
         };
 
         try {
-            return $key === null ? [] : self::reading()->placeFunctions()->with($key);
+            return $key === null ? [] : self::reading()->placesFor($key);
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * D-1613: a place's first function (order of the list «Platzfunktionen», one source: `PlaceFunctions`) — what a workplace
+     * row without a function of its own stands for. Read only; nothing is written.
+     *
+     * @param mixed $previous `mixed`: an answer another callback gave already
+     * @param mixed $args     `mixed`: checked here
+     * @return array<int, int>|\WP_Error
+     */
+    public static function firstPlaceFunction(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $places = array_values(array_filter(array_map('absint', is_array($args) && is_array($args['places'] ?? null) ? $args['places'] : [])));
+
+        try {
+            return $places === [] ? [] : self::reading()->firstFunctionOf($places);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

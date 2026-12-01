@@ -127,6 +127,7 @@ final class Plugin
     /** D-1425: the prices of what a build takes, and the calculation a finished lot carries. */
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
+    public const RECALCULATE_COST = 'taxmod_stock_recalculate_cost';
 
     /** D-1303: the stages of lots from production, and the place finished boards come in. */
     public const LOT_STAGES        = 'taxmod_stock_lot_stages';
@@ -326,6 +327,7 @@ final class Plugin
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
+        add_filter(self::RECALCULATE_COST, self::booked([self::class, 'recalculateCost']), 10, 2);
         add_filter(self::LOT_STAGES, [self::class, 'lotStages'], 10, 2);
         add_filter(self::SET_LOT_STAGE, self::booked([self::class, 'setLotStage']), 10, 2);
         add_filter(self::PRODUCTION_INBOUND, [self::class, 'productionInbound'], 10, 1);
@@ -1159,6 +1161,34 @@ final class Plugin
         }
 
         return self::reading()->costBreakdown(array_values(array_filter(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : []))));
+    }
+
+    /**
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: `apply_filters('taxmod_stock_recalculate_cost', null, ['lot' => id])` → the
+     * completion's breakdown priced again with today's value per piece of the lots its build took, written into its
+     * calculation and the value of its lots in one act — nothing booked — or a WP_Error.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return array<string, mixed>|\WP_Error
+     */
+    public static function recalculateCost(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new InboundService(self::writing()))->recalculateCost(absint($args['lot'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
     }
 
     /**

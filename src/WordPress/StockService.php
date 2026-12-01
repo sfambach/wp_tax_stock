@@ -15,6 +15,7 @@ use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\BuildPlan;
 use TaxmodStock\Core\BuildPrices;
 use TaxmodStock\Core\Calculation;
+use TaxmodStock\Core\CostRecalculation;
 use TaxmodStock\Core\InboundArchive;
 use TaxmodStock\Core\InventoryRow;
 use TaxmodStock\Core\LagerChanges;
@@ -5006,13 +5007,18 @@ final class StockService
         return $best;
     }
 
-    /** @return array{byLot: array<int, array<string, mixed>>} */
+    /**
+     * `records`: per receipt, the records the calculation is kept in — its parts in breakdown order with the money part
+     * each holds — and the lots it brought in, for {@see recalculateCost()}.
+     *
+     * @return array{byLot: array<int, array<string, mixed>>, records: array<int, array{parts: list<array{record: int, price: int}>, lots: list<int>}>}
+     */
     private function calculations(): array
     {
         $s = $this->structure();
 
         if (! $s->hasField('transaction_calculation') || ! $s->hasNode('calculation')) {
-            return ['byLot' => []];
+            return ['byLot' => [], 'records' => []];
         }
 
         $deals  = $this->table('transaction');
@@ -5028,7 +5034,7 @@ final class StockService
         }
 
         if ($heads === []) {
-            return ['byLot' => []];
+            return ['byLot' => [], 'records' => []];
         }
 
         $calcs   = $this->recordsOf('calculation', array_values($heads));
@@ -5064,13 +5070,17 @@ final class StockService
             $s->hasValue('price_source_lot') ? $s->value('price_source_lot') : -1                     => BuildPrices::LOT,
             $s->hasValue('price_source_last_purchase') ? $s->value('price_source_last_purchase') : -2 => BuildPrices::LAST_PURCHASE,
         ];
-        $byLot = [];
+        $byLot   = [];
+        $records = [];
 
         foreach ($heads as $deal => $calc) {
             $rows = [];
+            $held = [];
 
             foreach (array_map('intval', $calcs->all($calc, $s->field('calc_parts'))) as $part) {
-                $price  = $amount((int) ($parts->first($part, $s->field('calc_part_price')) ?? 0));
+                $money  = (int) ($parts->first($part, $s->field('calc_part_price')) ?? 0);
+                $price  = $amount($money);
+                $held[] = ['record' => $part, 'price' => $money];
                 $rows[] = [
                     'thing'      => (int) ($parts->first($part, $s->field('calc_part_thing')) ?? 0),
                     'lot'        => (int) ($parts->first($part, $s->field('calc_part_lot')) ?? 0),
@@ -5098,16 +5108,87 @@ final class StockService
                 'deal'  => $deal,
             ];
 
+            $records[$deal] = ['parts' => $held, 'lots' => []];
+
             foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
                 $lot = (int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0);
 
                 if ($lot > 0) {
-                    $byLot[$lot] = $breakdown;
+                    $byLot[$lot]               = $breakdown;
+                    $records[$deal]['lots'][] = $lot;
                 }
             }
         }
 
-        return ['byLot' => $byLot];
+        return ['byLot' => $byLot, 'records' => $records];
+    }
+
+    /**
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: the completion that brought `$lot` in — its frozen breakdown, the records
+     * it is kept in, and the lots its build took. The frozen parts do not name their lots; the build is the one Vorgang
+     * «Verbrauch» of the same order and day booked since the order's previous receipt ({@see CostRecalculation::buildOf()}).
+     *
+     * @return array{breakdown: array<string, mixed>, records: array{parts: list<array{record: int, price: int}>, lots: list<int>}, taken: list<array{lot: int, place: int, quantity: float}>}
+     */
+    public function completionOf(int $lot): array
+    {
+        $found     = $this->calculations();
+        $breakdown = $found['byLot'][$lot] ?? throw StockError::noCalculation($lot);
+        $s         = $this->structure();
+        $deals     = $this->table('transaction');
+        $lines     = $this->table('line');
+        $kinds     = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
+        $receipt   = $s->value('kind_receipt');
+        $ofOrder   = [];
+
+        foreach ($deals->ids() as $deal) {
+            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
+
+            if ((int) $deals->first($deal, $s->field('transaction_reference')) !== $breakdown['order'] || ($kind !== $receipt && ! in_array($kind, $kinds, true))) {
+                continue;
+            }
+
+            $rows = [];
+
+            foreach ($kind === $receipt ? [] : $deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $rows[] = [
+                    'lot'      => (int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0),
+                    'place'    => (int) ($s->hasField('line_location') ? ($lines->first((int) $line, $s->field('line_location')) ?? 0) : 0),
+                    'quantity' => (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0),
+                ];
+            }
+
+            $ofOrder[] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows];
+        }
+
+        return [
+            'breakdown' => $breakdown,
+            'records'   => $found['records'][$breakdown['deal']],
+            'taken'     => CostRecalculation::buildOf($ofOrder, $breakdown['deal'], $breakdown['date'], $lot),
+        ];
+    }
+
+    /**
+     * D-1425: the recalculated parts written into the completion's records and the new total as the value per piece of its
+     * lots — one act, nothing booked.
+     *
+     * @param array{parts: list<array{record: int, price: int}>, lots: list<int>} $records
+     * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $parts
+     * @return array<mixed> the model's answer
+     */
+    public function rewriteCalculation(array $records, array $parts, float $total): array
+    {
+        $s      = $this->structure();
+        $table  = $this->table('lot');
+        $values = [];
+
+        foreach ($records['lots'] as $lot) {
+            $values[$lot] = (int) ($table->first($lot, $s->field('lot_value')) ?? 0);
+        }
+
+        $changes = CostRecalculation::changes($s, $records['parts'], $parts, $values, $total);
+
+        return $changes === [] ? [] : $this->model->write($changes);
     }
 
     /**

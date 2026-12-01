@@ -32,6 +32,7 @@ use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\StockList;
 use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\Storno;
+use TaxmodStock\Core\Table;
 use TaxmodStock\Core\Ledger;
 use TaxmodStock\Core\Things;
 use TaxmodStock\WordPress\StockService;
@@ -2773,6 +2774,16 @@ final class StockPage
             }
         }
 
+        $shown = [];
+
+        foreach ($lines->ids() as $line) {
+            if (isset($dealOf[$line]) && ! isset($hidden[$line]) && isset($wanted[(int) $lines->first($line, $s->field('line_lot'))])) {
+                $shown[$dealOf[$line]] = true;
+            }
+        }
+
+        $origins = $this->origins($deals, array_keys($shown));
+
         foreach ($lines->ids() as $line) {
             $lot = (int) $lines->first($line, $s->field('line_lot'));
 
@@ -2798,12 +2809,55 @@ final class StockPage
             }
 
             $out[$lot]  = ($out[$lot] ?? '') . '<li>' . esc_html($deal === null ? '—' : substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10))
-                . ' · ' . esc_html($kinds[$kind] ?? '')
+                . ' · ' . (isset($origins[$deal ?? 0]) ? '<a href="' . esc_url($origins[$deal]) . '">' . esc_html($kinds[$kind] ?? '') . '</a>' : esc_html($kinds[$kind] ?? ''))
                 . ($place > 0 ? ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) : '')
                 . ' · ' . esc_html((string) $lines->first($line, $s->field('line_quantity'))) . $storno . '</li>';
         }
 
         return array_map(static fn (string $html): string => '<ul style="margin:4px 0 0">' . $html . '</ul>', $out);
+    }
+
+    /**
+     * Stefan 01.12. «warum dann da kein Link zum Wareneingang ist»: each Vorgang links to where it came from — the order of a
+     * Wareneingang, the Fertigungsauftrag, sale or project it names. The page belongs to whichever module answers the modeller's
+     * `taxmod_record_home` (D-1483) for that record, so no kind is special-cased here; a record nobody answers for (a purpose)
+     * stays plain text. The nodes are read in one go (CD-7), and the link carries the way back (D-1179).
+     *
+     * @param list<int> $wanted the Vorgänge shown
+     * @return array<int, string> Vorgang → the page of its origin
+     */
+    private function origins(Table $deals, array $wanted): array
+    {
+        $s      = $this->stock->structure();
+        $fields = array_values(array_filter(['transaction_order', 'transaction_reference'], [$s, 'hasField']));
+        $origin = [];
+
+        foreach ($wanted as $deal) {
+            foreach ($fields as $field) {
+                $record = (int) $deals->first($deal, $s->field($field));
+
+                if ($record > 0) {
+                    $origin[$deal] = $record;
+                    break;
+                }
+            }
+        }
+
+        if ($origin === []) {
+            return [];
+        }
+
+        $nodes = $this->stock->nodesOf(array_values(array_unique($origin)));
+        $pages = [];
+
+        foreach (array_unique($origin) as $record) {
+            $node           = (int) ($nodes[$record] ?? 0);
+            $pages[$record] = (string) apply_filters('taxmod_record_home', null, $record, $node, $node);
+        }
+
+        $back = __('Bestand', 'taxmod-stock');
+
+        return array_filter(array_map(static fn (int $record): string => $pages[$record] === '' ? '' : LogisticsShell::withOrigin($pages[$record], $back), $origin));
     }
 
     public static function thingUrl(int $thing, string $view): string

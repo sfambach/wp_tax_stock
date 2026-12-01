@@ -80,6 +80,8 @@ final class MaterialPicker
                 'branch' => $address(StockPage::THING_BRANCH, $where),
                 'choose' => 'stock',
                 'ok'     => sanitize_text_field((string) ($args['ok'] ?? '')),
+                // D-1387: a plain name is no chip — it stays the dialog's search text.
+                'term'   => $chips === [] ? $term : '',
                 'title'  => sanitize_text_field((string) ($args['title'] ?? __('Bestand wählen', 'taxmod-stock'))),
             ]), __('Bestand im Baum suchen und wählen', 'taxmod-stock'))
             . self::words()

@@ -6,6 +6,8 @@ use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\BuildPrices;
 use TaxmodStock\Core\CostRecalculation;
 use TaxmodStock\Core\StockError;
+use TaxmodStock\Core\TestTime;
+use TaxmodStock\Core\Calculation;
 use TaxmodStock\Core\Structure;
 
 final class CostRecalculationTest extends TestCase
@@ -112,6 +114,40 @@ final class CostRecalculationTest extends TestCase
             ['deal' => 120, 'receipt' => false, 'date' => '2026-11-17', 'rows' => $take],
             ['deal' => 125, 'receipt' => false, 'date' => '2026-11-17', 'rows' => $take],
         ], 130, '2026-11-17', 9);
+    }
+
+    public function testTheTestTimeIsSetFilledOrClearedAtTheCalculation(): void
+    {
+        $s = Fixture::with(['fields' => ['calc_test_minutes' => 15], 'values' => ['unit_second' => 44]]);
+
+        self::assertSame([['op' => 'set_values', 'record' => '70', 'values' => ['15' => ['neu' => ['125' => '600', '126' => '44']]]]],
+            CostRecalculation::testChanges($s, ['calc' => 70, 'test' => 0], TestTime::perBoard(10.0)));
+        self::assertSame([['op' => 'set_values', 'record' => '70', 'values' => ['15' => ['0' => ['125' => '300']]]]],
+            CostRecalculation::testChanges($s, ['calc' => 70, 'test' => 71], TestTime::perBoard(5.0)));
+        self::assertSame([['op' => 'remove_record', 'record' => '71']], CostRecalculation::testChanges($s, ['calc' => 70, 'test' => 71], TestTime::cleared()));
+        self::assertSame([], CostRecalculation::testChanges($s, ['calc' => 70, 'test' => 0], TestTime::cleared()));
+        self::assertSame([], CostRecalculation::testChanges($s, ['calc' => 70, 'test' => 71], null));
+    }
+
+    public function testWithoutTheFieldATestTimeIsRefused(): void
+    {
+        $this->expectException(StockError::class);
+
+        CostRecalculation::testChanges(self::structure(), ['calc' => 70, 'test' => 0], TestTime::perBoard(10.0));
+    }
+
+    public function testTheTestTimeAddsToTheTotalOnItsOwnLine(): void
+    {
+        $b = Calculation::fromCost([
+            'parts' => [['thing' => 7, 'quantity' => 1, 'unit_price' => 3.2, 'source' => 'lot']],
+            'setup' => ['hours' => 0.5, 'wage' => 20, 'divisor' => 1],
+            'work'  => ['minutes' => 30, 'wage' => 20],
+            'test'  => ['minutes' => 6],
+        ])->breakdown();
+
+        self::assertSame(['minutes' => 6.0, 'wage' => 20.0, 'amount' => 2.0], $b['test']);
+        self::assertSame(25.2, $b['total']);
+        self::assertNull(Calculation::fromCost(['setup' => ['hours' => 0, 'wage' => 20, 'divisor' => 1], 'parts' => []])->breakdown()['test']['minutes']);
     }
 
     private static function structure(): Structure

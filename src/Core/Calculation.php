@@ -12,9 +12,11 @@ namespace TaxmodStock\Core;
  *   I["inputs: wage, set-up s, divisor, work s, parts, scrap"] --> P["parts: Σ quantity × price"]
  *   I --> S["set-up: s ÷ 3600 × wage ÷ divisor"]
  *   I --> W["work: s ÷ 3600 × wage"]
+ *   I --> X["test (D-1624): s ÷ 3600 × wage"]
  *   P --> T["total per board"]
  *   S --> T
  *   W --> T
+ *   X --> T
  * ```
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/NewConcept/90-decision-log.md D-1425
@@ -32,6 +34,8 @@ final class Calculation
         public readonly ?float $workSeconds,
         public readonly array $parts,
         public readonly array $scrap,
+        /** D-1624: the test time per board, given when it passes; null before */
+        public readonly ?float $testSeconds = null,
     ) {
     }
 
@@ -69,18 +73,20 @@ final class Calculation
 
         $divisor = self::number($setup['divisor'] ?? $setup['boards_of_order'] ?? null);
         $minutes = $work['minutes'] ?? null;
+        $test    = is_array($cost['test'] ?? null) ? ($cost['test']['minutes'] ?? null) : null;
 
         if ($divisor <= 0.0) {
             throw StockError::notAQuantity((string) $divisor);
         }
 
-        return new self($wage, self::number($setup['hours'] ?? null) * 3600.0, $divisor, $minutes === null || $minutes === '' ? null : self::number($minutes) * 60.0, $parts, $scrap);
+        return new self($wage, self::number($setup['hours'] ?? null) * 3600.0, $divisor, $minutes === null || $minutes === '' ? null : self::number($minutes) * 60.0, $parts, $scrap,
+            $test === null || $test === '' ? null : self::number($test) * 60.0);
     }
 
     /**
      * The breakdown as the sale and the production read it, per board in euro.
      *
-     * @return array{parts: list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>, parts_total: float, complete: bool, setup: array{hours: float, wage: float, divisor: float, amount: float}, work: array{minutes: float|null, wage: float, amount: float}, scrap: list<array{thing: int, quantity: float}>, total: float}
+     * @return array{parts: list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>, parts_total: float, complete: bool, setup: array{hours: float, wage: float, divisor: float, amount: float}, work: array{minutes: float|null, wage: float, amount: float}, test: array{minutes: float|null, wage: float, amount: float}, scrap: list<array{thing: int, quantity: float}>, total: float}
      */
     public function breakdown(): array
     {
@@ -97,6 +103,7 @@ final class Calculation
 
         $setup = $this->setupSeconds / 3600.0 * $this->wage / $this->divisor;
         $work  = ($this->workSeconds ?? 0.0) / 3600.0 * $this->wage;
+        $test  = ($this->testSeconds ?? 0.0) / 3600.0 * $this->wage;
 
         return [
             'parts'       => $this->parts,
@@ -104,8 +111,9 @@ final class Calculation
             'complete'    => $complete,
             'setup'       => ['hours' => $this->setupSeconds / 3600.0, 'wage' => $this->wage, 'divisor' => $this->divisor, 'amount' => round($setup, 4)],
             'work'        => ['minutes' => $this->workSeconds === null ? null : $this->workSeconds / 60.0, 'wage' => $this->wage, 'amount' => round($work, 4)],
+            'test'        => ['minutes' => $this->testSeconds === null ? null : $this->testSeconds / 60.0, 'wage' => $this->wage, 'amount' => round($test, 4)],
             'scrap'       => $this->scrap,
-            'total'       => round($partsTotal + $setup + $work, 4),
+            'total'       => round($partsTotal + $setup + $work + $test, 4),
         ];
     }
 

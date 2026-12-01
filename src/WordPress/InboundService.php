@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress;
 use TaxmodStock\Core\BuildPrices;
 use TaxmodStock\Core\Calculation;
 use TaxmodStock\Core\CostRecalculation;
+use TaxmodStock\Core\TestTime;
 use TaxmodStock\Core\InboundChanges;
 use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\NotStocked;
@@ -512,20 +513,23 @@ final class InboundService
     /**
      * D-1609, Stefan 01.12. «Preis neu berechnen»: the price of a completion again, each part at today's value per piece of
      * the lots its build took ({@see pricesOf()}, the rule the completion was priced by); quantities, set-up and work stay
-     * as frozen. Nothing is booked.
+     * as frozen. Nothing is booked. D-1624: `$test` sets the test time per board when the boards pass, or clears it when they
+     * go back into test; null keeps it.
      *
      * @return array<string, mixed> the new breakdown, with `order`, `deal` and the model's `act`
      */
-    public function recalculateCost(int $lot): array
+    public function recalculateCost(int $lot, ?TestTime $test = null): array
     {
         $completion = $this->stock->completionOf($lot);
         $frozen     = $completion['breakdown'];
         $parts      = CostRecalculation::parts($frozen['parts'], $this->pricesOf($completion['taken']));
         $minutes    = $frozen['work']['minutes'];
-        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap']))->breakdown();
+        $was        = $frozen['test']['minutes'] ?? null;
+        $tested     = $test === null ? ($was === null ? null : (float) $was * 60.0) : $test->seconds;
+        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested))->breakdown();
         // A second press with nothing new to price writes nothing (Prüftor 01.12., D-1609).
-        $same       = $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9;
-        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total']);
+        $same       = $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9 && $breakdown['test']['minutes'] === $was;
+        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test);
 
         return $breakdown + ['order' => $frozen['order'], 'deal' => $frozen['deal'], 'act' => (int) ($answer['act'] ?? 0)];
     }

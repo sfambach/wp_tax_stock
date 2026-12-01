@@ -1917,6 +1917,12 @@ final class StockPage
             $rows[] = [esc_html__('Bereitstellung', 'taxmod-stock'), '', '', '', esc_html(sprintf(__('%1$s h × %2$s €/h ÷ %3$s', 'taxmod-stock'), ListPage::number($b['setup']['hours']), ListPage::number($b['setup']['wage'], 2), ListPage::number($b['setup']['divisor']))), $euro($b['setup']['amount'])];
             /* translators: 1: minutes, 2: wage */
             $rows[] = [esc_html__('Arbeit', 'taxmod-stock'), '', '', '', $b['work']['minutes'] === null ? esc_html__('keine Zeit eingegeben', 'taxmod-stock') : esc_html(sprintf(__('%1$s min × %2$s €/h', 'taxmod-stock'), ListPage::number($b['work']['minutes']), ListPage::number($b['work']['wage'], 2))), $euro($b['work']['amount'])];
+            // D-1624: the test time, given when the board passed.
+            if (($b['test']['minutes'] ?? null) !== null) {
+                /* translators: 1: minutes, 2: wage */
+                $rows[] = [esc_html__('Test', 'taxmod-stock'), '', '', '', esc_html(sprintf(__('%1$s min × %2$s €/h', 'taxmod-stock'), ListPage::number($b['test']['minutes']), ListPage::number($b['test']['wage'], 2))), $euro($b['test']['amount'])];
+            }
+
             $rows[] = ['<strong>' . esc_html__('Summe je Platine', 'taxmod-stock') . '</strong>', '', '', '', '', '<strong>' . $euro($b['total']) . '</strong>'];
 
             $scrap = array_map(static fn (array $piece): string => esc_html(ListPage::number($piece['quantity'])) . ' × ' . $name($piece['thing']), $b['scrap']);

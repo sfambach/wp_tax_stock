@@ -2911,7 +2911,7 @@ final class StockPage
         ];
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
-            . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(self::returnUrl(rawurlencode(self::here()))) . '">')
+            . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode(self::returnUrl(rawurlencode(self::here())))) . '">')
             . self::actForm($rows);
         self::splitAssets();
 
@@ -3038,7 +3038,7 @@ final class StockPage
         $rows[] = ['label' => __('Grund (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
         $body   = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
-            . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(self::returnUrl(rawurlencode(self::here()))) . '">')
+            . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode(self::returnUrl(rawurlencode(self::here())))) . '">')
             . self::actForm($rows) . self::consumptionReasonList();
 
         return '<form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
@@ -5903,7 +5903,7 @@ final class StockPage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="booking" value="' . esc_attr($booking) . '">'
-            . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr($return) . '">')
+            . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false);
     }
 

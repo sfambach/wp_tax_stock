@@ -5259,7 +5259,7 @@ final class StockService
         $values = [];
 
         foreach ($records['lots'] as $lot) {
-            $values[$lot] = (int) ($table->first($lot, $s->field('lot_value')) ?? 0);
+            $values[$lot] = (int) ($table->first($lot, $s->lotValueInput()) ?? 0);
         }
 
         $changes = [...CostRecalculation::changes($s, $records['parts'], $parts, $values, $total), ...CostRecalculation::testChanges($s, $records, $test)];

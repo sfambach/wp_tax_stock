@@ -1021,7 +1021,7 @@ final class Bookings
         }
 
         if ($value !== null) {
-            $values[(string) $s->field('lot_value')] = $value;
+            $values[(string) $s->lotValueInput()] = $value;
         }
 
         if ($note !== '' && $s->hasField('description')) {

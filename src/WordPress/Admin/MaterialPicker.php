@@ -161,7 +161,10 @@ final class MaterialPicker
 
         return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('St.', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
             . ' data-preferred-label="' . esc_attr__('Bevorzugt', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"'
-            ;
+            // Stefan 01.12. 08:29 «sollte eigentlich eine ganze Menge Suchergebnisse finden»: a search the server refused looked like an
+            // empty one; it now says so and offers to ask again.
+            . ' data-loading="' . esc_attr__('Suche läuft …', 'taxmod-stock') . '" data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet.', 'taxmod-stock') . '"'
+            . ' data-retry="' . esc_attr__('Erneut versuchen', 'taxmod-stock') . '"';
     }
 
     private static function field(string $id, string $name, string $value, string $title, bool $big): string
@@ -207,7 +210,7 @@ final class MaterialPicker
             . '.taxmod-material-search-hint{margin:6px 4px 0;font-size:12px;color:#646970}'
             . '.taxmod-material-search-pick{margin-top:10px;padding:10px 12px;background:#f6f7f7;border-radius:4px}.taxmod-material-search-chosen{margin:0 0 8px;font-weight:600}'
             . '.taxmod-material-search-places{margin:0 0 8px}.taxmod-material-search-places legend{font-weight:600;margin-bottom:4px}.taxmod-material-search-places ul{margin:0}'
-            . '.taxmod-material-search-msg{margin:4px 0 0;color:#b32d2e}.taxmod-material-search-msg:empty{display:none}'
+            . '.taxmod-material-search-msg{margin:4px 0 0;color:#b32d2e}.taxmod-material-search-hits li.is-empty{padding:6px 10px;color:#646970}.taxmod-material-search-hits li.is-failed{color:#b32d2e}.taxmod-material-search-msg:empty{display:none}'
             . '.taxmod-material-search-places li{margin:0 0 2px}.taxmod-material-search-places .n{color:#646970;margin-left:6px}'
             . '</style><script>(function(){if(window.taxmodMaterialSearch){return;}window.taxmodMaterialSearch=1;var ready=new WeakSet();'
             . 'function el(t,c,x){var e=document.createElement(t);if(c){e.className=c;}if(x!==undefined){e.textContent=x;}return e;}'
@@ -236,7 +239,9 @@ final class MaterialPicker
             . 'function drawChips(){if(!bar){return;}bar.innerHTML="";bar.hidden=!chips.length;chips.forEach(function(c,i){var b=el("button","button",c+" \u00d7");b.type="button";b.setAttribute("aria-label",(d.chipRemove||"%s").replace("%s",c));'
             . 'b.addEventListener("click",function(){chips.splice(i,1);drawChips();rows=[];search();f.focus();});bar.appendChild(b);});}drawChips();'
             . 'function search(){var t=f.value.trim();if(!chips.length&&t.length<2&&!/^\d/.test(t)&&d.mode!=="pick"){show(false);return;}var me=++ask;busy=true;'
-            . 'fetch(d.hits+"&term="+encodeURIComponent(t)+chips.map(function(c){return "&chips[]="+encodeURIComponent(c);}).join(""),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(r){if(me===ask){busy=false;}if(me===ask&&r&&r.success){draw(r.data||[]);}}).catch(function(){if(me===ask){busy=false;}});}'
+            . 'if(!rows.length){list.innerHTML="";list.appendChild(el("li","is-empty",d.loading));show(true);}'
+            . 'fetch(d.hits+"&term="+encodeURIComponent(t)+chips.map(function(c){return "&chips[]="+encodeURIComponent(c);}).join(""),{credentials:"same-origin"}).then(function(r){if(!r.ok){throw r;}return r.json();}).then(function(r){if(me===ask){busy=false;}if(me!==ask){return;}if(r&&r.success){draw(r.data||[]);}else{failed();}}).catch(function(){if(me===ask){busy=false;failed();}});}'
+            . 'function failed(){rows=[];list.innerHTML="";var li=el("li","is-empty is-failed",d.failed+" "),b=el("button","button-link",d.retry);b.type="button";b.addEventListener("mousedown",function(e){e.preventDefault();});b.addEventListener("click",function(){search();});li.appendChild(b);list.appendChild(li);show(true);}'
             . 'function places(h){var ul=pick.querySelector(".taxmod-material-search-stocks");pick.hidden=false;pick.querySelector(".taxmod-material-search-chosen").textContent=h.word;ul.innerHTML="";'
             . 'fetch(d.places+"&thing="+encodeURIComponent(h.id),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(r){var all=r&&r.success?r.data:[];if(!all.length){ul.appendChild(el("li","",d.noPlace));return;}'
             . 'all.forEach(function(p){var li=el("li");li.appendChild(stock(h,p));ul.appendChild(li);});}).catch(function(){});}'

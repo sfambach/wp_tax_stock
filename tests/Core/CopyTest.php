@@ -11,6 +11,7 @@ use TaxmodStock\Core\NamedCopy;
 use TaxmodStock\Core\PlaceTypes;
 use TaxmodStock\Core\SourceRow;
 use TaxmodStock\Core\StockError;
+use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\Table;
 
 /** D-1130: «Kopieren» of a place and of a material — one change list each, nothing in stock comes along. */
@@ -40,6 +41,26 @@ final class CopyTest extends TestCase
             ['op' => 'set_values', 'record' => '@kopie1', 'values' => [$parent => '@kopie0']],
             ['op' => 'duplicate_record', 'ref' => 'kopie2', 'record' => '6'],
             ['op' => 'set_values', 'record' => '@kopie2', 'values' => [$parent => '@kopie1']],
+        ], (new LocationChanges($s))->copy(4, 'Regal 2', true, $this->tree(), $this->places()));
+    }
+
+    /** His word 2026-12-01: no two places share a short mark; each copy starts without one. */
+    #[Test]
+    public function each_copy_leaves_the_short_mark_empty(): void
+    {
+        $raw = Fixture::structure()->toArray();
+        $raw['fields'] += ['location_short' => 310];
+        $s      = Structure::fromArray($raw);
+        $short  = (string) $s->field('location_short');
+        $parent = (string) $s->field('location_parent');
+
+        self::assertSame([
+            ['op' => 'duplicate_record', 'ref' => 'kopie0', 'record' => '4'],
+            ['op' => 'set_values', 'record' => '@kopie0', 'values' => [(string) $s->field('label') => 'Regal 2', $short => '']],
+            ['op' => 'duplicate_record', 'ref' => 'kopie1', 'record' => '5'],
+            ['op' => 'set_values', 'record' => '@kopie1', 'values' => [$parent => '@kopie0', $short => '']],
+            ['op' => 'duplicate_record', 'ref' => 'kopie2', 'record' => '6'],
+            ['op' => 'set_values', 'record' => '@kopie2', 'values' => [$parent => '@kopie1', $short => '']],
         ], (new LocationChanges($s))->copy(4, 'Regal 2', true, $this->tree(), $this->places()));
     }
 

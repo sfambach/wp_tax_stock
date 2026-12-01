@@ -560,6 +560,12 @@ final class StockPage
             exit;
         }
 
+        // Stefan 2026-12-01: «Zerlegen» opened from another page (the Bereitstellung) goes back there; the new lots' labels wait on the material's Bestand.
+        if ($kind === 'zerlegen' && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
+            wp_safe_redirect($origin);
+            exit;
+        }
+
         // D-1377, his word 2026-11-15 «nach ausbuchen des verbrauch sollte der zurück springen woher er kam»: a booking goes back
         // to where its form was opened; without that, to where it always went.
         if (in_array($kind, self::RETURNING, true) && ! ($failed ?? false) && ($return = self::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
@@ -2895,16 +2901,19 @@ final class StockPage
         $asked   = sanitize_text_field(wp_unslash((string) ($_GET['zerlegen'] ?? '')));
         $open    = ! $this->splitOpened && ($asked === $lot . '-' . $place || $asked === '0-' . $place) ? ' data-open="' . esc_attr($switch) . '"' : '';
         $this->splitOpened = $this->splitOpened || $open !== '';
+        // Stefan 2026-12-01 «mach den dialog ruhig größer»: the strip spans the whole dialog, above the form rows, so 40 pins fit unscrolled.
+        $how     = $strip['loss'] > 0
+            /* translators: %d: pins lost per cut */
+            ? sprintf(__('Klick auf einen Pin schneidet dort, der Pin geht verloren (Schwund %d je Schnitt). Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock'), $strip['loss'])
+            : __('Klick zwischen zwei Pins schneidet dort. Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock');
+        $drawing = '<div class="taxmod-stock-split-head">' . esc_html__('Schnitte', 'taxmod-stock') . ' <span class="description">' . esc_html($how) . '</span></div>'
+            . '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
+            . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>';
         $rows    = [
-            ['label' => __('Schnitte', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
-                . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>',
-                'hint' => $strip['loss'] > 0
-                    /* translators: %d: pins lost per cut */
-                    ? sprintf(__('Klick auf einen Pin schneidet dort, der Pin geht verloren (Schwund %d je Schnitt). Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock'), $strip['loss'])
-                    : __('Klick zwischen zwei Pins schneidet dort. Klick auf einen Schnitt nimmt ihn zurück.', 'taxmod-stock')],
-            ['label' => __('Leisten so zerlegen', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', (string) $most, ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
+            // Stefan 2026-12-01 «was bedeutet leiste so zerlegen ?»: the number of strips cut with this one pattern.
+            ['label' => __('Anzahl Leisten', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', (string) $most, ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
                 /* translators: %s: strips at this place */
-                'hint' => sprintf(__('An diesem Platz liegen %s.', 'taxmod-stock'), ListPage::number($quantity))],
+                'hint' => sprintf(__('So viele Leisten werden mit diesem Schnittmuster zerlegt. An diesem Platz liegen %s.', 'taxmod-stock'), ListPage::number($quantity))],
             ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split-result">—</div>'],
             ['label' => __('Zusätzlicher Schwund (Pins)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'extra_loss', '0', ['min' => 0, 'step' => 1]),
                 'hint' => __('Falls beim Brechen etwas kaputt ging.', 'taxmod-stock')],
@@ -2912,7 +2921,9 @@ final class StockPage
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
             . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode(self::returnUrl(rawurlencode(self::here())))) . '">')
-            . self::actForm($rows);
+            // Stefan 2026-12-01 «wenn ich schneide … springt er in die material ansicht»: opened from elsewhere (the Bereitstellung), «Zerlegen» goes back there.
+            . (($origin = self::returnUrl(rawurlencode(LogisticsShell::originUrl()))) === '' ? '' : '<input type="hidden" name="origin" value="' . esc_attr(rawurlencode($origin)) . '">')
+            . $drawing . self::actForm($rows);
         self::splitAssets();
 
         return ' <form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
@@ -2974,8 +2985,10 @@ final class StockPage
         wp_enqueue_style('taxmod-stock-split');
         wp_register_script('taxmod-stock-split', false, [], (string) TAXMOD_STOCK_VERSION, true);
         wp_enqueue_script('taxmod-stock-split');
-        wp_add_inline_style('taxmod-stock-split', '.taxmod-stock-split-strip,.taxmod-stock-split-labels{display:grid;min-width:520px}.taxmod-stock-split{overflow-x:auto;padding-top:20px}'
-            . '.taxmod-stock-split-pin{height:30px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;position:relative;overflow:visible;user-select:none;font-variant-numeric:tabular-nums}'
+        wp_add_inline_style('taxmod-stock-split', '.taxmod-dialog-panel:has(.taxmod-stock-split){width:min(1200px,calc(100vw - 2em));max-width:min(1200px,calc(100vw - 2em))}'
+            . '.taxmod-stock-split-head{font-weight:600;margin-bottom:.25em}.taxmod-stock-split-head .description{font-weight:400;margin-left:.5em}'
+            . '.taxmod-stock-split-strip,.taxmod-stock-split-labels{display:grid}.taxmod-stock-split{overflow-x:auto;padding:22px 2px 6px;margin-bottom:1em}'
+            . '.taxmod-stock-split-pin{height:34px;min-width:14px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;position:relative;overflow:visible;user-select:none;font-variant-numeric:tabular-nums}'
             . '.taxmod-stock-split-pin.p0{background:#2271b1}.taxmod-stock-split-pin.p1{background:#72aee6}.taxmod-stock-split-pin.rest{background:#00a32a}.taxmod-stock-split-pin.scrap,.taxmod-stock-split-pin.loss{background:repeating-linear-gradient(45deg,#d63638 0 3px,#f6c9ca 3px 6px)}'
             . '[data-cut],[data-merge]{cursor:pointer}.taxmod-stock-split-pin[data-cut]:hover{outline:2px solid #1d2327}.taxmod-stock-split-gap{position:relative;z-index:1}.taxmod-stock-split-gap[data-cut]::before,.taxmod-stock-split-gap.cut::before{content:"";position:absolute;top:0;bottom:0;left:-5px;right:-5px;cursor:pointer}.taxmod-stock-split-gap[data-cut]:hover{background:#2271b1}'
             . '.taxmod-stock-split-gap.cut{background:linear-gradient(#1d2327,#1d2327) center/2px 100% no-repeat}'
@@ -2986,7 +2999,7 @@ final class StockPage
             . 'if(cuts.length&&left<=0&&left+loss===0){seg.pop();left=0;}if(left<0)return null;if(left>0)seg.push({k:left<min?"scrap":"rest",n:left});return {seg:seg,left:left};}'
             . 'function draw(box){var c=+box.dataset.columns,r=+box.dataset.rows,loss=+box.dataset.loss,min=+box.dataset.min,cuts=box._cuts||(box._cuts=[]),p=plan(c,cuts,loss,min);'
             . 'if(!p){cuts.pop();return draw(box);}var s=box.querySelector(".taxmod-stock-split-strip"),l=box.querySelector(".taxmod-stock-split-labels"),on=loss>0;s.innerHTML="";l.innerHTML="";'
-            . 's.style.gridTemplateColumns=l.style.gridTemplateColumns=on?"repeat("+c+",minmax(0,1fr))":"repeat("+(c-1)+",minmax(0,1fr) 8px) minmax(0,1fr)";s.style.gap=on?"2px":"0";s.style.rowGap="4px";l.style.gap=s.style.gap;'
+            . 's.style.gridTemplateColumns=l.style.gridTemplateColumns=on?"repeat("+c+",minmax(14px,1fr))":"repeat("+(c-1)+",minmax(14px,1fr) 8px) minmax(14px,1fr)";s.style.gap=on?"2px":"0";s.style.rowGap="4px";l.style.gap=s.style.gap;'
             . 'for(var row=0;row<r;row++){var pin=1,col=1;p.seg.forEach(function(g){if(!g.n)return;var from=col;for(var i=0;i<g.n;i++){var d=document.createElement("div");d.className="taxmod-stock-split-pin "+g.k+(row?" lower":"");d.style.gridRow=row+1;d.style.gridColumn=col;d.textContent=pin+row*c;'
             . 'if(on&&g.k==="loss"){d.dataset.merge=g.m;d.title=w.cut;}if(on&&g.k!=="loss"){d.dataset.cut=1;d.dataset.at=i+1;if(g.i!==undefined)d.dataset.piece=g.i;d.title=w.here;}s.appendChild(d);col++;'
             . 'if(!on&&pin<c){var x=document.createElement("div");x.style.gridRow=row+1;x.style.gridColumn=col;x.className="taxmod-stock-split-gap"+(row?" lower":"");if(i===g.n-1){x.className+=" cut";x.title=w.cut;if(g.i!==undefined)x.dataset.merge=g.i;}else{x.dataset.cut=1;x.dataset.at=i+1;if(g.i!==undefined)x.dataset.piece=g.i;x.title=w.here;}s.appendChild(x);col++;}pin++;}'
@@ -3089,7 +3102,8 @@ final class StockPage
     /** D-1596: the material's Bestand with «Zerlegen» of this lot at this place opened — for the manufacturing module; lot 0 is the first there. */
     public static function splitUrl(int $thing, int $lot, int $place): string
     {
-        return add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')) . ($lot > 0 ? '#taxmod-stock-lot-' . $lot : '');
+        // Stefan 2026-12-01: the page that links here is where «Zerlegen» returns to (D-1179 origin).
+        return LogisticsShell::withOrigin(add_query_arg('zerlegen', $lot . '-' . $place, self::thingUrl($thing, 'bestand')), __('Fertigungsauftrag', 'taxmod-stock')) . ($lot > 0 ? '#taxmod-stock-lot-' . $lot : '');
     }
 
     /** A lot's own line in its material's Bestand. */
@@ -5597,6 +5611,8 @@ final class StockPage
             // Read by the modeller's script when a tree fetched for a chooser is gone (D-898).
             . ' data-reload-list="' . esc_attr__('Diese Liste ist nicht mehr verfügbar. Bitte die Seite neu laden.', 'taxmod-stock') . '"'
             . ' data-no-hits="' . esc_attr__('Nichts gefunden.', 'taxmod-stock') . '"'
+            . ' data-searching="' . esc_attr__('Sucht …', 'taxmod-stock') . '"'
+            . ' data-take="' . esc_attr__('Übernehmen', 'taxmod-stock') . '"'
             . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"'
             . ' data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"></span>'
             . self::unitScript($address(self::THING_UNIT));

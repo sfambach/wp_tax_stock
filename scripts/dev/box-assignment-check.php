@@ -10,7 +10,9 @@
  * order 500 is given 3 of it, order 501 is another order of the project.
  */
 
-require dirname(__DIR__, 2) . '/vendor/autoload.php';
+// The fixture is a test class (autoload-dev); a release vendor (composer install --no-dev) does not map it, so the check maps
+// it itself instead of ending in a fatal.
+(require dirname(__DIR__, 2) . '/vendor/autoload.php')->addPsr4('TaxmodStock\\Tests\\', dirname(__DIR__, 2) . '/tests/');
 
 use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\BuildPlan;

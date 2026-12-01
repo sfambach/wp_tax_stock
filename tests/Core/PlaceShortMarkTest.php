@@ -28,4 +28,15 @@ final class PlaceShortMarkTest extends TestCase
         self::assertSame('Schrank, Alex 1', $tree->titleOf(1));
         self::assertSame('', $tree->shortOf(1));
     }
+
+    /** His word 2026-12-01: copying a place takes the Bezeichnung only; the short mark is not part of the name. */
+    #[Test]
+    public function a_copied_place_is_proposed_under_its_bezeichnung_alone(): void
+    {
+        $page = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
+
+        self::assertSame(1, preg_match('/function copyPlaceDialog\(.*?\n    \}/s', $page, $m));
+        self::assertStringContainsString('$tree->titleOf($place)', $m[0]);
+        self::assertStringNotContainsString('pathOf', $m[0]);
+    }
 }

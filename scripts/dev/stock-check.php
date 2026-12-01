@@ -1019,14 +1019,15 @@ foreach ($einkaufDienst->table('order')->ids() as $id) {
 $pruefe($uebergangOk, 'D-1320: a demand passed on stands under «Beendet» or «Archiviert» with «Als neuen Bedarf kopieren», never under «Bedarf» (' . $uebergegangen . ' passed on)');
 
 // D-1377, his word 2026-11-15 «nach ausbuchen des verbrauch sollte der zurück springen woher er kam»: every booking form carries
-// where it was opened, an outside address never; Einbuchen without one keeps its old target.
+// where it was opened, an outside address never; Einbuchen without one keeps its old target. The field holds it encoded once,
+// as the act decodes it once (Lager 0.64.254: decoded twice, a `taxmod_from` in it split into the address's own arguments).
 $formStart = new ReflectionMethod(StockPage::class, 'formStart');
 $zurueck   = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=lagerorte&ort=1');
 $formenOk  = true;
 
 foreach (['verbrauch', 'umbuchen', 'postenumbuchen', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'] as $buchung) {
     $_GET     = ['return' => rawurlencode($zurueck)];
-    $formenOk = $formenOk && str_contains($formStart->invoke(new StockPage(), $buchung), 'name="return" value="' . esc_attr($zurueck) . '"');
+    $formenOk = $formenOk && str_contains($formStart->invoke(new StockPage(), $buchung), 'name="return" value="' . esc_attr(rawurlencode($zurueck)) . '"');
     $_GET     = ['return' => rawurlencode('https://example.org/')];
     $formenOk = $formenOk && ! str_contains($formStart->invoke(new StockPage(), $buchung), 'name="return"');
 }

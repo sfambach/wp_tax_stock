@@ -52,6 +52,18 @@ final class BookingsTest extends TestCase
         self::assertArrayNotHasKey((string) $s->field('lot_value'), $none[2]);
     }
 
+    /** D-1627: with «Wert eingegeben» in the model the booked value goes there, «Wert je Stück» is the model's to calculate. */
+    #[Test]
+    public function the_value_goes_into_the_entered_field_where_the_model_has_one(): void
+    {
+        $s      = Fixture::with(['fields' => ['lot_value_entered' => 990001]]);
+        $values = $this->valuesByNode((new Bookings($s, '2026-12-01'))->inventory([new InventoryRow(3912, null, 'BC547C', '40', '0,05', '')], 'Inventur'));
+
+        self::assertSame('0.05', $values[2]['990001']['neu'][(string) $s->field('money_amount')]);
+        self::assertArrayNotHasKey((string) $s->field('lot_value'), $values[2], 'a written «Wert je Stück» would be overwritten');
+        self::assertSame($s->field('lot_value'), Fixture::structure()->lotValueInput(), 'without the field: as before');
+    }
+
     #[Test]
     public function as_a_composition_the_lines_are_parts_of_the_vorgang_naming_their_lots_by_ref(): void
     {

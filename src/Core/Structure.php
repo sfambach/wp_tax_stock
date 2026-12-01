@@ -57,6 +57,8 @@ final class Structure
     public const STAGES = ['stage_from_production', 'stage_in_test', 'stage_packed', 'stage_booked', 'stage_repair', 'stage_scrapped'];
 
     private const OPTIONAL_FIELDS = [
+        // D-1627: the value per piece typed or booked (stock count, production); «Wert je Stück» is calculated from it and the purchase.
+        'lot_value_entered',
         // «Aus Bestand zuweisen» (his choice 2026-11-13): the bill-of-materials position a reservation line stands in for.
         'line_position',
         'description', 'title_image', 'lager_use',
@@ -294,6 +296,15 @@ final class Structure
     public function hasNode(string $key): bool
     {
         return isset($this->nodes[$key]);
+    }
+
+    /**
+     * The field a lot's value per piece is written to — D-1627: «Wert eingegeben» where the model has it, since «Wert je Stück» is
+     * then calculated (Einstandspreis of the purchase, otherwise the entered value) and a value written to it would be overwritten.
+     */
+    public function lotValueInput(): int
+    {
+        return $this->fields['lot_value_entered'] ?? $this->field('lot_value');
     }
 
     public function hasField(string $key): bool

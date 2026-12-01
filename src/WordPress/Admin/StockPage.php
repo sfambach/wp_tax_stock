@@ -5592,6 +5592,8 @@ final class StockPage
             . ' data-record-nodes="' . $address(self::THING_NODES) . '" data-record-branch="' . $address($lots ? self::LOT_BRANCH : self::THING_BRANCH) . '"'
             . ' data-browse-title="' . ($lots ? esc_attr__('Bestandsposten im Baum wählen', 'taxmod-stock') : esc_attr__('Material im Baum wählen', 'taxmod-stock')) . '"'
             . ' data-browse-filter="' . ($lots ? esc_attr__('Material, Posten oder Gruppe suchen …', 'taxmod-stock') : esc_attr__('Material oder Gruppe suchen …', 'taxmod-stock')) . '"'
+            // D-1619 F1: the choice of a node in the same tree dialog searches only the tree.
+            . ' data-node-filter="' . esc_attr__('Im Baum suchen …', 'taxmod-stock') . '"'
             // Read by the modeller's script when a tree fetched for a chooser is gone (D-898).
             . ' data-reload-list="' . esc_attr__('Diese Liste ist nicht mehr verfügbar. Bitte die Seite neu laden.', 'taxmod-stock') . '"'
             . ' data-no-hits="' . esc_attr__('Nichts gefunden.', 'taxmod-stock') . '"'

@@ -561,13 +561,26 @@ final class InboundService
         // The consumed lot's own value per piece; else the price of the purchase it came from.
         $valueOf    = $s->hasField('lot_value') ? array_filter(array_combine($lots, array_map(static fn (int $lot): int => (int) $table->first($lot, $s->field('lot_value')), $lots)) ?: []) : [];
         $purchaseOf = array_filter(array_combine($lots, array_map(static fn (int $lot): int => (int) $table->first($lot, $s->field('lot_purchase')), $lots)) ?: []);
-        $euro       = $this->inEuro(array_values($valueOf));
+        // Stefan 01.12. «trotz preis errechnet er es bei prod nicht»: the lot's own purchase is read directly, landed price first as at
+        // receipt — not through the purchases of the lot's material, which miss a purchase whose «Modell» names another record.
+        $paidOf     = [];
+        $purchases  = $this->stock->table('purchase');
+
+        foreach (array_unique($purchaseOf) as $purchase) {
+            $part = $purchases->first($purchase, $s->field('purchase_landed_price')) ?? $purchases->first($purchase, $s->field('purchase_unit_price'));
+
+            if ($part !== null) {
+                $paidOf[$purchase] = (int) $part;
+            }
+        }
+
+        $euro       = $this->inEuro([...array_values($valueOf), ...array_values($paidOf)]);
         $facts      = $thingOf === [] ? [] : $this->purchaseFacts(array_values(array_unique($thingOf)), $this->orderOfPurchase());
         $lotPrice   = [];
 
         foreach ($lots as $lot) {
             $price = isset($valueOf[$lot]) ? ($euro[$valueOf[$lot]] ?? null) : null;
-            $price ??= isset($purchaseOf[$lot]) ? ($facts[$purchaseOf[$lot]]['unit'] ?? null) : null;
+            $price ??= isset($purchaseOf[$lot], $paidOf[$purchaseOf[$lot]]) ? ($euro[$paidOf[$purchaseOf[$lot]]] ?? null) : null;
 
             if ($price !== null) {
                 $lotPrice[$lot] = $price;

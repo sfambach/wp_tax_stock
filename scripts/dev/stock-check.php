@@ -1428,9 +1428,38 @@ $vorAus  = (new StockService())->presentIn($schrank)[$bc] ?? 0.0;
 $aus     = apply_filters('taxmod_stock_book_scrap', null, ['reference' => $auftrag, 'place' => $schrank, 'lines' => [$bc => 1], 'reason' => 'Ausschuss Fertigung: Test', 'date' => '2026-11-13', 'title' => 'Ausschuss Testkarte']);
 $s       = new StockService();
 $pruefe(is_int($aus) && ($s->presentIn($schrank)[$bc] ?? 0.0) === $vorAus - 1.0 && (int) $s->table('transaction')->first($aus, $s->structure()->field('transaction_kind')) === (int) $arten['da'] && (int) $s->table('transaction')->first($aus, $s->structure()->field('transaction_reference')) === $auftrag && (! $s->structure()->hasField('description') || $s->table('transaction')->first($aus, $s->structure()->field('description')) === 'Ausschuss Fertigung: Test'), 'D-1302: book_scrap takes from the box as «Defekt/Ausschuss», naming the order and the reason' . ($aus instanceof WP_Error ? ': ' . $aus->get_error_message() : ''));
-if (is_int($aus)) {
-    (new StockService())->cancelConsumption($aus, '2026-11-13 12:00', 'check');
+// D-1615: the scrap lists its reason; a replacement picked into the box names the scrap as its Bezug and is listed with it; both
+// go back by their filters in one act, and a Vorgang taken back says so. Prüftor 01.12.: the build's right may cancel too.
+$ersatzVon = 0;
+foreach ((new StockService())->ledger()->stockByPlace() as $los => $orte) {
+    if ((new StockService())->ledger()->thingOf($los) === $bc) {
+        foreach ($orte as $ort => $menge) {
+            $ersatzVon = $ersatzVon === 0 && $ort !== $schrank && $menge >= 1.0 ? $ort : $ersatzVon;
+        }
+    }
 }
+$ersatz = is_int($aus) && $ersatzVon > 0 ? apply_filters('taxmod_stock_book_pick', null, ['reference' => $aus, 'place' => $schrank, 'date' => '2026-11-13', 'title' => 'Ersatz Testkarte', 'lines' => [['thing' => $bc, 'from' => $ersatzVon, 'qty' => 1]]]) : null;
+$liste  = (new StockService())->bookingsOf($auftrag);
+$zeile  = array_values(array_filter($liste, static fn (array $b): bool => $b['deal'] === $aus))[0] ?? [];
+$pruefe(($zeile['kind'] ?? '') === 'scrap' && ($zeile['reason'] ?? '') === ((new StockService())->structure()->hasField('description') ? 'Ausschuss Fertigung: Test' : '') && ($zeile['cancelled'] ?? true) === false,
+    'D-1615: bookings_of lists a scrap as «scrap» with its reason, not taken back');
+$pruefe($ersatzVon === 0 || (is_int($ersatz) && array_column($zeile['replacements'] ?? [], 'deal') === [$ersatz] && (($zeile['replacements'][0]['lines'] ?? [])[$bc] ?? 0.0) === 1.0),
+    'D-1615: a pick naming the scrap is listed as its replacement, with what it brought in' . ($ersatz instanceof WP_Error ? ': ' . $ersatz->get_error_message() : ''));
+$vorStorno = (new StockService())->presentIn($schrank)[$bc] ?? 0.0;
+$storno    = \Taxmod\WordPress\ModelDoor::inAct(static function () use ($aus, $ersatz): void {
+    foreach ([[TaxmodStock\WordPress\Plugin::CANCEL_TRANSFER, $ersatz], [TaxmodStock\WordPress\Plugin::CANCEL_LOSS, $aus]] as [$filter, $deal]) {
+        if (is_int($deal) && ! is_int(apply_filters($filter, null, ['deal' => $deal, 'who' => 'check']))) {
+            throw new \RuntimeException('storno refused: ' . $filter);
+        }
+    }
+});
+$liste = (new StockService())->bookingsOf($auftrag);
+$zeile = array_values(array_filter($liste, static fn (array $b): bool => $b['deal'] === $aus))[0] ?? [];
+$pruefe(($storno['act'] ?? null) !== null && ($zeile['cancelled'] ?? false) === true && (! is_int($ersatz) || ($zeile['replacements'][0]['cancelled'] ?? false) === true)
+    && ((new StockService())->presentIn($schrank)[$bc] ?? 0.0) === $vorStorno + (is_int($ersatz) ? 0.0 : 1.0),
+    'D-1615: scrap and replacement taken back in one act; both say so, the box holds what it held before the scrap');
+$pruefe(is_int($ersatz) ? apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_TRANSFER, null, ['deal' => $ersatz, 'who' => 'check']) instanceof WP_Error : true,
+    'D-1615: a replacement taken back once is refused the second time');
 // D-1330: a build is booked as «Projekt» below «Verbrauch».
 $bau = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_BUILD, null, ['reference' => $auftrag, 'place' => $schrank, 'lines' => [$bc => 1], 'title' => 'Fertigung Projekt', 'date' => '2026-11-13']);
 $s   = new StockService();

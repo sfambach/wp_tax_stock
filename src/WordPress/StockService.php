@@ -5944,10 +5944,15 @@ final class StockService
 
     /**
      * Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»: the
-     * consumptions and receipts naming `$reference`, oldest first, each with its date and what it moved per material. The
-     * Vorgänge are found by their reference in one query where the modeller can (D-1195), else read whole.
+     * Vorgänge naming `$reference`, oldest first, each with its date and what it moved per material. The Vorgänge are found by
+     * their reference in one query where the modeller can (D-1195), else read whole.
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>}> kind: consumption | receipt
+     * D-1615: a scrap («Defekt/Ausschuss») is its own kind with its reason, an Umbuchung naming the reference is «transfer»
+     * (what it brought in), every Vorgang says whether a Storno took it back, and a scrap lists the Umbuchungen naming it
+     * as their Bezug — its replacement — found in one more query for all scraps at once (CD-7).
+     *
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         kind: consumption | receipt | scrap | transfer
      */
     public function bookingsOf(int $reference): array
     {
@@ -5957,37 +5962,68 @@ final class StockService
             return [];
         }
 
-        $deals  = $this->table('transaction');
-        $lines  = $this->table('line');
-        $ledger = $this->ledger();
-        $found  = $this->model->referrers([$reference], $s->field('transaction_reference'))
-            ?? array_values(array_filter($deals->ids(), static fn (int $deal): bool => (int) $deals->first($deal, $s->field('transaction_reference')) === $reference));
-        $out    = [];
+        $deals    = $this->table('transaction');
+        $lines    = $this->table('line');
+        $ledger   = $this->ledger();
+        $paired   = (new Storno($s))->pairedLines($lines);
+        $scrap    = $s->hasValue('kind_scrap') ? $s->value('kind_scrap') : null;
+        $transfer = $s->hasValue('kind_transfer') ? $s->value('kind_transfer') : null;
+        $naming   = fn (array $references): array => $this->model->referrers($references, $s->field('transaction_reference'))
+            ?? array_values(array_filter($deals->ids(), static fn (int $deal): bool => in_array((int) $deals->first($deal, $s->field('transaction_reference')), $references, true)));
+        // Per Vorgang what it moved per material — for an Umbuchung only what it brought in — and whether a Storno took it back.
+        $moved    = static function (int $deal, bool $inOnly) use ($deals, $lines, $ledger, $paired, $s): array {
+            $out  = [];
+            $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
 
-        foreach ($found as $deal) {
-            $kind = (int) $deals->first((int) $deal, $s->field('transaction_kind'));
+            foreach ($mine as $line) {
+                $thing    = $ledger->thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0)) ?? 0;
+                $quantity = (float) ($lines->first($line, $s->field('line_quantity')) ?? 0);
+
+                if ($thing > 0 && (! $inOnly || $quantity > 0.0)) {
+                    $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+                }
+            }
+
+            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === []];
+        };
+        $out      = [];
+
+        foreach ($naming([$reference]) as $deal) {
+            $deal = (int) $deal;
+            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
             $word = match (true) {
-                $s->isConsumption($kind)            => 'consumption',
-                $kind === $s->value('kind_receipt') => 'receipt',
-                default                             => '',
+                $scrap !== null && $kind === $scrap       => 'scrap',
+                $s->isConsumption($kind)                  => 'consumption',
+                $kind === $s->value('kind_receipt')       => 'receipt',
+                $transfer !== null && $kind === $transfer => 'transfer',
+                default                                   => '',
             };
 
             if ($word === '') {
                 continue;
             }
 
-            $moved = [];
+            [$lineSums, $cancelled] = $moved($deal, $word === 'transfer');
+            $out[] = ['deal' => $deal, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10),
+                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums,
+                'reason' => $word === 'scrap' && $s->hasField('description') ? (string) ($deals->first($deal, $s->field('description')) ?? '') : '',
+                'cancelled' => $cancelled, 'replacements' => []];
+        }
 
-            foreach ($deals->all((int) $deal, $s->field('transaction_lines')) as $line) {
-                $thing = $ledger->thingOf((int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0)) ?? 0;
+        $scraps = array_column(array_filter($out, static fn (array $b): bool => $b['kind'] === 'scrap'), 'deal');
+        $by     = [];
 
-                if ($thing > 0) {
-                    $moved[$thing] = ($moved[$thing] ?? 0.0) + (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0);
-                }
+        foreach ($scraps === [] || $transfer === null ? [] : $naming($scraps) as $deal) {
+            $deal = (int) $deal;
+
+            if ((int) $deals->first($deal, $s->field('transaction_kind')) === $transfer) {
+                [$lineSums, $cancelled] = $moved($deal, true);
+                $by[(int) $deals->first($deal, $s->field('transaction_reference'))][] = ['deal' => $deal, 'lines' => $lineSums, 'cancelled' => $cancelled];
             }
+        }
 
-            $out[] = ['deal' => (int) $deal, 'date' => substr((string) ($deals->first((int) $deal, $s->field('transaction_date')) ?? ''), 0, 10),
-                'kind' => $word, 'title' => (string) ($deals->first((int) $deal, $s->field('label')) ?? ''), 'lines' => $moved];
+        foreach ($out as $i => $b) {
+            $out[$i]['replacements'] = $by[$b['deal']] ?? [];
         }
 
         usort($out, static fn (array $a, array $b): int => [$a['date'], $a['deal']] <=> [$b['date'], $b['deal']]);
@@ -7747,6 +7783,12 @@ final class StockService
 
         // The way back is an Umbuchung too: it may not carry reserved goods into a reserved area (D-1082).
         return $this->model->write((new Bookings($this->structureWithKinds(), $now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+    }
+
+    /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */
+    public function cancelTransferDeal(int $deal, string $now, string $who): int
+    {
+        return $this->dealOf($this->cancelTransfer($deal, $now, $who));
     }
 
     /** D-1027: purchasing — demand, source, order per supplier. */

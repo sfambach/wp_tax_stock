@@ -75,8 +75,11 @@ final class Plugin
     /** D-1168: the goods sent a second time leave as a loss — a Vorgang «Verbrauch» naming the sale. */
     public const BOOK_LOSS = 'taxmod_stock_book_loss';
 
-    /** D-1168: taking the resend back cancels that loss (D-1036). */
+    /** D-1168: taking the resend back cancels that loss (D-1036). D-1615: also a scrap from a build. */
     public const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
+
+    /** D-1615: one Umbuchung taken back as a Storno (D-1036), e.g. the replacement a scrap brought into the box. */
+    public const CANCEL_TRANSFER = 'taxmod_stock_cancel_transfer';
 
     /** D-1260: the goods of a sale leave as a Vorgang «Verkauf» naming the sale. */
     public const BOOK_SALE = 'taxmod_stock_book_sale';
@@ -306,6 +309,7 @@ final class Plugin
         add_filter(self::LOSS_LOTS, [self::class, 'lossLots'], 10, 2);
         add_filter(self::BOOK_LOSS, self::booked([self::class, 'bookLoss']), 10, 2);
         add_filter(self::CANCEL_LOSS, self::booked([self::class, 'cancelLoss']), 10, 2);
+        add_filter(self::CANCEL_TRANSFER, self::booked([self::class, 'cancelTransfer']), 10, 2);
         add_filter(self::BOOK_SALE, self::booked([self::class, 'bookSale']), 10, 2);
         add_filter(self::CANCEL_SALE, self::booked([self::class, 'cancelSale']), 10, 2);
         add_filter(self::BOOK_BACKFILL, self::booked([self::class, 'bookBackfill']), 10, 2);
@@ -1841,7 +1845,8 @@ final class Plugin
             return $previous;
         }
 
-        if (! current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK)) {
+        // D-1615: whoever may book a build's scrap may take it back.
+        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
@@ -1849,6 +1854,32 @@ final class Plugin
 
         try {
             return self::writing()->cancelLoss(absint($args['deal'] ?? 0), current_time('Y-m-d H:i:s'), sanitize_text_field((string) ($args['who'] ?? wp_get_current_user()->display_name)));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * D-1615: `apply_filters('taxmod_stock_cancel_transfer', null, ['deal' => id, 'who' => name])` takes one Umbuchung back as
+     * a Storno (D-1036) and answers the Storno's id, or a WP_Error — refused when the goods have left the place it brought them to.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     */
+    public static function cancelTransfer(mixed $previous, mixed $args): int|\WP_Error
+    {
+        if (is_int($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\Taxmod\WordPress\Rights::STOCK_BOOK) || current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return self::writing()->cancelTransferDeal(absint($args['deal'] ?? 0), current_time('Y-m-d H:i:s'), sanitize_text_field((string) ($args['who'] ?? wp_get_current_user()->display_name)));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

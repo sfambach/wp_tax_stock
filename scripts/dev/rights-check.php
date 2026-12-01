@@ -46,6 +46,17 @@ $pruefe(user_can($stock, StockRights::INBOUND) && user_can($purchase, StockRight
 $pruefe(! user_can($reader, StockRights::INBOUND) && ! user_can($maker, StockRights::INBOUND), 'not from seeing or manufacturing');
 $pruefe(isset(Rights::all()[StockRights::INBOUND]), 'the stock names its right through taxmod_rights');
 
+// D-1615, Prüftor 01.12.: whoever may book a build's scrap may take it and its replacement back; reading alone may not.
+$code = static function (int $who, string $filter): string {
+    wp_set_current_user($who);
+    $answer = apply_filters($filter, null, ['deal' => 0, 'who' => 'check']);
+
+    return $answer instanceof \WP_Error ? (string) $answer->get_error_code() : 'ok';
+};
+foreach ([\TaxmodStock\WordPress\Plugin::CANCEL_LOSS, \TaxmodStock\WordPress\Plugin::CANCEL_TRANSFER] as $filter) {
+    $pruefe($code($maker, $filter) !== 'taxmod_stock_forbidden' && $code($reader, $filter) === 'taxmod_stock_forbidden', 'D-1615: ' . $filter . ' is open to manufacturing, not to reading');
+}
+
 $labels = static function (int $who): array {
     global $menu, $submenu;
     wp_set_current_user($who);

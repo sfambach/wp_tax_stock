@@ -80,5 +80,8 @@ $pruefe($frage() == $beide, 'a workplace without rows: unchanged');
 $erste = apply_filters('taxmod_stock_first_place_function', null, ['places' => [$ort, $zwei]]);
 $pruefe($erste === [$ort => (int) $pf['pf_wa'], $zwei => (int) $pf['pf_wa']], 'each place\'s first function as its constant');
 
+$alle = apply_filters('taxmod_stock_first_place_function', null, []);
+$pruefe(is_array($alle) && ($alle[$ort] ?? 0) === (int) $pf['pf_wa'] && ($alle[$zwei] ?? 0) === (int) $pf['pf_wa'], 'without places: every place with a function');
+
 echo $fehler === 0 ? "workplace-places-check: green\n" : "workplace-places-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

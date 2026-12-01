@@ -3678,18 +3678,19 @@ final class StockService
     }
 
     /**
-     * D-1613: each place's first function as its constant id, for the workplace's rows without a function of their own.
+     * D-1613: each place's first function as its constant id, for the workplace's rows without a function of their own and
+     * for the form that preselects it; null: every place that has a function.
      *
-     * @param list<int> $places
+     * @param list<int>|null $places
      * @return array<int, int> place → constant id; a place without a function is left out
      */
-    public function firstFunctionOf(array $places): array
+    public function firstFunctionOf(?array $places = null): array
     {
         $functions = $this->placeFunctions();
         $idOf      = array_flip($this->functionKeys());
         $out       = [];
 
-        foreach ($places as $place) {
+        foreach ($places ?? array_values(array_unique(array_merge([], ...array_map($functions->with(...), PlaceFunctions::KEYS)))) as $place) {
             $key = $functions->firstKeyOf((int) $place);
 
             if ($key !== null && isset($idOf[$key])) {

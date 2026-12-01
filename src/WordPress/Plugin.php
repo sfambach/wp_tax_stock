@@ -60,7 +60,7 @@ final class Plugin
 
     /** D-1528 (W6): the places with a function (Wareneingang, Warenausgang), those inside them included. */
     public const PLACES_WITH_FUNCTION = 'taxmod_stock_places_with_function';
-    /** D-1613: `apply_filters(FIRST_PLACE_FUNCTION, null, ['places' => [ids]])` → place ⇒ the constant of its first function. */
+    /** D-1613: `apply_filters(FIRST_PLACE_FUNCTION, null, ['places' => [ids]])` → place ⇒ the constant of its first function; without `places` every place that has one. */
     public const FIRST_PLACE_FUNCTION = 'taxmod_stock_first_place_function';
 
     /** D-1143: the finished things of a build order go into stock. */
@@ -845,7 +845,8 @@ final class Plugin
             return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
         }
 
-        $places = array_values(array_filter(array_map('absint', is_array($args) && is_array($args['places'] ?? null) ? $args['places'] : [])));
+        // Without `places`: every place that has a function (the workplace form preselects from it).
+        $places = is_array($args) && is_array($args['places'] ?? null) ? array_values(array_filter(array_map('absint', $args['places']))) : null;
 
         try {
             return $places === [] ? [] : self::reading()->firstFunctionOf($places);

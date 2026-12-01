@@ -58,6 +58,8 @@ final class Messages
             /* translators: %s: record id */
             'no_build_found'            => sprintf(__('Für Posten #%s ist der Verbrauch der Fertigmeldung nicht zu finden.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id */
+            'build_ambiguous'           => sprintf(__('Für Posten #%s passen mehrere Verbräuche zur Fertigmeldung; der Preis wird nicht neu berechnet.', 'taxmod-stock'), $error->detail),
+            /* translators: %s: record id */
             'not_a_stage'               => sprintf(__('#%s ist keine Stufe eines Bestandspostens.', 'taxmod-stock'), $error->detail),
             'cut_no_lot'                => sprintf(__('#%s ist kein Posten im Bestand, aus dem abgelängt werden kann.', 'taxmod-stock'), $error->detail),
             'cut_too_short'             => vsprintf(__('Posten #%1$s reicht nicht: zum Ablängen werden %2$s gebraucht.', 'taxmod-stock'), explode('|', $error->detail) + ['', '']),

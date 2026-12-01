@@ -10,6 +10,22 @@ final class Fixture
     /** @param string ...$without optional fields left out, as on a model that does not have them yet */
     public static function structure(string ...$without): Structure
     {
+        return Structure::fromArray(self::raw(...$without));
+    }
+
+    /**
+     * The same structure with more ids, e.g. those of the calculation (D-1425).
+     *
+     * @param array<string, array<string, int>> $extra group → key → id
+     */
+    public static function with(array $extra): Structure
+    {
+        return Structure::fromArray(array_replace_recursive(self::raw(), $extra));
+    }
+
+    /** @return array<string, array<string, int>> */
+    private static function raw(string ...$without): array
+    {
         $fields = [];
 
         foreach ([
@@ -31,7 +47,7 @@ final class Fixture
 
         $fields = array_diff_key($fields, array_flip($without));
 
-        return Structure::fromArray([
+        return [
             'nodes'  => ['lager' => 1, 'lot' => 2, 'transaction' => 3, 'line' => 4, 'location' => 5, 'order' => 6, 'purchase' => 7, 'money' => 8, 'lager_use' => 9, 'source' => 10, 'firm' => 11],
             'fields' => $fields,
             'values' => [
@@ -39,7 +55,7 @@ final class Fixture
                 'status_partial' => 205, 'status_received' => 206, 'location_default' => 207, 'currency_default' => 208,
                 'kind_transfer' => 209, 'kind_reservation' => 210, 'kind_relocation' => 211, 'kind_sale' => 212,
             ],
-        ]);
+        ];
     }
 
     /** D-1097: the same structure after the switch — «Positionen» of Vorgänge and Bestellungen are compositions. */

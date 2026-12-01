@@ -3,7 +3,9 @@
 namespace TaxmodStock\Tests\Core;
 
 use PHPUnit\Framework\TestCase;
+use TaxmodStock\Core\BuildPrices;
 use TaxmodStock\Core\CostRecalculation;
+use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
 
 final class CostRecalculationTest extends TestCase
@@ -51,11 +53,11 @@ final class CostRecalculationTest extends TestCase
         $changes = CostRecalculation::changes($s, [['record' => 501, 'price' => 0], ['record' => 502, 'price' => 602], ['record' => 503, 'price' => 603]], $parts, [900 => 700, 901 => 0], 12.34567);
 
         self::assertSame([
-            ['op' => 'set_values', 'record' => '501', 'values' => ['13' => ['neu' => ['30' => '3.2', '31' => '41']], '14' => '42']],
-            ['op' => 'set_values', 'record' => '502', 'values' => ['13' => ['0' => ['30' => '0.1']], '14' => '42']],
-            ['op' => 'set_values', 'record' => '503', 'values' => ['13' => ['0' => ['30' => '0.5']], '14' => '42']],
-            ['op' => 'set_values', 'record' => '900', 'values' => ['20' => ['0' => ['30' => '12.3457']]]],
-            ['op' => 'set_values', 'record' => '901', 'values' => ['20' => ['neu' => ['30' => '12.3457', '31' => '41']]]],
+            ['op' => 'set_values', 'record' => '501', 'values' => ['13' => ['neu' => ['125' => '3.2', '126' => '208']], '14' => '42']],
+            ['op' => 'set_values', 'record' => '502', 'values' => ['13' => ['0' => ['125' => '0.1']], '14' => '42']],
+            ['op' => 'set_values', 'record' => '503', 'values' => ['13' => ['0' => ['125' => '0.5']], '14' => '42']],
+            ['op' => 'set_values', 'record' => '900', 'values' => ['108' => ['0' => ['125' => '12.3457']]]],
+            ['op' => 'set_values', 'record' => '901', 'values' => ['108' => ['neu' => ['125' => '12.3457', '126' => '208']]]],
         ], $changes);
     }
 
@@ -66,12 +68,55 @@ final class CostRecalculationTest extends TestCase
         self::assertSame([], $changes);
     }
 
+    public function testThePricesComeFromTheRuleBuildPricesUses(): void
+    {
+        // The build took 2 boards from lot 43386 (now with a value) and 8 slots from two lots, one priced by its last purchase.
+        $rows  = [['lot' => 43386, 'place' => 5, 'quantity' => -2.0], ['lot' => 20, 'place' => 5, 'quantity' => -6.0], ['lot' => 21, 'place' => 5, 'quantity' => -2.0]];
+        $taken = BuildPrices::of($rows, [43386 => 7, 20 => 8, 21 => 8], [43386 => 3.2, 20 => 0.1], [8 => 0.3]);
+        $parts = CostRecalculation::parts(self::PARTS, $taken);
+
+        self::assertSame([3.2, 0.15, 0.5], array_column($parts, 'unit_price'));
+        self::assertSame(['lot', 'last_purchase', 'lot'], array_column($parts, 'source'));
+    }
+
+    public function testTheBuildIsTheOneConsumptionOfTheDaySinceThePreviousReceipt(): void
+    {
+        $build = [['lot' => 20, 'place' => 5, 'quantity' => -6.0]];
+        $order = [
+            ['deal' => 100, 'receipt' => false, 'date' => '2026-11-17', 'rows' => [['lot' => 19, 'place' => 5, 'quantity' => -1.0]]],
+            ['deal' => 110, 'receipt' => true, 'date' => '2026-11-17', 'rows' => []],
+            // A cut for the order: pieces come in.
+            ['deal' => 115, 'receipt' => false, 'date' => '2026-11-17', 'rows' => [['lot' => 30, 'place' => 5, 'quantity' => -1.0], ['lot' => 31, 'place' => 5, 'quantity' => 4.0]]],
+            ['deal' => 120, 'receipt' => false, 'date' => '2026-11-17', 'rows' => $build],
+            ['deal' => 130, 'receipt' => true, 'date' => '2026-11-17', 'rows' => []],
+        ];
+
+        self::assertSame($build, CostRecalculation::buildOf($order, 130, '2026-11-17', 9));
+    }
+
+    public function testNoBuildOrAnotherDayIsRefused(): void
+    {
+        $this->expectException(StockError::class);
+        $this->expectExceptionMessage('no_build_found');
+
+        CostRecalculation::buildOf([['deal' => 120, 'receipt' => false, 'date' => '2026-11-16', 'rows' => [['lot' => 20, 'place' => 5, 'quantity' => -6.0]]]], 130, '2026-11-17', 9);
+    }
+
+    public function testTwoCandidatesAreRefusedNotGuessed(): void
+    {
+        $this->expectException(StockError::class);
+        $this->expectExceptionMessage('build_ambiguous');
+
+        $take = [['lot' => 20, 'place' => 5, 'quantity' => -6.0]];
+        CostRecalculation::buildOf([
+            ['deal' => 120, 'receipt' => false, 'date' => '2026-11-17', 'rows' => $take],
+            ['deal' => 125, 'receipt' => false, 'date' => '2026-11-17', 'rows' => $take],
+        ], 130, '2026-11-17', 9);
+    }
+
     private static function structure(): Structure
     {
-        return Structure::fromArray([
-            'nodes'  => ['lot' => 2, 'money' => 8],
-            'fields' => ['calc_part_price' => 13, 'calc_part_source' => 14, 'lot_value' => 20, 'money_amount' => 30, 'money_unit' => 31],
-            'values' => ['currency_default' => 41, 'price_source_lot' => 42, 'price_source_last_purchase' => 43],
-        ]);
+        // Fixture: money amount 125, unit 126, lot value 108, currency 208.
+        return Fixture::with(['fields' => ['calc_part_price' => 13, 'calc_part_source' => 14], 'values' => ['price_source_lot' => 42, 'price_source_last_purchase' => 43]]);
     }
 }

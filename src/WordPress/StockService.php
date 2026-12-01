@@ -5124,9 +5124,9 @@ final class StockService
     }
 
     /**
-     * D-1425, Stefan 01.12. «Preis neu berechnen»: the completion that brought `$lot` in — its frozen breakdown, the records
-     * it is kept in, and the lots its build took (the Vorgang «Verbrauch» of the same order booked last before the receipt:
-     * the production books the two one after the other, and the frozen parts do not name their lots).
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: the completion that brought `$lot` in — its frozen breakdown, the records
+     * it is kept in, and the lots its build took. The frozen parts do not name their lots; the build is the one Vorgang
+     * «Verbrauch» of the same order and day booked since the order's previous receipt ({@see CostRecalculation::buildOf()}).
      *
      * @return array{breakdown: array<string, mixed>, records: array{parts: list<array{record: int, price: int}>, lots: list<int>}, taken: list<array{lot: int, place: int, quantity: float}>}
      */
@@ -5138,19 +5138,19 @@ final class StockService
         $deals     = $this->table('transaction');
         $lines     = $this->table('line');
         $kinds     = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
-        $build     = null;
-        $taken     = [];
+        $receipt   = $s->value('kind_receipt');
+        $ofOrder   = [];
 
         foreach ($deals->ids() as $deal) {
-            if ($deal >= $breakdown['deal'] || ($build !== null && $deal < $build)
-                || (int) $deals->first($deal, $s->field('transaction_reference')) !== $breakdown['order']
-                || ! in_array((int) $deals->first($deal, $s->field('transaction_kind')), $kinds, true)) {
+            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
+
+            if ((int) $deals->first($deal, $s->field('transaction_reference')) !== $breakdown['order'] || ($kind !== $receipt && ! in_array($kind, $kinds, true))) {
                 continue;
             }
 
             $rows = [];
 
-            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+            foreach ($kind === $receipt ? [] : $deals->all($deal, $s->field('transaction_lines')) as $line) {
                 $rows[] = [
                     'lot'      => (int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0),
                     'place'    => (int) ($s->hasField('line_location') ? ($lines->first((int) $line, $s->field('line_location')) ?? 0) : 0),
@@ -5158,18 +5158,14 @@ final class StockService
                 ];
             }
 
-            // A cut for the order also books «Verbrauch» but brings pieces in; a build only takes, or gives back less.
-            if (array_filter($rows, static fn (array $r): bool => $r['quantity'] < 0.0) !== [] && array_sum(array_column($rows, 'quantity')) < 0.0) {
-                $build = $deal;
-                $taken = $rows;
-            }
+            $ofOrder[] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows];
         }
 
-        if ($build === null) {
-            throw StockError::noBuildFound($lot);
-        }
-
-        return ['breakdown' => $breakdown, 'records' => $found['records'][$breakdown['deal']], 'taken' => $taken];
+        return [
+            'breakdown' => $breakdown,
+            'records'   => $found['records'][$breakdown['deal']],
+            'taken'     => CostRecalculation::buildOf($ofOrder, $breakdown['deal'], $breakdown['date'], $lot),
+        ];
     }
 
     /**

@@ -510,7 +510,7 @@ final class InboundService
     }
 
     /**
-     * D-1425, Stefan 01.12. «Preis neu berechnen»: the price of a completion again, each part at today's value per piece of
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: the price of a completion again, each part at today's value per piece of
      * the lots its build took ({@see pricesOf()}, the rule the completion was priced by); quantities, set-up and work stay
      * as frozen. Nothing is booked.
      *
@@ -523,7 +523,9 @@ final class InboundService
         $parts      = CostRecalculation::parts($frozen['parts'], $this->pricesOf($completion['taken']));
         $minutes    = $frozen['work']['minutes'];
         $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap']))->breakdown();
-        $answer     = $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total']);
+        // A second press with nothing new to price writes nothing (Prüftor 01.12., D-1609).
+        $same       = $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9;
+        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total']);
 
         return $breakdown + ['order' => $frozen['order'], 'deal' => $frozen['deal'], 'act' => (int) ($answer['act'] ?? 0)];
     }

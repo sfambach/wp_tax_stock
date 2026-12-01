@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * A completion's frozen price, priced again (D-1425, Stefan 01.12. «Preis neu berechnen»): each part at today's value per
+ * A completion's frozen price, priced again (D-1609, Stefan 01.12. «Preis neu berechnen»): each part at today's value per
  * piece of the lots its build took, the quantities, the set-up and the work as they were frozen. Nothing is booked; only
  * the prices of the calculation's parts and the value of the lots that completion brought in change.
  *
@@ -19,6 +19,29 @@ namespace TaxmodStock\Core;
  */
 final class CostRecalculation
 {
+    /**
+     * D-1609 (Prüftor 01.12.: «nicht raten — gleicher Bezug UND gleicher Tag/Akt; bei 0 oder >1 Kandidaten Fehler»): the build
+     * a receipt's calculation was priced from. The production books a build and its receipt one after the other; the
+     * candidates are the order's Vorgänge «Verbrauch» of the receipt's day booked after the order's previous receipt and
+     * before this one that take more than they give back (a cut for the order brings pieces in).
+     *
+     * @param list<array{deal: int, receipt: bool, date: string, rows: list<array{lot: int, place: int, quantity: float}>}> $ofOrder the
+     *        order's receipts and consumptions
+     * @return list<array{lot: int, place: int, quantity: float}> the build's lines, signed: negative is taken
+     */
+    public static function buildOf(array $ofOrder, int $receipt, string $date, int $lot): array
+    {
+        $since = max([0, ...array_map(static fn (array $d): int => $d['deal'], array_filter($ofOrder, static fn (array $d): bool => $d['receipt'] && $d['deal'] < $receipt))]);
+        $found = array_values(array_filter($ofOrder, static fn (array $d): bool => ! $d['receipt'] && $d['deal'] > $since && $d['deal'] < $receipt && $d['date'] === $date
+            && array_sum(array_column($d['rows'], 'quantity')) < 0.0));
+
+        return match (count($found)) {
+            0       => throw StockError::noBuildFound($lot),
+            1       => $found[0]['rows'],
+            default => throw StockError::buildAmbiguous($lot),
+        };
+    }
+
     /**
      * The frozen parts with today's price. A part whose material the build did not take keeps what it had; one of whose
      * lots has no price stays «ohne Preis» — a part of it priced would read as the full price (D-1425: «never 0»).
@@ -43,7 +66,7 @@ final class CostRecalculation
 
             foreach ($lots as $lot) {
                 if ($lot['unit_price'] === null || $lot['source'] === BuildPrices::NONE) {
-                    return ['unit_price' => null, 'source' => BuildPrices::NONE] + $part;
+                    return array_replace($part, ['unit_price' => null, 'source' => BuildPrices::NONE]);
                 }
 
                 $covered += $lot['quantity'];
@@ -54,7 +77,7 @@ final class CostRecalculation
                 }
             }
 
-            return $covered <= 0.0 ? $part : ['unit_price' => round($amount / $covered, 6), 'source' => $source] + $part;
+            return $covered <= 0.0 ? $part : array_replace($part, ['unit_price' => round($amount / $covered, 6), 'source' => $source]);
         }, $parts);
     }
 

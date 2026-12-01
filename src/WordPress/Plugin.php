@@ -327,7 +327,7 @@ final class Plugin
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
-        add_filter(self::RECALCULATE_COST, [self::class, 'recalculateCost'], 10, 2);
+        add_filter(self::RECALCULATE_COST, self::booked([self::class, 'recalculateCost']), 10, 2);
         add_filter(self::LOT_STAGES, [self::class, 'lotStages'], 10, 2);
         add_filter(self::SET_LOT_STAGE, self::booked([self::class, 'setLotStage']), 10, 2);
         add_filter(self::PRODUCTION_INBOUND, [self::class, 'productionInbound'], 10, 1);
@@ -1164,7 +1164,7 @@ final class Plugin
     }
 
     /**
-     * D-1425, Stefan 01.12. «Preis neu berechnen»: `apply_filters('taxmod_stock_recalculate_cost', null, ['lot' => id])` → the
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: `apply_filters('taxmod_stock_recalculate_cost', null, ['lot' => id])` → the
      * completion's breakdown priced again with today's value per piece of the lots its build took, written into its
      * calculation and the value of its lots in one act — nothing booked — or a WP_Error.
      *

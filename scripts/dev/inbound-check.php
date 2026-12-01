@@ -38,6 +38,13 @@ $modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
 define('WP_USE_THEMES', false);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
+
+// Prüftor 01.12.: on a fresh test WordPress the page's REST set-up created the modeller's print job table inside the bracket,
+// and a CREATE TABLE commits it — 30 fields of the run stayed. The table is made here, before the bracket opens.
+if (class_exists(\Taxmod\WordPress\Printing\PrintJobSchema::class)) {
+    \Taxmod\WordPress\Printing\PrintJobSchema::upgrade();
+}
+
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require_once ABSPATH . 'wp-admin/includes/template.php';
 require __DIR__ . '/../../vendor/autoload.php';

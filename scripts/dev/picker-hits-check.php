@@ -30,6 +30,9 @@ foreach ([
     // Live-Check 66: every search went out twice (open + focus), and «16 elektrolyt» came in the database's order.
     'a search goes out twice when the picker opens'       => str_contains($picker, 'else if(d.mode==="pick"&&!ask){search();}'),
     'the material search is not ordered by its words'     => str_contains((string) file_get_contents($root . '/src/WordPress/StockService.php'), '\\Taxmod\\Core\\Listing\\SearchRank::ordered($ids, $labels, $words,'),
+    // Stefan 01.12. 08:29/08:32: a search the server refused looked like an empty one, and a stock taken from a project place vanished.
+    'a failed search looks like an empty one'             => ! str_contains($picker, 'if(d.failed)') && str_contains($picker, 'function failed(){') && str_contains($picker, 'else{failed();}') && str_contains($page, 'data-failed="'),
+    'the places of a taken stock leave out the project'   => str_contains((string) file_get_contents($root . '/src/WordPress/Plugin.php'), "absint(\$args['except'] ?? 0), absint(\$args['within'] ?? 0));"),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

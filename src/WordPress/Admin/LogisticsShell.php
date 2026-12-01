@@ -309,6 +309,14 @@ final class LogisticsShell
         return remove_query_arg([self::FROM, self::FROM_LABEL, self::VIA_MENU], wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')));
     }
 
+    /** The origin the request names as a whole address (a form posts it back to return there); '' when there is none. */
+    public static function originUrl(): string
+    {
+        $origin = self::origin();
+
+        return $origin === null ? '' : esc_url_raw((is_ssl() ? 'https://' : 'http://') . sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))) . $origin['url']);
+    }
+
     /**
      * The origin the request names; only a page of this admin counts, anything else is ignored.
      *

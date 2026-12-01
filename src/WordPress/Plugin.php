@@ -1565,8 +1565,9 @@ final class Plugin
     }
 
     /**
-     * D-1146: `apply_filters('taxmod_stock_places_of', null, ['things' => [ids], 'except' => box])` answers thing → place →
-     * pieces lying free (no reserved area, no lot a reservation names), outside the box and its places.
+     * D-1146: `apply_filters('taxmod_stock_places_of', null, ['things' => [ids], 'except' => box, 'within' => project])` answers
+     * thing → place → pieces lying free (no reserved area, no lot a reservation names), outside the box and its places; with
+     * `within` also the project's own places, as the picker offers them (D-1582).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the request as the caller sends it; `mixed`: checked here
@@ -1585,7 +1586,7 @@ final class Plugin
         $args = is_array($args) ? $args : [];
 
         try {
-            return self::reading()->freeStockByPlace(array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))), absint($args['except'] ?? 0));
+            return self::reading()->freeStockByPlace(array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))), absint($args['except'] ?? 0), absint($args['within'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

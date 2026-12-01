@@ -5598,6 +5598,7 @@ final class StockPage
             . ' data-reload-list="' . esc_attr__('Diese Liste ist nicht mehr verfügbar. Bitte die Seite neu laden.', 'taxmod-stock') . '"'
             . ' data-no-hits="' . esc_attr__('Nichts gefunden.', 'taxmod-stock') . '"'
             . ' data-searching="' . esc_attr__('Sucht …', 'taxmod-stock') . '"'
+            . ' data-take="' . esc_attr__('Übernehmen', 'taxmod-stock') . '"'
             . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"'
             . ' data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"></span>'
             . self::unitScript($address(self::THING_UNIT));

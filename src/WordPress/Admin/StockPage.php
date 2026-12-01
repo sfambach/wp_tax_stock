@@ -6,7 +6,7 @@ use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\Core\Listing\ListColumn;
 use Taxmod\Core\Listing\ListView;
 use Taxmod\Core\Listing\Wildcard;
-use Taxmod\Core\Printing\LabelPrefix;
+use TaxmodStock\Core\LabelKind;
 use Taxmod\Core\Renderer\DialogMarkup;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
@@ -2341,7 +2341,7 @@ final class StockPage
             }
             // D-1162: the copies of one material travel together, as one job with that many pages.
             $labels[] = [
-                'code'     => LabelPrefix::from($asLot ? 'P' : 'M')->code($asLot ? $lot : $thing),
+                'code'     => LabelKind::from($asLot ? 'P' : 'M')->code($asLot ? $lot : $thing),
                 'title'    => (string) ($names[$thing] ?? '#' . $thing),
                 'copies'   => $count,
                 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1]),
@@ -4437,7 +4437,7 @@ final class StockPage
         foreach ($places as $place) {
             if ($table->has($place)) {
                 [$prefix, $id, $title, $subtitle, $copies, $template] = $this->placeLabel($place, $tree, $use);
-                $label = ['code' => LabelPrefix::from($prefix)->code($id), 'title' => $title, 'subtitle' => $subtitle,
+                $label = ['code' => LabelKind::from($prefix)->code($id), 'title' => $title, 'subtitle' => $subtitle,
                     // D-1162: the copies travel together, as one job with that many pages.
                     'copies' => min(50, $asked > 0 ? $asked : $copies)];
                 // D-1380, his report 2026-11-15 «trotz andre wahl 62x20»: a shipped format chosen in the dialog wins over the kind's template.

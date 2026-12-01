@@ -1252,7 +1252,7 @@ final class StockService
             $node = $this->model->nodesOf([$number])[$number] ?? 0;
             if (isset($tree[$node])) {
                 $word   = $this->recordLabels([$number], [$number => $node])[$number] ?? '';
-                $byId[] = ['id' => $number, 'word' => $word === '' ? '#' . $number : $word, 'node' => $tree[$node]['name'] . ' · ' . \Taxmod\Core\Printing\LabelPrefix::from('M')->code($number)];
+                $byId[] = ['id' => $number, 'word' => $word === '' ? '#' . $number : $word, 'node' => $tree[$node]['name'] . ' · ' . \TaxmodStock\Core\LabelKind::Material->code($number)];
             }
         }
         $words = array_slice(array_values(array_filter(

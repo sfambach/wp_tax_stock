@@ -163,10 +163,10 @@ final class Plugin
         // *The one door into the model and the shared confirm dialog (D-1186) came with the modeller 0.1.175; the Ausbuchen form needs the narrowed choosers of 0.2.64 (D-1298), every form the toolbar of 0.2.67 (D-1308), the view dialog of 0.2.68 and its script of 0.2.69 (D-1309; the 0.2.69 release still says 0.2.68 in its header, so the gate asks 0.2.68); ListPage::grid of 0.2.120 (D-1409); ListPage::number of 0.2.130 (D-1423); ModelDoor::remembering of 0.2.132 (D-1186, G5); DialogNumber at the edge of 0.2.133 (D-1431); number columns, the complete answer and the searched texts of a row of 0.2.146 (D-1462); listBar, iconButton, date, dateCell, money of 0.2.172 (D-1500); an older one is named
         // rather than failing on a page.*
         // Asked by version, not by loading the classes: method_exists() compiled the 43 KB list page on every page view (D-1187).
-        // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238.
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.238', '<')) {
+        // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238. D-1610: the host options of the node page since 0.2.264.
+        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.264', '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.238.', 'taxmod-stock') . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.264.', 'taxmod-stock') . '</p></div>';
             });
 
             return false;
@@ -255,7 +255,13 @@ final class Plugin
         RulesSetup::boot();
         // D-1235, D-1238: the print thread asks for one material, lot or place label, as the dialog would build it.
         // D-1574, Prüftor zu Live-Check 15: the Materialgruppen page is a host of the modeller's node page — its acts come back here, also from admin-post.
-        add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS]);
+        // D-1610: the Feldkatalog is a host too.
+        add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE]);
+        // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
+        // wahrscheinlich keinen Sinn» — no move and no reordering there. Every other host keeps its page until he looks at it.
+        add_filter('taxmod_node_screen_options', static fn (mixed $options, string $host = ''): array => $host === Pages::FIELD_CATALOGUE
+            ? ['acts' => ['add', 'rename', 'duplicate', 'trash', 'hide'], 'big_tree' => true, 'data_tab' => true]
+            : (is_array($options) ? $options : []), 10, 2);
         // D-1574 (Prüftor C): on Stammdaten › Materialgruppen the chosen group's materials are the first tab — the «Gruppenbestand» list,
         // its addresses those of the node page (the modeller's way back carries tree, node and scope).
         add_filter('taxmod_scoped_tabs', static function (mixed $tabs, int $node = 0, int $scope = 0, string $back = ''): array {

@@ -4,6 +4,7 @@ namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\WordPress\Admin\Tiles;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\WordPress\StockService;
@@ -230,13 +231,10 @@ final class ChoiceListsPage
     /** @param array<int, string> $siblings */
     private function mergeDialog(int $list, int $value, string $name, array $siblings): string
     {
-        $options = '';
+        $options = $siblings;
+        unset($options[$value]);
 
-        foreach ($siblings as $id => $other) {
-            $options .= $id === $value ? '' : '<option value="' . esc_attr((string) $id) . '">' . esc_html($other) . '</option>';
-        }
-
-        if ($options === '') {
+        if ($options === []) {
             return '';
         }
 
@@ -245,7 +243,7 @@ final class ChoiceListsPage
             __('Zusammenführen …', 'taxmod-stock'),
             /* translators: %s: value */
             sprintf(__('«%s» zusammenführen', 'taxmod-stock'), $name),
-            '<label style="display:block">' . esc_html__('in', 'taxmod-stock') . '<br><select name="in" style="width:100%" required>' . $options . '</select></label>'
+            '<label style="display:block">' . esc_html__('in', 'taxmod-stock') . '<br>' . SelectMarkup::of('in', $options, null, false, attributes: ['style' => 'width:100%', 'required' => 'required']) . '</label>'
                 . '<p class="description">' . esc_html__('Jedes Material, das diesen Wert gewählt hat, wählt danach den anderen; dieser Wert geht in den Papierkorb. Rückgängig machbar.', 'taxmod-stock') . '</p>',
             'booking',
             'zusammenfuehren',

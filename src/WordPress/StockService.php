@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress;
 use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\Core\Exception\ModelDoorRefused;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
@@ -3130,7 +3131,7 @@ final class StockService
             $s = $this->structure();
             $this->places();
         } catch (StockError) {
-            return '<select name="' . esc_attr($name) . '" disabled><option value="">—</option></select>';
+            return SelectMarkup::of($name, [], editable: false, nothingWord: '—');
         }
 
         if ($s->hasField('location_parent')) {
@@ -3155,18 +3156,13 @@ final class StockService
             }
         }
 
-        $html   = '<select name="' . esc_attr($name) . '"' . ($form === '' ? '' : ' form="' . esc_attr($form) . '"') . '><option value="">—</option>';
         $hidden = [];
 
         foreach ($exclude as $place) {
             $hidden = [...$hidden, ...$this->locationTree()->withAllBelow($place)];
         }
 
-        foreach (array_diff_key($this->places(), array_flip($hidden)) as $id => $label) {
-            $html .= '<option value="' . esc_attr((string) $id) . '"' . selected($chosen, $id, false) . '>' . esc_html($label) . '</option>';
-        }
-
-        return $html . '</select>';
+        return SelectMarkup::of($name, array_diff_key($this->places(), array_flip($hidden)), $chosen > 0 ? (string) $chosen : null, formId: $form, nothingWord: '—');
     }
 
     /**

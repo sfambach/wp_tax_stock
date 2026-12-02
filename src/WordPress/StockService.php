@@ -7709,7 +7709,7 @@ final class StockService
     }
 
     /**
-     * D-NEU-FM «Falsches Material»: the lots, their purchases and the purchases' other lots of the same material go to `$to`, in
+     * D-1637 «Falsches Material»: the lots, their purchases and the purchases' other lots of the same material go to `$to`, in
      * one act (D-1410). The way back is the same step to the old material (D-1611).
      *
      * @param list<int> $lots

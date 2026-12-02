@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 
 /**
- * D-NEU-FM «Falsches Material» (Stefan 2026-12-02 «Ja, und bauen»): every lot row of «Bestand» and «Platzbestand» has the icon
+ * D-1637 «Falsches Material» (Stefan 2026-12-02 «Ja, und bauen»): every lot row of «Bestand» and «Platzbestand» has the icon
  * button with its tooltip, both lists offer it as a bulk choice, the material comes from the one tree dialog (D-1619, materials
  * only), and the handler books both kinds through the one service method.
  *

@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * D-NEU-FM «Falsches Material»: lots booked to the wrong material move to the right one — the lot, its purchase and the
+ * D-1637 «Falsches Material»: lots booked to the wrong material move to the right one — the lot, its purchase and the
  * purchase's other lots of the same material, in one write. The Vorgänge name the lot, not the material, so they follow.
  * Nothing is booked; the way back is the same step to the old material (D-1611), the act is undoable (D-1410).
  *

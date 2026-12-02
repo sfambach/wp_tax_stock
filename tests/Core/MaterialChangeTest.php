@@ -9,7 +9,7 @@ use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\Table;
 
-/** D-NEU-FM «Falsches Material»: lots, their purchase and its other lots of the old material go to the right material in one write. */
+/** D-1637 «Falsches Material»: lots, their purchase and its other lots of the old material go to the right material in one write. */
 final class MaterialChangeTest extends TestCase
 {
     private Structure $s;

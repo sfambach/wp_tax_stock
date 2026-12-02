@@ -119,7 +119,7 @@ final class StockPage
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
-    /** D-NEU-FM: the bulk form over a material's lots on «Bestand». */
+    /** D-1637: the bulk form over a material's lots on «Bestand». */
     private const LOT_FORM    = 'taxmod-stock-lot-bulk';
     /** The bulk form of a place's list of Unterorte on «Lagerstruktur». */
     private const CHILD_FORM  = 'taxmod-stock-children';
@@ -2947,7 +2947,7 @@ final class StockPage
     }
 
     /**
-     * D-NEU-FM «Falsches Material» of one lot: the right material from the one tree dialog (D-1619); lot, purchase and the
+     * D-1637 «Falsches Material» of one lot: the right material from the one tree dialog (D-1619); lot, purchase and the
      * purchase's other lots of the old material move to it in one act. Back: the same step to the old material (D-1611).
      */
     private function materialChangeDialog(int $thing, int $lot, int $returnPlace = 0): string
@@ -2965,7 +2965,7 @@ final class StockPage
     }
 
     /**
-     * D-NEU-FM: «Falsches Material …» for the ticked lots of a list — the same choice in the shared bulk dialog.
+     * D-1637: «Falsches Material …» for the ticked lots of a list — the same choice in the shared bulk dialog.
      *
      * @return array<string, array{0: string, 1: string}>
      */
@@ -4432,7 +4432,7 @@ final class StockPage
         );
     }
 
-    /** D-NEU-FM: the bulk bar over a material's lots on «Bestand» — «Falsches Material …» for the ticked ones; back to this page. */
+    /** D-1637: the bulk bar over a material's lots on «Bestand» — «Falsches Material …» for the ticked ones; back to this page. */
     private function lotsBar(int $thing, string $beside): string
     {
         $bar = str_replace('name="action" id="' . self::LOT_FORM . '-action"', 'name="bulk" id="' . self::LOT_FORM . '-action"', self::bulkBar(self::LOT_FORM, '', $beside, $this->materialChangeAsk(self::LOT_FORM)));

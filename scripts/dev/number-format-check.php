@@ -33,7 +33,7 @@ foreach ($files as $file) {
 }
 
 $prices = [
-    'Admin/StockPage.php'   => ['ListPage::number((float) $amount, 4)', 'ListPage::number((float) $each * $count, 4)', "ListPage::number(\$p['price'], 4)"],
+    'Admin/StockPage.php'   => ['ListPage::number((float) $amount, 4)', 'ListPage::number((float) $netEach * $count, 4)', "ListPage::number(\$p['price'], 4)"],
     'Admin/InboundPage.php' => ['ListPage::number($amount, 4)'],
 ];
 

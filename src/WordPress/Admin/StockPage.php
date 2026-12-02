@@ -1629,11 +1629,15 @@ final class StockPage
             $merchant = $orderValue($order, 'order_merchant');
             $merchant = $merchant !== '' ? $merchant : $this->stock->platformWord($orderValue($order, 'order_platform'));
             $total    = $s->hasField('purchase_total_price') ? $purchases->first($id, $s->field('purchase_total_price')) : null;
-            $unit     = $purchases->first($id, $s->field('purchase_landed_price')) ?? $purchases->first($id, $s->field('purchase_unit_price'));
+            // D-933, D-1022: «Preis je Stück» is what the merchant asked, «Einstandspreis je Stück» adds the shares of shipping and fees.
+            // Both are shown, each under its own name, so the row reads like the Wareneingang and Menge × Preis je Stück = Gesamtpreis.
+            $net      = $purchases->first($id, $s->field('purchase_unit_price'));
+            $unit     = $purchases->first($id, $s->field('purchase_landed_price')) ?? $net;
             $count    = (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0);
             $each     = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
+            $netEach  = $net === null ? null : $money->first((int) $net, $s->field('money_amount'));
             // Without a total of its own, the price per piece times the quantity.
-            $sum      = $total !== null ? $amountOf($total) : ($each === null || $count <= 0.0 ? '—' : ListPage::number((float) $each * $count, 4));
+            $sum      = $total !== null ? $amountOf($total) : ($netEach === null || $count <= 0.0 ? '—' : ListPage::number((float) $netEach * $count, 4));
             $article  = $s->hasField('purchase_number') ? trim((string) ($purchases->first($id, $s->field('purchase_number')) ?? '')) : '';
             $number   = $order === null ? '' : $inbound->orderNumber($order);
             // D-1310, his word 2026-11-11 «auf jeden fall sollte hier ein link zur internen bestellung bestehen»: purchase and order open
@@ -1649,13 +1653,14 @@ final class StockPage
                 esc_html($merchant === '' ? '—' : $merchant),
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : $date),
                 esc_html((string) ($purchases->first($id, $s->field('purchase_quantity')) ?? '—')),
+                esc_html($amountOf($net)),
                 esc_html($amountOf($unit)),
                 esc_html($sum)];
         }
 
         return $this->sourcesSection($thing, $priced) . '<h3>' . esc_html__('Käufe', 'taxmod-stock') . '</h3>'
             . ListPage::grid([[__('Kauf', 'taxmod-stock')], [__('Bestellung', 'taxmod-stock')], [__('Lieferant', 'taxmod-stock')], [__('Datum', 'taxmod-stock')],
-                [__('Menge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamtpreis', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
+                [__('Menge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Einstandspreis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamtpreis', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 
     /**

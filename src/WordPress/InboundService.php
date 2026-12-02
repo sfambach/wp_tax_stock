@@ -648,13 +648,16 @@ final class InboundService
         $completion = $this->stock->completionOf($lot);
         $frozen     = $completion['breakdown'];
         $parts      = CostRecalculation::parts($frozen['parts'], $this->pricesOf($completion['taken']));
+        // D-1652: the parts refilled since the completion join the price, priced like the build's (D-1425).
+        $added      = $this->refillParts($completion);
+        $parts      = [...$parts, ...$added];
         $minutes    = $frozen['work']['minutes'];
         $was        = $frozen['test']['minutes'] ?? null;
         $tested     = $test === null ? ($was === null ? null : (float) $was * 60.0) : $test->seconds;
         $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested))->breakdown();
         // A second press with nothing new to price writes nothing (Prüftor 01.12., D-1609).
-        $same       = $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9 && $breakdown['test']['minutes'] === $was;
-        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test);
+        $same       = $added === [] && $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9 && $breakdown['test']['minutes'] === $was;
+        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test, $added);
 
         return $breakdown + ['order' => $frozen['order'], 'deal' => $frozen['deal'], 'act' => (int) ($answer['act'] ?? 0)];
     }
@@ -682,11 +685,69 @@ final class InboundService
         foreach ($completions as $lot => $completion) {
             $frozen = $completion['breakdown'];
             $deal   = (int) $frozen['deal'];
-            $byDeal[$deal] ??= CostRecalculation::outdated($frozen['parts'], CostRecalculation::parts($frozen['parts'], BuildPrices::of($completion['taken'], ...$pricing)));
+            // D-1652: a refill booked since the completion and not yet in its price makes it «veraltet» too.
+            $byDeal[$deal] ??= CostRecalculation::outdated($frozen['parts'], CostRecalculation::parts($frozen['parts'], BuildPrices::of($completion['taken'], ...$pricing)))
+                || $this->refillMissing($completion) !== [];
             $out[$lot] = $byDeal[$deal];
         }
 
         return $out;
+    }
+
+    /**
+     * D-1652: per material, the pieces per board refilled since the completion and not yet in its price.
+     *
+     * @param array<string, mixed> $completion {@see StockService::completionsOf()}
+     * @return array<int, float>
+     */
+    private function refillMissing(array $completion): array
+    {
+        $refills = (array) ($completion['refills']['per_board'] ?? []);
+
+        if ($refills === []) {
+            return [];
+        }
+
+        $ledger = $this->stock->ledger();
+        $made   = max(1, count((array) ($completion['records']['lots'] ?? [])));
+        $build  = [];
+
+        foreach ((array) $completion['taken'] as $row) {
+            $thing         = $ledger->thingOf((int) $row['lot']) ?? 0;
+            $build[$thing] = ($build[$thing] ?? 0.0) - (float) $row['quantity'] / $made;
+        }
+
+        return CostRecalculation::refillMissing((array) $completion['breakdown']['parts'], $build, $refills);
+    }
+
+    /**
+     * D-1652: the refilled parts missing from the price, as new parts priced from the lots the refills took.
+     *
+     * @param array<string, mixed> $completion
+     * @return list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>
+     */
+    private function refillParts(array $completion): array
+    {
+        $missing = $this->refillMissing($completion);
+
+        if ($missing === []) {
+            return [];
+        }
+
+        $ledger = $this->stock->ledger();
+        $firstLot = [];
+
+        foreach ((array) $completion['refills']['taken'] as $row) {
+            $firstLot[$ledger->thingOf((int) $row['lot']) ?? 0] ??= (int) $row['lot'];
+        }
+
+        $parts = [];
+
+        foreach ($missing as $thing => $quantity) {
+            $parts[] = ['thing' => (int) $thing, 'lot' => $firstLot[$thing] ?? 0, 'quantity' => $quantity, 'unit_price' => null, 'source' => BuildPrices::NONE];
+        }
+
+        return CostRecalculation::parts($parts, $this->pricesOf((array) $completion['refills']['taken']));
     }
 
     /**

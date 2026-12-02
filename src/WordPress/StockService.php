@@ -5171,13 +5171,17 @@ final class StockService
      * @param array<int, float> $lines thing → pieces
      * @return int the Vorgang
      */
-    public function bookBuild(int $reference, int $place, array $lines, string $today, string $title): int
+    public function bookBuild(int $reference, int $place, array $lines, string $today, string $title, int $position = 0): int
     {
         $rows = $this->buildPlan($reference, $place, $lines);
         $s    = $this->structureWithKinds();
 
+        if ($position > 0 && ! $s->hasField('line_position')) {
+            throw StockError::notConfigured('fields.line_position');
+        }
+
         // D-1330: a build is booked as «Projekt» below «Verbrauch» once the structure names it.
-        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0)));
+        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0, '', $position)));
     }
 
     /**
@@ -5502,7 +5506,8 @@ final class StockService
      * left out; with `$strict` it throws instead.
      *
      * @param list<int> $lots
-     * @return array<int, array{breakdown: array<string, mixed>, records: array{calc: int, test: int, parts: list<array{record: int, price: int}>, lots: list<int>}, taken: list<array{lot: int, place: int, quantity: float}>}> lot → its completion
+     * @return array<int, array{breakdown: array<string, mixed>, records: array{calc: int, test: int, parts: list<array{record: int, price: int}>, lots: list<int>}, taken: list<array{lot: int, place: int, quantity: float}>, refills: array{taken: list<array{lot: int, place: int, quantity: float}>, per_board: array<int, float>}}> lot → its completion;
+     *         refills: D-1652, {@see CostRecalculation::refillsOf()}
      */
     public function completionsOf(array $lots, bool $strict = false): array
     {
@@ -5526,6 +5531,8 @@ final class StockService
         $lines   = $this->table('line');
         $kinds   = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
         $receipt = $s->value('kind_receipt');
+        $positionField = $s->hasField('line_position') ? $s->field('line_position') : null;
+        $paired        = $positionField === null ? [] : (new Storno($s))->pairedLines($lines);
         $orders  = array_flip(array_map(static fn (array $b): int => (int) $b['order'], $wanted));
         $ofOrder = [];
 
@@ -5537,24 +5544,47 @@ final class StockService
                 continue;
             }
 
-            $rows = [];
+            $rows    = [];
+            $refill  = [];
+            $arrived = [];
 
-            foreach ($kind === $receipt ? [] : $deals->all($deal, $s->field('transaction_lines')) as $line) {
-                $rows[] = [
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $row = [
                     'lot'      => (int) ($lines->first((int) $line, $s->field('line_lot')) ?? 0),
                     'place'    => (int) ($s->hasField('line_location') ? ($lines->first((int) $line, $s->field('line_location')) ?? 0) : 0),
                     'quantity' => (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0),
                 ];
+
+                if ($kind === $receipt) {
+                    // D-1652: which boards had arrived before a refill — its parts are shared out over them.
+                    $arrived[] = $row;
+                    continue;
+                }
+
+                $position = $positionField === null ? 0 : (int) ($lines->first((int) $line, $positionField) ?? 0);
+
+                // D-1652: a refill names its parts-list position on every line; a Storno took back what it pairs.
+                if ($position > 0) {
+                    isset($paired[(int) $line]) || $refill[] = $row + ['position' => $position];
+                    continue;
+                }
+
+                $rows[] = $row;
             }
 
-            $ofOrder[$order][] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows];
+            $ofOrder[$order][] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows,
+                'refill' => $refill, 'arrived' => $arrived];
         }
 
-        $out = [];
+        $out    = [];
+        $ledger = $this->ledger();
+        $boards = $this->revisionPositionsOfLots(array_keys($wanted));
 
         foreach ($wanted as $lot => $breakdown) {
+            $mine = array_values(array_filter($ofOrder[(int) $breakdown['order']] ?? [], static fn (array $d): bool => $d['refill'] === []));
+
             try {
-                $taken = CostRecalculation::buildOf($ofOrder[(int) $breakdown['order']] ?? [], $breakdown['deal'], $breakdown['date'], $lot);
+                $taken = CostRecalculation::buildOf($mine, $breakdown['deal'], $breakdown['date'], $lot);
             } catch (StockError $e) {
                 if ($strict) {
                     throw $e;
@@ -5563,7 +5593,45 @@ final class StockService
                 continue;
             }
 
-            $out[$lot] = ['breakdown' => $breakdown, 'records' => $found['records'][$breakdown['deal']], 'taken' => $taken];
+            $thing   = $ledger->thingOf($lot) ?? 0;
+            $refills = CostRecalculation::refillsOf($ofOrder[(int) $breakdown['order']] ?? [], $breakdown['deal'], $boards[$lot] ?? [], static fn (int $l): int => $ledger->thingOf($l) ?? 0, $thing);
+
+            $out[$lot] = ['breakdown' => $breakdown, 'records' => $found['records'][$breakdown['deal']], 'taken' => $taken, 'refills' => $refills];
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1652: the parts-list positions of each lot's board — material → «für Revision» → its positions; one read of the
+     * materials and one of the revisions (CD-7). A lot whose material names no revision has none.
+     *
+     * @param list<int> $lots
+     * @return array<int, list<int>> lot → positions
+     */
+    private function revisionPositionsOfLots(array $lots): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('thing_revision') || ! $s->hasField('revision_positions') || ! $s->hasField('line_position')) {
+            return [];
+        }
+
+        $ledger = $this->ledger();
+        $things = array_filter(array_combine($lots, array_map(static fn (int $lot): int => $ledger->thingOf($lot) ?? 0, $lots)) ?: []);
+
+        if ($things === []) {
+            return [];
+        }
+
+        $materials = $this->modelRecords(array_values(array_unique($things)));
+        $revisions = array_filter(array_map(static fn (int $thing): int => (int) ($materials?->first($thing, $s->field('thing_revision')) ?? 0), array_combine(array_values(array_unique($things)), array_values(array_unique($things)))));
+        $plans     = $revisions === [] ? null : $this->modelRecords(array_values(array_unique($revisions)));
+        $out       = [];
+
+        foreach ($things as $lot => $thing) {
+            $revision  = $revisions[$thing] ?? 0;
+            $out[$lot] = $revision > 0 && $plans !== null ? array_map('intval', $plans->all($revision, $s->field('revision_positions'))) : [];
         }
 
         return $out;
@@ -5575,9 +5643,11 @@ final class StockService
      *
      * @param array{calc: int, test: int, parts: list<array{record: int, price: int}>, lots: list<int>} $records
      * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $parts
+     * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $added D-1652: the last of
+     *        `$parts`, refilled since the completion — written as new part records
      * @return array<mixed> the model's answer
      */
-    public function rewriteCalculation(array $records, array $parts, float $total, ?TestTime $test = null): array
+    public function rewriteCalculation(array $records, array $parts, float $total, ?TestTime $test = null, array $added = []): array
     {
         $s      = $this->structure();
         $table  = $this->table('lot');
@@ -5587,7 +5657,9 @@ final class StockService
             $values[$lot] = (int) ($table->first($lot, $s->lotValueInput()) ?? 0);
         }
 
-        $changes = [...CostRecalculation::changes($s, $records['parts'], $parts, $values, $total), ...CostRecalculation::testChanges($s, $records, $test)];
+        // D-1652: refilled parts are new records of the calculation; the priced ones above are those it holds.
+        $changes = [...CostRecalculation::changes($s, $records['parts'], array_slice($parts, 0, count($parts) - count($added)), $values, $total),
+            ...CostRecalculation::addedParts($s, (int) $records['calc'], $added), ...CostRecalculation::testChanges($s, $records, $test)];
 
         return $changes === [] ? [] : $this->modelWrite($changes);
     }
@@ -6282,8 +6354,8 @@ final class StockService
      * (what it brought in), every Vorgang says whether a Storno took it back, and a scrap lists the Umbuchungen naming it
      * as their Bezug — its replacement — found in one more query for all scraps at once (CD-7).
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
-     *         kind: consumption | receipt | scrap | transfer
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         kind: consumption | receipt | scrap | transfer; positions: the parts-list positions its lines name (D-1652)
      */
     public function bookingsOf(int $reference): array
     {
@@ -6305,8 +6377,13 @@ final class StockService
         $moved    = static function (int $deal, bool $inOnly) use ($deals, $lines, $ledger, $paired, $s): array {
             $out  = [];
             $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
+            $at   = [];
 
             foreach ($mine as $line) {
+                // D-1652: the parts-list position a refill's lines name.
+                $position = $s->hasField('line_position') ? (int) ($lines->first($line, $s->field('line_position')) ?? 0) : 0;
+                $position > 0 && $at[$position] = $position;
+
                 $thing    = $ledger->thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0)) ?? 0;
                 $quantity = (float) ($lines->first($line, $s->field('line_quantity')) ?? 0);
 
@@ -6315,7 +6392,7 @@ final class StockService
                 }
             }
 
-            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === []];
+            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === [], array_values($at)];
         };
         $out      = [];
 
@@ -6334,9 +6411,9 @@ final class StockService
                 continue;
             }
 
-            [$lineSums, $cancelled] = $moved($deal, $word === 'transfer');
+            [$lineSums, $cancelled, $positions] = $moved($deal, $word === 'transfer');
             $out[] = ['deal' => $deal, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10),
-                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums,
+                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums, 'positions' => $positions,
                 'reason' => $word === 'scrap' && $s->hasField('description') ? (string) ($deals->first($deal, $s->field('description')) ?? '') : '',
                 'cancelled' => $cancelled, 'replacements' => []];
         }

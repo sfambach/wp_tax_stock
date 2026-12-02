@@ -111,6 +111,17 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function a_purchase_counted_by_its_source_gets_no_strip_pack_on_top(): void
+    {
+        $s                    = Fixture::structure();
+        [$orders, $purchases] = $this->order(['0', '0']);
+        $money                = new Table([80 => [$s->field('money_amount') => ['4'], $s->field('money_unit') => ['208']]]);
+        $values               = $this->valuesByNode((new Bookings($s, '2026-12-02'))->receipt(70, [72 => ReceiptChoice::keep()], $orders, $purchases, $money, [], 'WE', [43101 => new Pack('Leiste', 40)], [72]));
+
+        self::assertSame('5', $values[$s->node('line')][(string) $s->field('line_quantity')], 'D-1646: the purchase is already in pieces, counted once');
+    }
+
+    #[Test]
     public function a_count_of_a_new_thing_creates_it_in_its_group_and_one_without_a_name_is_refused(): void
     {
         $s      = Fixture::structure();

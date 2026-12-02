@@ -72,9 +72,10 @@ final class Bookings
      * @param array<int, ReceiptChoice> $choices  purchase record id → its thing
      * @param array<int, true>          $received purchases some lot already names
      * @param array<int, Pack>          $packs    D-1178: thing → its pack; a purchase of such a thing counts packs
+     * @param list<int>                 $counted  D-1646: purchases already counted in pieces by their source's pack content; no D-1178 pack on top
      * @return list<array<string, mixed>>
      */
-    public function receipt(int $order, array $choices, Table $orders, Table $purchases, Table $money, array $received, string $title, array $packs = []): array
+    public function receipt(int $order, array $choices, Table $orders, Table $purchases, Table $money, array $received, string $title, array $packs = [], array $counted = []): array
     {
         $s       = $this->structure;
         $inOrder = array_map('intval', $orders->all($order, $s->field('order_lines')));
@@ -105,7 +106,7 @@ final class Bookings
             $price    = $this->priceOf($purchase, $purchases, $money);
 
             // D-1178: «Der Wareneingang bucht ganze Leisten» — packs bought, pieces in stock, the price per piece.
-            $pack = $packs[(int) $thing] ?? null;
+            $pack = in_array($purchase, $counted, true) ? null : $packs[(int) $thing] ?? null;
 
             if ($pack !== null && ctype_digit($thing)) {
                 $quantity = (string) ((int) $quantity * $pack->content);

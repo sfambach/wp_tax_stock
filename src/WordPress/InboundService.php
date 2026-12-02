@@ -75,6 +75,7 @@ final class InboundService
         $booked = $this->stock->receivedPurchases();
         $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
         $arrivedOn = $this->arrivedOn();
+        $bookedOn  = $this->bookedOn();
 
         foreach ($table->ids() as $id) {
             $tracking = array_values(array_filter(array_map('trim', $table->all($id, $fields['tracking'])), static fn (string $n): bool => $n !== ''));
@@ -101,13 +102,42 @@ final class InboundService
                 NotStocked::wholeOrder($s, $table, $id, $booked, $closed),
                 NotStocked::allIn($s, $table, $id, $booked, $closed),
                 $purchases,
-                $own
+                $own,
+                $bookedOn[$id] ?? null
             );
             // D-1411: each purchase's own status, from the one rule in the core.
             $out[$id] = $make(PurchaseStatus::of($s, $make([]), $lines, $arrivedOn, $booked, $closed));
         }
 
         return $this->orders = $out;
+    }
+
+    /**
+     * Order → the day of its latest goods receipt Vorgang, from one read of the Vorgänge (CD-7).
+     *
+     * @return array<int, string>
+     */
+    private function bookedOn(): array
+    {
+        $s = $this->stock->structure();
+
+        if (! $s->hasField('transaction_order') || ! $s->hasField('transaction_date') || ! $s->hasValue('kind_receipt')) {
+            return [];
+        }
+
+        $deals = $this->stock->table('transaction');
+        $out   = [];
+
+        foreach ($deals->ids() as $deal) {
+            $order = (int) $deals->first($deal, $s->field('transaction_order'));
+            $day   = substr(trim((string) ($deals->first($deal, $s->field('transaction_date')) ?? '')), 0, 10);
+
+            if ($order > 0 && $day !== '' && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_receipt') && $day > ($out[$order] ?? '')) {
+                $out[$order] = $day;
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<int, string> purchase → its own «Angekommen am» (D-1411); empty without the field */

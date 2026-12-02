@@ -40,6 +40,17 @@ final class FetchBackTest extends TestCase
     }
 
     #[Test]
+    public function the_archive_days_run_from_the_booking(): void
+    {
+        $s     = Fixture::structure();
+        $today = $this->archive();
+
+        self::assertSame(InboundStage::Booked, (new InboundOrder(7, null, '2019-10-22', '2019-10-22', [], [], false, true, [], [], '2026-12-02'))->stage($s, $today), 'booked today: under «Eingebucht» for the set days');
+        self::assertSame(InboundStage::Archived, (new InboundOrder(7, null, '2019-10-22', '2019-10-22', [], [], false, true, [], [], '2019-10-22'))->stage($s, $today), 'booked long ago: archived');
+        self::assertSame(InboundStage::Archived, (new InboundOrder(7, null, '2019-10-22', '2019-10-22', [], [], false, true))->stage($s, $today), 'without a booking day the receipt day counts, as before');
+    }
+
+    #[Test]
     public function fetching_dates_each_purchase_without_its_own_day_and_leaves_closed_ones(): void
     {
         $order = new InboundOrder(7, null, '2019-10-22', '2019-10-22', [], [], false, false, [1 => PurchaseStatus::Booked, 2 => PurchaseStatus::Arrived, 3 => PurchaseStatus::NotStocked, 4 => PurchaseStatus::Arrived]);

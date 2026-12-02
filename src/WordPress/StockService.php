@@ -7783,6 +7783,28 @@ final class StockService
     }
 
     /**
+     * D-1637 «Falsches Material»: the lots, their purchases and the purchases' other lots of the same material go to `$to`, in
+     * one act (D-1410). The way back is the same step to the old material (D-1611).
+     *
+     * @param list<int> $lots
+     * @return array<string, mixed>
+     */
+    public function changeLotMaterial(array $lots, int $to): array
+    {
+        $this->checkThings([$to]);
+
+        return $this->model->write(\TaxmodStock\Core\MaterialChange::changes(
+            $this->structure(),
+            $lots,
+            $to,
+            $this->table('lot'),
+            $this->table('purchase'),
+            $this->producedLots(),
+            $this->boundLots()
+        ));
+    }
+
+    /**
      * The Umbuchung asked for over MCP (Prüftor 2026-11-20, Stefan's THT box 20:31): the same Vorgang «Umbuchung» as the screens,
      * every row a lot, the place it lies at, where it goes and how much (empty: all that lies there). All rows are checked first,
      * all or nothing, one write — D-1233: a lot's place changes only so.

@@ -33,6 +33,8 @@ foreach ([
     // Stefan 01.12. 08:29/08:32: a search the server refused looked like an empty one, and a stock taken from a project place vanished.
     'a failed search looks like an empty one'             => ! str_contains($picker, 'if(d.failed)') && str_contains($picker, 'function failed(){') && str_contains($picker, 'else{failed();}') && str_contains($page, 'data-failed="'),
     'the places of a taken stock leave out the project'   => str_contains((string) file_get_contents($root . '/src/WordPress/Plugin.php'), "absint(\$args['except'] ?? 0), absint(\$args['within'] ?? 0));"),
+    // Live-Check 02.12. («Falsches Material»): every entry of an opened group ended on «· 149000104424», the group's id.
+    'an opened group shows the id of its group'           => str_contains($page, "['node' => (string) (\$tree[\$hit['node']]['name'] ?? '')] + \$hit"),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

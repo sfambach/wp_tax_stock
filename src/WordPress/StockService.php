@@ -4785,6 +4785,80 @@ final class StockService
     }
 
     /**
+     * Stefan 2026-12-02 «Massenfunktion … ausbuchen»: the ticked lots of a material's Bestand, each whole from the place it
+     * lies at, in one Vorgang «Verbrauch» — the same checks as {@see bookConsumption()} per lot, all or nothing, one write.
+     *
+     * @param list<array{0: int, 1: int}> $lotsAt lot and the place it lies at
+     * @return array<string, mixed>
+     */
+    public function bookOutLots(array $lotsAt, Purpose $purpose, string $today, string $title, string $reason = '', int $art = 0): array
+    {
+        $leaves = $this->consumptionLeaves();
+        if ($leaves !== [] && ! in_array($art, $leaves, true)) {
+            throw StockError::noConsumptionKind();
+        }
+
+        if ($purpose->subject > 0 && ! in_array($purpose->subject, array_merge(...array_map('array_keys', array_values($this->purposes()))), true)) {
+            throw StockError::noSubject();
+        }
+
+        $this->guardUnblocked(array_column($lotsAt, 0));
+        $ledger       = $this->ledger();
+        $reserved     = $this->reservedPlaces();
+        $reservations = $this->reservations();
+        $rows         = [];
+
+        foreach ($lotsAt as [$lot, $place]) {
+            if ($ledger->thingOf($lot) === null) {
+                throw StockError::noLot($lot);
+            }
+
+            $rest = $ledger->restAt($lot, $place);
+
+            if ($rest <= 0.0) {
+                continue;
+            }
+
+            $quantity = DecimalText::stored($rest);
+            $reserved->checkConsumption($place, $purpose);
+            $reservations->checkConsumption($lot, $quantity, $place, $purpose, $ledger, $reserved);
+            $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
+        }
+
+        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->consumptionOfLots($rows, $purpose, $title, $reason, $leaves === [] ? 0 : $art));
+    }
+
+    /**
+     * Stefan 2026-12-02 «vielleicht reservieren»: the ticked lots of a material's Bestand, each with what lies at its place,
+     * for one Bezug — one reservation (D-1083), its «Stornieren» gives them free again.
+     *
+     * @param list<array{0: int, 1: int}> $lotsAt lot and the place it lies at
+     * @return array<string, mixed>
+     */
+    public function reserveLots(int $subject, string $deadline, array $lotsAt, string $today, string $title): array
+    {
+        $ledger = $this->ledger();
+        $named  = $this->reservations()->boundLots();
+        $rows   = [];
+
+        foreach ($lotsAt as [$lot, $place]) {
+            $thing = $ledger->thingOf($lot) ?? throw StockError::noLot($lot);
+            // What another reservation already holds of the lot stays out, so a lot reserved in part can be ticked too.
+            $rest  = min($ledger->restAt($lot, $place), $ledger->restOf($lot) - ($named[$lot] ?? 0.0));
+
+            if ($rest > 0.0) {
+                $rows[] = new ReservationRow($thing, DecimalText::stored($rest), $lot);
+            }
+        }
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->reserveRows($subject, $deadline, $rows, $today, $title);
+    }
+
+    /**
      * D-1398: the value per piece of these lots, read in two reads (the lots, then their money parts); a lot without a
      * value is left out.
      *

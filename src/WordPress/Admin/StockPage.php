@@ -122,6 +122,8 @@ final class StockPage
     /** The bulk form of a place's list of Unterorte on «Lagerstruktur». */
     private const CHILD_FORM  = 'taxmod-stock-children';
     private const PLACE_FORM  = 'taxmod-stock-place-lots';
+    /** The bulk form of a material's lots on «Bestand» (Stefan 2026-12-02). */
+    private const LOT_FORM    = 'taxmod-stock-lot-bulk';
 
     /** The thing's own fields that its head shows, or that say nothing in «Technische Daten». */
     private const HEAD_FIELDS = ['label', 'description', 'title_image'];
@@ -300,6 +302,21 @@ final class StockPage
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'postenheim'     => $this->stock->moveLotsHome(self::lotsAt(), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
+                'postenausbuchen' => $this->stock->bookOutLots(
+                    self::lotsAt() ?: throw StockError::nothingToBook(),
+                    $this->purpose(sanitize_key(wp_unslash((string) ($_POST['purpose'] ?? '')))),
+                    $today,
+                    $this->title(__('Verbrauch', 'taxmod-stock'), $today),
+                    sanitize_text_field(wp_unslash((string) ($_POST['reason'] ?? ''))),
+                    $this->stock->consumptionTyped([], is_array($_POST['vorgang'] ?? null) ? $_POST['vorgang'] : [])['kind']
+                ),
+                'postenreservieren' => $this->stock->reserveLots(
+                    absint($_POST['subject'] ?? 0),
+                    sanitize_text_field(wp_unslash((string) ($_POST['deadline'] ?? ''))),
+                    self::lotsAt() ?: throw StockError::nothingToBook(),
+                    $today,
+                    $this->title(__('Reservierung', 'taxmod-stock'), $today)
+                ),
                 'sammelvarianten' => $this->stock->makeVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 'uebernehmen' => $this->stock->takeOver(absint($_POST['group'] ?? 0), $this->takeOverRequest(absint($_POST['parent'] ?? 0)), TakeOver::skipped(self::ids('skip'), self::ids('shown'), self::ids('selected'))),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
@@ -460,6 +477,8 @@ final class StockPage
                 'sammelumbuchen' => __('Umgebucht: alle gewählten Materialien liegen jetzt am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenumbuchen' => __('Umgebucht: die gewählten Posten liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenheim'     => __('Umgebucht: jeder gewählte Posten liegt jetzt ganz an seinem Standard-Lagerort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
+                'postenausbuchen' => __('Ausgebucht: die gewählten Posten haben das Lager verlassen, als ein Vorgang «Verbrauch». «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock'),
+                'postenreservieren' => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt. «Stornieren» unter «Reservierungen» gibt ihn wieder frei.', 'taxmod-stock'),
                 'storno', 'reservierungstorno', 'reservierungensammelstorno', 'verbrauchstorno', 'inventurstorno' => __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'),
                 'reservieren'    => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt.', 'taxmod-stock'),
                 'ort'            => __('Lagerort angelegt.', 'taxmod-stock'),
@@ -544,6 +563,7 @@ final class StockPage
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
+                'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'verbrauch'         => ['verbrauch', ['thing' => $thing]],
@@ -1787,6 +1807,7 @@ final class StockPage
         // His question 2026-11-30 «'Ne Position mit Menge null»: a lot that lies nowhere stays out unless asked for.
         $empties = array_values(array_filter($ledger->lotsOf($thing), $ledger->isEmpty(...)));
         $showAll = ($_GET[self::SHOWS_EMPTY] ?? '') === '1';
+        $ticks   = 0;
 
         foreach ($ledger->lotsOf($thing) as $lot) {
             if (! $showAll && in_array($lot, $empties, true)) {
@@ -1802,7 +1823,10 @@ final class StockPage
 
             foreach ($where as $place => $quantity) {
                 // D-1227: a lot's further places and its «Vorgänge» move with its first row when the list is sorted or grouped.
-                $rows .= '<tr' . ($first ? ' id="taxmod-stock-lot-' . esc_attr((string) $lot) . '"' : ' class="taxmod-list-more"') . '><th scope="row" class="check-column"></th><td>' . ($first ? '#' . esc_html((string) $lot) . (in_array($lot, $blocked, true) ? self::blockedMark() : '') . $this->fromSetMark($this->stock->setHeadOf($lot)) : '') . '</td>'
+                // Stefan 2026-12-02 «Massenfunktion, also umbuchen, ausbuchen, drucken»: each lot at each place can be ticked.
+                $tick  = $quantity > 0.0 && $place > 0 ? ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $place . ':' . $thing, ['form' => self::LOT_FORM, 'label' => __('Auswählen', 'taxmod-stock')]) : '';
+                $ticks += $tick === '' ? 0 : 1;
+                $rows .= '<tr' . ($first ? ' id="taxmod-stock-lot-' . esc_attr((string) $lot) . '"' : ' class="taxmod-list-more"') . '><th scope="row" class="check-column">' . $tick . '</th><td>' . ($first ? '#' . esc_html((string) $lot) . (in_array($lot, $blocked, true) ? self::blockedMark() : '') . $this->fromSetMark($this->stock->setHeadOf($lot)) : '') . '</td>'
                     // His wish 2026-11-08: «Bitte auch das Material anzeigen hier in der Liste».
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>' . ($first ? esc_html($name) : '') . '</td><td>'
@@ -1840,7 +1864,7 @@ final class StockPage
             . $this->reservedOf($thing, $ledger, $flags)
             . $this->misplacedNotice(array_values(array_intersect($ledger->misplaced(), $ledger->lotsOf($thing))))
             . $this->emptyLotsFilter($thing, count($empties), $showAll)
-            . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
+            . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : $this->stockLotsBar($thing, $ticks) . ListPage::table([
                 [__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], [__('Wert je Stück', 'taxmod-stock'), '8em'],
                 [__('Kauf', 'taxmod-stock'), '7em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
             ], $rows))
@@ -2312,6 +2336,7 @@ final class StockPage
         $url       = is_string($last) && $last !== '' ? $last : $this->lastList();
         $url       = sanitize_key((string) ($_POST['return_tab'] ?? '')) === 'lagerorte' && absint($_POST['return_ort'] ?? 0) > 0
             ? add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => absint($_POST['return_ort'])], admin_url('admin.php')) : $url;
+        $url       = sanitize_key((string) ($_POST['return_tab'] ?? '')) === 'bestand' && absint($_POST['thing'] ?? 0) > 0 ? self::thingUrl(absint($_POST['thing']), 'bestand') : $url;
         $s         = $this->stock->structure();
         $templates = $this->stock->labelTemplates();
         $template  = $templates->get($chosen);
@@ -2395,7 +2420,7 @@ final class StockPage
 
     /**
      * D-1083: «n reserviert → Reservierung …» — each reservation holding some of the thing, and each reserved place where
-     * some of it lies; and «Reservieren» for this material.
+     * some of it lies.
      */
     private function reservedOf(int $thing, Ledger $ledger, \TaxmodStock\Core\ReservedPlaces $flags): string
     {
@@ -2427,10 +2452,8 @@ final class StockPage
             }
         }
 
-        // D-1308: the act as the toolbar above what it is about.
-        $button = $s->hasValue('kind_reservation') ? ListPage::toolbar([[$this->reserveFormDialog($thing, 'bestand')]]) : '';
-
-        return $button . ($items === [] ? '' : '<ul style="margin:0 0 12px">' . implode('', $items) . '</ul>');
+        // Stefan 2026-12-02 «Warum ist denn da oben ein Reservieren-Button?»: reserving is an act on ticked lots, in the bulk bar.
+        return $items === [] ? '' : '<ul style="margin:0 0 12px">' . implode('', $items) . '</ul>';
     }
 
     private function reservationUrl(string $anchor): string
@@ -4353,23 +4376,108 @@ final class StockPage
      */
     private function placeLotsBar(int $place, int $count, string $beside = ''): string
     {
-        $body  = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, self::PLACE_FORM),
-            'hint' => __('Bucht jeden angehakten Posten ganz vom Ort, an dem er liegt, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock')]]);
-        $move  = ['taxmod-stock-place-lots-move' => [__('Umbuchen nach …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-place-lots-move', __('Umbuchen nach …', 'taxmod-stock'), __('Ausgewählte umbuchen', 'taxmod-stock'),
-            $body, 'booking', 'postenumbuchen', __('Umbuchen', 'taxmod-stock'), self::PLACE_FORM) . '</div>']];
-        // Stefan 30.11. 20:27: «Gebinde leer räumen» ends here — each lot to its material's Standard-Lagerort, never the goods receipt.
-        $home  = ['taxmod-stock-place-lots-home' => [__('An Standard-Lagerort', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-place-lots-home', __('An Standard-Lagerort', 'taxmod-stock'), __('Ausgewählte an ihren Standard-Lagerort umbuchen', 'taxmod-stock'),
-            '<p>' . esc_html__('Bucht jeden angehakten Posten ganz an den Standard-Lagerort seines Materials, nie in den Wareneingang: ein Vorgang «Umbuchung». Hat ein Material keinen, bucht nichts und nennt die Posten; für sie das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock') . '</p>',
-            'booking', 'postenheim', __('Umbuchen', 'taxmod-stock'), self::PLACE_FORM) . '</div>']];
-        $label = $this->materialLabelsAsk(self::PLACE_FORM, __('Ein Etikett je angehaktem Posten: mit den Feldern seines Materials, seiner Charge und dem Code P-…', 'taxmod-stock'));
-        $text  = sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count);
+        $text = sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count);
 
         return str_replace(
             ['name="action" id="' . self::PLACE_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::PLACE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
                 . '<input type="hidden" name="return_tab" value="lagerorte"><input type="hidden" name="return_ort" value="' . esc_attr((string) $place) . '"></form>'],
-            self::bulkBar(self::PLACE_FORM, $text, $beside, $label + $move + $home)
+            self::bulkBar(self::PLACE_FORM, $text, $beside, $this->lotActions(self::PLACE_FORM))
         );
+    }
+
+    /**
+     * Stefan 2026-12-02 «Lagermaterialbestand fehlt die Massenfunktion, also umbuchen, ausbuchen, drucken … reservieren»: the
+     * ticked lots of a material's «Bestand» reach the acts of «Platzbestand» (D-1224) and «Ausbuchen …», «Reservieren …» —
+     * each one Vorgang, taken back by its «Stornieren».
+     */
+    private function stockLotsBar(int $thing, int $count): string
+    {
+        $text = sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count);
+
+        return str_replace(
+            ['name="action" id="' . self::LOT_FORM . '-action"', '</form>'],
+            ['name="bulk" id="' . self::LOT_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+                . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="return_tab" value="bestand"></form>'],
+            self::bulkBar(self::LOT_FORM, $text, '', $this->lotActions(self::LOT_FORM) + $this->lotsBookOutAsk() + $this->lotsReserveAsk())
+        );
+    }
+
+    /**
+     * The acts on ticked lots, `lot:place:thing`: their labels, «Umbuchen nach …» and «An Standard-Lagerort», each lot whole.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function lotActions(string $form): array
+    {
+        $body  = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, $form),
+            'hint' => __('Bucht jeden angehakten Posten ganz vom Ort, an dem er liegt, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock')]]);
+        $move  = [$form . '-move' => [__('Umbuchen nach …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-move', __('Umbuchen nach …', 'taxmod-stock'), __('Ausgewählte umbuchen', 'taxmod-stock'),
+            $body, 'booking', 'postenumbuchen', __('Umbuchen', 'taxmod-stock'), $form) . '</div>']];
+        // Stefan 30.11. 20:27: «Gebinde leer räumen» ends here — each lot to its material's Standard-Lagerort, never the goods receipt.
+        $home  = [$form . '-home' => [__('An Standard-Lagerort', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-home', __('An Standard-Lagerort', 'taxmod-stock'), __('Ausgewählte an ihren Standard-Lagerort umbuchen', 'taxmod-stock'),
+            '<p>' . esc_html__('Bucht jeden angehakten Posten ganz an den Standard-Lagerort seines Materials, nie in den Wareneingang: ein Vorgang «Umbuchung». Hat ein Material keinen, bucht nichts und nennt die Posten; für sie das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock') . '</p>',
+            'booking', 'postenheim', __('Umbuchen', 'taxmod-stock'), $form) . '</div>']];
+        $label = $this->materialLabelsAsk($form, __('Ein Etikett je angehaktem Posten: mit den Feldern seines Materials, seiner Charge und dem Code P-…', 'taxmod-stock'));
+
+        return $label + $move + $home;
+    }
+
+    /**
+     * «Ausbuchen …» of the ticked lots: each whole from its place, Art, Bezug and Grund as in a row's «Ausbuchen».
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function lotsBookOutAsk(): array
+    {
+        $form     = self::LOT_FORM;
+        $controls = $this->stock->consumptionControls($form);
+        $rows     = [$this->purposeRow(0, $form, false, $form)];
+
+        if ($controls['kind'] !== '') {
+            $rows[] = ['label' => __('Art', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Pflicht: wofür die Ware das Lager verlässt.', 'taxmod-stock')];
+        }
+
+        $rows[] = ['label' => __('Grund (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['form' => $form, 'list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
+        $body   = self::actForm($rows) . self::consumptionReasonList()
+            . '<p class="description">' . esc_html__('Bucht jeden angehakten Posten ganz von dem Ort aus, an dem er liegt: ein Vorgang «Verbrauch», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock') . '</p>';
+
+        return [$form . '-bookout' => [__('Ausbuchen …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-bookout', __('Ausbuchen …', 'taxmod-stock'), __('Ausgewählte ausbuchen', 'taxmod-stock'),
+            $body, 'booking', 'postenausbuchen', __('Ausbuchen', 'taxmod-stock'), $form) . '</div>']];
+    }
+
+    /**
+     * D-1083 «Reservieren …» of the ticked lots: for which Bezug — a project or a sale — and until when; each lot with what
+     * lies at its place, less what another reservation already holds.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function lotsReserveAsk(): array
+    {
+        if (! $this->stock->structure()->hasValue('kind_reservation')) {
+            return [];
+        }
+
+        $form    = self::LOT_FORM;
+        $choices = [];
+
+        foreach ($this->stock->subjects() as $group => $records) {
+            foreach ($records as $id => $word) {
+                $choices[$id] = $group . ' · ' . $word;
+            }
+        }
+
+        $rows = [['label' => __('Bezug', 'taxmod-stock'), 'control' => SelectMarkup::of('subject', $choices, formId: $form, attributes: ['style' => 'width:100%', 'required' => 'required'], nothingWord: '—'),
+            'hint' => __('Wofür reserviert wird: ein Projekt oder ein Verkauf. Hat er schon eine offene Reservierung, kommen die Posten dorthin.', 'taxmod-stock')]];
+
+        if ($this->stock->structure()->hasField('transaction_deadline')) {
+            $rows[] = ['label' => __('Frist (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Moment, 'deadline', '', ['note' => 'date', 'form' => $form])];
+        }
+
+        $body = self::actForm($rows) . '<p class="description">' . esc_html__('Reserviert von jedem angehakten Posten, was an seinem Ort liegt: der verfügbare Bestand sinkt, der Bestand bleibt. «Stornieren» unter «Reservierungen» gibt ihn wieder frei.', 'taxmod-stock') . '</p>';
+
+        return [$form . '-reserve' => [__('Reservieren …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-reserve', __('Reservieren …', 'taxmod-stock'), __('Ausgewählte reservieren', 'taxmod-stock'),
+            $body, 'booking', 'postenreservieren', __('Reservieren', 'taxmod-stock'), $form) . '</div>']];
     }
 
     /**
@@ -5294,7 +5402,7 @@ final class StockPage
      *
      * @return array{label: string, control: string, hint: string, for: string}
      */
-    private function purposeRow(int $place, string $idSuffix = '', bool $lots = false): array
+    private function purposeRow(int $place, string $idSuffix = '', bool $lots = false, string $formId = ''): array
     {
         $field    = 'taxmod-stock-consumption-purpose' . ($idSuffix === '' ? '' : '-' . $idSuffix);
         $preset   = $this->stock->purposeAt($place);
@@ -5309,7 +5417,7 @@ final class StockPage
         if ($lots) {
             $choices[self::PURPOSE_LOT] = __('Bestand', 'taxmod-stock') . ' · ' . __('Bestandsposten wählen …', 'taxmod-stock');
         }
-        $control = SelectMarkup::of('purpose', $choices, $selected, attributes: ['id' => $field], nothingWord: __('— kein Bezug —', 'taxmod-stock'));
+        $control = SelectMarkup::of('purpose', $choices, $selected, formId: $formId, attributes: ['id' => $field], nothingWord: __('— kein Bezug —', 'taxmod-stock'));
         if ($lots) {
             $box      = $field . '-lot';
             $control .= $this->lotWords() . '<span id="' . esc_attr($box) . '" hidden> ' . $this->recordPicker('purpose_lot', null, '', null, __('Bestandsposten suchen …', 'taxmod-stock')) . '</span>'

@@ -2846,8 +2846,11 @@ final class StockPage
                 $offered[$deal] = true;
             }
 
+            // Stefan 2026-12-02 «die we nummer mit anzeigen damit man in den beständen sieht ob sie gleich sind»: each Vorgang
+            // carries its record number, so two lots from one Wareneingang — or a double booking from two — show at a glance.
             $out[$lot]  = ($out[$lot] ?? '') . '<li>' . esc_html($deal === null ? '—' : substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10))
                 . ' · ' . (isset($origins[$deal ?? 0]) ? '<a href="' . esc_url($origins[$deal]) . '">' . esc_html($kinds[$kind] ?? '') . '</a>' : esc_html($kinds[$kind] ?? ''))
+                . ($deal === null ? '' : ' #' . esc_html((string) $deal))
                 . ($place > 0 ? ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) : '')
                 . ' · ' . esc_html((string) $lines->first($line, $s->field('line_quantity'))) . $storno . '</li>';
         }

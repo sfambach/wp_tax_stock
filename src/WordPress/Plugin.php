@@ -494,7 +494,8 @@ final class Plugin
     /**
      * D-1146 for wp_tax_manufacturing (D-1142): `apply_filters('taxmod_stock_book_build', null, $args)` books what a build
      * order takes from its box or gives back. `$args`: reference (the order's record), place (the box), lines (thing →
-     * pieces, more than 0 taken, less than 0 given back), title, date (Y-m-d). Answers the Vorgang's id or a WP_Error.
+     * pieces, more than 0 taken, less than 0 given back), title, date (Y-m-d), optionally position (D-1652: the parts-list
+     * position a refill is for, written on each line). Answers the Vorgang's id or a WP_Error.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the booking as the caller sends it; `mixed`: checked here
@@ -524,7 +525,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookBuild(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Fertigung', 'taxmod-stock'))));
+            return self::writing()->bookBuild(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Fertigung', 'taxmod-stock'))), absint($args['position'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

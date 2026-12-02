@@ -184,4 +184,33 @@ final class CostRecalculationTest extends TestCase
         // Fixture: money amount 125, unit 126, lot value 108, currency 208.
         return Fixture::with(['fields' => ['calc_part_price' => 13, 'calc_part_source' => 14], 'values' => ['price_source_lot' => 42, 'price_source_last_purchase' => 43]]);
     }
+
+    /**
+     * D-1652: a refill after the completion counts for this board's revision only, shared out over the boards of its material
+     * that had arrived before it; one before the completion, one of another revision, and the receipt itself do not count.
+     */
+    public function testARefillIsSharedOutOverTheBoardsArrivedBeforeIt(): void
+    {
+        $thingOf = static fn (int $lot): int => [500 => 90, 501 => 90, 502 => 91, 600 => 7, 601 => 7, 602 => 8][$lot] ?? 0;
+        $ofOrder = [
+            ['deal' => 10, 'receipt' => false, 'refill' => [['lot' => 602, 'place' => 3, 'quantity' => -1.0, 'position' => 40]], 'arrived' => []],
+            ['deal' => 20, 'receipt' => true, 'refill' => [], 'arrived' => [['lot' => 500, 'place' => 3, 'quantity' => 1.0], ['lot' => 501, 'place' => 3, 'quantity' => 1.0], ['lot' => 502, 'place' => 3, 'quantity' => 1.0]]],
+            ['deal' => 30, 'receipt' => false, 'refill' => [['lot' => 600, 'place' => 3, 'quantity' => -2.0, 'position' => 41], ['lot' => 602, 'place' => 3, 'quantity' => -1.0, 'position' => 99]], 'arrived' => []],
+        ];
+
+        $refills = CostRecalculation::refillsOf($ofOrder, 20, [40, 41], $thingOf, 90);
+
+        self::assertSame([7 => 1.0], $refills['per_board']);
+        self::assertSame([['lot' => 600, 'place' => 3, 'quantity' => -2.0]], $refills['taken']);
+        self::assertSame(['taken' => [], 'per_board' => []], CostRecalculation::refillsOf($ofOrder, 30, [40, 41], $thingOf, 90));
+    }
+
+    /** D-1652: priced once — after the recalculation the refilled pieces stand in the frozen parts and nothing is missing. */
+    public function testARefillIsMissingUntilThePriceHoldsIt(): void
+    {
+        $frozen = [['thing' => 7, 'quantity' => 3.0], ['thing' => 8, 'quantity' => 1.0]];
+
+        self::assertSame([7 => 1.0], CostRecalculation::refillMissing($frozen, [7 => 3.0, 8 => 1.0], [7 => 1.0]));
+        self::assertSame([], CostRecalculation::refillMissing([...$frozen, ['thing' => 7, 'quantity' => 1.0]], [7 => 3.0, 8 => 1.0], [7 => 1.0]));
+    }
 }

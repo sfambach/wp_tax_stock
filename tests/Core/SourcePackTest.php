@@ -50,4 +50,19 @@ final class SourcePackTest extends TestCase
             self::assertNull(SourcePack::fromNote($note), $note);
         }
     }
+
+    #[Test]
+    public function a_content_that_splits_a_strip_is_not_converted_and_says_so(): void
+    {
+        $row = new SourceRow(57130, 46727, '1005005448414854', '10');
+
+        $split = SourcePack::find([$row], 46727, '1005005448414854')->inWholes(40);
+        self::assertFalse($split->converts(), 'Prüftor #15: 10 pins cannot be a pack of 1×40 strips');
+        self::assertSame(SourcePack::NOT_WHOLE_UNITS, $split->missing);
+        self::assertSame(40, $split->unit);
+
+        $whole = SourcePack::find([new SourceRow(57130, 46727, '1005005448414854', '400')], 46727, '1005005448414854')->inWholes(40);
+        self::assertSame(400, $whole->factor, 'ten strips of 40 in the base unit convert as D-1646 says');
+        self::assertSame(10, SourcePack::find([$row], 46727, '1005005448414854')->inWholes(1)->factor, 'a material in single pieces keeps its content');
+    }
 }

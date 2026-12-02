@@ -45,4 +45,10 @@ final class Pack
 
         return [$packs, round($pieces - $packs * $this->content, 6)];
     }
+
+    /** Whole packs that hold these pieces: at least one, never a part — 12 pins of a strip of 40 are 1 strip (Prüftor-Befund #14). */
+    public function unitsFor(float $pieces): int
+    {
+        return max(1, (int) ceil($pieces / $this->content - 1e-9));
+    }
 }

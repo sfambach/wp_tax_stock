@@ -21,9 +21,13 @@ final class SourcePack
     public const SEVERAL_SOURCES = 'several_sources';
     public const NO_CONTENT      = 'no_content';
     public const NOT_WHOLE       = 'not_whole';
+    public const NOT_WHOLE_UNITS = 'not_whole_units';
 
-    /** @param string $missing why nothing is converted; '' when the factor comes from the source */
-    private function __construct(public readonly int $factor, public readonly string $missing)
+    /**
+     * @param string $missing why nothing is converted; '' when the factor comes from the source
+     * @param int    $unit    with NOT_WHOLE_UNITS: the pieces of the material's bought unit the content does not fill whole
+     */
+    private function __construct(public readonly int $factor, public readonly string $missing, public readonly int $unit = 0)
     {
     }
 
@@ -79,6 +83,17 @@ final class SourcePack
     public static function fromNote(string $note): ?array
     {
         return preg_match('/^D-1646: (\d+) × (\d+)$/u', trim($note), $m) === 1 && (int) $m[1] > 0 && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : null;
+    }
+
+    /**
+     * D-1646 counts the source's content in the base unit; for a material bought in units of several pieces (a strip of 40 pins,
+     * D-1596) a content that is no whole number of such units cannot be what one pack holds (Prüftor-Befund #15: «10» at a 1×40
+     * strip booked 12 strips as 120 pins). Then nothing is converted by the source and the row says why — the receipt counts whole units.
+     * ⚠️ INFERRED for the Prüftor: D-1646 does not say what a content means that splits a strip.
+     */
+    public function inWholes(int $unit): self
+    {
+        return $unit > 1 && $this->converts() && $this->factor % $unit !== 0 ? new self(1, self::NOT_WHOLE_UNITS, $unit) : $this;
     }
 
     public function converts(): bool

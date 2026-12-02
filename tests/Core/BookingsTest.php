@@ -125,6 +125,29 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function a_strip_ordered_for_a_shortfall_in_pins_is_ordered_in_whole_strips(): void
+    {
+        $strip = new Pack('', 40);
+
+        self::assertSame(1, $strip->unitsFor(12.0), 'Prüftor #14: 12 pins missing → 1 strip of 40');
+        self::assertSame(1, $strip->unitsFor(40.0));
+        self::assertSame(2, $strip->unitsFor(41.0));
+    }
+
+    #[Test]
+    public function a_receipt_of_twelve_strips_books_four_hundred_eighty_pins(): void
+    {
+        $s                    = Fixture::structure();
+        [$orders, $purchases] = $this->order(['0', '0']);
+        $purchases            = $purchases->with(72, $s->field('purchase_quantity'), '12');
+        $values               = $this->valuesByNode((new Bookings($s, '2026-12-02'))->receipt(70, [72 => ReceiptChoice::keep()], $orders, $purchases, new Table([]), [], 'WE', [43101 => new Pack('', 40)]));
+        $pins                 = (int) $values[$s->node('line')][(string) $s->field('line_quantity')];
+
+        self::assertSame(480, $pins, 'Prüftor #15: 12 strips × 40 pins');
+        self::assertSame(0, $pins % 40, 'always whole strips');
+    }
+
+    #[Test]
     public function a_purchase_counted_by_its_source_gets_no_strip_pack_on_top(): void
     {
         $s                    = Fixture::structure();

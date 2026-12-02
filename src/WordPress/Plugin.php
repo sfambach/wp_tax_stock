@@ -1198,7 +1198,7 @@ final class Plugin
      * D-1425: `apply_filters('taxmod_stock_cost_breakdown', null, ['lots' => [id, …]])` → lot → breakdown|null, or with
      * `['thing' => id]` the newest breakdown of that material|null. A breakdown: parts [{thing, lot, quantity, unit_price|null,
      * source}], parts_total, complete, setup {hours, wage, divisor, amount}, work {minutes|null, wage, amount}, scrap
-     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt).
+     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt); by lots also outdated (D-1645).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -1220,7 +1220,23 @@ final class Plugin
             return self::reading()->latestCostBreakdown(absint($args['thing']));
         }
 
-        return self::reading()->costBreakdown(array_values(array_filter(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : []))));
+        $lots     = array_values(array_filter(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])));
+        $found    = self::reading()->costBreakdown($lots);
+        // D-1645: a complete price a part would price otherwise today is «veraltet» (D-1627) — «Preis neu berechnen» is offered.
+        try {
+            $outdated = (new InboundService(self::reading()))->outdatedOf(array_keys(array_filter($found)));
+        } catch (StockError $e) {
+            // Not markable is not «veraltet»: the price is shown as frozen, the stock's own message stays with the recalculation.
+            $outdated = [];
+        }
+
+        foreach ($found as $lot => $breakdown) {
+            if ($breakdown !== null) {
+                $found[$lot] = $breakdown + ['outdated' => $outdated[$lot] ?? false];
+            }
+        }
+
+        return $found;
     }
 
     /**

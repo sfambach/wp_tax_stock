@@ -48,6 +48,35 @@ final class CostRecalculationTest extends TestCase
         self::assertSame('none', $parts[1]['source']);
     }
 
+    public function testACompletePriceIsOutdatedOnceALotItsBuildTookIsWorthOtherwise(): void
+    {
+        // D-1645: lot 20 was 0.10 at the completion, its purchase is now 0.004 per piece (packet → pieces).
+        $frozen = [self::PARTS[1], self::PARTS[2]];
+        $today  = CostRecalculation::parts($frozen, [8 => [['lot' => 20, 'quantity' => 4.0, 'unit_price' => 0.004, 'source' => 'lot']]]);
+
+        self::assertTrue(CostRecalculation::outdated($frozen, $today));
+    }
+
+    public function testTheSamePriceToTheFourthPlaceIsNotOutdated(): void
+    {
+        $frozen = [self::PARTS[1], self::PARTS[2]];
+        $today  = CostRecalculation::parts($frozen, [8 => [['lot' => 20, 'quantity' => 4.0, 'unit_price' => 0.10004, 'source' => 'lot']]]);
+
+        self::assertFalse(CostRecalculation::outdated($frozen, $today));
+        self::assertFalse(CostRecalculation::outdated($frozen, $frozen));
+    }
+
+    public function testAPartWithoutPriceOnEitherSideDoesNotMarkOutdated(): void
+    {
+        // Frozen without price: incomplete, offered anyway (D-1609). Without price today: «ohne Preis» stays as frozen.
+        $lost = CostRecalculation::parts(self::PARTS, [
+            7 => [['lot' => 43386, 'quantity' => 1.0, 'unit_price' => 3.2, 'source' => 'lot']],
+            8 => [['lot' => 22, 'quantity' => 4.0, 'unit_price' => null, 'source' => 'none']],
+        ]);
+
+        self::assertFalse(CostRecalculation::outdated(self::PARTS, $lost));
+    }
+
     public function testChangesFillHeldMoneyPartsAndAddMissingOnes(): void
     {
         $s       = self::structure();

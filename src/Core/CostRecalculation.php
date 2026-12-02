@@ -43,6 +43,126 @@ final class CostRecalculation
     }
 
     /**
+     * D-1652 «Nachbestücken»: the refills of a board's order booked after its completion, for the parts-list positions of
+     * its revision — each shared out over the boards of this material that had arrived before it, as the refill was booked
+     * for them (count × finished boards).
+     *
+     * @param list<array{deal: int, receipt: bool, refill: list<array{lot: int, place: int, quantity: float, position: int}>, arrived: list<array{lot: int, place: int, quantity: float}>}> $ofOrder
+     * @param list<int> $positions the parts-list positions of the board's revision
+     * @param callable(int): int $thingOf lot → its material
+     * @return array{taken: list<array{lot: int, place: int, quantity: float}>, per_board: array<int, float>} the refills' lines (signed,
+     *         negative is taken) and material → pieces per board
+     */
+    public static function refillsOf(array $ofOrder, int $receipt, array $positions, callable $thingOf, int $material): array
+    {
+        $taken    = [];
+        $perBoard = [];
+
+        foreach ($ofOrder as $deal) {
+            $rows = array_values(array_filter($deal['refill'] ?? [], static fn (array $r): bool => in_array($r['position'], $positions, true)));
+
+            if ($deal['receipt'] || $deal['deal'] <= $receipt || $rows === []) {
+                continue;
+            }
+
+            $boards = 0.0;
+
+            foreach ($ofOrder as $earlier) {
+                if ($earlier['receipt'] && $earlier['deal'] < $deal['deal']) {
+                    foreach ($earlier['arrived'] ?? [] as $row) {
+                        $boards += $thingOf($row['lot']) === $material ? $row['quantity'] : 0.0;
+                    }
+                }
+            }
+
+            if ($boards <= 0.0) {
+                continue;
+            }
+
+            foreach ($rows as $row) {
+                $thing            = $thingOf($row['lot']);
+                $perBoard[$thing] = ($perBoard[$thing] ?? 0.0) - $row['quantity'] / $boards;
+                $taken[]          = ['lot' => $row['lot'], 'place' => $row['place'], 'quantity' => $row['quantity']];
+            }
+        }
+
+        return ['taken' => $taken, 'per_board' => array_filter($perBoard, static fn (float $q): bool => $q > 1e-9)];
+    }
+
+    /**
+     * D-1652: what the frozen price lacks of the refills — per material, the pieces per board refilled less what the frozen
+     * parts hold beyond the build's own. Nothing missing: the refills are priced already.
+     *
+     * @param list<array{thing: int, quantity: float}> $frozen
+     * @param array<int, float> $build    material → pieces per board the build itself took
+     * @param array<int, float> $refilled material → pieces per board refilled ({@see refillsOf()})
+     * @return array<int, float> material → pieces per board still to price
+     */
+    public static function refillMissing(array $frozen, array $build, array $refilled): array
+    {
+        $held = [];
+
+        foreach ($frozen as $part) {
+            $held[$part['thing']] = ($held[$part['thing']] ?? 0.0) + $part['quantity'];
+        }
+
+        $out = [];
+
+        foreach ($refilled as $thing => $quantity) {
+            $missing = $quantity - (($held[$thing] ?? 0.0) - ($build[$thing] ?? 0.0));
+
+            if ($missing > 1e-6) {
+                $out[$thing] = round($missing, 6);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1652: the refilled parts a recalculation adds to the calculation — new part records with quantity, lot and price.
+     *
+     * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $parts
+     * @return list<array<string, mixed>>
+     */
+    public static function addedParts(Structure $s, int $calc, array $parts): array
+    {
+        if ($parts === []) {
+            return [];
+        }
+
+        $sources = [
+            BuildPrices::LOT           => $s->hasValue('price_source_lot') ? (string) $s->value('price_source_lot') : '',
+            BuildPrices::LAST_PURCHASE => $s->hasValue('price_source_last_purchase') ? (string) $s->value('price_source_last_purchase') : '',
+        ];
+        $rows    = [];
+
+        foreach ($parts as $i => $part) {
+            $row = [
+                (string) $s->field('calc_part_thing')    => (string) $part['thing'],
+                (string) $s->field('calc_part_quantity') => rtrim(rtrim(number_format($part['quantity'], 6, '.', ''), '0'), '.'),
+            ];
+
+            if ($part['lot'] > 0) {
+                $row[(string) $s->field('calc_part_lot')] = (string) $part['lot'];
+            }
+
+            if ($part['unit_price'] !== null) {
+                $row[(string) $s->field('calc_part_price')] = self::money($s, $part['unit_price'], false);
+            }
+
+            if (($sources[$part['source']] ?? '') !== '') {
+                $row[(string) $s->field('calc_part_source')] = $sources[$part['source']];
+            }
+
+            // A non-numeric key adds a new part (taxmod/apply, set_values).
+            $rows['nach' . $i] = $row;
+        }
+
+        return [['op' => 'set_values', 'record' => (string) $calc, 'values' => [(string) $s->field('calc_parts') => $rows]]];
+    }
+
+    /**
      * The frozen parts with today's price. A part whose material the build did not take keeps what it had; one of whose
      * lots has no price stays «ohne Preis» — a part of it priced would read as the full price (D-1425: «never 0»).
      *

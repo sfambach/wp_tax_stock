@@ -3432,7 +3432,7 @@ final class StockPage
 
         $this->prefetchRowFacts([$thing]);
         $suggestion = $this->stock->priceSuggestion($thing);
-        $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored());
+        $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored(), $thing);
         $hint       = $suggestion === null ? __('Kein Posten dieses Materials hat einen Wert; leer lassen, wenn unbekannt.', 'taxmod-stock')
             /* translators: 1: number of lots, 2: the mean per piece */
             // Stefan 2026-12-02: the offer as precise as the field it fills (0,492, not 0,49 €); the currency stands beside the field.
@@ -5342,6 +5342,11 @@ final class StockPage
     {
         if ($control === '') {
             return ListPage::quantity('quantity', $unit, '', ['required' => 'required']);
+        }
+
+        // D-1656: a unit-value control carries its own unit; the word beside it would name it twice.
+        if ($this->stock->quantityParts()->isAmount($this->stock->structure()->field('line_quantity'))) {
+            return $control;
         }
 
         // The frame sizes the modeller's input as its first input (admin.css), so the markup stays as the record form drew it.

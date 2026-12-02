@@ -166,6 +166,33 @@ $struktur = [
         'status_shipped' => $r['s_vers'], 'status_delivered' => $r['s_zug'],
     ],
 ];
+// D-1656: TAXMOD_STOCK_QUANTITY=unit runs the same promises with «Menge» as a unit value, converted as it is live.
+if (getenv('TAXMOD_STOCK_QUANTITY') === 'unit') {
+    $einheiten = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_node', 'ref' => 'stueck', 'name' => '__Stück', 'parent' => (int) get_option(\Taxmod\WordPress\Persistence\UnitScaffold::NODE_OPTION_PREFIX . 'base_units', 0), 'class' => 'Unit'],
+        ['op' => 'create_node', 'ref' => 'menge', 'name' => '__Menge', 'parent' => \Taxmod\WordPress\Persistence\UnitScaffold::unitValueId(), 'class' => 'UnitValue'],
+        ['op' => 'set_list', 'node' => '@menge', 'attribute' => 'erlaubte_einheiten', 'members' => ['@stueck']],
+    ]]);
+
+    if (is_wp_error($einheiten)) {
+        echo 'unit setup: ', $einheiten->get_error_message(), "\n";
+        exit(1);
+    }
+
+    $umbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'convert_to_unit_value', 'node' => $r['vp'], 'field' => $r['p_menge'], 'target' => $einheiten['refs']['menge'], 'unit' => $einheiten['refs']['stueck']],
+    ]]);
+
+    if (is_wp_error($umbau)) {
+        echo 'convert: ', $umbau->get_error_message(), "\n";
+        exit(1);
+    }
+
+    $r['stueck']                        = (int) $einheiten['refs']['stueck'];
+    $r['menge_el']                      = (int) $einheiten['refs']['menge'];
+    $struktur['values']['unit_piece']   = $r['stueck'];
+}
+
 update_option(StockService::OPTION, $struktur);
 // D-1296: the labels are the labels module's — point it at the same label node and fields, else it reads the live ids.
 update_option('taxmod_label_structure', [

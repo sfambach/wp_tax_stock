@@ -352,7 +352,9 @@ $pruefe(str_contains($mitWert, 'data-taxmod-sort="0.05">0,05') && preg_match('/W
 // D-1649/D-1650, his word 2026-12-02 «inventur buchen button im kopf, eingabe stück, preis (mit vorschlag aus bestehenden),
 // beschreibung im dialog»: the head's dialog draws the catalogue's controls under «kopf», posts the one count booking, offers the mean.
 $kopf = (string) strstr((string) strstr($mitWert, 'id="taxmod-stock-count-' . $bc), '</form>', true);
-$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"') && str_contains($kopf, 'taxmod-quantity-unit') && str_contains($mitWert, 'style="display:inline" novalidate>')
+$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"')
+    // D-1656: with «Menge» a unit value the unit is chosen in the control itself, the separate unit word is gone (as D-1299 above).
+    && (getenv('TAXMOD_STOCK_QUANTITY') === 'unit' ? ! str_contains($kopf, 'taxmod-quantity-unit') : str_contains($kopf, 'taxmod-quantity-unit')) && str_contains($mitWert, 'style="display:inline" novalidate>')
     && preg_match('/name="kopf\[posten\][^"]*"[^>]*value="0[.,]05"/', $kopf) === 1 && ! str_contains($kopf, 'name="rows['),
     'D-1649: «Inventur buchen» in the material head — catalogue controls, the count booking, the value per piece offered as the mean (0,05)');
 $pruefe((new StockService())->priceSuggestion($bc)?->stored() === '0.05', 'D-1649: the mean over the lots with a value is the offer');
@@ -1626,8 +1628,10 @@ $_GET   = ['page' => StockPage::PAGE, 'tab' => 'verbrauch', 'lot' => (string) $e
 $html   = (new StockPage())->render();
 $mengeF = (int) $s->structure()->field('line_quantity');
 $pruefe(str_contains($html, 'taxmod-record-pick') && preg_match('/name="lot" value="' . $einLot . '" checked/', $html) === 1 && ! str_contains($html, 'name="thing"')
-    && str_contains($html, StockPage::LOT_BRANCH) && str_contains($html, StockPage::LOT_SEARCH) && str_contains($html, 'menge[' . $mengeF . ']') && str_contains($html, 'taxmod-stock-unit'),
-    'D-1299: Ausbuchen picks the lot in the tree chooser; «Menge» is the modeller\'s control with the material\'s unit beside it');
+    && str_contains($html, StockPage::LOT_BRANCH) && str_contains($html, StockPage::LOT_SEARCH) && str_contains($html, 'menge[' . $mengeF . ']')
+    // D-1656: a unit-value control carries its unit itself; the word beside it would name it twice.
+    && (getenv('TAXMOD_STOCK_QUANTITY') === 'unit' ? ! str_contains($html, 'taxmod-stock-unit') : str_contains($html, 'taxmod-stock-unit')),
+    'D-1299: Ausbuchen picks the lot in the tree chooser; «Menge» is the modeller\'s control with the material\'s unit beside it (D-1656: in it)');
 $ast    = [];
 foreach ($s->treeRows() as $reihe) {
     $ast = in_array($einLot, $ast, true) ? $ast : array_column($s->branchLots($reihe['id']), 'id');

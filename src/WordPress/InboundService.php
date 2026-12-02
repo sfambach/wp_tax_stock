@@ -89,6 +89,8 @@ final class InboundService
             }
 
             $status   = $table->first($id, $s->field('order_status'));
+            $lines    = array_map('intval', $table->all($id, $s->field('order_lines')));
+            $own      = array_fill_keys(array_values(array_filter($lines, static fn (int $p): bool => isset($arrivedOn[$p]))), true);
             $make     = static fn (array $purchases): InboundOrder => new InboundOrder(
                 $id,
                 $status === null || $status === '' ? null : (int) $status,
@@ -98,9 +100,9 @@ final class InboundService
                 $stages,
                 NotStocked::wholeOrder($s, $table, $id, $booked, $closed),
                 NotStocked::allIn($s, $table, $id, $booked, $closed),
-                $purchases
+                $purchases,
+                $own
             );
-            $lines    = array_map('intval', $table->all($id, $s->field('order_lines')));
             // D-1411: each purchase's own status, from the one rule in the core.
             $out[$id] = $make(PurchaseStatus::of($s, $make([]), $lines, $arrivedOn, $booked, $closed));
         }
@@ -278,7 +280,8 @@ final class InboundService
      */
     public function markPurchasesNotArrived(int $id, array $purchases): array
     {
-        $changes = $this->changes()->purchasesNotArrived($this->pick([$id])[0], $purchases, $this->arrivedOn());
+        $order   = $this->pick([$id])[0];
+        $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn(), $this->isHistory($order));
         $this->orders = null;
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
@@ -288,7 +291,7 @@ final class InboundService
     public function markNotArrived(int $id): array
     {
         $order   = $this->pick([$id])[0];
-        $changes = $this->changes()->notArrived($order, $this->purchaseCounts($id)['booked'], $this->arrivedOn());
+        $changes = $this->changes()->notArrived($order, $this->purchaseCounts($id)['booked'], $this->arrivedOn(), $this->isHistory($order));
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
     }
@@ -321,6 +324,48 @@ final class InboundService
         $stock->write($plan['changes']);
 
         return ['done' => $plan['done'], 'skipped' => $plan['skipped']];
+    }
+
+    /**
+     * D-1638, his words 2026-12-02 «zurück in wareneingang … der aber auch dann den damit gebuchten bestand rausbucht … vorher
+     * geprüft werden, ob … schon irgendwas verbraucht wurde»: the given purchases go back under «Angekommen». A booked one is
+     * taken out of stock first ({@see ReceiptReversal::reverseFree()}); one whose lot was used is refused and named, its
+     * consumption has to be taken back on its own first. One write for all of it.
+     *
+     * @param list<int> $purchases empty means every purchase of the order
+     * @return array{done: list<int>, skipped: array<int, int>} purchases now under «Angekommen»; skipped purchase → its used lot
+     */
+    public function fetchBack(int $id, array $purchases, string $today): array
+    {
+        $stock     = $this->stock;
+        $order     = $this->pick([$id])[0];
+        $purchases = $purchases === [] ? array_keys($order->purchases) : array_values(array_intersect($purchases, array_keys($order->purchases)));
+        $booked    = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null) === PurchaseStatus::Booked));
+        $open      = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null)?->isOpen() === true));
+        $plan      = ['changes' => [], 'skipped' => [], 'done' => []];
+
+        if ($booked !== []) {
+            $plan = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $booked);
+        }
+
+        $done = [...$open, ...$plan['done']];
+
+        if ($done === []) {
+            throw StockError::nothingToUnbook();
+        }
+
+        // Back from a later stage the purchase was under «Angekommen» anyway; a history order needs the purchase's own date.
+        $dates = $this->isHistory($order) ? $this->changes()->purchasesFetched($order, $done, $this->arrivedOn(), $today) : [];
+        $stock->write([...$plan['changes'], ...$dates]);
+        $this->orders = null;
+
+        return ['done' => $done, 'skipped' => $plan['skipped']];
+    }
+
+    /** Ordered before the receipt's start day: history (D-1008), which only a fetched-back purchase brings forward. */
+    private function isHistory(InboundOrder $order): bool
+    {
+        return $this->stock->inboundArchive(current_time('Y-m-d'))->isHistory($order->orderedOn);
     }
 
     /** @return array<string, mixed> */

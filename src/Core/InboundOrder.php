@@ -14,6 +14,7 @@ namespace TaxmodStock\Core;
  *   R["status received · every purchase booked or closed"] --> B["Booked"]
  *   R -->|"received long ago"| AA["Archived"]
  *   H["ordered before the start day"] --> AA
+   H -->|"a purchase fetched back: own «Angekommen am», still open"| AR
  *   A["partial · received on · carrier delivered"] --> AR["Arrived"]
  *   T["tracking number"] --> SH["Shipped"]
  *   E["else"] --> O["Ordered"]
@@ -36,6 +37,7 @@ final class InboundOrder
      * @param list<string>          $tracking the order's tracking numbers
      * @param array<string, string> $carrierStages tracking number → the carrier module's last stage, where one answered
      * @param array<int, PurchaseStatus> $purchases D-1411: purchase → its status, from {@see PurchaseStatus::of()}
+     * @param array<int, true>      $ownArrival purchases with their own «Angekommen am» (D-1411)
      */
     public function __construct(
         public readonly int $id,
@@ -47,6 +49,7 @@ final class InboundOrder
         public readonly bool $closedWithoutStock = false,
         public readonly bool $allIn = false,
         public readonly array $purchases = [],
+        public readonly array $ownArrival = [],
     ) {
     }
 
@@ -60,9 +63,10 @@ final class InboundOrder
             $this->closedWithoutStock                                                  => InboundStage::Archived,
             // Stefan 16.11. (Amazon 306-8618798-9457148): every purchase booked or closed is «Eingebucht», whatever the status says.
             $is('status_received', $this->status), $this->allIn                        => $archive?->isDone($this->receivedOn ?? $this->orderedOn) ? InboundStage::Archived : InboundStage::Booked,
-            (bool) $archive?->isHistory($this->orderedOn)                              => InboundStage::Archived,
+            // D-1638, his word 2026-12-02 «zurück in den wareneingang holen»: history, unless a purchase was fetched back.
+            (bool) $archive?->isHistory($this->orderedOn) && ! $this->fetchedBack()    => InboundStage::Archived,
             // D-1411: the furthest stage an open purchase stands in; the order rules below only where none is known.
-            $this->openStages() !== []                                                  => $this->openStages()[count($this->openStages()) - 1],
+            $this->openStages($archive) !== []                                          => $this->openStages($archive)[count($this->openStages($archive)) - 1],
             // D-1038: «zugestellt» and «versendet» as the stock process set them on the inbox's event.
             $is('status_partial', $this->status), $is('status_delivered', $this->status), $this->hasArrived() => InboundStage::Arrived,
             $this->tracking !== [], $is('status_shipped', $this->status)               => InboundStage::Shipped,
@@ -80,11 +84,11 @@ final class InboundOrder
     {
         $stage = $this->stage($s, $archive);
 
-        if ($this->openStages() === [] || ! in_array($stage, [InboundStage::Ordered, InboundStage::Shipped, InboundStage::Arrived], true)) {
+        if ($this->openStages($archive) === [] || ! in_array($stage, [InboundStage::Ordered, InboundStage::Shipped, InboundStage::Arrived], true)) {
             return [$stage];
         }
 
-        $all = array_map(static fn (PurchaseStatus $p): InboundStage => $p->stage(), $this->purchases);
+        $all = array_map(static fn (PurchaseStatus $p): InboundStage => $p->stage(), $this->counted($archive));
 
         return array_values(array_filter(InboundStage::tabs(), static fn (InboundStage $t): bool => in_array($t, $all, true)));
     }
@@ -104,10 +108,37 @@ final class InboundOrder
         return array_values(array_filter($all, fn (int $p): bool => ($this->purchases[$p] ?? null)?->stage() === $tab));
     }
 
-    /** @return list<InboundStage> the stages of the open purchases, in tab order */
-    private function openStages(): array
+    /** A purchase given its own «Angekommen am» and still open: someone brought it back into the receipt on purpose. */
+    public function fetchedBack(): bool
     {
-        $open = array_map(static fn (PurchaseStatus $p): InboundStage => $p->stage(), array_filter($this->purchases, static fn (PurchaseStatus $p): bool => $p->isOpen()));
+        foreach (array_keys($this->ownArrival) as $purchase) {
+            if (($this->purchases[$purchase] ?? null)?->isOpen() === true) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The purchases that place the order in the tabs: of a history order fetched back only those fetched back (D-1638) —
+     * the rest of it stays history and does not turn up under «Bestellt» or «Versendet».
+     *
+     * @return array<int, PurchaseStatus>
+     */
+    private function counted(?InboundArchive $archive): array
+    {
+        if ($archive === null || ! $archive->isHistory($this->orderedOn)) {
+            return $this->purchases;
+        }
+
+        return array_intersect_key($this->purchases, $this->ownArrival);
+    }
+
+    /** @return list<InboundStage> the stages of the open purchases, in tab order */
+    private function openStages(?InboundArchive $archive = null): array
+    {
+        $open = array_map(static fn (PurchaseStatus $p): InboundStage => $p->stage(), array_filter($this->counted($archive), static fn (PurchaseStatus $p): bool => $p->isOpen()));
 
         return array_values(array_filter(InboundStage::tabs(), static fn (InboundStage $t): bool => in_array($t, $open, true)));
     }

@@ -10,7 +10,7 @@ use TaxmodStock\Core\LabelKind;
 use Taxmod\Core\Renderer\DialogMarkup;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
-use Taxmod\Core\Renderer\SelectMarkup;
+use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
@@ -2289,15 +2289,15 @@ final class StockPage
         $templates = $this->stock->labelTemplates();
         $node      = $s->node('label_materials');
         $first     = $templates->firstIn($node);
-        $labels    = '';
+        $labels    = [];
 
         foreach ($templates->all() as $id => $template) {
             if (($template['node'] ?? 0) === $node) {
-                $labels .= '<option value="' . esc_attr((string) $id) . '"' . selected($id, $first, false) . '>' . esc_html($template['name']) . '</option>';
+                $labels[$id] = (string) $template['name'];
             }
         }
 
-        if ($labels === '') {
+        if ($labels === []) {
             return [];
         }
 
@@ -2310,7 +2310,8 @@ final class StockPage
         $service = PrintService::isSetUp();
         $form    = ' form="' . esc_attr($formId) . '"';
         $field   = static fn (string $title, string $control): string => '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html($title) . '</span>' . $control . '</label>';
-        $body    = $field(__('Etikett', 'taxmod-stock'), '<select name="label_choice"' . $form . '>' . $labels . '</select>')
+        $label   = SelectMarkup::of('label_choice', $labels, $first > 0 ? (string) $first : null, false, $formId);
+        $body    = $field(__('Etikett', 'taxmod-stock'), $label)
             . ($service ? $field(__('Drucker', 'taxmod-stock'), SelectMarkup::of('label_printer', $printers, formId: $formId, nothingWord: __('Wie beim Etikett hinterlegt', 'taxmod-stock'))) : '')
             . $field(__('Anzahl je Material', 'taxmod-stock'), self::copiesInput($formId, __('leer: wie beim Etikett', 'taxmod-stock')))
             . '<span class="description" style="display:block">' . esc_html($per !== '' ? $per : __('Ein Etikett je angehaktem Material, beschriftet mit seinen eigenen Feldern.', 'taxmod-stock'))
@@ -4725,17 +4726,15 @@ final class StockPage
 
         arsort($used);
         $chosen  = (int) array_key_first($used);
-        $options = '';
+        $options = [];
 
         foreach ($templates === null ? [] : $templates->all() as $id => $template) {
-            $options .= '<option value="' . esc_attr('vorlage-' . $id) . '"' . selected($id, $chosen, false) . '>'
-                . esc_html($template['name'] . ' · ' . $template['format']['w'] . ' × ' . $template['format']['h'] . ' mm') . '</option>';
+            $options['vorlage-' . $id] = $template['name'] . ' · ' . $template['format']['w'] . ' × ' . $template['format']['h'] . ' mm';
         }
 
         // D-1439: the fixed formats live in the labels module only; it names them.
         foreach ((array) apply_filters('taxmod_label_formats', []) as $key => $name) {
-            $options .= '<option value="' . esc_attr((string) $key) . '"' . selected($chosen === 0 && $key === 'holder62', true, false) . '>'
-                . esc_html((string) $name) . '</option>';
+            $options[(string) $key] = (string) $name;
         }
 
         // One number for all when the kinds agree; otherwise empty, and each place prints what its kind holds.
@@ -4744,7 +4743,7 @@ final class StockPage
         $service = PrintService::isSetUp();
         $form    = ' form="' . esc_attr(self::CHILD_FORM) . '"';
         $body    = '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html__('Format', 'taxmod-stock') . '</span>'
-            . '<select name="format"' . $form . '>' . $options . '</select></label>'
+            . SelectMarkup::of('format', $options, $chosen > 0 ? 'vorlage-' . $chosen : (isset($options['holder62']) ? 'holder62' : null), false, self::CHILD_FORM) . '</label>'
             // D-1152: empty means each place's own number — 2 for a box, 1 otherwise; a number holds for every ticked place.
             . '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html__('Anzahl je Ort', 'taxmod-stock') . '</span>'
             . self::copiesInput(self::CHILD_FORM, $same === null ? __('leer: je Ort die Anzahl seiner Druckregel', 'taxmod-stock') : __('wie in der Druckregel', 'taxmod-stock'), $same) . '</label>'

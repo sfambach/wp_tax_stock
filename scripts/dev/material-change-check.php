@@ -24,7 +24,7 @@ foreach ([
     'the material is not chosen in the one tree dialog'       => str_contains($page, "RecordPick::remote('material', null, ''") && str_contains($page, "'search' => \$address(self::THING_SEARCH), 'branch' => \$address(self::THING_BRANCH)"),
     'the handler does not book one lot'                       => str_contains($page, "'materialwechsel' => \$this->stock->changeLotMaterial([absint(\$_POST['lot'] ?? 0)]"),
     'the handler does not book the ticked lots'               => str_contains($page, "'sammelmaterialwechsel' => \$this->stock->changeLotMaterial("),
-    'the service does not write in one act'                   => str_contains($service, "return \$this->model->write(\\TaxmodStock\\Core\\MaterialChange::changes("),
+    'the service does not write in one act'                   => str_contains($service, "return \$this->modelWrite(\\TaxmodStock\\Core\\MaterialChange::changes("),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

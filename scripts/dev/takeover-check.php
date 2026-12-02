@@ -79,7 +79,7 @@ try {
 try {
     $done = $stock->takeOver($blau, $take, TakeOver::skipped([], [$a, $c], [$a]));
     $after = new StockService();
-    $at    = (new \TaxmodStock\WordPress\ModelGateway())->nodesOf([$a, $b, $c]) + [$a => 0, $b => 0, $c => 0];
+    $at    = \Taxmod\WordPress\ModelDoor::shared()->nodesOf([$a, $b, $c]) + [$a => 0, $b => 0, $c => 0];
     $pruefe(! empty($done['act']) && $at[$a] === $blau && $at[$c] === $m && $at[$b] === $m, 'one act: the ticked blue one moved, the unticked and the white one stayed');
     $pruefe(! $after->takeOverOffered($blau), 'afterwards the group is no longer empty — no button');
 } catch (\Throwable $e) {

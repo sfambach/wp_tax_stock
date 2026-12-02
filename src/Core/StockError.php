@@ -323,6 +323,24 @@ final class StockError extends \RuntimeException
         return new self('same_place', (string) $lot);
     }
 
+    /** D-NEU-FM: «Falsches Material» needs another material than the lot's own. */
+    public static function sameMaterial(int $lot): self
+    {
+        return new self('same_material', (string) $lot);
+    }
+
+    /** D-NEU-FM: a lot a build order brought in has the order's material; it is changed there, not here. */
+    public static function materialOfBuild(int $lot): self
+    {
+        return new self('material_of_build', (string) $lot);
+    }
+
+    /** D-NEU-FM: a lot an open reservation names keeps its material until the reservation is cancelled. */
+    public static function materialReserved(int $lot): self
+    {
+        return new self('material_reserved', (string) $lot);
+    }
+
     /** D-1039: an Umbuchung moves at most what lies at its place; the detail is «lot@place». */
     public static function notEnoughAt(int $lot, int $place): self
     {

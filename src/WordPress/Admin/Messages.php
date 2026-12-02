@@ -113,6 +113,12 @@ final class Messages
             'would_drop'                => sprintf(__('Nicht verschoben: in der neuen Gruppe fehlen Felder, deren Werte dabei verloren gingen: %s. Erst die Werte leeren oder die Felder an der Gruppe anlegen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
             'same_place'                => sprintf(__('Posten #%s liegt schon dort — bitte einen anderen Ort wählen.', 'taxmod-stock'), $error->detail),
+            /* translators: %s: record id of the lot */
+            'same_material'             => sprintf(__('Posten #%s gehört schon zu diesem Material — bitte das richtige wählen.', 'taxmod-stock'), $error->detail),
+            /* translators: %s: record id of the lot */
+            'material_of_build'         => sprintf(__('Posten #%s kommt aus einem Fertigungsauftrag: sein Material ist das des Auftrags — nichts geändert.', 'taxmod-stock'), $error->detail),
+            /* translators: %s: record id of the lot */
+            'material_reserved'         => sprintf(__('Posten #%s ist reserviert: erst die Reservierung stornieren, dann das Material ändern — nichts geändert.', 'taxmod-stock'), $error->detail),
             /* translators: %s: lot and place, «lot@place» */
             'not_enough_at'             => sprintf(__('So viel liegt dort nicht (Posten@Ort %s) — höchstens die Menge, die an diesem Ort liegt, umbuchen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the Vorgang */

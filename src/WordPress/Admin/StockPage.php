@@ -3435,7 +3435,8 @@ final class StockPage
         $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored());
         $hint       = $suggestion === null ? __('Kein Posten dieses Materials hat einen Wert; leer lassen, wenn unbekannt.', 'taxmod-stock')
             /* translators: 1: number of lots, 2: the mean per piece */
-            : sprintf(_n('Vorschlag: Wert des einen Postens mit Wert (%2$s).', 'Vorschlag: Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
+            // Stefan 2026-12-02: the offer as precise as the field it fills (0,492, not 0,49 €); the currency stands beside the field.
+            : sprintf(_n('Vorschlag: Wert des einen Postens mit Wert (%2$s).', 'Vorschlag: Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::number($suggestion->stored()));
         $body       = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . self::actForm([
             // His word 2026-12-02 «bei der menge fehlt die einheit … schon wieder»: the material's unit beside the quantity, as in Ausbuchen.
             ['label' => __('Menge', 'taxmod-stock'), 'control' => $this->consumptionQuantity($controls['quantity'], $this->rowFacts['unit'][$thing])],
@@ -3467,7 +3468,7 @@ final class StockPage
 
         $control = $this->offeredValue[$thing] ??= $this->stock->countControls(self::VALUE_PREFIX, $suggestion->stored())['value'];
         /* translators: 1: number of lots, 2: the mean per piece */
-        $hint    = sprintf(_n('Wert des einen Postens mit Wert (%2$s).', 'Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
+        $hint    = sprintf(_n('Wert des einen Postens mit Wert (%2$s).', 'Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::number($suggestion->stored()));
         $body    = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . self::actForm([['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $control, 'hint' => $hint . ' ' . __('Rückgängig mit Undo.', 'taxmod-stock')]]);
         $icon    = self::icon('ICON_MONEY');

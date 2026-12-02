@@ -11,6 +11,7 @@ use TaxmodStock\Core\LagerInput;
 use TaxmodStock\Core\NewThing;
 use TaxmodStock\Core\Pack;
 use TaxmodStock\Core\ReceiptChoice;
+use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\SourceRow;
 use TaxmodStock\Core\SplitRow;
 use TaxmodStock\Core\StockError;
@@ -108,6 +109,18 @@ final class BookingsTest extends TestCase
         self::assertSame('200', $values[$s->node('line')][(string) $s->field('line_quantity')], 'D-1178: 5 strips of 40 are 200 pins');
         self::assertSame('0.1', $lot[(string) $s->field('lot_value')]['neu'][(string) $s->field('money_amount')], 'the price of one pin');
         self::assertSame([5, 12.0], (new Pack('Leiste', 40))->split(212.0));
+    }
+
+    #[Test]
+    public function a_purchase_counted_by_its_source_gets_no_strip_pack_on_top(): void
+    {
+        $s                    = Fixture::structure();
+        [$orders, $purchases] = $this->order(['0', '0']);
+        $money                = new Table([80 => [$s->field('money_amount') => ['4'], $s->field('money_unit') => ['208']]]);
+        $values               = $this->valuesByNode((new Bookings($s, '2026-12-02'))->receipt(70, [72 => ReceiptChoice::keep()], $orders, $purchases, $money, [], 'WE', [43101 => new Pack('Leiste', 40)], [72 => SourcePack::note(1, 5)]));
+
+        self::assertSame('5', $values[$s->node('line')][(string) $s->field('line_quantity')], 'D-1646: the purchase is already in pieces, counted once');
+        self::assertSame('D-1646: 1 × 5', $values[$s->node('lot')][(string) $s->field('description')], 'the lot carries the mark its reversal reads');
     }
 
     #[Test]

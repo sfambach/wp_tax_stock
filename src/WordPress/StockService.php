@@ -47,6 +47,7 @@ use TaxmodStock\Core\NotStocked;
 use TaxmodStock\Core\OrderStatusEvent;
 use TaxmodStock\Core\ReceiptChoice;
 use TaxmodStock\Core\ReceiptPlan;
+use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\ReservationRow;
 use TaxmodStock\Core\Reservations;
@@ -717,16 +718,34 @@ final class StockService
      */
     private function lagerFromPurchase(int $purchase, int $order, ?int $place): ?LagerInput
     {
+        [$firm, $number] = $this->sourceKeyOf($purchase, $order);
+        $sources         = $firm === null && $number === '' ? null : [new SourceRow(null, $firm, $number)];
+
+        return $place === null && $sources === null ? null : new LagerInput(false, null, $place, null, $sources);
+    }
+
+    /** @var array<int, string>|null firm id → name, read once a request */
+    private ?array $firmNames = null;
+
+    /**
+     * D-1071: the firm and number a purchase names as a source — the order's shop and the purchase's article number. D-1646: the
+     * same pairing finds the source a purchase follows at the goods receipt.
+     *
+     * @return array{0: int|null, 1: string}
+     */
+    private function sourceKeyOf(int $purchase, int $order): array
+    {
         $s        = $this->structure();
         $orders   = $this->table('order');
         $value    = static fn (string $key): string => $order > 0 && $s->hasField($key) ? trim((string) $orders->first($order, $s->field($key))) : '';
         $merchant = $value('order_merchant');
         $firm     = null;
+        $shops    = [mb_strtolower($this->platformWord($value('order_platform'))), mb_strtolower($merchant)];
 
         // The firm is found by its name only: the order carries the shop as text.
-        foreach (array_replace([], ...array_values($this->firms())) as $id => $name) {
-            foreach ([$this->platformWord($value('order_platform')), $merchant] as $shop) {
-                if ($shop !== '' && mb_strtolower(trim($name)) === mb_strtolower($shop)) {
+        foreach ($this->firmNames ??= array_replace([], ...array_values($this->firms())) as $id => $name) {
+            foreach ($shops as $shop) {
+                if ($shop !== '' && mb_strtolower(trim($name)) === $shop) {
                     $firm ??= $id;
                 }
             }
@@ -739,9 +758,22 @@ final class StockService
             $number = 'Bestellung ' . $nr . ($merchant !== '' && $firm !== null && mb_strtolower($merchant) !== mb_strtolower($this->firmName($firm)) ? ' (' . $merchant . ')' : '');
         }
 
-        $sources = $firm === null && $number === '' ? null : [new SourceRow(null, $firm, $number)];
+        return [$firm, $number];
+    }
 
-        return $place === null && $sources === null ? null : new LagerInput(false, null, $place, null, $sources);
+    /**
+     * D-1646: the source a purchase follows at the goods receipt, on the material it goes in as; a new material (null) has none yet.
+     * The tables are read once a request, so a call per row reads nothing again (CD-7).
+     */
+    public function sourcePack(int $purchase, int $order, ?int $thing): SourcePack
+    {
+        if (! $this->structure()->hasField('source_content')) {
+            return SourcePack::none();
+        }
+
+        [$firm, $number] = $this->sourceKeyOf($purchase, $order);
+
+        return SourcePack::find($thing === null || $thing <= 0 ? [] : $this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number);
     }
 
     private function firmName(int $firm): string
@@ -2458,9 +2490,16 @@ final class StockService
         // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — a quantity corrected in the receipt is written to the purchase
         // in the same step, and the receipt counts it.
         [$fix, $purchases, $money] = $this->quantityChanges($quantities, array_map('intval', $this->table('order')->all($order, $s->field('order_lines'))));
+        $things = [];
+        foreach ($choices as $purchase => $c) {
+            $thing             = $c->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : $c->thing;
+            $things[$purchase] = $thing !== null && $thing > 0 ? $thing : null;
+        }
+        // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
+        [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money);
 
         $bookings = new Bookings($this->structureWithKinds(), $today);
-        $changes  = [...$fix, ...$bookings->receipt(
+        $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
             $order,
             $choices,
             $this->table('order'),
@@ -2469,7 +2508,8 @@ final class StockService
             // D-1058: a purchase closed without stock counts as done for the order's status.
             $this->receivedPurchases() + NotStocked::purchases($s, $this->table('purchase')),
             $title,
-            $this->packsOf(array_values(array_filter(array_map(fn (int $purchase, ReceiptChoice $c): ?int => $c->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : $c->thing, array_keys($choices), $choices))))
+            $this->packsOf(array_values(array_filter($things))),
+            $converted
         )];
 
         // D-1264: a material without a picture takes its purchase's, in the same act.
@@ -3967,30 +4007,111 @@ final class StockService
                 continue;
             }
 
-            $values = [(string) $s->field('purchase_quantity') => $typed];
-            $total  = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
-            $unit   = $purchases->first($purchase, $s->field('purchase_unit_price'));
-            if ($was > 0 && $total !== null && $unit !== null) {
-                $factor  = $was / (int) $typed;
-                $scaled  = static fn (?string $part): ?string => $part === null || $money->first((int) $part, $s->field('money_amount')) === null
-                    ? null : DecimalText::stored((float) $money->first((int) $part, $s->field('money_amount')) * $factor);
-                $newUnit = $scaled($unit);
-                if ($newUnit !== null) {
-                    // Key «0»: the money part the purchase already holds is filled, its unit stays.
-                    $values[(string) $s->field('purchase_unit_price')] = ['0' => [(string) $s->field('money_amount') => $newUnit]];
-                    $money = $money->with((int) $unit, $s->field('money_amount'), $newUnit);
-                }
-                $landed = $purchases->first($purchase, $s->field('purchase_landed_price'));
-                if ($landed !== null && $landed !== $unit && ($newLanded = $scaled($landed)) !== null) {
-                    $money = $money->with((int) $landed, $s->field('money_amount'), $newLanded);
-                }
-            }
-
-            $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values];
-            $purchases = $purchases->with($purchase, $s->field('purchase_quantity'), $typed);
+            $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, (int) $typed, $purchases, $money, $was > 0 && $total !== null);
+            $changes[] = $change;
         }
 
         return [$changes, $purchases, $money];
+    }
+
+    /**
+     * A purchase counted anew, its total kept: «Anzahl» becomes $to and, with $scalePrice, «Preis je Stück» is scaled by
+     * $from ÷ $to; the landed price is scaled in the tables only, the model calculates its own (D-1022).
+     *
+     * @return array{0: array<string, mixed>, 1: Table, 2: Table} the change, and the purchases and amounts as they are after it
+     */
+    private function rescaled(int $purchase, int $from, int $to, Table $purchases, Table $money, bool $scalePrice): array
+    {
+        $s      = $this->structure();
+        $values = [(string) $s->field('purchase_quantity') => (string) $to];
+        $unit   = $purchases->first($purchase, $s->field('purchase_unit_price'));
+
+        if ($scalePrice && $from > 0 && $unit !== null) {
+            $factor  = $from / $to;
+            $scaled  = static fn (?string $part): ?string => $part === null || $money->first((int) $part, $s->field('money_amount')) === null
+                ? null : DecimalText::stored((float) $money->first((int) $part, $s->field('money_amount')) * $factor);
+            $newUnit = $scaled($unit);
+            if ($newUnit !== null) {
+                // Key «0»: the money part the purchase already holds is filled, its unit stays.
+                $values[(string) $s->field('purchase_unit_price')] = ['0' => [(string) $s->field('money_amount') => $newUnit]];
+                $money = $money->with((int) $unit, $s->field('money_amount'), $newUnit);
+            }
+            $landed = $purchases->first($purchase, $s->field('purchase_landed_price'));
+            if ($landed !== null && $landed !== $unit && ($newLanded = $scaled($landed)) !== null) {
+                $money = $money->with((int) $landed, $s->field('money_amount'), $newLanded);
+            }
+        }
+
+        return [['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values], $purchases->with($purchase, $s->field('purchase_quantity'), (string) $to), $money];
+    }
+
+    /**
+     * D-1646: the purchases of a receipt that follow a source with a pack content are counted in pieces — «Anzahl» × content,
+     * «Preis je Stück» ÷ content, written to the purchase in the same act, so the model calculates the landed price and the lot's
+     * «Wert je Stück» per piece (D-1022, D-1627) as for the purchases corrected by hand on 2026-12-02. Without «Bemerkung» at the
+     * lot the receipt could not mark what it did, so it converts nothing (D-1611: no step without its way back).
+     *
+     * @param array<int, ?int> $things purchase → the material it goes in as; null for a new one
+     * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table, 3: array<int, string>} changes, tables after them, purchase → mark
+     */
+    private function packChanges(int $order, array $things, Table $purchases, Table $money): array
+    {
+        $s       = $this->structure();
+        $changes = [];
+        $done    = [];
+
+        foreach ($s->hasField('description') ? $things : [] as $purchase => $thing) {
+            $pack = $this->sourcePack($purchase, $order, $thing);
+            if (! $pack->converts()) {
+                continue;
+            }
+            $was = max(1, (int) $purchases->first($purchase, $s->field('purchase_quantity')));
+            [$changes[], $purchases, $money] = $this->rescaled($purchase, $was, $was * $pack->factor, $purchases, $money, true);
+            $done[$purchase] = SourcePack::note($was, $pack->factor);
+        }
+
+        return [$changes, $purchases, $money, $done];
+    }
+
+    /**
+     * D-1646, D-1611: taking a receipt back counts a purchase in packs again only where its own lot carries the mark of the
+     * conversion ({@see SourcePack::note()}) — the number of packs as the receipt found it. A receipt without the mark converted
+     * nothing (an older one, or the 581 purchases corrected by hand), so its purchase stays as it is (Prüftor 02.12.).
+     *
+     * @param list<int> $purchases the purchases taken back; read before their lots go
+     * @return list<array<string, mixed>>
+     */
+    public function packsBack(array $purchases): array
+    {
+        $s = $this->structure();
+
+        if ($purchases === [] || ! $s->hasField('description')) {
+            return [];
+        }
+
+        $lots   = $this->table('lot');
+        $bought = $this->table('purchase');
+        $money  = $this->table('money');
+        $marks  = [];
+
+        foreach ($lots->ids() as $lot) {
+            $purchase = (int) $lots->first($lot, $s->field('lot_purchase'));
+            $mark     = in_array($purchase, $purchases, true) ? SourcePack::fromNote((string) ($lots->first($lot, $s->field('description')) ?? '')) : null;
+            if ($mark !== null) {
+                $marks[$purchase] = $mark;
+            }
+        }
+
+        $changes = [];
+        foreach ($marks as $purchase => [$packs]) {
+            $count = (int) $bought->first($purchase, $s->field('purchase_quantity'));
+            if ($count > 0 && $count !== $packs) {
+                [$changes[], $bought, $money] = $this->rescaled($purchase, $count, $packs, $bought, $money, true);
+            }
+        }
+
+        return $changes;
     }
 
     /**

@@ -28,6 +28,7 @@ use TaxmodStock\Core\LocationStock;
 use TaxmodStock\Core\LocationTree;
 use TaxmodStock\Core\ReceiptChoice;
 use TaxmodStock\Core\SplitRow;
+use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\StockList;
 use TaxmodStock\Core\Purpose;
@@ -4046,12 +4047,29 @@ final class StockPage
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
             . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
-            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '1', 'step' => '1']) . '</td>'
+            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '1', 'step' => '1'])
+                . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
             . $actions($store . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
                 . (isset($look['takable'][$purchase]) ? '<button type="submit" class="button" title="' . esc_attr__('Bild übernehmen', 'taxmod-stock') . '" name="booking" value="bilduebernehmen-' . esc_attr((string) $purchase) . '">' . ListPage::icon('format-image', __('Bild übernehmen', 'taxmod-stock')) . '</button>' : '')) . '</tr>';
+    }
+
+    /** D-1646: what the receipt does with the row's packs — converted by its source, or why not («nie still geraten»). */
+    private function packHint(SourcePack $pack): string
+    {
+        $text = match ($pack->missing) {
+            '' => $pack->converts()
+                /* translators: %d: pieces in one pack, from the purchase's source */
+                ? sprintf(__('× %d Stück je Packung (Bezugsquelle)', 'taxmod-stock'), $pack->factor) : '',
+            SourcePack::SEVERAL_SOURCES => __('Mehrere passende Bezugsquellen: nicht in Stück umgerechnet', 'taxmod-stock'),
+            SourcePack::NO_CONTENT      => __('Bezugsquelle ohne Packungsinhalt: nicht in Stück umgerechnet', 'taxmod-stock'),
+            SourcePack::NOT_WHOLE       => __('Packungsinhalt keine ganze Zahl: nicht in Stück umgerechnet', 'taxmod-stock'),
+            default                     => __('Keine Bezugsquelle zu Händler und Artikelnummer: nicht in Stück umgerechnet', 'taxmod-stock'),
+        };
+
+        return $text === '' ? '' : '<br><span class="description taxmod-stock-pack-hint">' . esc_html($text) . '</span>';
     }
 
     /**

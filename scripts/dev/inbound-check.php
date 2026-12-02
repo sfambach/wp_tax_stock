@@ -775,10 +775,12 @@ if (is_array($gebaut) && $kind === 'aggregation') {
 
     $zehnMehr('ca');
     $messen();
+    // *D-1644 S1 (Prüftor 02.12.): the request's one door keeps the records it read until a write. The second measure follows the
+    // write of ten purchases; the first one starts from the same state through a write to the records that changes nothing. Not a
+    // further render: every render of the request numbers its dialogs on, and longer numbers cost bytes per row.*
+    $GLOBALS['wpdb']->query('UPDATE ' . \Taxmod\WordPress\Persistence\Schema::table('node_records') . ' SET id = id WHERE 1 = 0');
     $eins = $messen();
     $zehnMehr('cb');
-    // *D-1644 S1 (Prüftor 02.12.): the request's one door keeps what it read; both measures are taken warm, as the first one already was.*
-    $messen();
     $zwei = $messen();
     $pruefe($zwei[2] > $eins[2], 'ceilings: the second measure draws more purchase rows than the first');
     $jetzt = ['statements per further purchase row' => (int) ceil(($zwei[0] - $eins[0]) / 10), 'bytes per further purchase row' => (int) ceil(($zwei[1] - $eins[1]) / 10)];

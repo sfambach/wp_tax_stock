@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
@@ -165,7 +166,7 @@ final class PurchasePage
         $p       = $this->stock->purchasing();
         $form    = 'taxmod-stock-demand-move';
         $label   = (string) $orders->first($demand, $s->field('label'));
-        $targets = ['' => __('— neuer Bedarf —', 'taxmod-stock')];
+        $targets = [];
 
         foreach ($orders->ids() as $id) {
             if ($id !== $demand && $p->isDemand($id, $orders)) {
@@ -173,7 +174,7 @@ final class PurchasePage
             }
         }
 
-        $body  = '<label style="display:block">' . esc_html__('In den Bedarf', 'taxmod-stock') . '<br><select name="demand" form="' . esc_attr($form) . '" style="width:100%">' . $this->select($targets, '') . '</select></label>'
+        $body  = '<label style="display:block">' . esc_html__('In den Bedarf', 'taxmod-stock') . '<br>' . SelectMarkup::of('demand', $targets, null, formId: $form, attributes: ['style' => 'width:100%'], nothingWord: __('— neuer Bedarf —', 'taxmod-stock')) . '</label>'
             . '<label style="display:block;margin-top:.5em">' . esc_html__('Name des neuen Bedarfs', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['form' => $form, 'size' => 40]) . '</label>'
             . '<p class="description">' . esc_html__('Die angehakten Positionen wandern mit ihren Werten; der Name gilt nur für «neuer Bedarf».', 'taxmod-stock') . '</p>';
         $move  = ListPage::dialogAction('taxmod-stock-demand-move-dialog', __('Verschieben nach …', 'taxmod-stock'), __('Positionen verschieben', 'taxmod-stock'), $body, 'op', 'move', __('Verschieben', 'taxmod-stock'), $form);
@@ -343,9 +344,9 @@ final class PurchasePage
         foreach ($rows as $thing => $row) {
             $body .= ListPage::row(self::BULK_FORM, (string) $thing, [
                 '<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '">' . esc_html($row['name']) . '</a>',
-                esc_html($this->number($row['stock'])),
-                esc_html($this->number($row['minimum'])),
-                esc_html($this->number($row['open'])),
+                esc_html(ListPage::number($row['stock'])),
+                esc_html(ListPage::number($row['minimum'])),
+                esc_html(ListPage::number($row['open'])),
             ], ListPage::iconButton('cart', __('Nachbestellen', 'taxmod-stock'), self::reorderUrl($thing)), '');
         }
 
@@ -369,7 +370,7 @@ final class PurchasePage
         $open    = $this->stock->purchasing()->openQuantities($orders, $purchases);
         $held    = $this->stock->reservedByThing();
         $units   = $this->stock->unitWords($things);
-        $choices = ['0' => __('— Neuer Bedarf —', 'taxmod-stock')];
+        $choices = [];
 
         if ($things === []) {
             return '<p>' . esc_html__('Kein Material gewählt.', 'taxmod-stock') . '</p>';
@@ -391,7 +392,7 @@ final class PurchasePage
             $minimum = $record === null ? null : $lager->first($record, $s->field('lager_min'));
             $stock   = $ledger->stockOf($thing) - ($held[$thing] ?? 0.0);
             $come    = $open[$thing] ?? 0.0;
-            $rows[]  = [esc_html(($labels[$thing] ?? '') . ' (Nr. ' . $thing . ')'), esc_html($this->number($stock)), esc_html($minimum === null ? '—' : $minimum), esc_html($this->number($come)),
+            $rows[]  = [esc_html(($labels[$thing] ?? '') . ' (Nr. ' . $thing . ')'), esc_html(ListPage::number($stock)), esc_html($minimum === null ? '—' : $minimum), esc_html(ListPage::number($come)),
                 // D-1436/D-1500: the quantity with the unit the Lager counts this material in.
                 ListPage::quantity('quantity[' . $thing . ']', $units[$thing] ?? '', (string) Purchasing::proposedQuantity($minimum === null ? null : (float) $minimum, $stock, $come))];
         }
@@ -399,7 +400,7 @@ final class PurchasePage
         $html .= ListPage::grid([[__('Material', 'taxmod-stock')], [__('Verfügbar', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestbestand', 'taxmod-stock'), GridMarkup::NUMBER],
             [__('Unterwegs / gewünscht', 'taxmod-stock'), GridMarkup::NUMBER], [__('Menge', 'taxmod-stock')]], $rows);
 
-        return $html . '<p><label>' . esc_html__('In Bedarf', 'taxmod-stock') . ' <select name="demand">' . $this->select($choices, (string) ($demands === [] ? '0' : end($demands))) . '</select></label> '
+        return $html . '<p><label>' . esc_html__('In Bedarf', 'taxmod-stock') . ' ' . SelectMarkup::of('demand', $choices, $demands === [] ? null : (string) end($demands), nothingWord: __('— Neuer Bedarf —', 'taxmod-stock')) . '</label> '
             . '<label>' . esc_html__('Name des neuen Bedarfs', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 40, 'placeholder' => __('z. B. Projekt oder «Lager auffüllen»', 'taxmod-stock')]) . '</label></p></form>';
     }
 
@@ -694,23 +695,4 @@ final class PurchasePage
         return '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="' . esc_attr($op) . '">'
             . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false);
     }
-
-    /** @param array<string, string> $choices */
-    private function select(array $choices, string $selected): string
-    {
-        $html = '';
-
-        foreach ($choices as $value => $label) {
-            $html .= '<option value="' . esc_attr((string) $value) . '"' . selected((string) $value, $selected, false) . '>' . esc_html($label) . '</option>';
-        }
-
-        return $html;
-    }
-
-    private function number(float $value): string
-    {
-        return ListPage::number($value);
-    }
-
-
 }

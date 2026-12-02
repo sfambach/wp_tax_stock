@@ -935,7 +935,7 @@ final class InboundPage
 
             return $amount === null || $amount === '' ? null : (float) $amount;
         };
-        $shown     = static fn (?float $amount): string => $amount === null ? '—' : ListPage::number(round($amount, 2), 2);
+        $shown     = static fn (?float $amount): string => $amount === null ? '—' : ListPage::number($amount, 4);
 
         $stock   = $this->inbound->stock();
         $closing = $stock->canCloseWithoutStock();

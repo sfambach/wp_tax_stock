@@ -4,6 +4,7 @@ namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\LocationSettings;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\TestSettings;
@@ -93,10 +94,8 @@ final class SettingsPage
             . '<tr><th scope="row">' . esc_html__('Bäume links', 'taxmod-stock') . '</th><td><label>' . ListPage::field(InputKind::Tick, 'reset_trees', '1') . ' '
                 . esc_html__('Gemerkten Ast und offene Äste aller Bäume vergessen', 'taxmod-stock') . '</label></td></tr>'
             // D-1468: the person's own choice wins over the Grundeinstellung.
-            . '<tr><th scope="row"><label for="taxmod-stock-single">' . esc_html__('Bei genau einem Treffer', 'taxmod-stock') . '</label></th><td><select id="taxmod-stock-single" name="single_hit">'
-            . self::singleOption('', __('Wie in den Grundeinstellungen', 'taxmod-stock'), $own)
-            . self::singleOption('0', __('In der Liste bleiben', 'taxmod-stock'), $own)
-            . self::singleOption('1', __('Gleich öffnen', 'taxmod-stock'), $own) . '</select>'
+            . '<tr><th scope="row"><label for="taxmod-stock-single">' . esc_html__('Bei genau einem Treffer', 'taxmod-stock') . '</label></th><td>' . SelectMarkup::of('single_hit', ['0' => __('In der Liste bleiben', 'taxmod-stock'), '1' => __('Gleich öffnen', 'taxmod-stock')],
+                $own === null ? null : ($own ? '1' : '0'), attributes: ['id' => 'taxmod-stock-single'], nothingWord: __('Wie in den Grundeinstellungen', 'taxmod-stock'))
             . '<p class="description">' . esc_html__('Gilt für die Suche nach Material.', 'taxmod-stock') . '</p></td></tr>'
             . implode('', array_map(static fn (array $line): string => '<tr><th scope="row">' . esc_html($line['label']) . '</th><td>' . $line['control'] . '</td></tr>', self::moduleSettings()))
             . '</tbody></table>' . '</form>']], (string) TAXMOD_STOCK_VERSION);
@@ -128,13 +127,6 @@ final class SettingsPage
         $own = (string) get_user_meta(get_current_user_id(), self::SINGLE_HIT_META, true);
 
         return $own === '' ? null : $own === '1';
-    }
-
-    private static function singleOption(string $value, string $label, ?bool $own): string
-    {
-        $current = $own === null ? '' : ($own ? '1' : '0');
-
-        return '<option value="' . esc_attr($value) . '"' . selected($current, $value, false) . '>' . esc_html($label) . '</option>';
     }
 
     /** admin-post for Benutzereinstellungen: logged in with access to the stock → nonce → keep for this user → back. */

@@ -3445,7 +3445,10 @@ final class StockPage
     {
         $typed = $this->stock->countTyped(is_array($_POST[self::COUNT_PREFIX] ?? null) ? wp_unslash($_POST[self::COUNT_PREFIX]) : []);
 
-        return new InventoryRow($thing, null, '', $typed['quantity'], $typed['value']['amount'] ?? null, $typed['note'], null, $typed['value']['unit'] ?? null);
+        $value = $typed['value'];
+
+        return new InventoryRow($thing, null, '', sanitize_text_field($typed['quantity']), $value === null ? null : sanitize_text_field($value['amount']), sanitize_text_field($typed['note']), null,
+            ($value['unit'] ?? null) === null ? null : sanitize_text_field((string) $value['unit']));
     }
 
     /** D-1130: «Kopieren» — the material beside itself, asked in the shared dialog because it says what does not come along. */

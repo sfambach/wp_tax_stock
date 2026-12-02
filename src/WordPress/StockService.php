@@ -1230,13 +1230,18 @@ final class StockService
      *
      * @return array{quantity: string, value: string, total: string, note: string}
      */
-    public function countControls(string $prefix): array
+    public function countControls(string $prefix, ?string $valueAmount = null): array
     {
         $s        = $this->structure();
         $quantity = $s->field('line_quantity');
         $value    = $s->lotValueInput();
         $note     = $s->hasField('description') ? $s->field('description') : 0;
-        $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]');
+        // D-1649: a value offered stands in the money control as a part typed in the site's currency (the form typed() gives back).
+        $offered  = $valueAmount === null ? [] : [$value => ['neu' => array_filter([
+            $s->field('money_amount') => $valueAmount,
+            $s->field('money_unit')   => $s->hasValue('currency_default') ? (string) $s->value('currency_default') : '',
+        ], static fn (string $part): bool => $part !== '')]];
+        $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]', '', 0, $offered);
 
         return [
             'quantity' => $this->modelControls($s->node('line'), [$quantity], $prefix . '[menge]')[$quantity] ?? '',

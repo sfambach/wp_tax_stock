@@ -1162,14 +1162,14 @@ final class Bookings
     private function countedValue(InventoryRow $row, string $quantity): ?array
     {
         if ($row->value !== null && $row->value !== '') {
-            return $this->moneyPart(Quantity::amount($row->value), null);
+            return $this->moneyPart(Quantity::amount($row->value), $row->unit);
         }
 
         if ($row->total === null || $row->total === '') {
             return null;
         }
 
-        return $this->moneyPart(self::signed((float) Quantity::amount($row->total) / (float) $quantity), null);
+        return $this->moneyPart(self::signed((float) Quantity::amount($row->total) / (float) $quantity), $row->unit);
     }
 
     /**

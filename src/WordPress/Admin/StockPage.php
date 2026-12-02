@@ -110,6 +110,8 @@ final class StockPage
     /** Where {@see self::tools()} puts the search into the bar (D-1462). */
     private const SEARCH_SPOT = '<!--taxmod-stock-search-->';
     private const ROWS      = 6;
+    /** The place of the row's index in the names of the count's controls, drawn once (CD-7); survives sanitize_key. */
+    private const ROW_TOKEN = 'countrowx';
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
@@ -3330,13 +3332,17 @@ final class StockPage
     private function inventoryForm(): string
     {
         $rows   = '';
+        // Stefan 2026-12-02 «felder nicht aus feldkatalog in inventur»: Menge, Wert, Gesamtwert and Hinweis are the modeller's own
+        // controls (D-1250); CD-7: drawn once, each row only takes its index into the names.
+        $controls = $this->stock->countControls('rows[' . self::ROW_TOKEN . ']');
 
         for ($i = 0; $i < self::ROWS; $i++) {
+            $row   = array_map(static fn (string $control): string => str_replace(self::ROW_TOKEN, (string) $i, $control), $controls);
             $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->recordPicker('rows[' . $i . '][thing]', null, '') . '</td>'
-                . '<td>' . ListPage::quantity('rows[' . $i . '][quantity]', '') . '</td>'
-                . '<td>' . ListPage::field(InputKind::Decimal, 'rows[' . $i . '][value]', '', ['size' => 6]) . '</td>'
-                . '<td>' . ListPage::field(InputKind::Decimal, 'rows[' . $i . '][total]', '', ['size' => 6]) . '</td>'
-                . '<td>' . ListPage::field(InputKind::Line, 'rows[' . $i . '][note]', '', ['size' => 30]) . '</td>'
+                . '<td>' . $this->consumptionQuantity($row['quantity'], '') . '</td>'
+                . '<td>' . $row['value'] . '</td>'
+                . '<td>' . $row['total'] . '</td>'
+                . '<td>' . $row['note'] . '</td>'
                 . '<td style="text-align:right">' . $this->inventoryNewThing($i) . '</td></tr>';
         }
 
@@ -5996,7 +6002,9 @@ final class StockPage
             $thing    = absint($row['thing'] ?? 0) ?: null;
             $group    = absint($row['group'] ?? 0);
             $name     = sanitize_text_field((string) ($row['name'] ?? ''));
-            $quantity = sanitize_text_field((string) ($row['quantity'] ?? ''));
+            $typed    = $this->stock->countTyped($row);
+            $quantity = sanitize_text_field($typed['quantity']);
+            $money    = $typed['value'] ?? $typed['total'];
 
             // An empty row is no row; a row with neither a thing nor a name for a new one is left out the same way.
             if ($quantity === '' || ($thing === null && $name === '')) {
@@ -6008,9 +6016,10 @@ final class StockPage
                 $thing === null ? new NewThing($group, $name, null, $this->stock->manufacturerTyped((array) wp_unslash($_POST['countfields_' . absint($index)] ?? []), $group)) : null,
                 $name,
                 $quantity,
-                sanitize_text_field((string) ($row['value'] ?? '')),
-                sanitize_text_field((string) ($row['note'] ?? '')),
-                sanitize_text_field((string) ($row['total'] ?? ''))
+                $typed['value'] === null ? null : sanitize_text_field($typed['value']['amount']),
+                sanitize_text_field($typed['note']),
+                $typed['total'] === null ? null : sanitize_text_field($typed['total']['amount']),
+                ($money['unit'] ?? null) === null ? null : sanitize_text_field((string) $money['unit'])
             );
         }
 

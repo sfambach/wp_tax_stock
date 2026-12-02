@@ -579,7 +579,7 @@ $lose   = (string) file_get_contents(__DIR__ . '/../../src/WordPress/StockServic
 $pruefe($einmal->receivedPurchases() === $einmal->receivedPurchases() && substr_count($lose, 'Ledger::receivedPurchases(') === 1 && str_contains($lose, '$this->received[0] !== $lots'),
     'the booked purchases are worked out once per table of lots, not once per order row');
 // 2026-11-18: the row's chooser names the receipt form, so the rows can share one tree of places ({@see StockService::sharedTrees()}).
-$pruefe(preg_match('/name="location\[' . $r['kaufT'] . '\]" form="taxmod-stock-receipt-all">(.*?)<\/select>/s', $html, $select) === 1
+$pruefe(preg_match('/name="location\[' . $r['kaufT'] . '\]" form="taxmod-stock-receipt-all"[^>]*>(.*?)<\/select>/s', $html, $select) === 1
     && str_contains($select[1], 'value="' . $r['ortTest'] . '" selected') && str_contains($select[1], 'value="' . $r['ortRegal'] . '"'), 'the Einlagern row preselects the test place and still offers the others');
 $pruefe(str_contains($html, 'id="taxmod-stock-material-' . $r['kaufT'] . '"')
     && preg_match('/class="[^"]*taxmod-record-opens[^"]*" for="taxmod-stock-material-' . $r['kaufT'] . '"[^>]*>ET4000<\/label>/', $html) === 1, 'the material text opens the same dialog as the row\'s «Material» button');

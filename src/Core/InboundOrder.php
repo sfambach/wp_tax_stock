@@ -12,7 +12,7 @@ namespace TaxmodStock\Core;
  * flowchart LR
  *   S["status draft/cancelled"] -->|none| X["no tab"]
  *   R["status received · every purchase booked or closed"] --> B["Booked"]
- *   R -->|"received long ago"| AA["Archived"]
+ *   R -->|"booked long ago (else received, else ordered)"| AA["Archived"]
  *   H["ordered before the start day"] --> AA
    H -->|"a purchase fetched back: own «Angekommen am», still open"| AR
  *   A["partial · received on · carrier delivered"] --> AR["Arrived"]
@@ -38,6 +38,7 @@ final class InboundOrder
      * @param array<string, string> $carrierStages tracking number → the carrier module's last stage, where one answered
      * @param array<int, PurchaseStatus> $purchases D-1411: purchase → its status, from {@see PurchaseStatus::of()}
      * @param array<int, true>      $ownArrival purchases with their own «Angekommen am» (D-1411)
+     * @param string|null           $bookedOn the day of its latest goods receipt Vorgang, null without one
      */
     public function __construct(
         public readonly int $id,
@@ -50,6 +51,7 @@ final class InboundOrder
         public readonly bool $allIn = false,
         public readonly array $purchases = [],
         public readonly array $ownArrival = [],
+        public readonly ?string $bookedOn = null,
     ) {
     }
 
@@ -62,7 +64,7 @@ final class InboundOrder
             // D-1060: every purchase private or otherwise closed without stock — nothing to receive, straight to the archive.
             $this->closedWithoutStock                                                  => InboundStage::Archived,
             // Stefan 16.11. (Amazon 306-8618798-9457148): every purchase booked or closed is «Eingebucht», whatever the status says.
-            $is('status_received', $this->status), $this->allIn                        => $archive?->isDone($this->receivedOn ?? $this->orderedOn) ? InboundStage::Archived : InboundStage::Booked,
+            $is('status_received', $this->status), $this->allIn                        => $archive?->isDone($this->doneOn()) ? InboundStage::Archived : InboundStage::Booked,
             // D-1638, his word 2026-12-02 «zurück in den wareneingang holen»: history, unless a purchase was fetched back.
             (bool) $archive?->isHistory($this->orderedOn) && ! $this->fetchedBack()    => InboundStage::Archived,
             // D-1411: the furthest stage an open purchase stands in; the order rules below only where none is known.
@@ -106,6 +108,18 @@ final class InboundOrder
         }
 
         return array_values(array_filter($all, fn (int $p): bool => ($this->purchases[$p] ?? null)?->stage() === $tab));
+    }
+
+    /** D-1639, his word 2026-12-02 «das einbuchungsdatum sollte zählen»: the archive days run from the booking, else as before. */
+    private function doneOn(): ?string
+    {
+        foreach ([$this->bookedOn, $this->receivedOn, $this->orderedOn] as $day) {
+            if (($day ?? '') !== '') {
+                return $day;
+            }
+        }
+
+        return null;
     }
 
     /** A purchase given its own «Angekommen am» and still open: someone brought it back into the receipt on purpose. */

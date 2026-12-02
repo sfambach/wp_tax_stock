@@ -117,6 +117,8 @@ $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('v_art', '@vg', 'Art', '@art', 'aggregation', '0..1'),
     $field('v_best', '@vg', 'Bestellung', '@ord', 'aggregation', '0..1'),
     $field('v_pos', '@vg', 'Positionen', '@vp', 'aggregation', '0..*'),
+    // D-1639: the day of a receipt Vorgang, read only by the archive guard below.
+    $field('v_dat', '@vg', 'Datum', $date, 'composition', '0..1'),
     // D-1002: a group that is tested, two used lots in it and a new one, each with a rest.
     ['op' => 'create_node', 'ref' => 'gk', 'name' => '__Grafikkarten', 'parent' => 402],
     ['op' => 'create_node', 'ref' => 'zust', 'name' => '__Zustaende', 'parent' => 410, 'class' => 'Choice'],
@@ -177,6 +179,16 @@ $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'set_values', 'record' => '@pos8', 'values' => ['@p_lot' => '@lot8', '@p_menge' => '1']],
     ['op' => 'create_record', 'ref' => 'vg8', 'node' => '@vg'],
     ['op' => 'set_values', 'record' => '@vg8', 'values' => ['@v_art' => '@a_we', '@v_best' => '@o8', '@v_pos' => ['values' => ['@pos8']]]],
+    // D-1639: a history order fully booked, its receipt Vorgang dated by the guard.
+    ['op' => 'create_record', 'ref' => 'kauf11', 'node' => '@pur'],
+    ['op' => 'set_values', 'record' => '@kauf11', 'values' => ['@label' => 'Hebelklemme']],
+    ...$order('o11', 'Historie heute eingebucht', ['@o_best' => '2019-10-22', '@o_ein' => '2019-10-22', '@o_stat' => '@s_ganz', '@o_pos' => ['values' => ['@kauf11']]]),
+    ['op' => 'create_record', 'ref' => 'lot11', 'node' => '@lot'],
+    ['op' => 'set_values', 'record' => '@lot11', 'values' => ['@l_mat' => '@et4000', '@l_dat' => '2019-10-22', '@l_zust' => '@z_neu', '@l_kauf' => '@kauf11']],
+    ['op' => 'create_record', 'ref' => 'pos11', 'node' => '@vp'],
+    ['op' => 'set_values', 'record' => '@pos11', 'values' => ['@p_lot' => '@lot11', '@p_menge' => '12']],
+    ['op' => 'create_record', 'ref' => 'vg11', 'node' => '@vg'],
+    ['op' => 'set_values', 'record' => '@vg11', 'values' => ['@v_art' => '@a_we', '@v_best' => '@o11', '@v_pos' => ['values' => ['@pos11']]]],
     // D-1111: an arrived order with a used purchase from the tested group and one from an untested group, two places.
     $field('k_mod', '@pur', 'Modell', 402, 'aggregation', '0..1'),
     ['op' => 'create_node', 'ref' => 'misc', 'name' => '__Kabel', 'parent' => 402],
@@ -683,6 +695,27 @@ $pruefe($geholt['done'] === [$r['kauf8']] && $stufe() === InboundStage::Arrived
 (new InboundService())->markNotArrived($r['o8']);
 $pruefe($stufe() === InboundStage::Archived && substr((string) (new StockService())->table('order')->first($r['o8'], $r['o_ein']), 0, 10) === '2026-10-26'
     && in_array((new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), [null, ''], true), 'D-1638: «Zurück» from there takes only the purchase\'s day, the order is history again with its «Eingegangen am»');
+// D-1639 (Prüftor 02.12.): the archive days run from the latest receipt Vorgang a Storno did not take back.
+$karte = get_option(StockService::OPTION);
+update_option(StockService::OPTION, array_replace_recursive($karte, ['fields' => ['transaction_date' => $r['v_dat'], 'line_reverses' => $r['p_storno']]]));
+$stufe11 = static function () use ($r): InboundStage {
+    $svc = new InboundService();
+
+    return $svc->orders()[$r['o11']]->stage($svc->stock()->structure(), $svc->stock()->inboundArchive(current_time('Y-m-d')));
+};
+$datum = static fn (string $day) => wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['vg11'], 'values' => [(string) $r['v_dat'] => $day]]]]);
+$datum(current_time('Y-m-d'));
+$pruefe($stufe11() === InboundStage::Booked, 'D-1639: a history order booked today stands under «Eingebucht»');
+$datum('2019-10-22');
+$pruefe($stufe11() === InboundStage::Archived, 'D-1639: an old import booking stays under «Archiviert»');
+$datum(current_time('Y-m-d'));
+$storno = wp_get_ability('taxmod/write-data')->execute(['changes' => [
+    ['op' => 'create_record', 'ref' => 'st11', 'node' => $r['vp']],
+    ['op' => 'set_values', 'record' => '@st11', 'values' => [(string) $r['p_storno'] => (string) $r['pos11'], (string) $r['p_lot'] => (string) $r['lot11'], (string) $r['p_menge'] => '-12']],
+]]);
+$pruefe(is_array($storno) && $stufe11() === InboundStage::Archived, 'D-1639: a receipt taken back by a Storno dates nothing — the order stays archived by its «Eingegangen am»');
+update_option(StockService::OPTION, $karte);
+
 $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(StockService::INBOUND_SINCE, $seit);
 
 // ⚠️ **Ceilings for «Angekommen» ([D-1447](../../../wp-taxonomy-modeler/docs/NewConcept/90-decision-log.md), a ratchet as in D-1424).**

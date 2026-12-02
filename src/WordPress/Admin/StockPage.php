@@ -4456,6 +4456,9 @@ final class StockPage
         $text = $count > 0 ? sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count) : '';
         $bar  = str_replace('name="action" id="' . self::LOT_FORM . '-action"', 'name="bulk" id="' . self::LOT_FORM . '-action"', self::bulkBar(self::LOT_FORM, $text, $beside,
             $this->lotActions(self::LOT_FORM) + $this->lotsBookOutAsk() + $this->lotsReserveAsk() + $this->materialChangeAsk(self::LOT_FORM)));
+        // Live-Check 88 (02.12.): the dialogs' fields belong to this form; a required one in a closed dialog stopped every choice
+        // of the bar in the browser — the handler checks what is missing and names it.
+        $bar = str_replace('<form method="post" id="' . self::LOT_FORM . '"', '<form novalidate method="post" id="' . self::LOT_FORM . '"', $bar);
         // Only the bulk form's own end: the filter beside it is a form of its own.
         $end = strpos($bar, '</form>');
 
@@ -4527,7 +4530,7 @@ final class StockPage
             }
         }
 
-        $rows = [['label' => __('Bezug', 'taxmod-stock'), 'control' => SelectMarkup::of('subject', $choices, formId: $form, attributes: ['style' => 'width:100%', 'required' => 'required'], nothingWord: '—'),
+        $rows = [['label' => __('Bezug', 'taxmod-stock'), 'control' => SelectMarkup::of('subject', $choices, formId: $form, attributes: ['style' => 'width:100%'], nothingWord: '—'),
             'hint' => __('Wofür reserviert wird: ein Projekt oder ein Verkauf. Hat er schon eine offene Reservierung, kommen die Posten dorthin.', 'taxmod-stock')]];
 
         if ($this->stock->structure()->hasField('transaction_deadline')) {

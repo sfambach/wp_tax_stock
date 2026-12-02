@@ -5281,19 +5281,47 @@ final class StockService
      */
     public function completionOf(int $lot): array
     {
-        $found     = $this->calculations();
-        $breakdown = $found['byLot'][$lot] ?? throw StockError::noCalculation($lot);
-        $s         = $this->structure();
-        $deals     = $this->table('transaction');
-        $lines     = $this->table('line');
-        $kinds     = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
-        $receipt   = $s->value('kind_receipt');
-        $ofOrder   = [];
+        return $this->completionsOf([$lot], true)[$lot];
+    }
+
+    /**
+     * D-1645 (CD-7): {@see completionOf()} for many lots from one read of the Vorgänge — keyed by the receipt («deal»), so
+     * the boards of one completion share it. A lot without a calculation, or whose build is not found unambiguously, is
+     * left out; with `$strict` it throws instead.
+     *
+     * @param list<int> $lots
+     * @return array<int, array{breakdown: array<string, mixed>, records: array{calc: int, test: int, parts: list<array{record: int, price: int}>, lots: list<int>}, taken: list<array{lot: int, place: int, quantity: float}>}> lot → its completion
+     */
+    public function completionsOf(array $lots, bool $strict = false): array
+    {
+        $found  = $this->calculations();
+        $wanted = [];
+
+        foreach ($lots as $lot) {
+            if (isset($found['byLot'][$lot])) {
+                $wanted[$lot] = $found['byLot'][$lot];
+            } elseif ($strict) {
+                throw StockError::noCalculation($lot);
+            }
+        }
+
+        if ($wanted === []) {
+            return [];
+        }
+
+        $s       = $this->structure();
+        $deals   = $this->table('transaction');
+        $lines   = $this->table('line');
+        $kinds   = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
+        $receipt = $s->value('kind_receipt');
+        $orders  = array_flip(array_map(static fn (array $b): int => (int) $b['order'], $wanted));
+        $ofOrder = [];
 
         foreach ($deals->ids() as $deal) {
-            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
+            $kind  = (int) $deals->first($deal, $s->field('transaction_kind'));
+            $order = (int) $deals->first($deal, $s->field('transaction_reference'));
 
-            if ((int) $deals->first($deal, $s->field('transaction_reference')) !== $breakdown['order'] || ($kind !== $receipt && ! in_array($kind, $kinds, true))) {
+            if (! isset($orders[$order]) || ($kind !== $receipt && ! in_array($kind, $kinds, true))) {
                 continue;
             }
 
@@ -5307,14 +5335,26 @@ final class StockService
                 ];
             }
 
-            $ofOrder[] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows];
+            $ofOrder[$order][] = ['deal' => $deal, 'receipt' => $kind === $receipt, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10), 'rows' => $rows];
         }
 
-        return [
-            'breakdown' => $breakdown,
-            'records'   => $found['records'][$breakdown['deal']],
-            'taken'     => CostRecalculation::buildOf($ofOrder, $breakdown['deal'], $breakdown['date'], $lot),
-        ];
+        $out = [];
+
+        foreach ($wanted as $lot => $breakdown) {
+            try {
+                $taken = CostRecalculation::buildOf($ofOrder[(int) $breakdown['order']] ?? [], $breakdown['deal'], $breakdown['date'], $lot);
+            } catch (StockError $e) {
+                if ($strict) {
+                    throw $e;
+                }
+
+                continue;
+            }
+
+            $out[$lot] = ['breakdown' => $breakdown, 'records' => $found['records'][$breakdown['deal']], 'taken' => $taken];
+        }
+
+        return $out;
     }
 
     /**

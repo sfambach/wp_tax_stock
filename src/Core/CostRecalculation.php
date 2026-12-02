@@ -82,6 +82,28 @@ final class CostRecalculation
     }
 
     /**
+     * D-1645 (extends D-1609 by the marker of D-1627): a complete frozen price is «veraltet» once a part it priced would take
+     * another price today — the value per piece of a lot its build took changed since the completion. A part without price
+     * on either side does not count: an incomplete price is offered again anyway, and a price lost today stays as it was.
+     * Prices are kept to four places, so a difference below half the last place is the same price.
+     *
+     * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $frozen
+     * @param list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}> $today {@see parts()}
+     */
+    public static function outdated(array $frozen, array $today): bool
+    {
+        foreach ($frozen as $i => $part) {
+            $now = $today[$i]['unit_price'] ?? null;
+
+            if ($part['unit_price'] !== null && $now !== null && abs($now - $part['unit_price']) >= 0.00005) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The model changes: each priced part's price and source at its record, and the total as the value per piece of every
      * lot the completion brought in. Key «0» fills the money part a record holds, a new key adds one (taxmod/apply).
      *

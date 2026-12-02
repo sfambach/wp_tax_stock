@@ -653,6 +653,36 @@ final class InboundService
     }
 
     /**
+     * D-1645 (extends D-1609 by the marker of D-1627): which of these lots' completions are «veraltet» — complete, but a part
+     * would take another price today ({@see CostRecalculation::outdated()}). One read of the Vorgänge and one pricing of all
+     * the lots the builds took (CD-7); a lot whose build is not found unambiguously is not marked.
+     *
+     * @param list<int> $lots
+     * @return array<int, bool> lot → outdated
+     */
+    public function outdatedOf(array $lots): array
+    {
+        $completions = array_filter($this->stock->completionsOf($lots), static fn (array $c): bool => ($c['breakdown']['complete'] ?? false) === true);
+
+        if ($completions === []) {
+            return [];
+        }
+
+        $pricing = $this->lotPricing(array_merge(...array_map(static fn (array $c): array => array_column($c['taken'], 'lot'), array_values($completions))));
+        $byDeal  = [];
+        $out     = [];
+
+        foreach ($completions as $lot => $completion) {
+            $frozen = $completion['breakdown'];
+            $deal   = (int) $frozen['deal'];
+            $byDeal[$deal] ??= CostRecalculation::outdated($frozen['parts'], CostRecalculation::parts($frozen['parts'], BuildPrices::of($completion['taken'], ...$pricing)));
+            $out[$lot] = $byDeal[$deal];
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1425: the lots a build takes, each with its price per piece — its own value, else the price of the purchase it came
      * from, else the material's last purchase ({@see BuildPrices}).
      *
@@ -661,10 +691,22 @@ final class InboundService
      */
     private function pricesOf(array $rows): array
     {
+        return BuildPrices::of($rows, ...$this->lotPricing(array_column($rows, 'lot')));
+    }
+
+    /**
+     * What {@see BuildPrices::of()} prices lots by: lot → material, lot → price per piece (its own value, else the price of
+     * the purchase it came from), material → price per piece of its last purchase.
+     *
+     * @param list<int> $lots
+     * @return array{0: array<int, int>, 1: array<int, float>, 2: array<int, float>}
+     */
+    private function lotPricing(array $lots): array
+    {
         $stock  = $this->stock;
         $s      = $stock->structure();
         $ledger = $stock->ledger();
-        $lots   = array_values(array_unique(array_column($rows, 'lot')));
+        $lots   = array_values(array_unique($lots));
         $table  = $stock->table('lot');
         $thingOf = [];
 
@@ -705,7 +747,7 @@ final class InboundService
             }
         }
 
-        return BuildPrices::of($rows, $thingOf, $lotPrice, BuildPrices::lastPurchase($facts));
+        return [$thingOf, $lotPrice, BuildPrices::lastPurchase($facts)];
     }
 
     /** @return array<int, int> purchase → the order it is a line of */

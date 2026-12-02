@@ -343,6 +343,12 @@ $pruefe(str_contains($frage, 'Platz leer? ') && str_contains($frage, 'name="sour
 // denn da oben ein Reservieren-Button?»: the lots of «Bestand» are ticked into one bulk bar; no lone «Reservieren» above the table.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
 $html = (new StockPage())->render();
+// Stefan 2026-12-02 «wert ohne einheit in bestandsansicht»: «Wert je Stück» in the modeller's words (no raw «0.05»), the tile as money.
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $bc, 'view' => 'bestand'];
+$mitWert = (new StockPage())->render();
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
+$pruefe(str_contains($mitWert, 'data-taxmod-sort="0.05">0,05') && preg_match('/Wert<\/span><span class="taxmod-tile-figure">[0-9.,]+\x{00A0}?\s?€/u', $mitWert) === 1,
+    'Stefan 02.12.: «Wert je Stück» comes from the modeller\'s field words, the «Wert» tile is money with its currency');
 $angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value="(\d+):(\d+):' . $r['t1'] . '"/', $html, $wert) === 1;
 $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
     && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error')

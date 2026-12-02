@@ -352,10 +352,25 @@ $pruefe(str_contains($mitWert, 'data-taxmod-sort="0.05">0,05') && preg_match('/W
 // D-1649/D-1650, his word 2026-12-02 «inventur buchen button im kopf, eingabe stück, preis (mit vorschlag aus bestehenden),
 // beschreibung im dialog»: the head's dialog draws the catalogue's controls under «kopf», posts the one count booking, offers the mean.
 $kopf = (string) strstr((string) strstr($mitWert, 'id="taxmod-stock-count-' . $bc), '</form>', true);
-$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"')
+$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"') && str_contains($kopf, 'taxmod-quantity-unit') && str_contains($mitWert, 'style="display:inline" novalidate>')
     && preg_match('/name="kopf\[posten\][^"]*"[^>]*value="0[.,]05"/', $kopf) === 1 && ! str_contains($kopf, 'name="rows['),
     'D-1649: «Inventur buchen» in the material head — catalogue controls, the count booking, the value per piece offered as the mean (0,05)');
 $pruefe((new StockService())->priceSuggestion($bc)?->stored() === '0.05', 'D-1649: the mean over the lots with a value is the offer');
+// D-1649 «Icon mit Dollar- oder Eurozeichen»: a lot without a value takes the mean in one write; a lot with one is refused.
+$ohne  = (int) ((new StockService())->bookInventory([new InventoryRow($bc, null, 'BC547C', '25', null, '')], '2026-12-02', 'Inventur ohne Wert')['refs']['l1'] ?? 0);
+$_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $bc, 'view' => 'bestand'];
+$seite = (new StockPage())->render();
+$s     = new StockService();
+$s->giveLotValue($ohne, ['amount' => '0.05', 'unit' => null]);
+$s     = new StockService();
+try {
+    $s->giveLotValue($ohne, ['amount' => '0.07', 'unit' => null]);
+    $zweimal = true;
+} catch (\TaxmodStock\Core\StockError $e) {
+    $zweimal = $e->reason !== 'lot_has_value';
+}
+$pruefe($ohne > 0 && str_contains($seite, 'id="taxmod-stock-value-' . $ohne) && str_contains($seite, 'value="wertuebernehmen"') && $s->priceSuggestion($bc)?->lots === 2 && ! $zweimal,
+    'D-1649: «Wert übernehmen» on a lot without a value offers the mean, writes it once, refuses a lot that has one');
 $angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value="(\d+):(\d+):' . $r['t1'] . '"/', $html, $wert) === 1;
 $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
     && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error')

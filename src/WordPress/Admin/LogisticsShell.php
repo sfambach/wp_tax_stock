@@ -77,7 +77,6 @@ final class LogisticsShell
             ['key' => 'stock', 'label' => __('Bestand', 'taxmod-stock'), 'items' => [
                 // D-1174: a node of the material tree is a group; its stock holds every group below it.
                 $item('group-stock', __('Gruppenbestand', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
-                $item('count', __('Inventur', 'taxmod-stock'), Pages::STOCK, 'inventur'),
                 $item('use', __('Verbrauch', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
                 $item('reservations', __('Reservierungen', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
                 $item('places', __('Platzbestand', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),
@@ -132,6 +131,9 @@ final class LogisticsShell
                 ...self::byPosition([
                     ...array_map(static fn (array $item): array => ['path' => [__('Druck', 'taxmod-stock'), ...$item['path']]] + $item, self::modules('print')),
                 ]),
+                // D-1650, his word 2026-12-02 «die massen buchen den admin überlassen kommt dann zu massen buchungen»: the count form
+                // of many rows leaves «Bestand» (one material is counted from its head); its address stays.
+                ['path' => [__('Massenbuchungen', 'taxmod-stock')]] + $item('count', __('Inventur', 'taxmod-stock'), Pages::STOCK, 'inventur'),
                 // D-1232, his question 2026-11-08: «was ist eigentlich mit dem Benutzereinstellungen los? Die sind noch nicht sichtbar».
                 $item('user', __('Benutzereinstellungen', 'taxmod-stock'), Pages::SETTINGS, SettingsPage::USER_TAB),
             ]],

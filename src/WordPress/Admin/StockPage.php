@@ -4167,6 +4167,8 @@ final class StockPage
             SourcePack::SEVERAL_SOURCES => __('Mehrere passende Bezugsquellen: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NO_CONTENT      => __('Bezugsquelle ohne Packungsinhalt: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NOT_WHOLE       => __('Packungsinhalt keine ganze Zahl: nicht in Stück umgerechnet', 'taxmod-stock'),
+            /* translators: %d: pieces in one bought unit of the material, e.g. 40 pins of a strip */
+            SourcePack::NOT_WHOLE_UNITS => sprintf(__('Packungsinhalt kein Vielfaches von %d: als ganze Leisten gezählt', 'taxmod-stock'), $pack->unit),
             default                     => __('Keine Bezugsquelle zu Händler und Artikelnummer: nicht in Stück umgerechnet', 'taxmod-stock'),
         };
 

@@ -9,6 +9,7 @@ use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
+use TaxmodStock\Core\Quantity;
 use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\CutSources;
 use TaxmodStock\Core\RoundContact;
@@ -781,7 +782,13 @@ final class StockService
 
         [$firm, $number] = $this->sourceKeyOf($purchase, $order);
 
-        return SourcePack::find($thing === null || $thing <= 0 ? [] : $this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number);
+        if ($thing === null || $thing <= 0) {
+            return SourcePack::find([], $firm, $number);
+        }
+
+        $unit = $this->boughtUnits([$thing])[$thing] ?? null;
+
+        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit === null ? 1 : $unit->content);
     }
 
     private function firmName(int $firm): string
@@ -2747,7 +2754,7 @@ final class StockService
             // D-1058: a purchase closed without stock counts as done for the order's status.
             $this->receivedPurchases() + NotStocked::purchases($s, $this->table('purchase')),
             $title,
-            $this->packsOf(array_values(array_filter($things))),
+            $this->boughtUnits(array_values(array_filter($things))),
             $converted
         )];
 
@@ -2947,6 +2954,33 @@ final class StockService
         }
 
         return $out;
+    }
+
+    /** @var array<int, ?Pack> thing → its bought unit, read once a request (CD-7) */
+    private array $boughtUnits = [];
+
+    /**
+     * The pieces one bought unit of a material holds, where it is more than one: a strip «Teilbar nach» its poles counts its
+     * poles (D-1596, which replaces «Leiste = Packung» of D-1178), else the Lager's own pack (D-1178). The goods receipt books a
+     * unit as these pieces, and «Nachbestellen» orders whole units (Prüftor-Befunde #14, #15).
+     *
+     * @param list<int> $things
+     * @return array<int, Pack> only the materials bought in units of more than one piece
+     */
+    public function boughtUnits(array $things): array
+    {
+        $missing = array_values(array_diff(array_unique($things), array_keys($this->boughtUnits)));
+
+        if ($missing !== []) {
+            $packs = $this->packsOf($missing);
+            $split = $this->splittable($missing);
+
+            foreach ($missing as $thing) {
+                $this->boughtUnits[$thing] = isset($split[$thing]) ? new Pack('', $split[$thing]['poles'], $split[$thing]['loss']) : ($packs[$thing] ?? null);
+            }
+        }
+
+        return array_filter(array_intersect_key($this->boughtUnits, array_flip($things)));
     }
 
     /** D-1123: the kinds of place; none while the model has no node for them. */
@@ -8376,12 +8410,32 @@ final class StockService
     }
 
     /**
-     * «Nachbestellen»: the things into an open demand or a new one; each thing must be a material in the tree.
+     * «Nachbestellen»: what is missing, in the unit the Lager counts the material in, into an open demand or a new one. A
+     * material bought in whole units — a strip of «Teilbar nach» poles (D-1596), a pack of the Lager (D-1178) — is ordered in
+     * whole units: 12 pins of a 1×40 strip are 1 strip (Prüftor-Befund #14). Manufacturing hands its shortfall in pieces.
      *
-     * @param array<int, string> $quantities thing → quantity
+     * @param array<int, string> $quantities thing → quantity in the material's stock unit
      * @return array<string, mixed>
      */
     public function reorder(array $quantities, ?int $demand, string $newName): array
+    {
+        $this->checkThings(array_keys($quantities));
+        $units = $this->boughtUnits(array_keys($quantities));
+
+        foreach ($units as $thing => $unit) {
+            $quantities[$thing] = (string) $unit->unitsFor((float) Quantity::positive((string) $quantities[$thing]));
+        }
+
+        return $this->addToDemand($quantities, $demand, $newName);
+    }
+
+    /**
+     * The things with their quantities as bought units into an open demand or a new one; each thing must be a material in the tree.
+     *
+     * @param array<int, string> $quantities thing → quantity in bought units
+     * @return array<string, mixed>
+     */
+    public function addToDemand(array $quantities, ?int $demand, string $newName): array
     {
         $this->checkThings(array_keys($quantities));
         $labels = $this->recordLabels(array_keys($quantities));
@@ -8428,7 +8482,7 @@ final class StockService
 
         $label = trim((string) $orders->first($order, $s->field('label')));
 
-        return $this->reorder($quantities, null, sprintf(/* translators: %s: name of the original order */ __('%s (nochmal)', 'taxmod-stock'), $label === '' ? '#' . $order : $label));
+        return $this->addToDemand($quantities, null, sprintf(/* translators: %s: name of the original order */ __('%s (nochmal)', 'taxmod-stock'), $label === '' ? '#' . $order : $label));
     }
 
     /**

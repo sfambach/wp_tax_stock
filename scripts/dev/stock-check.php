@@ -352,7 +352,7 @@ $pruefe(str_contains($mitWert, 'data-taxmod-sort="0.05">0,05') && preg_match('/W
 // D-1649/D-1650, his word 2026-12-02 «inventur buchen button im kopf, eingabe stück, preis (mit vorschlag aus bestehenden),
 // beschreibung im dialog»: the head's dialog draws the catalogue's controls under «kopf», posts the one count booking, offers the mean.
 $kopf = (string) strstr((string) strstr($mitWert, 'id="taxmod-stock-count-' . $bc), '</form>', true);
-$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"')
+$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"') && str_contains($kopf, 'taxmod-quantity-unit') && str_contains($mitWert, 'style="display:inline" novalidate>')
     && preg_match('/name="kopf\[posten\][^"]*"[^>]*value="0[.,]05"/', $kopf) === 1 && ! str_contains($kopf, 'name="rows['),
     'D-1649: «Inventur buchen» in the material head — catalogue controls, the count booking, the value per piece offered as the mean (0,05)');
 $pruefe((new StockService())->priceSuggestion($bc)?->stored() === '0.05', 'D-1649: the mean over the lots with a value is the offer');

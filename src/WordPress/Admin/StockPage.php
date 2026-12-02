@@ -3430,13 +3430,15 @@ final class StockPage
             return '';
         }
 
+        $this->prefetchRowFacts([$thing]);
         $suggestion = $this->stock->priceSuggestion($thing);
         $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored());
         $hint       = $suggestion === null ? __('Kein Posten dieses Materials hat einen Wert; leer lassen, wenn unbekannt.', 'taxmod-stock')
             /* translators: 1: number of lots, 2: the mean per piece */
             : sprintf(_n('Vorschlag: Wert des einen Postens mit Wert (%2$s).', 'Vorschlag: Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
         $body       = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . self::actForm([
-            ['label' => __('Menge', 'taxmod-stock'), 'control' => $controls['quantity']],
+            // His word 2026-12-02 «bei der menge fehlt die einheit … schon wieder»: the material's unit beside the quantity, as in Ausbuchen.
+            ['label' => __('Menge', 'taxmod-stock'), 'control' => $this->consumptionQuantity($controls['quantity'], $this->rowFacts['unit'][$thing])],
             ['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $controls['value'], 'hint' => $hint],
             ['label' => __('Hinweis', 'taxmod-stock'), 'control' => $controls['note']],
         ]);

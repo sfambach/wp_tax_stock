@@ -642,6 +642,49 @@ try {
     $pruefe($e->reason === 'lot_already_used', 'a lot with another line keeps its receipt');
 }
 
+// D-1638, his words 2026-12-02 «zurück in den wareneingang holen … vorher geprüft werden, ob … schon irgendwas verbraucht wurde».
+$vor5 = [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())];
+
+try {
+    (new InboundService())->fetchBack($r['o5'], [], current_time('Y-m-d'));
+    $pruefe(false, 'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used');
+} catch (StockError $e) {
+    $pruefe($e->reason === 'lot_already_used' && [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())] === $vor5,
+        'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used, and writes nothing');
+}
+
+$seit = get_option(StockService::INBOUND_SINCE);
+update_option(StockService::INBOUND_SINCE, '2026-10-01');
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_best'] => '2019-10-22']]]]);
+$stufe = static function () use ($r): InboundStage {
+    $svc = new InboundService();
+
+    return $svc->orders()[$r['o8']]->stage($svc->stock()->structure(), $svc->stock()->inboundArchive(current_time('Y-m-d')));
+};
+$pruefe($stufe() === InboundStage::Archived, 'D-1638: an order from before the start day stands under «Archiviert», though nothing of it is booked');
+// Prüftor 02.12. (D-1638, 2): only the deliberate act gives a purchase its own day — every other order stays where it was.
+$stufen = static function () use ($r): array {
+    $svc = new InboundService();
+    $out = [];
+
+    foreach ($svc->orders() as $id => $one) {
+        $out[$id] = $one->stage($svc->stock()->structure(), $svc->stock()->inboundArchive(current_time('Y-m-d')))->value;
+    }
+
+    unset($out[$r['o8']]);
+
+    return $out;
+};
+$vorStufen = $stufen();
+$geholt = (new InboundService())->fetchBack($r['o8'], [], current_time('Y-m-d'));
+$pruefe($stufen() === $vorStufen, 'D-1638: fetching one order back moves no other order (' . count($vorStufen) . ' compared)');
+$pruefe($geholt['done'] === [$r['kauf8']] && $stufe() === InboundStage::Arrived
+    && substr((string) (new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), 0, 10) === current_time('Y-m-d'), 'D-1638: «Zurück in Wareneingang» gives the purchase its own day, the order stands under «Angekommen»');
+(new InboundService())->markNotArrived($r['o8']);
+$pruefe($stufe() === InboundStage::Archived && substr((string) (new StockService())->table('order')->first($r['o8'], $r['o_ein']), 0, 10) === '2026-10-26'
+    && in_array((new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), [null, ''], true), 'D-1638: «Zurück» from there takes only the purchase\'s day, the order is history again with its «Eingegangen am»');
+$seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(StockService::INBOUND_SINCE, $seit);
+
 // ⚠️ **Ceilings for «Angekommen» ([D-1447](../../../wp-taxonomy-modeler/docs/NewConcept/90-decision-log.md), a ratchet as in D-1424).**
 // *Measured 2026-11-18: every purchase row drew a whole place tree and a whole group tree and asked the database anew —
 // 7 MB and 880 statements for 33 rows. What a further purchase row may cost is held here: ten more rows, then ten more,

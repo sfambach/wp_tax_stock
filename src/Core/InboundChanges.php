@@ -61,19 +61,49 @@ final class InboundChanges
     }
 
     /**
+     * D-1638, his word 2026-12-02 «zurück in den wareneingang holen»: each given purchase without its own «Angekommen am»
+     * gets today, so a history order stands under «Angekommen» with just these purchases. A purchase closed without
+     * stock is left alone; taking a booked one out of stock is the caller's part, in the same write.
+     *
+     * @param list<int>          $purchases
+     * @param array<int, string> $arrivedOn purchase → its own «Angekommen am»
+     * @return list<array<string, mixed>>
+     */
+    public function purchasesFetched(InboundOrder $order, array $purchases, array $arrivedOn, string $today): array
+    {
+        if ($this->arrivedField === null) {
+            throw StockError::notConfigured('fields.purchase_arrived_on');
+        }
+
+        $changes = [];
+
+        foreach ($purchases as $purchase) {
+            $status = $order->purchases[$purchase] ?? null;
+
+            if ($status !== null && $status !== PurchaseStatus::NotStocked && trim((string) ($arrivedOn[$purchase] ?? '')) === '') {
+                $changes[] = $this->set($purchase, $this->arrivedField, substr($today, 0, 10));
+            }
+        }
+
+        return $changes;
+    }
+
+    /**
      * «Zurück» from «Angekommen»: «Eingegangen am» is emptied. A booked purchase keeps the order where it is — its lot
      * says it is here.
+     *
+     * A history order fetched back (D-1638) keeps its «Eingegangen am»: only the purchases' own dates go, and it is history again.
      *
      * @param array<int, string> $arrivedOn purchase → its own «Angekommen am» (D-1411)
      * @return list<array<string, mixed>>
      */
-    public function notArrived(InboundOrder $order, int $bookedPurchases, array $arrivedOn = []): array
+    public function notArrived(InboundOrder $order, int $bookedPurchases, array $arrivedOn = [], bool $history = false): array
     {
         if ($bookedPurchases > 0) {
             throw StockError::alreadyBooked();
         }
 
-        $changes = ($order->receivedOn ?? '') === '' ? [] : [$this->set($order->id, $this->receivedField, '')];
+        $changes = $history || ($order->receivedOn ?? '') === '' ? [] : [$this->set($order->id, $this->receivedField, '')];
 
         // D-1411: the purchases' own dates step back with it.
         foreach ($this->arrivedField === null ? [] : array_keys($order->purchases) as $purchase) {
@@ -89,14 +119,22 @@ final class InboundChanges
      * D-1411, «Nicht angekommen …» for ticked purchases: their own «Angekommen am» is emptied. Where the order's date alone
      * spoke for every purchase, the purchases that stay get it as their own, so only the ticked ones step back.
      *
+     * A history order fetched back (D-1638): only the ticked purchases' own dates go; the order's date is left alone.
+     *
      * @param list<int>          $purchases
      * @param array<int, string> $arrivedOn purchase → its own «Angekommen am»
      * @return list<array<string, mixed>>
      */
-    public function purchasesNotArrived(InboundOrder $order, array $purchases, array $arrivedOn): array
+    public function purchasesNotArrived(InboundOrder $order, array $purchases, array $arrivedOn, bool $history = false): array
     {
         if ($this->arrivedField === null) {
             throw StockError::notConfigured('fields.purchase_arrived_on');
+        }
+
+        if ($history) {
+            $own = array_filter($purchases, static fn (int $p): bool => trim((string) ($arrivedOn[$p] ?? '')) !== '' && ($order->purchases[$p] ?? null) === PurchaseStatus::Arrived);
+
+            return array_values(array_map(fn (int $p): array => $this->set($p, $this->arrivedField, ''), $own));
         }
 
         $arrived = array_keys(array_filter($order->purchases, static fn (PurchaseStatus $p): bool => $p === PurchaseStatus::Arrived));

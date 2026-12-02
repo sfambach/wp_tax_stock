@@ -8,6 +8,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\PurchasePictures;
+use TaxmodStock\Core\PurchaseStatus;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
 use TaxmodStock\Core\TestResult;
@@ -126,6 +127,8 @@ final class InboundPage
                 'arrived' => $this->applied($this->inbound->markArrived(array_values($ids), $today)),
                 'back'    => $this->applied($this->inbound->markNotArrived((int) ($ids[0] ?? 0))),
                 'unbook'  => $this->applied($this->inbound->unbook((int) ($ids[0] ?? 0))),
+                // D-1638, his word 2026-12-02: one purchase, or every purchase of the ticked orders, back under «Angekommen».
+                'fetch'   => $this->fetchedText($this->fetch($ids, absint($_POST['purchase'] ?? 0), $today)),
                 // D-1060: a purchase marked private already in the order view, and taken back.
                 'private'   => $this->applied($this->inbound->stock()->closeWithoutStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0), __('privat', 'taxmod-stock'))),
                 'unprivate' => $this->applied($this->inbound->stock()->reopenForStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0))),
@@ -151,6 +154,8 @@ final class InboundPage
                 default   => throw StockError::nothingToBook(),
             };
             Notice::remember('success', $text);
+            // A fetched purchase is to be booked again: the order opens where it now stands.
+            $tab = $op === 'fetch' ? InboundStage::Arrived->value : $tab;
         } catch (StockError $e) {
             Notice::remember('error', Messages::of($e));
         }
@@ -158,6 +163,34 @@ final class InboundPage
         $tab = in_array($tab, self::tabSlugs(), true) ? $tab : '';
         wp_safe_redirect(empty($_POST['detail']) ? self::url(['tab' => $tab]) : self::orderUrl((int) ($ids[0] ?? 0), $tab));
         exit;
+    }
+
+    /**
+     * @param list<int> $orders
+     * @return array{done: list<int>, skipped: array<int, int>}
+     */
+    private function fetch(array $orders, int $purchase, string $today): array
+    {
+        if ($purchase > 0) {
+            return $this->inbound->fetchBack((int) ($orders[0] ?? 0), [$purchase], $today);
+        }
+
+        // CD-7: the ticked orders in one plan and one write.
+        return $this->inbound->fetchBackMany(array_fill_keys(array_map('intval', $orders), []), $today);
+    }
+
+    /** @param array{done: list<int>, skipped: array<int, int>} $fetched */
+    private function fetchedText(array $fetched): string
+    {
+        /* translators: %d: number of purchases */
+        $text = sprintf(_n('%d Kauf steht wieder unter «Angekommen».', '%d Käufe stehen wieder unter «Angekommen».', count($fetched['done']), 'taxmod-stock'), count($fetched['done']));
+
+        foreach ($fetched['skipped'] as $purchase => $lot) {
+            /* translators: 1: purchase id, 2: lot id */
+            $text .= ' ' . sprintf(__('Kauf #%1$d bleibt: von seinem Posten #%2$d wurde schon verbraucht oder gezählt. Erst diese Buchung zurücknehmen.', 'taxmod-stock'), $purchase, $lot);
+        }
+
+        return $text;
     }
 
     private function stay(): string
@@ -457,7 +490,10 @@ final class InboundPage
 
     private function bulkBar(string $tab, string $filter, int $count, string $search = ''): string
     {
-        $actions = ['arrived' => __('Angekommen', 'taxmod-stock')];
+        // D-1638: done orders go back under «Angekommen» together, as each does on its own.
+        $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
+            ? ['fetch' => __('Zurück in Wareneingang', 'taxmod-stock')]
+            : ['arrived' => __('Angekommen', 'taxmod-stock')];
 
         if ($this->inbound->hasTracking()) {
             $actions['refresh'] = __('Sendungsstatus aktualisieren', 'taxmod-stock');
@@ -630,10 +666,13 @@ final class InboundPage
             $html .= $this->button($order->id, 'back', __('Zurück', 'taxmod-stock'), $tab, false);
         }
 
-        // D-1009: back from «Eingebucht» takes the goods out of stock again — he asked to be told before it happens.
-        if (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) && $booked > 0) {
-            $html .= $this->button($order->id, 'unbook', __('Zurück', 'taxmod-stock'), $tab, false,
-                __('Der Wareneingang dieser Bestellung wird wieder ausgebucht: Bestandsposten und Buchung werden gelöscht, die Bestellung steht wieder unter «Angekommen». Fortfahren?', 'taxmod-stock'));
+        // D-1009: back from «Eingebucht» takes the goods out of stock again — he asked to be told before it happens. D-1638 (his
+        // word 2026-12-02): it lands under «Angekommen» even for an order of the history, and a history order with nothing
+        // booked is brought back the same way.
+        if (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) && ($booked > 0 || $this->fetchable($order) !== [])) {
+            $html .= $this->button($order->id, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, false, $booked > 0
+                ? __('Der Wareneingang dieser Bestellung wird wieder ausgebucht: Bestandsposten und Buchung werden gelöscht, die Käufe stehen wieder unter «Angekommen». Ein Kauf, von dessen Posten schon verbraucht wurde, bleibt. Fortfahren?', 'taxmod-stock')
+                : '');
         }
 
         // His wish 2026-11-01: «sendungsnummer hinzufügen mit in den kopf auf nehmen … als button der dialog öffnet» (D-1063).
@@ -675,6 +714,7 @@ final class InboundPage
         'arrived'      => 'yes-alt',
         'back'         => 'undo',
         'unbook'       => 'undo',
+        'fetch'        => 'undo',
         'refresh'      => 'update',
         'private'      => 'hidden',
         'unprivate'    => 'undo',
@@ -900,6 +940,7 @@ final class InboundPage
         $stock   = $this->inbound->stock();
         $closing = $stock->canCloseWithoutStock();
         $booked  = $stock->receivedPurchases();
+        $fetchable = array_fill_keys($this->fetchable($order), true);
         // His wish 2026-11-09 (INF-116): «um zu entscheiden ob etwas angekommen ist ist das wenig info» — the picture (D-1204),
         // and what the purchase already says, read from the one table of this order's purchases (CD-7).
         $ids      = $merged ? [] : array_map('intval', $purchases);
@@ -922,6 +963,13 @@ final class InboundPage
                 $reason !== ''                          => ' <em>(' . esc_html($reason) . ')</em> ' . $this->purchaseButton($order->id, $purchase, 'unprivate', __('Zurücknehmen', 'taxmod-stock'), $tab),
                 default                                 => ' ' . $this->purchaseButton($order->id, $purchase, 'private', __('Privat', 'taxmod-stock'), $tab),
             };
+            // D-1638: each purchase of a done order back under «Angekommen» on its own — a booked one out of stock first.
+            if ($done && (isset($booked[$purchase]) || isset($fetchable[$purchase]))) {
+                $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, isset($booked[$purchase])
+                    ? __('Der Bestandsposten dieses Kaufs wird mit seiner Buchung gelöscht, der Kauf steht wieder unter «Angekommen». Wurde schon davon verbraucht, wird abgelehnt. Fortfahren?', 'taxmod-stock')
+                    : '');
+            }
+
             $picture = PurchasePictures::titleOf($held[$purchase] ?? null);
 
             if ($picture > 0 && isset($models[$purchase]) && ! PurchasePictures::holds($held[$models[$purchase]] ?? ['title' => null, 'pictures' => []], $picture)) {
@@ -972,9 +1020,24 @@ final class InboundPage
         return $html;
     }
 
-    private function purchaseButton(int $order, int $purchase, string $op, string $label, string $tab): string
+    /**
+     * The open purchases of a history order (D-1008) that «Zurück in Wareneingang» can bring forward (D-1638).
+     *
+     * @return list<int>
+     */
+    private function fetchable(InboundOrder $order): array
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        if (! $this->inbound->stock()->inboundArchive(current_time('Y-m-d'))->isHistory($order->orderedOn)) {
+            return [];
+        }
+
+        return array_keys(array_filter($order->purchases, static fn (PurchaseStatus $p): bool => $p->isOpen()));
+    }
+
+    private function purchaseButton(int $order, int $purchase, string $op, string $label, string $tab, string $confirm = ''): string
+    {
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline"'
+            . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="' . esc_attr($op) . '">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay() . wp_nonce_field(self::ACTION, '_wpnonce', true, false)

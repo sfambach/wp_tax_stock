@@ -58,5 +58,15 @@ $check('plugins_loaded without the modeller', static function (): void {
     }
 });
 
+// R1 (D-1501): the core reads every typed number with the modeller's DecimalText::typed, which came with 0.2.303. The gate in
+// Plugin::boot must not let an older modeller through, or the first quantity ends in «Class not found».
+$check('the modeller gate asks at least 0.2.303 while the code reads numbers with DecimalText::typed', static function () use ($root): void {
+    $uses = (string) shell_exec('grep -rl "DecimalText::typed" ' . escapeshellarg($root . '/src'));
+    preg_match("/Plugin::VERSION, '([0-9.]+)', '<'\)/", (string) file_get_contents($root . '/src/WordPress/Plugin.php'), $gate);
+    if (trim($uses) !== '' && version_compare($gate[1] ?? '0', '0.2.303', '<')) {
+        throw new RuntimeException('gate ' . ($gate[1] ?? '?') . ' < 0.2.303');
+    }
+});
+
 echo $failed === 0 ? "load-order-check: green\n" : "load-order-check: {$failed} red\n";
 exit($failed === 0 ? 0 : 1);

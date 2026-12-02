@@ -302,8 +302,8 @@ final class StockPage
                 ? $this->stock->consumptionTyped(is_array($_POST['menge'] ?? null) ? $_POST['menge'] : [], is_array($_POST['vorgang'] ?? null) ? $_POST['vorgang'] : [])
                 : ['quantity' => '', 'kind' => 0];
             $result = match ($kind) {
-                'inventur'     => $this->stock->bookInventory($this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
-                'materialinventur' => $this->stock->bookInventory([$this->countRow($thing)], $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
+                // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
+                'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
                 'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
@@ -563,6 +563,9 @@ final class StockPage
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
+                // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
+                // material, the mass count on its own form.
+                'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default        => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
             };
         } catch (StockError $e) {
@@ -585,6 +588,7 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
+                'inventur'          => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default             => [$kind, []],
             };
         }
@@ -3414,7 +3418,7 @@ final class StockPage
      */
     private function countDialog(int $thing): string
     {
-        if (! current_user_can(StockRights::ofKind('materialinventur'))) {
+        if (! current_user_can(StockRights::ofKind('inventur'))) {
             return '';
         }
 
@@ -3432,7 +3436,7 @@ final class StockPage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'materialinventur', __('Inventur buchen', 'taxmod-stock'))
+            . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'inventur', __('Inventur buchen', 'taxmod-stock'))
             . '</form>';
     }
 

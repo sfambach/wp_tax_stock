@@ -1273,10 +1273,10 @@ final class StockPage
      */
     public function lotLabelButtons(array $lots): array
     {
-        $ledger  = $this->stock->ledger();
-        $thingOf = array_filter(array_combine($lots, array_map(static fn (int $lot): int => (int) ($ledger->thingOf($lot) ?? 0), $lots)) ?: []);
+        // D-1644 S3: only these lots — their materials, groups and places — not the whole book and all materials.
+        $thingOf = array_filter($this->stock->thingsOfLots($lots));
         $names   = $this->stock->recordLabels(array_values(array_unique($thingOf)));
-        $this->stock->rememberForms(array_values(array_unique($thingOf)));
+        $this->stock->rememberLots(array_keys($thingOf));
         $charges = $this->charges(array_keys($thingOf));
         $out     = [];
 
@@ -1335,11 +1335,15 @@ final class StockPage
     private function charges(array $lots): array
     {
         $s       = $this->stock->structure();
-        $table   = $this->stock->table('lot');
-        $orders  = $this->stock->table('order');
+        // D-1644 S3: these lots and the orders holding their purchases, along the references — the whole books as fallback.
+        $table   = $this->stock->recordsOf('lot', $lots);
+        $held    = $this->stock->referringTo(array_map(static fn (int $lot): int => (int) $table->first($lot, $s->field('lot_purchase')), $lots), 'order_lines', 'order');
+        $orders  = $held === null ? $this->stock->table('order') : $this->stock->recordsOf('order', $held);
         $orderOf = [];
         if ($s->hasField('order_lines') && $s->hasField('order_number')) {
-            foreach ($orders->ids() as $order) {
+            $ids = $orders->ids();
+            sort($ids);
+            foreach ($ids as $order) {
                 foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
                     $orderOf[(int) $purchase] ??= $order;
                 }

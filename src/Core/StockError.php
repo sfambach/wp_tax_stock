@@ -239,6 +239,12 @@ final class StockError extends \RuntimeException
         return new self('no_standard_place', implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $lots)));
     }
 
+    /** D-1649: the € action only gives a value to a lot that has none. */
+    public static function lotHasValue(int $lot): self
+    {
+        return new self('lot_has_value', (string) $lot);
+    }
+
     public static function nothingToBook(): self
     {
         return new self('nothing_to_book', '');

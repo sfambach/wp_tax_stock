@@ -395,7 +395,7 @@ final class Bookings
      * @param list<array{lot: int, place: int, quantity: float}> $rows signed: negative is taken
      * @return list<array<string, mixed>>
      */
-    public function build(array $rows, int $reference, string $title, int $art = 0, string $reason = ''): array
+    public function build(array $rows, int $reference, string $title, int $art = 0, string $reason = '', int $position = 0): array
     {
         $s = $this->structure;
 
@@ -406,7 +406,8 @@ final class Bookings
         $this->start();
 
         foreach ($rows as $row) {
-            $this->line($title, (string) $row['lot'], self::signed($row['quantity']), null, $row['place']);
+            // D-1652: a refill names the parts-list position on each line, so its Storno and the price find it without the title.
+            $this->line($title, (string) $row['lot'], self::signed($row['quantity']), null, $row['place'], null, null, $position > 0 ? $position : null);
         }
 
         $extra = [(string) $s->field('transaction_reference') => (string) $reference];

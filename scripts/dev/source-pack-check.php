@@ -37,7 +37,7 @@ $pruefe = static function (bool $gut, string $was) use (&$fehler): void {
 require __DIR__ . '/lib/struktur.php';
 
 $decimal = 1173;
-$mehr    = $apply([
+$mehr    = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_node', 'ref' => 'firmen', 'name' => '__Firmen', 'parent' => $r['stock']],
     ['op' => 'create_node', 'ref' => 'shops', 'name' => '__Shops', 'parent' => '@firmen'],
     ['op' => 'create_node', 'ref' => 'qn', 'name' => '__Bezugsquellen', 'parent' => $r['stock']],
@@ -52,44 +52,56 @@ $mehr    = $apply([
     ['op' => 'create_record', 'ref' => 'res', 'node' => $r['teile']],
     ['op' => 'set_values', 'record' => '@res', 'values' => [(string) $r['label'] => '1 kΩ 0603']],
     ['op' => 'create_record', 'ref' => 'reslager', 'node' => $r['mat']],
-]);
+]]);
 
 if (is_wp_error($mehr) || ! isset($mehr['refs'])) {
-    echo 'setup: ', is_wp_error($mehr) ? $mehr->get_error_message() : 'no refs', "\n";
+    echo 'setup: ', is_wp_error($mehr) ? $mehr->get_error_message() : json_encode($mehr, JSON_UNESCAPED_UNICODE), "\n";
     exit(1);
 }
 
 $m = $mehr['refs'];
 $q = static fn (string $nr, string $inhalt): array => [(string) $m['q_firma'] => (string) $m['shop'], (string) $m['q_nr'] => $nr, (string) $m['q_inhalt'] => $inhalt];
 
-$kauf = static fn (string $ref, string $nr, string $anzahl): array => [
-    ['op' => 'create_record', 'ref' => $ref, 'node' => $r['pur']],
-    ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $r['label'] => $ref, (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m['res'],
-        (string) $r['k_anz'] => $anzahl, (string) $m['k_artnr'] => $nr, (string) $r['k_preis'] => ['neu' => ['4234' => '5']]]],
-];
+// The orders' «Positionen» are a composition (as live, D-1097): the purchases are written as parts of their order.
+$kauf = static fn (string $nr, string $anzahl): array => [(string) $r['label'] => $nr, (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m['res'],
+    (string) $r['k_anz'] => $anzahl, (string) $m['k_artnr'] => $nr];
 $bestellung = static fn (string $ref, array $kaeufe): array => [
     ['op' => 'create_record', 'ref' => $ref, 'node' => $r['ord']],
-    ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $r['label'] => $ref, (string) $r['o_hand'] => 'Reichelt',
-        (string) $r['o_pos'] => ['values' => array_map(static fn (string $k): string => '@' . $k, $kaeufe)]]],
+    ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $r['label'] => $ref, (string) $r['o_hand'] => 'Reichelt', (string) $r['o_pos'] => $kaeufe]],
 ];
+$antwort = static function (mixed $result, string $step): array {
+    if (is_wp_error($result) || ! is_array($result) || ($step === 'data' && ! isset($result['refs']))) {
+        echo $step, ': ', is_wp_error($result) ? $result->get_error_message() : json_encode($result, JSON_UNESCAPED_UNICODE), "\n";
+        exit(1);
+    }
 
-$daten = $apply([
+    return (array) ($result['refs'] ?? []);
+};
+$schreibe = static fn (array $changes): mixed => wp_get_ability('taxmod/apply')->execute(['changes' => $changes]);
+
+$d = $antwort($schreibe([
     ['op' => 'set_values', 'record' => (string) $m['reslager'], 'values' => [(string) $r['m_ding'] => (string) $m['res'], (string) $r['m_einz'] => '0',
         (string) $m['m_quellen'] => ['q1' => $q('R-10', '10'), 'q2' => $q('R-DUP', '10'), 'q3' => $q('R-DUP', '20'), 'q4' => $q('R-LEER', '')]]],
-    ...$kauf('kPack', 'r-10', '2'),
-    ...$kauf('kOhne', 'X-1', '3'),
-    ...$kauf('kDoppelt', 'R-DUP', '4'),
-    ...$kauf('kLeer', 'R-LEER', '5'),
-    ...$bestellung('oPack', ['kPack']),
-    ...$bestellung('oRest', ['kOhne', 'kDoppelt', 'kLeer']),
-]);
+    ...$bestellung('oPack', ['kPack' => $kauf('r-10', '2')]),
+    ...$bestellung('oRest', ['kOhne' => $kauf('X-1', '3'), 'kDoppelt' => $kauf('R-DUP', '4'), 'kLeer' => $kauf('R-LEER', '5')]),
+]), 'data');
 
-if (is_wp_error($daten) || ! isset($daten['refs'])) {
-    echo 'data: ', is_wp_error($daten) ? $daten->get_error_message() : 'no refs', "\n";
+// The purchases by their article number, then each its price as bought: 5 per unit.
+$lese = new StockService();
+foreach (['oPack', 'oRest'] as $o) {
+    foreach ($lese->table('order')->all($d[$o], $r['o_pos']) as $p) {
+        $d[match ((string) $lese->table('purchase')->first((int) $p, $m['k_artnr'])) {
+            'r-10' => 'kPack', 'X-1' => 'kOhne', 'R-DUP' => 'kDoppelt', default => 'kLeer',
+        }] = (int) $p;
+    }
+}
+if (count(array_intersect_key($d, array_flip(['kPack', 'kOhne', 'kDoppelt', 'kLeer']))) !== 4) {
+    echo 'data: the order parts are not four purchases: ', json_encode($d), "\n";
     exit(1);
 }
+$antwort($schreibe(array_map(static fn (string $k): array => ['op' => 'set_values', 'record' => (string) $d[$k], 'values' => [(string) $r['k_preis'] => ['neu' => ['4234' => '5']]]],
+    ['kPack', 'kOhne', 'kDoppelt', 'kLeer'])), 'prices');
 
-$d = $daten['refs'];
 update_option(StockService::OPTION, array_replace_recursive($struktur, [
     'nodes'  => ['firm' => $m['firmen'], 'source' => $m['qn']],
     'fields' => ['lager_sources' => $m['m_quellen'], 'source_firm' => $m['q_firma'], 'source_number' => $m['q_nr'], 'source_content' => $m['q_inhalt'],
@@ -157,7 +169,7 @@ $pruefe($menge($lot) === 20.0 && $anzahl($d['kPack']) === '20', 'D-1646: a secon
 
 // 4. A receipt without the mark (booked before the source had a content — like an older one or one corrected by hand) stays.
 $leer = array_values(array_filter((new StockService())->sourcesOf($m['reslager']), static fn ($row): bool => $row->number === 'R-LEER'))[0]->part ?? 0;
-$apply([['op' => 'set_values', 'record' => (string) $leer, 'values' => [(string) $m['q_inhalt'] => '5']]]);
+$antwort($schreibe([['op' => 'set_values', 'record' => (string) $leer, 'values' => [(string) $m['q_inhalt'] => '5']]]), 'content');
 $pruefe((new StockService())->sourcePack($d['kLeer'], $d['oRest'], $m['res'])->factor === 5, 'the source of kLeer has a content of 5 now');
 (new InboundService())->unbookFree($d['oRest'], [$d['kLeer']]);
 $pruefe($posten($d['kLeer']) === [] && $anzahl($d['kLeer']) === '5' && abs($preis($d['kLeer']) - 5.0) < 1e-9, 'D-1611: «Rückgängig» of a receipt without the mark leaves the purchase as it is (5 at 5, not 1 at 25)');

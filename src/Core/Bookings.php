@@ -327,7 +327,6 @@ final class Bookings
      */
     public function consumption(int $lot, string $quantity, Purpose $purpose, string $title, ?int $place = null, string $reason = '', int $art = 0, array $rests = []): array
     {
-        $s      = $this->structure;
         $amount = Quantity::positive($quantity);
 
         $this->start();
@@ -339,6 +338,40 @@ final class Bookings
             $this->line($rest['name'], $new, self::signed($rest['quantity']), null, $place);
         }
 
+        return $this->finishConsumption($title, $purpose, $reason, $art);
+    }
+
+    /**
+     * Stefan 2026-12-02 «Massenfunktion … ausbuchen»: the ticked lots of a material's Bestand leave together, each from its
+     * place — one Vorgang, so one «Stornieren» brings them all back. Purpose, reason and kind as for one lot.
+     *
+     * @param list<array{lot: int, place: int, quantity: string}> $rows
+     * @return list<array<string, mixed>>
+     */
+    public function consumptionOfLots(array $rows, Purpose $purpose, string $title, string $reason = '', int $art = 0): array
+    {
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->start();
+
+        foreach ($rows as $row) {
+            $this->line($title, (string) $row['lot'], '-' . Quantity::positive($row['quantity']), null, $row['place'] > 0 ? $row['place'] : null);
+        }
+
+        return $this->finishConsumption($title, $purpose, $reason, $art);
+    }
+
+    /**
+     * The Vorgang of a consumption: D-1088 its purpose in the Bezug, the reason in its description; D-1297 a kind below
+     * «Verbrauch» where one is chosen, else «Verbrauch» itself.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function finishConsumption(string $title, Purpose $purpose, string $reason, int $art): array
+    {
+        $s     = $this->structure;
         $field = $s->hasField('transaction_reference') ? 'transaction_reference' : 'transaction_project';
         $extra = $purpose->subject > 0 && $s->hasField($field) ? [(string) $s->field($field) => (string) $purpose->subject] : [];
 
@@ -346,7 +379,6 @@ final class Bookings
             $extra[(string) $s->field('description')] = trim($reason);
         }
 
-        // D-1297: a kind below «Verbrauch», where one is chosen; else «Verbrauch» itself, as before.
         return $this->finish($title, $art > 0 && $s->isConsumption($art) ? $art : 'kind_consumption', $extra);
     }
 

@@ -322,6 +322,74 @@ $pruefe(str_contains($frage, 'Platz leer? ') && str_contains($frage, 'name="sour
     && ! str_contains((new StockPage())->render(), 'Platz leer? '),
     'D-1438: an Umbuchung held back by «Platz leer?» comes back as an open dialog with both answers, once');
 
+// Stefan 2026-12-02 «Lagermaterialbestand fehlt die Massenfunktion, also umbuchen, ausbuchen, drucken … reservieren» and «Warum ist
+// denn da oben ein Reservieren-Button?»: the lots of «Bestand» are ticked into one bulk bar; no lone «Reservieren» above the table.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
+$html = (new StockPage())->render();
+$angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value="(\d+):(\d+):' . $r['t1'] . '"/', $html, $wert) === 1;
+$pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
+    && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error'),
+    'Stefan 02.12.: «Bestand» ticks lot:place:thing into one bulk bar (Umbuchen, Standard-Lagerort, Ausbuchen, Reservieren); no lone «Reservieren» above');
+[$hakLot, $hakOrt] = $angehakt ? [(int) $wert[1], (int) $wert[2]] : [0, 0];
+$amPlatz = (new StockService())->ledger()->restAt($hakLot, $hakOrt);
+$aus     = $amPlatz > 0.0 ? (new StockService())->bookOutLots([[$hakLot, $hakOrt]], Purpose::production(), '2026-12-02', 'Verbrauch, angehakt') : [];
+$nachAus = (new StockService())->ledger()->restAt($hakLot, $hakOrt);
+$zurueck = isset($aus['act']) ? $apply([['op' => 'undo_act', 'act' => $aus['act']]]) : [];
+$pruefe($amPlatz > 0.0 && $nachAus === 0.0 && ! is_wp_error($zurueck) && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
+    'Stefan 02.12.: «Ausbuchen …» takes each ticked lot whole from its place in one act; one undo brings it back');
+$res      = $amPlatz > 0.0 ? (new StockService())->reserveLots($r['t2'], '', [[$hakLot, $hakOrt]], '2026-12-02', 'Reservierung, angehakt') : [];
+$gehalten = (new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0;
+$zurueck  = isset($res['act']) ? $apply([['op' => 'undo_act', 'act' => $res['act']]]) : [];
+$pruefe($gehalten === $amPlatz && ! is_wp_error($zurueck) && ((new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0) === 0.0 && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
+    'Stefan 02.12.: «Reservieren …» holds what lies at the ticked place for the Bezug, stock unchanged; one undo frees it');
+
+// Prüftor 02.12. (D-1611, CD-7): the bulk Vorgang is cancelled whole by its one «Stornieren»; 20 ticked lots cost the reads of one.
+$zwanzig = (new StockService())->bookInventory(array_map(static fn (int $i): InventoryRow => new InventoryRow($r['t1'], null, 'Massen-Probe ' . $i, '1', null, ''), range(1, 20)), '2026-12-02', 'Massen-Probe');
+$neuLots = array_values(array_filter(array_map('intval', array_values(array_filter($zwanzig['refs'] ?? [], static fn ($v, $k): bool => str_starts_with((string) $k, 'l'), ARRAY_FILTER_USE_BOTH)))));
+$ledger  = (new StockService())->ledger();
+$hakAlle = array_map(static fn (int $l): array => [$l, (int) array_key_first(array_filter($ledger->placesOf($l), static fn (float $q): bool => $q > 0.0))], $neuLots);
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
+$seite   = (new StockPage())->render();
+// CD-7: what an act reads before it writes — the queries up to the modeller's write (its savepoint or lock); the write itself is the modeller's.
+$lesen   = static function (callable $was): int {
+    $log = [];
+    $mit = static function (string $q) use (&$log): string {
+        $log[] = $q;
+
+        return $q;
+    };
+    add_filter('query', $mit);
+    $was();
+    remove_filter('query', $mit);
+
+    foreach ($log as $i => $q) {
+        if (preg_match('/^\s*(SAVEPOINT|START TRANSACTION|SELECT GET_LOCK|INSERT|UPDATE|DELETE)/i', $q) === 1) {
+            return $i;
+        }
+    }
+
+    return count($log);
+};
+$fuerEinen   = $lesen(static fn () => (new StockService())->reserveLots($r['t2'], '', array_slice($hakAlle, 0, 1), '2026-12-02', 'Reservierung, einer'));
+$resEiner    = (new StockService())->reservations()->forSubject($r['t2']);
+$fuerZwanzig = $lesen(static fn () => (new StockService())->reserveLots($r['t2'], '', array_slice($hakAlle, 1), '2026-12-02', 'Reservierung, neunzehn'));
+// The reservation's «Stornieren» frees all its positions at once, before the same lots leave.
+(new StockService())->cancelReservation((int) (new StockService())->reservations()->forSubject($r['t2']), null, '2026-12-02 12:00', 'check');
+$ausEiner      = $lesen(static fn () => (new StockService())->bookOutLots(array_slice($hakAlle, 0, 1), Purpose::production(), '2026-12-02', 'Verbrauch, einer'));
+(new StockService())->bookInventory([new InventoryRow($r['t1'], null, 'Massen-Probe 1b', '1', null, '')], '2026-12-02', 'Massen-Probe');
+$ausAlle       = [];
+$fuerAusbuchen = $lesen(static function () use (&$ausAlle, $hakAlle): void {
+    $ausAlle = (new StockService())->bookOutLots(array_slice($hakAlle, 1), Purpose::production(), '2026-12-02', 'Verbrauch, neunzehn');
+});
+$ausDeal    = (int) (array_values(array_filter((array) ($ausAlle['refs'] ?? []), static fn ($v, $k): bool => preg_match('/^v\d+$/', (string) $k) === 1, ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+$nachAus    = array_sum(array_map(static fn (array $at): float => (new StockService())->ledger()->restAt($at[0], $at[1]), array_slice($hakAlle, 1)));
+(new StockService())->cancelConsumption($ausDeal, '2026-12-02 12:00', 'check');
+$zurueckAlle = array_sum(array_map(static fn (array $at): float => (new StockService())->ledger()->restAt($at[0], $at[1]), array_slice($hakAlle, 1)));
+$pruefe(count($hakAlle) === 20 && substr_count($seite, 'form="taxmod-stock-lot-bulk" value="') >= 20 && $resEiner !== null && $nachAus === 0.0 && $zurueckAlle === 19.0 && $ausDeal > 0,
+    'Prüftor 02.12. (D-1611): ticked lots leave in one Vorgang «Verbrauch»; its one «Stornieren» brings all of them back');
+printf("       bulk on Bestand, reads before the write: reserve 1 lot %d / 19 lots %d, book out 1 lot %d / 19 lots %d\n", $fuerEinen, $fuerZwanzig, $ausEiner, $fuerAusbuchen);
+$pruefe($fuerZwanzig <= $fuerEinen && $fuerAusbuchen <= $ausEiner, "CD-7: 19 ticked lots read no more than one before the write (reserve {$fuerEinen}/{$fuerZwanzig}, book out {$ausEiner}/{$fuerAusbuchen})");
+
 // The page renders its tabs from the same data.
 foreach (['material' => '>' . $r['lm'] . '</a></td>', 'inventur' => 'Material suchen', 'verbrauch' => 'Bestandsposten'] as $tab => $erwartet) {
     // D-1147: the material list waits for a search; «Alle anzeigen» draws it all.

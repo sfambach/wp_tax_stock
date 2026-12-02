@@ -19,7 +19,7 @@ foreach ([
     'a lot row of «Bestand» has no «Falsches Material»'      => str_contains($page, "' ' . \$this->materialChangeDialog(\$thing, \$lot) . ' ' . \$this->lotLabel("),
     'a lot row of «Platzbestand» has no «Falsches Material»' => str_contains($page, "' ' . \$this->materialChangeDialog(\$thing, \$lot, \$place)"),
     'the icon button has no tooltip'                          => str_contains($page, "ListPage::dialogAction(\$switch, __('Falsches Material', 'taxmod-stock'),"),
-    '«Platzbestand» has no bulk «Falsches Material …»'        => str_contains($page, "\$home + \$this->materialChangeAsk(self::PLACE_FORM)"),
+    '«Platzbestand» has no bulk «Falsches Material …»'        => str_contains($page, "\$this->lotActions(self::PLACE_FORM) + \$this->materialChangeAsk(self::PLACE_FORM)"), // Massenaktionen 02.12.: the place acts come from lotActions()
     '«Bestand» has no bulk «Falsches Material …»'             => str_contains($page, "\$this->materialChangeAsk(self::LOT_FORM)"),
     'the material is not chosen in the one tree dialog'       => str_contains($page, "RecordPick::remote('material', null, ''") && str_contains($page, "'search' => \$address(self::THING_SEARCH), 'branch' => \$address(self::THING_BRANCH)"),
     'the handler does not book one lot'                       => str_contains($page, "'materialwechsel' => \$this->stock->changeLotMaterial([absint(\$_POST['lot'] ?? 0)]"),

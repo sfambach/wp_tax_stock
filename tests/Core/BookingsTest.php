@@ -236,6 +236,42 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function ticked_lots_leave_together_in_one_consumption(): void
+    {
+        $s       = Fixture::structure();
+        $changes = (new Bookings($s, '2026-12-02'))->consumptionOfLots([['lot' => 11, 'place' => 5, 'quantity' => '3'], ['lot' => 12, 'place' => 7, 'quantity' => '1,5']], Purpose::subject(18507), 'Verbrauch', 'Reparatur');
+        $deals   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && isset($c['values'][(string) $s->field('transaction_kind')])));
+        $lines   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && isset($c['values'][(string) $s->field('line_quantity')])));
+
+        // Stefan 2026-12-02: one Vorgang, so one «Stornieren» takes all of them back.
+        self::assertCount(1, $deals);
+        self::assertSame('18507', $deals[0]['values'][(string) $s->field('transaction_reference')]);
+        self::assertSame('Reparatur', $deals[0]['values'][(string) $s->field('description')]);
+        self::assertSame([['-3', '11', '5'], ['-1.5', '12', '7']], array_map(static fn (array $c): array => [
+            $c['values'][(string) $s->field('line_quantity')], $c['values'][(string) $s->field('line_lot')], (string) ($c['values'][(string) $s->field('line_location')] ?? ''),
+        ], $lines));
+    }
+
+    #[Test]
+    public function one_ticked_lot_books_exactly_as_a_single_consumption(): void
+    {
+        $s = Fixture::structure();
+
+        // Prüftor 02.12.: the bulk path must not change the single case — one row writes what «Ausbuchen» of one lot writes.
+        self::assertSame(
+            (new Bookings($s, '2026-12-02'))->consumption(11, '2', Purpose::subject(18507), 'Verbrauch', 5, 'Reparatur'),
+            (new Bookings($s, '2026-12-02'))->consumptionOfLots([['lot' => 11, 'place' => 5, 'quantity' => '2']], Purpose::subject(18507), 'Verbrauch', 'Reparatur')
+        );
+    }
+
+    #[Test]
+    public function no_ticked_lot_books_nothing(): void
+    {
+        $this->expectException(\TaxmodStock\Core\StockError::class);
+        (new Bookings(Fixture::structure(), '2026-12-02'))->consumptionOfLots([], Purpose::production(), 'Verbrauch');
+    }
+
+    #[Test]
     public function an_old_sale_is_backfilled_and_leaves_in_one_act(): void
     {
         $s       = Fixture::structure();

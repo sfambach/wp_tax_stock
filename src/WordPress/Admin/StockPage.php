@@ -3423,6 +3423,9 @@ final class StockPage
      */
     private function countDialog(int $thing): string
     {
+        // Live 2026-12-02 «please match the requested format» on «0,141» and «0.141» alike: the browser's own check of the
+        // catalogue's controls is left out; the booking reads every number itself (comma or point) and says what it refuses.
+
         if (! current_user_can(StockRights::ofHeadCount())) {
             return '';
         }
@@ -3438,7 +3441,7 @@ final class StockPage
             ['label' => __('Hinweis', 'taxmod-stock'), 'control' => $controls['note']],
         ]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" novalidate>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'inventur', __('Inventur buchen', 'taxmod-stock'))
@@ -3467,7 +3470,7 @@ final class StockPage
             . self::actForm([['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $control, 'hint' => $hint . ' ' . __('Rückgängig mit Undo.', 'taxmod-stock')]]);
         $icon    = self::icon('ICON_MONEY');
 
-        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" novalidate>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('€ Wert übernehmen', 'taxmod-stock') : __('Wert aus Mittelwert übernehmen', 'taxmod-stock'),
                 $this->dialogTitle(__('Wert übernehmen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Übernehmen', 'taxmod-stock'), '', $icon)

@@ -777,6 +777,8 @@ if (is_array($gebaut) && $kind === 'aggregation') {
     $messen();
     $eins = $messen();
     $zehnMehr('cb');
+    // *D-1644 S1 (Prüftor 02.12.): the request's one door keeps what it read; both measures are taken warm, as the first one already was.*
+    $messen();
     $zwei = $messen();
     $pruefe($zwei[2] > $eins[2], 'ceilings: the second measure draws more purchase rows than the first');
     $jetzt = ['statements per further purchase row' => (int) ceil(($zwei[0] - $eins[0]) / 10), 'bytes per further purchase row' => (int) ceil(($zwei[1] - $eins[1]) / 10)];

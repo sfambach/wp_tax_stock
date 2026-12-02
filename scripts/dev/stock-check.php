@@ -395,14 +395,21 @@ $lesen   = static function (callable $was): int {
 
     return count($log);
 };
+// *D-1644 S1 (Prüftor 02.12.): the request's one door keeps what it read until a write; each measure starts as a fresh door did
+// before, so one lot and nineteen are compared from the same state. A write to the model's shape that changes nothing forgets it all.*
+$kalt = static fn (): mixed => $GLOBALS['wpdb']->query('UPDATE ' . \Taxmod\WordPress\Persistence\Schema::table('nodes') . ' SET id = id WHERE 1 = 0');
+$kalt();
 $fuerEinen   = $lesen(static fn () => (new StockService())->reserveLots($r['t2'], '', array_slice($hakAlle, 0, 1), '2026-12-02', 'Reservierung, einer'));
 $resEiner    = (new StockService())->reservations()->forSubject($r['t2']);
+$kalt();
 $fuerZwanzig = $lesen(static fn () => (new StockService())->reserveLots($r['t2'], '', array_slice($hakAlle, 1), '2026-12-02', 'Reservierung, neunzehn'));
 // The reservation's «Stornieren» frees all its positions at once, before the same lots leave.
 (new StockService())->cancelReservation((int) (new StockService())->reservations()->forSubject($r['t2']), null, '2026-12-02 12:00', 'check');
+$kalt();
 $ausEiner      = $lesen(static fn () => (new StockService())->bookOutLots(array_slice($hakAlle, 0, 1), Purpose::production(), '2026-12-02', 'Verbrauch, einer'));
 (new StockService())->bookInventory([new InventoryRow($r['t1'], null, 'Massen-Probe 1b', '1', null, '')], '2026-12-02', 'Massen-Probe');
 $ausAlle       = [];
+$kalt();
 $fuerAusbuchen = $lesen(static function () use (&$ausAlle, $hakAlle): void {
     $ausAlle = (new StockService())->bookOutLots(array_slice($hakAlle, 1), Purpose::production(), '2026-12-02', 'Verbrauch, neunzehn');
 });

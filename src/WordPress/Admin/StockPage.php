@@ -4525,16 +4525,15 @@ final class StockPage
             return [];
         }
 
-        $form    = self::LOT_FORM;
-        $choices = [];
+        $form = self::LOT_FORM;
+        // D-1488: a choice of records is the modeller's RecordPick — the subjects by their group, projects and sales.
+        $tree = [];
 
         foreach ($this->stock->subjects() as $group => $records) {
-            foreach ($records as $id => $word) {
-                $choices[$id] = $group . ' · ' . $word;
-            }
+            $tree[] = ['depth' => 0, 'name' => $group, 'records' => $records];
         }
 
-        $rows = [['label' => __('Bezug', 'taxmod-stock'), 'control' => SelectMarkup::of('subject', $choices, formId: $form, attributes: ['style' => 'width:100%'], nothingWord: '—'),
+        $rows = [['label' => __('Bezug', 'taxmod-stock'), 'control' => \Taxmod\WordPress\Admin\RecordPick::field('subject', $tree, null, $form),
             'hint' => __('Wofür reserviert wird: ein Projekt oder ein Verkauf. Hat er schon eine offene Reservierung, kommen die Posten dorthin.', 'taxmod-stock')]];
 
         if ($this->stock->structure()->hasField('transaction_deadline')) {

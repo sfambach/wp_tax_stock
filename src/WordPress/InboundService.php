@@ -337,29 +337,63 @@ final class InboundService
      */
     public function fetchBack(int $id, array $purchases, string $today): array
     {
-        $stock     = $this->stock;
-        $order     = $this->pick([$id])[0];
-        $purchases = $purchases === [] ? array_keys($order->purchases) : array_values(array_intersect($purchases, array_keys($order->purchases)));
-        $booked    = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null) === PurchaseStatus::Booked));
-        $open      = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null)?->isOpen() === true));
-        $plan      = ['changes' => [], 'skipped' => [], 'done' => []];
+        return $this->fetchBackMany([$id => $purchases], $today);
+    }
 
-        if ($booked !== []) {
-            $plan = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $booked);
+    /**
+     * The bulk choice (CD-7): every order planned from the tables read once, then one write for all of them. An order with
+     * nothing to fetch back is left out while others go on; alone it is refused.
+     *
+     * @param array<int, list<int>> $orders order → its purchases, empty for every one
+     * @return array{done: list<int>, skipped: array<int, int>}
+     */
+    public function fetchBackMany(array $orders, string $today): array
+    {
+        $stock    = $this->stock;
+        $reversal = new ReceiptReversal($stock->structureWithKinds());
+        $tables   = [$stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction')];
+        $arrived  = $this->arrivedOn();
+        $changes  = [];
+        $out      = ['done' => [], 'skipped' => []];
+        $refusal  = null;
+
+        foreach ($orders as $id => $purchases) {
+            $order     = $this->pick([(int) $id])[0];
+            $purchases = $purchases === [] ? array_keys($order->purchases) : array_values(array_intersect($purchases, array_keys($order->purchases)));
+            $booked    = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null) === PurchaseStatus::Booked));
+            $open      = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null)?->isOpen() === true));
+            $plan      = ['changes' => [], 'skipped' => [], 'done' => []];
+
+            try {
+                if ($booked !== []) {
+                    $plan = $reversal->reverseFree((int) $id, ...[...$tables, $booked]);
+                }
+            } catch (StockError $e) {
+                $refusal = $e;
+            }
+
+            $done = [...$open, ...$plan['done']];
+
+            if ($done === []) {
+                $refusal ??= StockError::nothingToUnbook();
+                continue;
+            }
+
+            // Back from a later stage the purchase was under «Angekommen» anyway; a history order needs the purchase's own date.
+            $dates   = $this->isHistory($order) ? $this->changes()->purchasesFetched($order, $done, $arrived, $today) : [];
+            $changes = [...$changes, ...$plan['changes'], ...$dates];
+            $out     = ['done' => [...$out['done'], ...$done], 'skipped' => $out['skipped'] + $plan['skipped']];
         }
 
-        $done = [...$open, ...$plan['done']];
-
-        if ($done === []) {
-            throw StockError::nothingToUnbook();
+        if ($out['done'] === []) {
+            throw $refusal ?? StockError::nothingToUnbook();
         }
 
-        // Back from a later stage the purchase was under «Angekommen» anyway; a history order needs the purchase's own date.
-        $dates = $this->isHistory($order) ? $this->changes()->purchasesFetched($order, $done, $this->arrivedOn(), $today) : [];
-        $stock->write([...$plan['changes'], ...$dates]);
+        $stock->write($changes);
         $this->orders = null;
+        $this->lotsOfPurchase = null;
 
-        return ['done' => $done, 'skipped' => $plan['skipped']];
+        return $out;
     }
 
     /** Ordered before the receipt's start day: history (D-1008), which only a fetched-back purchase brings forward. */

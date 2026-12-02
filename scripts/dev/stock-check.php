@@ -131,6 +131,23 @@ $pruefe($wert !== null && $s->table('money')->first((int) $wert, 4234) === '1.8'
 $pruefe($s->table('order')->first($r['best'], $r['o_stat']) === (string) $r['s_teil'], 'the order is partly received');
 $pruefe($s->receiptPlan($r['best'])[$r['kaufB']]['lock'] === 'received', 'purchase B now shows as received');
 
+// Prüftor 02.12. (D-1638, his worry «nicht, dass wir es dann doppelt haben»): book, «Zurück in Wareneingang», book again —
+// the lot and its receipt go in the same act, and the second booking leaves the same stock as the first.
+$eingaenge = static function () use ($r): int {
+    $s = new StockService();
+    $t = $s->table('transaction');
+
+    return count(array_filter($t->ids(), static fn (int $v): bool => (int) $t->first($v, $s->structure()->field('transaction_order')) === $r['best']));
+};
+$einmal = [(new StockService())->ledger()->stockOf($r['lm']), $eingaenge()];
+$zurueck = (new TaxmodStock\WordPress\InboundService())->fetchBack($r['best'], [$r['kaufB']], '2026-10-21');
+$pruefe($zurueck['done'] === [$r['kaufB']] && (new StockService())->ledger()->stockOf($r['lm']) === 0.0 && $eingaenge() === $einmal[1] - 1,
+    'D-1638: «Zurück in Wareneingang» takes the booked lot and its receipt out in the same act');
+(new StockService())->bookReceipt($r['best'], [$r['kaufB'] => ReceiptChoice::keep()], '2026-10-21', 'WE');
+$pruefe([(new StockService())->ledger()->stockOf($r['lm']), $eingaenge()] === $einmal, 'D-1638: booked again, the stock is the same as after the first booking — nothing twice (' . $einmal[0] . ')');
+$s   = new StockService();
+$lot = $s->ledger()->lotsOf($r['lm'])[0] ?? 0;
+
 // D-995 · goods receipt: C keeps its Modell, D has none and the user chooses.
 $s    = new StockService();
 $plan = $s->receiptPlan($r['best2']);

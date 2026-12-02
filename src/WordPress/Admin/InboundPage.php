@@ -175,21 +175,8 @@ final class InboundPage
             return $this->inbound->fetchBack((int) ($orders[0] ?? 0), [$purchase], $today);
         }
 
-        $out = ['done' => [], 'skipped' => []];
-
-        foreach ($orders as $order) {
-            try {
-                $one = $this->inbound->fetchBack((int) $order, [], $today);
-                $out = ['done' => [...$out['done'], ...$one['done']], 'skipped' => $out['skipped'] + $one['skipped']];
-            } catch (StockError $e) {
-                // An order with nothing to fetch back (all used, or closed) leaves the others to go on.
-                if (count($orders) === 1) {
-                    throw $e;
-                }
-            }
-        }
-
-        return $out;
+        // CD-7: the ticked orders in one plan and one write.
+        return $this->inbound->fetchBackMany(array_fill_keys(array_map('intval', $orders), []), $today);
     }
 
     /** @param array{done: list<int>, skipped: array<int, int>} $fetched */

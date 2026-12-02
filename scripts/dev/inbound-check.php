@@ -643,11 +643,14 @@ try {
 }
 
 // D-1638, his words 2026-12-02 «zurück in den wareneingang holen … vorher geprüft werden, ob … schon irgendwas verbraucht wurde».
+$vor5 = [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())];
+
 try {
     (new InboundService())->fetchBack($r['o5'], [], current_time('Y-m-d'));
     $pruefe(false, 'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used');
 } catch (StockError $e) {
-    $pruefe($e->reason === 'lot_already_used', 'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used');
+    $pruefe($e->reason === 'lot_already_used' && [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())] === $vor5,
+        'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used, and writes nothing');
 }
 
 $seit = get_option(StockService::INBOUND_SINCE);
@@ -659,7 +662,22 @@ $stufe = static function () use ($r): InboundStage {
     return $svc->orders()[$r['o8']]->stage($svc->stock()->structure(), $svc->stock()->inboundArchive(current_time('Y-m-d')));
 };
 $pruefe($stufe() === InboundStage::Archived, 'D-1638: an order from before the start day stands under «Archiviert», though nothing of it is booked');
+// Prüftor 02.12. (D-1638, 2): only the deliberate act gives a purchase its own day — every other order stays where it was.
+$stufen = static function () use ($r): array {
+    $svc = new InboundService();
+    $out = [];
+
+    foreach ($svc->orders() as $id => $one) {
+        $out[$id] = $one->stage($svc->stock()->structure(), $svc->stock()->inboundArchive(current_time('Y-m-d')))->value;
+    }
+
+    unset($out[$r['o8']]);
+
+    return $out;
+};
+$vorStufen = $stufen();
 $geholt = (new InboundService())->fetchBack($r['o8'], [], current_time('Y-m-d'));
+$pruefe($stufen() === $vorStufen, 'D-1638: fetching one order back moves no other order (' . count($vorStufen) . ' compared)');
 $pruefe($geholt['done'] === [$r['kauf8']] && $stufe() === InboundStage::Arrived
     && substr((string) (new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), 0, 10) === current_time('Y-m-d'), 'D-1638: «Zurück in Wareneingang» gives the purchase its own day, the order stands under «Angekommen»');
 (new InboundService())->markNotArrived($r['o8']);

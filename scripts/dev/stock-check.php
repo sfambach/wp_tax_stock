@@ -1667,7 +1667,19 @@ $oben = static fn (string $html, string $vor): bool => ($t = strpos($html, 'taxm
 $_GET = ['page' => TaxmodStock\WordPress\Admin\SettingsPage::PAGE];
 $pruefe($oben((new TaxmodStock\WordPress\Admin\SettingsPage())->render(), 'taxmod-form-settings'), 'D-1308: Grundeinstellungen save in the toolbar above the form (D-1521: the form is ListPage::settings now, no form-table)');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'inventur'];
-$pruefe($oben((new StockPage())->render(), 'rows[0][quantity]'), 'D-1308: «Inventur buchen» in the toolbar above the rows');
+$inventurForm = (new StockPage())->render();
+$pruefe($oben($inventurForm, 'rows[0][menge]'), 'D-1308: «Inventur buchen» in the toolbar above the rows');
+// Stefan 2026-12-02 «felder nicht aus feldkatalog in inventur»: Menge, Wert je Stück, Gesamtwert and Hinweis are the modeller's controls.
+$pruefe(str_contains($inventurForm, 'name="rows[0][menge][') && str_contains($inventurForm, 'name="rows[5][posten][') && str_contains($inventurForm, 'name="rows[3][gesamt][')
+    && ! preg_match('/name="rows\[\d\]\[(quantity|value|total|note)\]"/', $inventurForm) && ! str_contains($inventurForm, 'countrowx'),
+    'Stefan 02.12.: the count\'s Menge, Wert, Gesamtwert and Hinweis are the modeller\'s own controls, one index per row, no input of the module\'s own');
+$zs       = (new StockService())->structure();
+$getippt  = (new StockService())->countTyped([
+    'menge'  => [(string) $zs->field('line_quantity') => '20'],
+    'gesamt' => [(string) $zs->lotValueInput() => ['0' => [(string) $zs->field('money_amount') => '9,84']]],
+]);
+$pruefe($getippt['quantity'] === '20' && $getippt['value'] === null && $getippt['total'] !== null && str_replace(',', '.', $getippt['total']['amount']) === '9.84',
+    'Stefan 02.12.: what was typed into the count\'s controls is read back by the modeller: quantity, and the total as money · ' . wp_json_encode($getippt));
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'verbrauch'];
 $pruefe($oben((new StockPage())->render(), 'Bestandsposten'), 'D-1308: «Verbrauch buchen» in the toolbar above the fields');
 

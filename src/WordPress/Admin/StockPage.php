@@ -1816,6 +1816,10 @@ final class StockPage
         $empties = array_values(array_filter($ledger->lotsOf($thing), $ledger->isEmpty(...)));
         $showAll = ($_GET[self::SHOWS_EMPTY] ?? '') === '1';
         $ticks   = 0;
+        // Stefan 2026-12-02 «wert ohne einheit … kein feld aus dem feldkatalog?»: «Wert je Stück» in the modeller's words, with
+        // its unit (D-1291), one run for all lots; the total counts each value in the site's currency (D-1500).
+        $valueWords = $this->stock->fieldWords($ledger->lotsOf($thing), ['lot_value'])['lot_value'] ?? [];
+        $inEuro     = (new \TaxmodStock\WordPress\InboundService($this->stock))->inEuro(array_map('intval', array_filter(array_map(static fn (int $lot): mixed => $lots->first($lot, $s->field('lot_value')), $ledger->lotsOf($thing)))));
 
         foreach ($ledger->lotsOf($thing) as $lot) {
             if (! $showAll && in_array($lot, $empties, true)) {
@@ -1825,7 +1829,7 @@ final class StockPage
             $value    = $lots->first($lot, $s->field('lot_value'));
             $amount   = $value === null ? null : $money->first((int) $value, $s->field('money_amount'));
             $purchase = $lots->first($lot, $s->field('lot_purchase'));
-            $worth   += $amount === null ? 0.0 : $ledger->restOf($lot) * (float) $amount;
+            $worth   += $value === null ? 0.0 : $ledger->restOf($lot) * ($inEuro[(int) $value] ?? 0.0);
             $where    = $ledger->placesOf($lot) ?: [$ledger->homeOf($lot) => 0.0];
             $first    = true;
 
@@ -1840,7 +1844,7 @@ final class StockPage
                     . '<td>' . ($first ? esc_html($name) : '') . '</td><td>'
                     . ($place > 0 && isset($places[$place]) ? '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))) . '">' . esc_html($places[$place]) . '</a>' : esc_html($places[$place] ?? '—'))
                     . $this->reservedMark($place, $flags) . '</td><td>' . esc_html($this->number($quantity)) . '</td>'
-                    . '<td>' . ($first ? esc_html($amount ?? '—') : '') . '</td>'
+                    . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? esc_html__('Inventur', 'taxmod-stock')
@@ -1865,7 +1869,7 @@ final class StockPage
             $tile(__('Menge', 'taxmod-stock'), $this->number($stock)),
             $tile(__('Reserviert', 'taxmod-stock'), $this->number($held), $held > 0.0 ? TileTone::Normal : TileTone::Empty),
             $tile(__('Verfügbar', 'taxmod-stock'), $this->number($stock - $held)),
-            $tile(__('Wert', 'taxmod-stock'), $this->number($worth)),
+            $tile(__('Wert', 'taxmod-stock'), ListPage::money($worth)),
             $tile(__('Mindestbestand', 'taxmod-stock'), $min === null ? '—' : $min . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ])
             . $this->splitLabels()

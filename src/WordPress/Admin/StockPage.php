@@ -3562,6 +3562,9 @@ final class StockPage
 
         try {
             $things = $this->stock->branchThings(absint($_GET['node'] ?? 0));
+            // Live-Check 02.12.: the tree dialog shows «node» beside the material — the group's name, as the search gives it, not its id.
+            $tree   = $this->stock->pickerTree();
+            $things = array_map(static fn (array $hit): array => ['node' => (string) ($tree[$hit['node']]['name'] ?? '')] + $hit, $things);
 
             // D-1619: in the one tree dialog a group opened for «Aus Bestand wählen» shows the stocks like the search — only what lies
             // free, each with its places (the same source, freeWhere).

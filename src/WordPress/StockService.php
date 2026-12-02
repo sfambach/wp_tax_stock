@@ -35,6 +35,7 @@ use TaxmodStock\Core\NamedCopy;
 use TaxmodStock\Core\LocationTree;
 use TaxmodStock\Core\OutputPlan;
 use TaxmodStock\Core\Pack;
+use TaxmodStock\Core\PriceSuggestion;
 use TaxmodStock\Core\TakeOver;
 use TaxmodStock\Core\GroupStock;
 use TaxmodStock\Core\TitlePicture;
@@ -2483,6 +2484,24 @@ final class StockService
         );
 
         return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->inventory($named, $title));
+    }
+
+    /**
+     * D-1649: the value per piece offered for this material — the mean over its lots that have one, in the reference currency.
+     */
+    public function priceSuggestion(int $thing): ?PriceSuggestion
+    {
+        $s     = $this->structure();
+        $lots  = $this->table('lot');
+        $parts = [];
+
+        foreach ($this->ledger()->lotsOf($thing) as $lot) {
+            $parts[$lot] = (int) ($lots->first($lot, $s->field('lot_value')) ?? 0);
+        }
+
+        $inEuro = (new InboundService($this))->inEuro(array_values(array_filter($parts)));
+
+        return PriceSuggestion::of(array_map(static fn (int $part): ?float => $inEuro[$part] ?? null, $parts));
     }
 
     /**

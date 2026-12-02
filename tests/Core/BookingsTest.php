@@ -253,6 +253,18 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function one_ticked_lot_books_exactly_as_a_single_consumption(): void
+    {
+        $s = Fixture::structure();
+
+        // Prüftor 02.12.: the bulk path must not change the single case — one row writes what «Ausbuchen» of one lot writes.
+        self::assertSame(
+            (new Bookings($s, '2026-12-02'))->consumption(11, '2', Purpose::subject(18507), 'Verbrauch', 5, 'Reparatur'),
+            (new Bookings($s, '2026-12-02'))->consumptionOfLots([['lot' => 11, 'place' => 5, 'quantity' => '2']], Purpose::subject(18507), 'Verbrauch', 'Reparatur')
+        );
+    }
+
+    #[Test]
     public function no_ticked_lot_books_nothing(): void
     {
         $this->expectException(\TaxmodStock\Core\StockError::class);

@@ -6,6 +6,7 @@ namespace TaxmodStock\Core;
  * D-1646 (closes D-1019): how many pieces one bought unit of a purchase is — the «Packungsinhalt» of the one source of its
  * material whose firm is the order's shop and whose number is the purchase's article number (the pairing D-1071 creates a
  * source with). Without exactly one such source, or without a whole content, nothing is converted and the receipt says why.
+ * A converting receipt marks its lot ({@see self::note()}), and only such a mark lets the reversal count the purchase in packs again.
  *
  * ```mermaid
  * flowchart LR
@@ -63,6 +64,21 @@ final class SourcePack
         }
 
         return new self((int) round((float) $content), '');
+    }
+
+    /**
+     * D-1611, Prüftor 02.12.: the receipt's own lot says that this receipt converted and from how many packs — the proof its
+     * reversal needs. A mark, not a sentence: no words to translate (AR-2), read back by {@see self::fromNote()}.
+     */
+    public static function note(int $packs, int $factor): string
+    {
+        return sprintf('D-1646: %d × %d', $packs, $factor);
+    }
+
+    /** @return array{0: int, 1: int}|null packs and content as the receipt wrote them; null where the lot says nothing of it */
+    public static function fromNote(string $note): ?array
+    {
+        return preg_match('/^D-1646: (\d+) × (\d+)$/u', trim($note), $m) === 1 && (int) $m[1] > 0 && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : null;
     }
 
     public function converts(): bool

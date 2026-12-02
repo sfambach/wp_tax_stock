@@ -352,7 +352,7 @@ final class InboundService
         }
 
         // D-1646: a purchase counted in pieces at the receipt counts its packs again.
-        return $stock->write([...$plan['changes'], ...$stock->packsBack($id, $plan['done'])]);
+        return $stock->write([...$plan['changes'], ...$stock->packsBack($plan['done'])]);
     }
 
     /**
@@ -367,7 +367,7 @@ final class InboundService
         $stock = $this->stock;
         $this->pick([$id]);
         $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $only);
-        $stock->write([...$plan['changes'], ...$stock->packsBack($id, $plan['done'])]);
+        $stock->write([...$plan['changes'], ...$stock->packsBack($plan['done'])]);
 
         return ['done' => $plan['done'], 'skipped' => $plan['skipped']];
     }
@@ -427,7 +427,7 @@ final class InboundService
 
             // Back from a later stage the purchase was under «Angekommen» anyway; a history order needs the purchase's own date.
             $dates   = $this->isHistory($order) ? $this->changes()->purchasesFetched($order, $done, $arrived, $today) : [];
-            $changes = [...$changes, ...$plan['changes'], ...$stock->packsBack((int) $id, $plan['done']), ...$dates];
+            $changes = [...$changes, ...$plan['changes'], ...$stock->packsBack($plan['done']), ...$dates];
             $out     = ['done' => [...$out['done'], ...$done], 'skipped' => $out['skipped'] + $plan['skipped']];
         }
 

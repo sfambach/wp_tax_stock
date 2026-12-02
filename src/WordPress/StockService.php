@@ -4049,10 +4049,11 @@ final class StockService
     /**
      * D-1646: the purchases of a receipt that follow a source with a pack content are counted in pieces — «Anzahl» × content,
      * «Preis je Stück» ÷ content, written to the purchase in the same act, so the model calculates the landed price and the lot's
-     * «Wert je Stück» per piece (D-1022, D-1627) as for the purchases corrected by hand on 2026-12-02.
+     * «Wert je Stück» per piece (D-1022, D-1627) as for the purchases corrected by hand on 2026-12-02. Without «Bemerkung» at the
+     * lot the receipt could not mark what it did, so it converts nothing (D-1611: no step without its way back).
      *
      * @param array<int, ?int> $things purchase → the material it goes in as; null for a new one
-     * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table, 3: list<int>} changes, tables after them, converted purchases
+     * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table, 3: array<int, string>} changes, tables after them, purchase → mark
      */
     private function packChanges(int $order, array $things, Table $purchases, Table $money): array
     {
@@ -4060,42 +4061,54 @@ final class StockService
         $changes = [];
         $done    = [];
 
-        foreach ($things as $purchase => $thing) {
+        foreach ($s->hasField('description') ? $things : [] as $purchase => $thing) {
             $pack = $this->sourcePack($purchase, $order, $thing);
             if (! $pack->converts()) {
                 continue;
             }
             $was = max(1, (int) $purchases->first($purchase, $s->field('purchase_quantity')));
             [$changes[], $purchases, $money] = $this->rescaled($purchase, $was, $was * $pack->factor, $purchases, $money, true);
-            $done[] = $purchase;
+            $done[$purchase] = SourcePack::note($was, $pack->factor);
         }
 
         return [$changes, $purchases, $money, $done];
     }
 
     /**
-     * D-1646, D-1611: taking a receipt back counts its converted purchases in packs again — «Anzahl» ÷ content, «Preis je Stück»
-     * × content — so a second receipt converts them once, not twice. ⚠️ INFERRED: a purchase is taken as converted when its
-     * source has a content and its «Anzahl» is a whole multiple of it; there is no mark that says so.
+     * D-1646, D-1611: taking a receipt back counts a purchase in packs again only where its own lot carries the mark of the
+     * conversion ({@see SourcePack::note()}) — the number of packs as the receipt found it. A receipt without the mark converted
+     * nothing (an older one, or the 581 purchases corrected by hand), so its purchase stays as it is (Prüftor 02.12.).
      *
-     * @param list<int> $purchases the purchases taken back
+     * @param list<int> $purchases the purchases taken back; read before their lots go
      * @return list<array<string, mixed>>
      */
-    public function packsBack(int $order, array $purchases): array
+    public function packsBack(array $purchases): array
     {
-        $s       = $this->structure();
-        $bought  = $this->table('purchase');
-        $money   = $this->table('money');
-        $changes = [];
+        $s = $this->structure();
 
-        foreach ($purchases as $purchase) {
-            $model = (int) $bought->first($purchase, $s->field('purchase_model'));
-            $pack  = $this->sourcePack($purchase, $order, $model > 0 ? $model : null);
-            $count = (int) $bought->first($purchase, $s->field('purchase_quantity'));
-            if (! $pack->converts() || $count < $pack->factor || $count % $pack->factor !== 0) {
-                continue;
+        if ($purchases === [] || ! $s->hasField('description')) {
+            return [];
+        }
+
+        $lots   = $this->table('lot');
+        $bought = $this->table('purchase');
+        $money  = $this->table('money');
+        $marks  = [];
+
+        foreach ($lots->ids() as $lot) {
+            $purchase = (int) $lots->first($lot, $s->field('lot_purchase'));
+            $mark     = in_array($purchase, $purchases, true) ? SourcePack::fromNote((string) ($lots->first($lot, $s->field('description')) ?? '')) : null;
+            if ($mark !== null) {
+                $marks[$purchase] = $mark;
             }
-            [$changes[], $bought, $money] = $this->rescaled($purchase, $count, intdiv($count, $pack->factor), $bought, $money, true);
+        }
+
+        $changes = [];
+        foreach ($marks as $purchase => [$packs]) {
+            $count = (int) $bought->first($purchase, $s->field('purchase_quantity'));
+            if ($count > 0 && $count !== $packs) {
+                [$changes[], $bought, $money] = $this->rescaled($purchase, $count, $packs, $bought, $money, true);
+            }
         }
 
         return $changes;

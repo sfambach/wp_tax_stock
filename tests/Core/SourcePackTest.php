@@ -40,4 +40,14 @@ final class SourcePackTest extends TestCase
         self::assertSame('', SourcePack::find([$row('A-1', '1')], 35192, 'A-1')->missing, 'a content of one converts nothing and needs no word');
         self::assertSame('', SourcePack::none()->missing);
     }
+
+    #[Test]
+    public function only_the_mark_of_a_converting_receipt_is_read_back(): void
+    {
+        self::assertSame([2, 10], SourcePack::fromNote(SourcePack::note(2, 10)));
+
+        foreach (['', 'Fach 3', 'D-1646: 2 × 1', 'D-1646: 0 × 10', 'vorher D-1646: 2 × 10'] as $note) {
+            self::assertNull(SourcePack::fromNote($note), $note);
+        }
+    }
 }

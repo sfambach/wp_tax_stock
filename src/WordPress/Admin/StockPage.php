@@ -114,6 +114,8 @@ final class StockPage
     private const ROW_TOKEN = 'countrowx';
     /** D-1649: the post key of the material head's count dialog. */
     private const COUNT_PREFIX = 'kopf';
+    /** D-1649: the post key of a lot's «Wert übernehmen» dialog. */
+    private const VALUE_PREFIX = 'wert';
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
@@ -303,6 +305,7 @@ final class StockPage
                 : ['quantity' => '', 'kind' => 0];
             $result = match ($kind) {
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
+                'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
                 'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
@@ -589,6 +592,7 @@ final class StockPage
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
                 'inventur'          => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
+                'wertuebernehmen'   => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 default             => [$kind, []],
             };
         }
@@ -1864,7 +1868,7 @@ final class StockPage
                     . '<td style="text-align:right;white-space:nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)
                     . $this->splitDialog($thing, $lot, $place, $quantity)
-                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') : '') . '</td></tr>';
+                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') : '') . '</td></tr>';
                 $first = false;
             }
 
@@ -3438,6 +3442,43 @@ final class StockPage
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'inventur', __('Inventur buchen', 'taxmod-stock'))
             . '</form>';
+    }
+
+    /** @var array<int, string> D-1649: per material, the value control with its offered mean, drawn once for all its lots (CD-7) */
+    private array $offeredValue = [];
+
+    /**
+     * D-1649, his word 2026-12-02 «Icon mit Dollar- oder Eurozeichen … guckt, was sind da noch für Positionen und errechnet einen
+     * Mittelwert»: a lot without a value per piece takes the mean of the others, changeable in the dialog; only where there is one.
+     */
+    private function valueDialog(int $thing, int $lot): string
+    {
+        $suggestion = $this->stock->priceSuggestion($thing);
+
+        if ($suggestion === null) {
+            return '';
+        }
+
+        $control = $this->offeredValue[$thing] ??= $this->stock->countControls(self::VALUE_PREFIX, $suggestion->stored())['value'];
+        /* translators: 1: number of lots, 2: the mean per piece */
+        $hint    = sprintf(_n('Wert des einen Postens mit Wert (%2$s).', 'Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
+        $body    = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
+            . self::actForm([['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $control, 'hint' => $hint . ' ' . __('Rückgängig mit Undo.', 'taxmod-stock')]]);
+        $icon    = self::icon('ICON_MONEY');
+
+        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('€ Wert übernehmen', 'taxmod-stock') : __('Wert aus Mittelwert übernehmen', 'taxmod-stock'),
+                $this->dialogTitle(__('Wert übernehmen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Übernehmen', 'taxmod-stock'), '', $icon)
+            . '</form>';
+    }
+
+    /** @return array{amount: string, unit: ?string} D-1649: the value typed into {@see valueDialog()} */
+    private function offeredTyped(): array
+    {
+        $value = $this->stock->countTyped(is_array($_POST[self::VALUE_PREFIX] ?? null) ? wp_unslash($_POST[self::VALUE_PREFIX]) : [])['value'] ?? throw StockError::nothingToBook();
+
+        return ['amount' => sanitize_text_field($value['amount']), 'unit' => ($value['unit'] ?? null) === null ? null : sanitize_text_field((string) $value['unit'])];
     }
 
     /** D-1649: the one counted row of {@see countDialog()}, read back by the modeller's controls. */

@@ -2510,6 +2510,32 @@ final class StockService
     }
 
     /**
+     * D-1649, his word 2026-12-02 «Icon mit Dollar- oder Eurozeichen … errechnet einen Mittelwert»: a lot without a value per
+     * piece gets one, as a new money part of the field the count writes; one write, taken back by Undo (D-1410).
+     *
+     * @param array{amount: string, unit: ?string} $value
+     * @return array<string, mixed>
+     */
+    public function giveLotValue(int $lot, array $value): array
+    {
+        $s    = $this->structure();
+        $lots = $this->table('lot');
+
+        if (! $lots->has($lot)) {
+            throw StockError::unknownLot($lot);
+        }
+
+        if ($lots->first($lot, $s->field('lot_value')) !== null || $lots->first($lot, $s->lotValueInput()) !== null) {
+            throw StockError::lotHasValue($lot);
+        }
+
+        $unit = $value['unit'] ?? ($s->hasValue('currency_default') ? (string) $s->value('currency_default') : null);
+        $part = [(string) $s->field('money_amount') => \TaxmodStock\Core\Quantity::amount($value['amount'])] + ($unit === null ? [] : [(string) $s->field('money_unit') => $unit]);
+
+        return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->lotValueInput() => ['neu' => $part]]]]);
+    }
+
+    /**
      * D-1382: a correction booked for a reader over MCP — the inventory's own Vorgang, every lot and place checked first,
      * all or nothing. The note is required: it titles the Vorgang and stands on every new lot, so the book shows why.
      *

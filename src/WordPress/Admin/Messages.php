@@ -83,6 +83,7 @@ final class Messages
             /* translators: %s: lot numbers */
             'no_standard_place'         => sprintf(__('Ohne Standard-Lagerort: %s. Für diese Posten das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock'), $error->detail),
             'nothing_to_book'           => __('Nichts zu buchen: keine Zeile ausgefüllt.', 'taxmod-stock'),
+            'lot_has_value'             => __('Der Posten hat schon einen Wert je Stück.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
             'no_lot'                    => sprintf(__('Material #%s hat keinen passenden Bestandsposten.', 'taxmod-stock'), $error->detail),
             'already_booked'            => __('Von dieser Bestellung ist schon etwas eingebucht — sie bleibt angekommen.', 'taxmod-stock'),

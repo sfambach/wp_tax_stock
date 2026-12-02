@@ -112,6 +112,8 @@ final class StockPage
     private const ROWS      = 6;
     /** The place of the row's index in the names of the count's controls, drawn once (CD-7); survives sanitize_key. */
     private const ROW_TOKEN = 'countrowx';
+    /** D-1649: the post key of the material head's count dialog. */
+    private const COUNT_PREFIX = 'kopf';
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
@@ -300,7 +302,8 @@ final class StockPage
                 ? $this->stock->consumptionTyped(is_array($_POST['menge'] ?? null) ? $_POST['menge'] : [], is_array($_POST['vorgang'] ?? null) ? $_POST['vorgang'] : [])
                 : ['quantity' => '', 'kind' => 0];
             $result = match ($kind) {
-                'inventur'     => $this->stock->bookInventory($this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
+                // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
+                'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
                 'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
@@ -560,6 +563,9 @@ final class StockPage
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
+                // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
+                // material, the mass count on its own form.
+                'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default        => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
             };
         } catch (StockError $e) {
@@ -582,6 +588,7 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
+                'inventur'          => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default             => [$kind, []],
             };
         }
@@ -1454,7 +1461,7 @@ final class StockPage
             . '<div><p style="margin:0;color:#50575e">' . esc_html(sprintf(/* translators: %d: record id of the thing */ __('Nr. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node) . '</p>'
             . ($about === '' ? '' : '<p style="margin:0">' . esc_html($about) . '</p>') . $chips . '</div>'
             . '<span style="margin-left:auto;white-space:nowrap"><a class="button button-primary" href="' . esc_url(PurchasePage::reorderUrl($thing)) . '">'
-            . esc_html__('Nachbestellen', 'taxmod-stock') . '</a> <a class="button" href="' . esc_url($this->thingUrl($thing, 'bearbeiten')) . '">'
+            . esc_html__('Nachbestellen', 'taxmod-stock') . '</a> ' . $this->countDialog($thing) . ' <a class="button" href="' . esc_url($this->thingUrl($thing, 'bearbeiten')) . '">'
             . esc_html__('Material bearbeiten', 'taxmod-stock') . '</a> ' . $this->copyDialog($thing) . ' ' . $this->moveDialog($thing, $node) . ' ' . $this->materialLabel($thing, $label) . '</span></div>'
             . '<nav class="nav-tab-wrapper" style="margin-top:0">';
 
@@ -3402,6 +3409,46 @@ final class StockPage
             __('Übernehmen', 'taxmod-stock'),
             __('Abbrechen', 'taxmod-stock')
         );
+    }
+
+    /**
+     * D-1649, his word 2026-12-02 «inventur buchen button im kopf, eingabe stück, preis (mit vorschlag aus bestehenden),
+     * beschreibung im dialog»: one counted row of this material in the shared dialog, booked as the count's own Vorgang — the
+     * same booking, the same Storno (D-1213) — with the catalogue's controls (D-1648); the value offered is the lots' mean.
+     */
+    private function countDialog(int $thing): string
+    {
+        if (! current_user_can(StockRights::ofKind('inventur'))) {
+            return '';
+        }
+
+        $suggestion = $this->stock->priceSuggestion($thing);
+        $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored());
+        $hint       = $suggestion === null ? __('Kein Posten dieses Materials hat einen Wert; leer lassen, wenn unbekannt.', 'taxmod-stock')
+            /* translators: 1: number of lots, 2: the mean per piece */
+            : sprintf(_n('Vorschlag: Wert des einen Postens mit Wert (%2$s).', 'Vorschlag: Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
+        $body       = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . self::actForm([
+            ['label' => __('Menge', 'taxmod-stock'), 'control' => $controls['quantity']],
+            ['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $controls['value'], 'hint' => $hint],
+            ['label' => __('Hinweis', 'taxmod-stock'), 'control' => $controls['note']],
+        ]);
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'inventur', __('Inventur buchen', 'taxmod-stock'))
+            . '</form>';
+    }
+
+    /** D-1649: the one counted row of {@see countDialog()}, read back by the modeller's controls. */
+    private function countRow(int $thing): InventoryRow
+    {
+        $typed = $this->stock->countTyped(is_array($_POST[self::COUNT_PREFIX] ?? null) ? wp_unslash($_POST[self::COUNT_PREFIX]) : []);
+
+        $value = $typed['value'];
+
+        return new InventoryRow($thing, null, '', sanitize_text_field($typed['quantity']), $value === null ? null : sanitize_text_field($value['amount']), sanitize_text_field($typed['note']), null,
+            ($value['unit'] ?? null) === null ? null : sanitize_text_field((string) $value['unit']));
     }
 
     /** D-1130: «Kopieren» — the material beside itself, asked in the shared dialog because it says what does not come along. */

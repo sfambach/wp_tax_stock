@@ -349,6 +349,13 @@ $mitWert = (new StockPage())->render();
 $_GET    = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
 $pruefe(str_contains($mitWert, 'data-taxmod-sort="0.05">0,05') && preg_match('/Wert<\/span><span class="taxmod-tile-figure">[0-9.,]+\x{00A0}?\s?€/u', $mitWert) === 1,
     'Stefan 02.12.: «Wert je Stück» comes from the modeller\'s field words, the «Wert» tile is money with its currency');
+// D-1649/D-1650, his word 2026-12-02 «inventur buchen button im kopf, eingabe stück, preis (mit vorschlag aus bestehenden),
+// beschreibung im dialog»: the head's dialog draws the catalogue's controls under «kopf», posts the one count booking, offers the mean.
+$kopf = (string) strstr((string) strstr($mitWert, 'id="taxmod-stock-count-' . $bc), '</form>', true);
+$pruefe($kopf !== '' && str_contains($kopf, 'name="kopf[menge]') && str_contains($kopf, 'name="kopf[posten]') && str_contains($kopf, 'value="inventur"')
+    && preg_match('/name="kopf\[posten\][^"]*"[^>]*value="0[.,]05"/', $kopf) === 1 && ! str_contains($kopf, 'name="rows['),
+    'D-1649: «Inventur buchen» in the material head — catalogue controls, the count booking, the value per piece offered as the mean (0,05)');
+$pruefe((new StockService())->priceSuggestion($bc)?->stored() === '0.05', 'D-1649: the mean over the lots with a value is the offer');
 $angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value="(\d+):(\d+):' . $r['t1'] . '"/', $html, $wert) === 1;
 $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
     && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error')

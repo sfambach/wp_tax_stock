@@ -22,7 +22,6 @@ require __DIR__ . '/../../vendor/autoload.php';
 use Taxmod\Core\Model\Type\TextType;
 use Taxmod\WordPress\Persistence\WpdbNodeRepository;
 use TaxmodStock\Core\StockError;
-use TaxmodStock\WordPress\ModelGateway;
 use TaxmodStock\WordPress\StockService;
 
 wp_set_current_user(1);
@@ -82,7 +81,7 @@ try {
 
 try {
     $answer = $stock->makeVariants([(int) ($r['a'] ?? 0), (int) ($r['b'] ?? 0)]);
-    $links  = (new ModelGateway())->variantParents([(int) ($r['m'] ?? 0)]);
+    $links  = \Taxmod\WordPress\ModelDoor::shared()->variantParents([(int) ($r['m'] ?? 0)]);
     $parent = (int) ($links[(int) $r['a']] ?? 0);
     $pruefe($parent > 0 && ($links[(int) $r['b']] ?? 0) === $parent && ! empty($answer['act']), 'both become variants of one new parent, one act');
 } catch (\Throwable $e) {

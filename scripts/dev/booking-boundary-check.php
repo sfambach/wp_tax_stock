@@ -22,7 +22,7 @@ require_once ABSPATH . 'wp-admin/includes/template.php';
 require __DIR__ . '/../../vendor/autoload.php';
 
 use Taxmod\WordPress\Admin\OnceMark;
-use TaxmodStock\WordPress\ModelGateway;
+use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\WordPress\Plugin;
 use TaxmodStock\WordPress\StockService;
 
@@ -37,7 +37,7 @@ $pruefe = static function (bool $gut, string $was) use (&$fehler): void {
 require __DIR__ . '/lib/struktur.php';
 
 $vorgaenge = static fn (): int => count((new StockService())->table('transaction')->ids());
-$schreibe  = static fn (string $ref): array => (new ModelGateway())->write([['op' => 'create_record', 'ref' => $ref, 'node' => $r['vg']]]);
+$schreibe  = static fn (string $ref): array => ModelDoor::shared()->write([['op' => 'create_record', 'ref' => $ref, 'node' => $r['vg']]]);
 
 // 1. A booking that writes and then refuses: the refusal comes back, the write is gone.
 $vorher  = $vorgaenge();
@@ -49,10 +49,10 @@ $antwort = Plugin::booking(static function () use ($schreibe): \WP_Error {
 $pruefe($antwort instanceof \WP_Error && $antwort->get_error_code() === 'taxmod_stock_probe', 'Verbucher: a refusal after a write comes back as the WP_Error');
 $pruefe($vorgaenge() === $vorher, 'Verbucher: the write before the refusal is rolled back — nothing half booked');
 
-// 2. Several writes of one booking through ModelGateway::whole(): the second fails, the first is gone too.
+// 2. Several writes of one booking in one act (ModelDoor::inAct, what the module's whole() was until D-1644): the second fails, the first is gone too.
 $vorher = $vorgaenge();
 try {
-    (new ModelGateway())->whole(static function () use ($schreibe): void {
+    ModelDoor::inAct(static function () use ($schreibe): void {
         $schreibe('erst');
         throw new \RuntimeException('second write fails');
     });
@@ -60,7 +60,7 @@ try {
 } catch (\RuntimeException) {
     $geworfen = true;
 }
-$pruefe($geworfen && $vorgaenge() === $vorher, 'ModelGateway::whole: a failure after the first write rolls back every write of the booking');
+$pruefe($geworfen && $vorgaenge() === $vorher, 'ModelDoor::inAct: a failure after the first write rolls back every write of the booking');
 
 // 3. A booking that succeeds stands, and one change number covers it.
 $vorher  = $vorgaenge();

@@ -3,7 +3,9 @@
 namespace TaxmodStock\WordPress;
 
 use Taxmod\Core\Renderer\DecimalText;
+use Taxmod\Core\Exception\ModelDoorRefused;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
@@ -194,9 +196,6 @@ final class StockService
     /** @var array<int, array{name: string, parent: int, class: string, hidden: bool}>|null */
     private ?array $formTree = null;
 
-    public function __construct(private readonly ModelGateway $model = new ModelGateway())
-    {
-    }
 
     /**
      * D-1555: the modeller's Feldkatalog, shown on Logistik › Einstellungen › Feldkatalog.
@@ -205,7 +204,7 @@ final class StockService
      */
     public function fieldCatalogue(): array
     {
-        return $this->model->catalogue();
+        return $this->modelCatalogue();
     }
 
     public function structure(): Structure
@@ -289,7 +288,7 @@ final class StockService
     public function scopedToThings(array $things): self
     {
         $s       = $this->structure();
-        $refs    = fn (array $records, string $field): ?array => $s->hasField($field) ? $this->model->referrers($records, $s->field($field)) : [];
+        $refs    = fn (array $records, string $field): ?array => $s->hasField($field) ? $this->modelReferrers($records, $s->field($field)) : [];
         $lots    = $refs($things, 'lot_thing');
         $bought  = $refs($things, 'purchase_model');
         $lager   = $refs($things, 'lager_thing');
@@ -302,8 +301,8 @@ final class StockService
         $deals   = $refs($lines, 'transaction_lines') ?? [];
         $orders  = $refs($bought, 'order_lines') ?? [];
         $scoped  = new self($this->model);
-        $read    = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->model->records($ids) ?? new Table([]));
-        $nodes   = $this->model->nodesOf($things);
+        $read    = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->modelRecords($ids) ?? new Table([]));
+        $nodes   = $this->modelNodesOf($things);
 
         $scoped->structure = $s;
         $scoped->tables    = [
@@ -364,14 +363,14 @@ final class StockService
     public function scopedToPeriod(string $from, string $to): self
     {
         $s     = $this->structure();
-        $deals = $this->model->recordsDated($s->node('transaction'), $s->field('transaction_date'), $from, $to);
+        $deals = $this->modelRecordsDated($s->node('transaction'), $s->field('transaction_date'), $from, $to);
 
         if ($deals === null) {
             return $this;
         }
 
-        $read     = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->model->records($ids) ?? new Table([]));
-        $refs     = fn (array $records, string $field): array => $records !== [] && $s->hasField($field) ? ($this->model->referrers($records, $s->field($field)) ?? []) : [];
+        $read     = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->modelRecords($ids) ?? new Table([]));
+        $refs     = fn (array $records, string $field): array => $records !== [] && $s->hasField($field) ? ($this->modelReferrers($records, $s->field($field)) ?? []) : [];
         $dealRows = $read($deals);
         $own      = [];
 
@@ -396,7 +395,7 @@ final class StockService
             $things[] = (int) $lotRows->first($lot, $s->field('lot_thing'));
         }
 
-        $orders = $s->hasField('order_date') ? ($this->model->recordsDated($s->node('order'), $s->field('order_date'), $from, $to) ?? []) : [];
+        $orders = $s->hasField('order_date') ? ($this->modelRecordsDated($s->node('order'), $s->field('order_date'), $from, $to) ?? []) : [];
         $scoped = new self($this->model);
 
         $scoped->structure = $s;
@@ -428,7 +427,7 @@ final class StockService
 
             foreach (Structure::positionLists() as $key => $head) {
                 try {
-                    if (($this->model->fields($s->node($head))[$s->field($key)]['kind'] ?? '') === 'composition') {
+                    if (($this->modelFields($s->node($head))[$s->field($key)]['kind'] ?? '') === 'composition') {
                         $this->composed[] = $key;
                     }
                 } catch (StockError) {
@@ -453,7 +452,7 @@ final class StockService
         }
         $s = $this->structure();
         try {
-            $tree = $s->hasValue('kind_consumption') ? $this->model->tree($s->value('kind_consumption')) : [];
+            $tree = $s->hasValue('kind_consumption') ? $this->modelTree($s->value('kind_consumption')) : [];
         } catch (StockError) {
             $tree = [];
         }
@@ -499,7 +498,7 @@ final class StockService
 
     public function tableOf(int $node): Table
     {
-        return $this->tables[$node] ??= $this->model->table($node);
+        return $this->tables[$node] ??= $this->modelTable($node);
     }
 
     /** D-995: the things the stock knows, named by their own label — one read per node they live in (CD-7). */
@@ -512,7 +511,7 @@ final class StockService
         $s     = $this->structure();
         $lager = $this->table('lager');
         $known = Things::known($s, $lager, $this->ledger());
-        $nodes = $this->model->nodesOf($known);
+        $nodes = $this->modelNodesOf($known);
 
         return $this->things = new Things($s, $lager, $this->recordLabels($known, $nodes), $nodes);
     }
@@ -540,7 +539,7 @@ final class StockService
             return $label !== '' || $text === '' ? $label : (mb_strlen($text) > 60 ? rtrim(mb_substr($text, 0, 59)) . '…' : $text);
         };
 
-        foreach ($nodes ?? $this->model->nodesOf($records) as $record => $node) {
+        foreach ($nodes ?? $this->modelNodesOf($records) as $record => $node) {
             $byNode[$node][] = $record;
         }
 
@@ -565,7 +564,7 @@ final class StockService
         }
 
         if ($rest !== []) {
-            $table = $this->model->records(array_values(array_unique($rest))) ?? new Table([]);
+            $table = $this->modelRecords(array_values(array_unique($rest))) ?? new Table([]);
 
             foreach ($rest as $id) {
                 $out[$id] = $name($table, $id);
@@ -592,7 +591,7 @@ final class StockService
             return array_fill_keys($records, 0);
         }
 
-        $table = $this->model->records(array_values(array_unique($records))) ?? new Table([]);
+        $table = $this->modelRecords(array_values(array_unique($records))) ?? new Table([]);
         $out   = [];
 
         foreach ($records as $id) {
@@ -613,7 +612,7 @@ final class StockService
         $s      = $this->structure();
         $title  = $s->hasField('title_image') ? $s->field('title_image') : 0;
         $images = $s->hasField('images') ? $s->field('images') : 0;
-        $table  = $records === [] ? new Table([]) : ($this->model->records(array_values(array_unique($records))) ?? new Table([]));
+        $table  = $records === [] ? new Table([]) : ($this->modelRecords(array_values(array_unique($records))) ?? new Table([]));
         $out    = [];
 
         foreach ($records as $id) {
@@ -690,13 +689,13 @@ final class StockService
         $pictures = $this->picturesOf([$purchase, $thing]);
         $changes  = (new PurchasePictures($s))->append($thing, $pictures[$purchase], $pictures[$thing]);
 
-        return $changes === [] ? ['applied' => []] : $this->model->write($changes);
+        return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
     }
 
     /** @return array<int, int> record → the node it lives in */
     public function nodesOf(array $records): array
     {
-        return $this->model->nodesOf($records);
+        return $this->modelNodesOf($records);
     }
 
     /**
@@ -766,7 +765,7 @@ final class StockService
         }
 
         try {
-            return $this->model->write([['op' => 'move_record', 'record' => $thing, 'node' => $group, 'anywhere' => true]]);
+            return $this->modelWrite([['op' => 'move_record', 'record' => $thing, 'node' => $group, 'anywhere' => true]]);
         } catch (StockError $e) {
             if ($e->reason === 'model_refused' && preg_match('/would drop values of: (.+?)\.?$/', $e->detail, $m) === 1) {
                 throw StockError::wouldDrop($m[1]);
@@ -782,7 +781,7 @@ final class StockService
     /** D-1479: whether the modeller knows variants — the lists sum a parent's stock, the bulk choice offers «Als Varianten zusammenfassen». */
     public function knowsVariants(): bool
     {
-        return $this->model->knowsVariants();
+        return $this->modelKnowsVariants();
     }
 
     /**
@@ -792,7 +791,7 @@ final class StockService
      */
     public function variantParents(): array
     {
-        return $this->variantParents ??= array_intersect_key($this->model->variantParents($this->things()->nodes()), $this->things()->all());
+        return $this->variantParents ??= array_intersect_key($this->modelVariantParents($this->things()->nodes()), $this->things()->all());
     }
 
     /**
@@ -807,7 +806,7 @@ final class StockService
             return;
         }
 
-        $links    = $this->model->variantParents(array_values(array_unique($this->model->nodesOf($things))));
+        $links    = $this->modelVariantParents(array_values(array_unique($this->modelNodesOf($things))));
         $variants = [];
 
         foreach ($links as $variant => $parent) {
@@ -838,7 +837,7 @@ final class StockService
 
         $this->checkThings($things);
 
-        return $this->model->write([['op' => 'make_variants', 'records' => $things]]);
+        return $this->modelWrite([['op' => 'make_variants', 'records' => $things]]);
     }
 
     /**
@@ -860,7 +859,7 @@ final class StockService
         }
 
         try {
-            return $this->model->write(array_map(static fn (int $thing): array => ['op' => 'move_record', 'record' => $thing, 'node' => $group, 'anywhere' => true], $things));
+            return $this->modelWrite(array_map(static fn (int $thing): array => ['op' => 'move_record', 'record' => $thing, 'node' => $group, 'anywhere' => true], $things));
         } catch (StockError $e) {
             if ($e->reason === 'model_refused' && preg_match('/would drop values of: (.+?)\.?$/', $e->detail, $m) === 1) {
                 throw StockError::wouldDrop($m[1]);
@@ -883,13 +882,13 @@ final class StockService
         }
 
         // Every record of the group, not only those the stock knows: a material without stock or Lager record belongs there too.
-        $inside = array_keys($this->model->recordsOf([$take->parent], PHP_INT_MAX));
+        $inside = array_keys($this->modelRecordsOf([$take->parent], PHP_INT_MAX));
 
         if ($inside === [] || $take->filters === []) {
             return $inside;
         }
 
-        $values  = $this->model->records($inside);
+        $values  = $this->modelRecords($inside);
         $context = TestRules::context($take->parent, []);
         $book    = $take->book();
         $out     = [];
@@ -901,7 +900,7 @@ final class StockService
                 $own[$field] = array_map('strval', $values?->all($thing, $field) ?? []);
             }
 
-            if ($this->model->firstRule($book, $context, $own) !== null) {
+            if ($this->modelFirstRule($book, $context, $own) !== null) {
                 $out[] = $thing;
             }
         }
@@ -929,7 +928,7 @@ final class StockService
     public function takeOverOffered(int $group): bool
     {
         $branch = array_keys(GroupStock::branch($this->groupParents(), $group));
-        $filled = $branch === [] ? [] : array_fill_keys(array_values($this->model->recordsOf($branch, 1)), true);
+        $filled = $branch === [] ? [] : array_fill_keys(array_values($this->modelRecordsOf($branch, 1)), true);
 
         return TakeOver::offered($group, $this->groupParents(), $this->tree(), $filled);
     }
@@ -937,7 +936,7 @@ final class StockService
     /** D8, D-1331: whether «+ Neue Untergruppe» can be offered. */
     public function canCreateGroup(): bool
     {
-        return $this->model->canCreateChild();
+        return $this->modelCanCreateChild();
     }
 
     /**
@@ -957,7 +956,7 @@ final class StockService
             throw StockError::placeWithoutName();
         }
 
-        return $this->model->createChild($parent, $name);
+        return $this->modelCreateChild($parent, $name);
     }
 
     /**
@@ -967,7 +966,7 @@ final class StockService
      */
     public function fieldsOf(int $node): array
     {
-        return $this->model->fields($node);
+        return $this->modelFields($node);
     }
 
     /**
@@ -983,9 +982,9 @@ final class StockService
         }
 
         $s    = $this->structure();
-        $root = $this->model->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
+        $root = $this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
 
-        $tree = $root > 0 ? $this->model->tree($root) : [];
+        $tree = $root > 0 ? $this->modelTree($root) : [];
 
         // The branch that holds the Lager view itself (Stock with its orders, purchases and lots) is no group of things,
         // nor is a branch he names as holding no material.
@@ -1074,7 +1073,7 @@ final class StockService
      */
     public function branchLots(int $group, int $limit = 300): array
     {
-        return $this->lotHits(array_keys($this->model->recordsOf($this->branchOf($group), $limit)));
+        return $this->lotHits(array_keys($this->modelRecordsOf($this->branchOf($group), $limit)));
     }
 
     /**
@@ -1168,8 +1167,8 @@ final class StockService
         $kind     = $s->field('transaction_kind');
 
         return [
-            'quantity' => $this->model->controls($s->node('line'), [$quantity], 'menge', $formId)[$quantity] ?? '',
-            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->model->controls($s->node('transaction'), [$kind], 'vorgang', $formId, 0, [], [$kind => $s->value('kind_consumption')])[$kind] ?? ''),
+            'quantity' => $this->modelControls($s->node('line'), [$quantity], 'menge', $formId)[$quantity] ?? '',
+            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], 'vorgang', $formId, 0, [], [$kind => $s->value('kind_consumption')])[$kind] ?? ''),
         ];
     }
 
@@ -1185,8 +1184,8 @@ final class StockService
         $s = $this->structure();
 
         return [
-            'quantity' => $this->model->typed($s->node('line'), $quantity)[$s->field('line_quantity')] ?? '',
-            'kind'     => (int) ($this->model->typed($s->node('transaction'), $kind)[$s->field('transaction_kind')] ?? 0),
+            'quantity' => $this->modelTyped($s->node('line'), $quantity)[$s->field('line_quantity')] ?? '',
+            'kind'     => (int) ($this->modelTyped($s->node('transaction'), $kind)[$s->field('transaction_kind')] ?? 0),
         ];
     }
 
@@ -1205,14 +1204,14 @@ final class StockService
     {
         $s    = $this->structure();
         // D-1257: a new material is made under «Material»; the views keep the whole root, where older material still lies.
-        $root = $new && $s->hasNode('material_root') ? $s->node('material_root') : ($this->model->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0);
+        $root = $new && $s->hasNode('material_root') ? $s->node('material_root') : ($this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0);
 
         if ($root === 0) {
             return '';
         }
 
         // Once per request: the receipt asks for every row without a material.
-        $all     = $this->groupTrees[$root] ??= $this->model->tree($root);
+        $all     = $this->groupTrees[$root] ??= $this->modelTree($root);
         $own     = $all[$s->node('lager')]['parent'] ?? 0;
         $exclude = array_values(array_unique(array_filter(
             array_merge($own !== $root ? [$own] : [], $this->notMaterial()),
@@ -1249,7 +1248,7 @@ final class StockService
         $number = preg_match('/^(?:#|M-)?([1-9][0-9]{0,18})$/i', trim($term), $m) === 1 ? (int) $m[1] : 0;
         $byId   = [];
         if ($number > 0 && $tree !== []) {
-            $node = $this->model->nodesOf([$number])[$number] ?? 0;
+            $node = $this->modelNodesOf([$number])[$number] ?? 0;
             if (isset($tree[$node])) {
                 $word   = $this->recordLabels([$number], [$number => $node])[$number] ?? '';
                 $byId[] = ['id' => $number, 'word' => $word === '' ? '#' . $number : $word, 'node' => $tree[$node]['name'] . ' · ' . \TaxmodStock\Core\LabelKind::Material->code($number)];
@@ -1272,8 +1271,8 @@ final class StockService
 
         // Live-Check 66 (Prüftor 30.11.): «16 elektrolyt» showed 30 capacitors of any voltage in the order the database found them —
         // the search reads wider and orders by the modeller's rule (D-1587: the whole word first), then cuts.
-        $ids    = $this->model->recordsMatching(array_keys($tree), $conditions, max($limit * 4, 120));
-        $nodes  = $this->model->nodesOf($ids);
+        $ids    = $this->modelRecordsMatching(array_keys($tree), $conditions, max($limit * 4, 120));
+        $nodes  = $this->modelNodesOf($ids);
         $labels = $this->recordLabels($ids, $nodes);
         $ids    = array_slice(\Taxmod\Core\Listing\SearchRank::ordered($ids, $labels, $words,
             array_map(static fn (int $node): string => (string) ($tree[$node]['name'] ?? ''), $nodes)), 0, $limit);
@@ -1311,7 +1310,7 @@ final class StockService
     public function thingHits(array $things): array
     {
         $tree   = $this->pickerTree();
-        $nodes  = $things === [] ? [] : $this->model->nodesOf($things);
+        $nodes  = $things === [] ? [] : $this->modelNodesOf($things);
         $labels = $this->recordLabels(array_keys($nodes), $nodes);
         $out    = [];
 
@@ -1463,7 +1462,7 @@ final class StockService
      */
     public function branchThings(int $group, int $limit = 300): array
     {
-        $nodes  = $this->model->recordsOf($this->branchOf($group), $limit);
+        $nodes  = $this->modelRecordsOf($this->branchOf($group), $limit);
         $labels = $this->recordLabels(array_keys($nodes), $nodes);
         $out    = [];
 
@@ -1499,9 +1498,9 @@ final class StockService
     public function modelNames(): array
     {
         $s    = $this->structure();
-        $root = $this->model->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
+        $root = $this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
 
-        return $root > 0 ? array_map(static fn (array $node): string => (string) $node['name'], $this->model->tree($root)) : [];
+        return $root > 0 ? array_map(static fn (array $node): string => (string) $node['name'], $this->modelTree($root)) : [];
     }
 
     /**
@@ -1521,13 +1520,13 @@ final class StockService
         }
 
         $s    = $this->structure();
-        $root = $this->model->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
+        $root = $this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
 
         if ($root === 0 || $in === []) {
             return [];
         }
 
-        $all  = $this->groupTrees[$root] ??= $this->model->tree($root);
+        $all  = $this->groupTrees[$root] ??= $this->modelTree($root);
         $keep = [];
 
         foreach ($in as $node) {
@@ -1565,13 +1564,13 @@ final class StockService
     public function branchChooser(string $name, int $preselected = 0): string
     {
         $s    = $this->structure();
-        $root = $this->model->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
+        $root = $this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0;
 
         if ($root === 0) {
             return '';
         }
 
-        $all = $this->groupTrees[$root] ??= $this->model->tree($root);
+        $all = $this->groupTrees[$root] ??= $this->modelTree($root);
         $own = $all[$s->node('lager')]['parent'] ?? 0;
 
         return (string) apply_filters('taxmod_node_chooser', '', array_filter([
@@ -1609,7 +1608,7 @@ final class StockService
     {
         $s = $this->structure();
 
-        return $s->hasNode('lager_use') ? $this->model->children($s->node('lager_use')) : [];
+        return $s->hasNode('lager_use') ? $this->modelChildren($s->node('lager_use')) : [];
     }
 
     /**
@@ -1650,7 +1649,7 @@ final class StockService
      */
     public function recordsOf(string $node, array $records): Table
     {
-        return $records === [] ? new Table([]) : ($this->tables[$this->structure()->node($node)] ?? $this->model->records($records) ?? $this->table($node));
+        return $records === [] ? new Table([]) : ($this->tables[$this->structure()->node($node)] ?? $this->modelRecords($records) ?? $this->table($node));
     }
 
     /** @return array<int, string> record id → its label */
@@ -1732,7 +1731,7 @@ final class StockService
      */
     public function write(array $changes): array
     {
-        return $this->model->write($changes);
+        return $this->modelWrite($changes);
     }
 
     public function viewSettings(): ViewSettings
@@ -1888,7 +1887,7 @@ final class StockService
             $changes[] = ['op' => 'set_values', 'record' => $lot, 'values' => [(string) $s->field('lot_stage') => (string) $stage]];
         }
 
-        return $changes === [] ? [] : $this->model->write($changes);
+        return $changes === [] ? [] : $this->modelWrite($changes);
     }
 
     /**
@@ -1916,7 +1915,7 @@ final class StockService
 
         $s = $this->structure();
 
-        if (! TestRules::isConfigured($s) || ! $this->model->knowsRules()) {
+        if (! TestRules::isConfigured($s) || ! $this->modelKnowsRules()) {
             return $this->testRules = TestRules::none();
         }
 
@@ -1946,7 +1945,7 @@ final class StockService
             return [];
         }
 
-        $nodes   = $this->model->nodesOf($things);
+        $nodes   = $this->modelNodesOf($things);
         $rules   = $this->testRules();
         $parents = $this->groupParents();
         $out     = [];
@@ -2000,7 +1999,7 @@ final class StockService
             $subjects[$lot]  = array_values(array_filter([$thing, $lot, $purchase, $made[$lot] ?? 0]));
         }
 
-        return $this->rulesHold($subjects, $this->model->nodesOf(array_values(array_filter($thingOf))), $rules, $this->groupParents());
+        return $this->rulesHold($subjects, $this->modelNodesOf(array_values(array_filter($thingOf))), $rules, $this->groupParents());
     }
 
     /**
@@ -2050,7 +2049,7 @@ final class StockService
     {
         $fields = $rules->fields();
         $all    = array_values(array_unique(array_merge([], ...array_values($subjects))));
-        $values = $fields === [] || $all === [] ? null : $this->model->records($all);
+        $values = $fields === [] || $all === [] ? null : $this->modelRecords($all);
         $out    = [];
 
         foreach ($subjects as $key => $records) {
@@ -2065,7 +2064,7 @@ final class StockService
             }
 
             $thing     = (int) ($records[0] ?? 0);
-            $out[$key] = $thing > 0 && $this->model->firstRule($rules->holding(), TestRules::context($nodes[$thing] ?? null, $parents), $own) !== null;
+            $out[$key] = $thing > 0 && $this->modelFirstRule($rules->holding(), TestRules::context($nodes[$thing] ?? null, $parents), $own) !== null;
         }
 
         return $out;
@@ -2093,10 +2092,10 @@ final class StockService
     public function groupProperty(string $key, ?array $nodes = null): array
     {
         if ($nodes !== null) {
-            return $this->model->properties(array_values(array_unique(array_filter($nodes))), $key);
+            return $this->modelProperties(array_values(array_unique(array_filter($nodes))), $key);
         }
 
-        return $this->groupProperties[$key] ??= $this->model->properties(array_keys($this->tree()), $key);
+        return $this->groupProperties[$key] ??= $this->modelProperties(array_keys($this->tree()), $key);
     }
 
     /** @var array<int, int> material → its Bauform, 0 for none; filled by {@see rememberForms()} */
@@ -2129,7 +2128,7 @@ final class StockService
                 $this->forms[$thing] = 0;
             }
         }
-        $read = $rest === [] ? null : $this->model->records($rest);
+        $read = $rest === [] ? null : $this->modelRecords($rest);
         foreach ($rest as $thing) {
             $this->forms[$thing] = (int) $read?->first($thing, $field);
         }
@@ -2151,7 +2150,7 @@ final class StockService
                 $ids[$key] = $s->field($key);
             }
         }
-        $words = $this->model->fieldWords($records, array_values($ids));
+        $words = $this->modelFieldWords($records, array_values($ids));
         $out   = [];
         foreach ($ids as $key => $relation) {
             $out[$key] = array_map('strval', array_filter($words[$relation] ?? [], static fn (mixed $w): bool => trim((string) $w) !== ''));
@@ -2165,7 +2164,7 @@ final class StockService
     {
         $s = $this->structure();
 
-        return $this->formRoot ??= $s->hasField('thing_form') ? $this->model->targetOf($s->field('thing_form')) : 0;
+        return $this->formRoot ??= $s->hasField('thing_form') ? $this->modelTargetOf($s->field('thing_form')) : 0;
     }
 
     /**
@@ -2177,13 +2176,13 @@ final class StockService
     {
         $root = $this->formRoot();
 
-        return $this->formTree ??= $root > 0 ? $this->model->tree($root) : [];
+        return $this->formTree ??= $root > 0 ? $this->modelTree($root) : [];
     }
 
     /** D-1259: the value set at this group itself, null when it inherits — what its form shows, so saving keeps it. */
     public function ownGroupProperty(int $group, string $key): bool|int|null
     {
-        return $this->model->ownProperties([$group], $key)[$group] ?? null;
+        return $this->modelOwnProperties([$group], $key)[$group] ?? null;
     }
 
     /**
@@ -2248,7 +2247,7 @@ final class StockService
     /** D-1259: set a group's own value; null lets it inherit again. */
     public function setGroupProperty(int $node, string $key, bool|int|null $value): void
     {
-        $this->model->setProperty($node, $key, $value);
+        $this->modelSetProperty($node, $key, $value);
         unset($this->groupProperties[$key]);
     }
 
@@ -2294,7 +2293,7 @@ final class StockService
     {
         $s        = $this->structure();
         $models   = array_values(array_unique(array_filter(array_column($plan, 'model'))));
-        $nodes    = $this->model->nodesOf($models);
+        $nodes    = $this->modelNodesOf($models);
         $settings = $this->locationSettings(array_values($nodes));
         // D-1259: every group carries its place already resolved, so the nearest one is its own.
         $rules    = new LocationRules($settings->branches, array_map(static fn (int $place): array => [], $settings->branches), $settings->unreferenced, $s->value('location_default'));
@@ -2384,7 +2383,7 @@ final class StockService
             $rows
         );
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->inventory($named, $title));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->inventory($named, $title));
     }
 
     /**
@@ -2434,7 +2433,7 @@ final class StockService
                 'quantity' => (string) ($row['quantity'] ?? ''), 'value' => isset($row['value']) && $row['value'] !== '' ? (string) $row['value'] : null, 'name' => $name];
         }
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->correction($plain, 'Korrektur: ' . $note, $note));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->correction($plain, 'Korrektur: ' . $note, $note));
     }
 
     /**
@@ -2474,7 +2473,7 @@ final class StockService
         )];
 
         // D-1264: a material without a picture takes its purchase's, in the same act.
-        $result = $this->model->write([...$changes, ...$this->firstPictures($bookings->chosenThings())]);
+        $result = $this->modelWrite([...$changes, ...$this->firstPictures($bookings->chosenThings())]);
         // Booked: the lot holds the place now, the plan has done its work.
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
 
@@ -2494,7 +2493,7 @@ final class StockService
             throw StockError::notConfigured('fields.purchase_not_stocked');
         }
 
-        return $this->model->write((new NotStocked($s))->close($order, $purchase, $reason, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
+        return $this->modelWrite((new NotStocked($s))->close($order, $purchase, $reason, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
     }
 
     /** @return array<string, mixed> the modeller's answer */
@@ -2502,7 +2501,7 @@ final class StockService
     {
         $s = $this->structure();
 
-        return $this->model->write((new NotStocked($s))->reopen($order, $purchase, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
+        return $this->modelWrite((new NotStocked($s))->reopen($order, $purchase, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
     }
 
     /** D-1030: the storage places as a tree, read once per request. */
@@ -2580,7 +2579,7 @@ final class StockService
     public function testRuleProposals(): array
     {
         $groups = array_map('intval', array_keys($this->groupParents()));
-        $own    = array_keys(array_filter($this->model->ownProperties($groups, self::TEST_PROPERTY), static fn (bool|int $on): bool => $on === true));
+        $own    = array_keys(array_filter($this->modelOwnProperties($groups, self::TEST_PROPERTY), static fn (bool|int $on): bool => $on === true));
         $taken  = array_map(static fn (array $rule): int => $rule['conditions'][TestRules::NODE] ?? 0, $this->testRules()->book);
 
         return array_values(array_filter($groups, static fn (int $g): bool => in_array($g, $own, true) && ! in_array($g, $taken, true)));
@@ -2605,7 +2604,7 @@ final class StockService
             $deepFirst = array_keys($tree);
             usort($deepFirst, static fn (int $a, int $b): int => count(LabelQuestion::path($tree, $b)) <=> count(LabelQuestion::path($tree, $a)) ?: $a <=> $b);
             foreach ($kinds as [$key, $for, $kind]) {
-                $own = $deepFirst === [] ? [] : $this->model->ownProperties($deepFirst, $key);
+                $own = $deepFirst === [] ? [] : $this->modelOwnProperties($deepFirst, $key);
                 foreach ($deepFirst as $node) {
                     $label = $own[$node] ?? null;
                     if (is_int($label) && $label > 0) {
@@ -2775,7 +2774,7 @@ final class StockService
 
         $values = [(string) $s->field('label') => $name] + ($s->hasField('type_movable') ? [(string) $s->field('type_movable') => '0'] : []);
 
-        return $this->model->write([
+        return $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'art', 'node' => (string) $s->node('location_type')],
             ['op' => 'set_values', 'record' => '@art', 'values' => $values],
         ]);
@@ -2788,7 +2787,7 @@ final class StockService
      */
     public function copyPlaceType(int $type, string $name): int
     {
-        $answer = $this->model->write((new LocationChanges($this->structure()))->copyType($type, $name, $this->placeTypes()));
+        $answer = $this->modelWrite((new LocationChanges($this->structure()))->copyType($type, $name, $this->placeTypes()));
 
         return (int) ($answer['refs']['kopie'] ?? 0);
     }
@@ -3012,7 +3011,7 @@ final class StockService
     {
         $this->guardFit([], $type, $parent);
 
-        return $this->model->write((new LocationChanges($this->structure()))->create($name, $parent, $movable, $project, $this->locationTree(), $this->table('location'), $reserved, $type, $this->placeTypes()));
+        return $this->modelWrite((new LocationChanges($this->structure()))->create($name, $parent, $movable, $project, $this->locationTree(), $this->table('location'), $reserved, $type, $this->placeTypes()));
     }
 
     /** D2 (D-1320): «Unterplätze anlegen» — what the place's type brings along, for a place without places inside. */
@@ -3021,7 +3020,7 @@ final class StockService
         $s    = $this->structure();
         $type = $s->hasField('location_place_type') ? (int) $this->table('location')->first($place, $s->field('location_place_type')) : 0;
 
-        return $this->model->write((new LocationChanges($s))->bringInto($place, $type, $this->placeTypes(), $this->locationTree(), $this->table('location')));
+        return $this->modelWrite((new LocationChanges($s))->bringInto($place, $type, $this->placeTypes(), $this->locationTree(), $this->table('location')));
     }
 
     /** The kind a place is of, 0 for none. */
@@ -3083,7 +3082,7 @@ final class StockService
 
         $field = (string) $this->structure()->field('location_short');
 
-        return $this->model->write(array_map(static fn (int $id, string $short): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [$field => $short]], array_keys($proposals), $proposals));
+        return $this->modelWrite(array_map(static fn (int $id, string $short): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [$field => $short]], array_keys($proposals), $proposals));
     }
 
     /**
@@ -3111,7 +3110,7 @@ final class StockService
         array_splice($siblings, $at, 0, [$place]);
         $field = (string) $s->field('location_order');
 
-        return $this->model->write(array_map(static fn (int $id, int $rank): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [$field => (string) ($rank + 1)]], $siblings, array_keys($siblings)));
+        return $this->modelWrite(array_map(static fn (int $id, int $rank): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [$field => (string) ($rank + 1)]], $siblings, array_keys($siblings)));
     }
 
     /**
@@ -3172,7 +3171,7 @@ final class StockService
         $lagerTable = $this->table('lager');
         // D-1360: a material whose Standard-Lagerorte name a place that goes, any of them.
         $lager      = $s->hasField('lager_location') ? array_values(array_filter($lagerTable->ids(), static fn (int $id): bool => array_intersect(array_map('intval', $lagerTable->all($id, $s->field('lager_location'))), $gone) !== [])) : [];
-        $groups     = array_keys(array_filter($this->model->ownProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)));
+        $groups     = array_keys(array_filter($this->modelOwnProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)));
         $settings   = [(int) ($this->locationSettings([])->unreferenced ?? 0), (int) ($this->testSettings([])->place ?? 0)];
 
         $refused = match (true) {
@@ -3238,7 +3237,7 @@ final class StockService
         // D-1268: what still points at them once this act is done — history aside — is a field this module does not move.
         $left = [];
 
-        foreach ($this->model->referrersOf($gone) as $referrers) {
+        foreach ($this->modelReferrersOf($gone) as $referrers) {
             foreach ($referrers as $id) {
                 if (! in_array($id, [...$gone, ...$plan['children'], ...$plan['lager']], true)
                     && ! $this->table('lot')->has($id) && ! $this->table('line')->has($id) && ! $this->table('transaction')->has($id)) {
@@ -3255,7 +3254,7 @@ final class StockService
             $changes[] = ['op' => 'remove_record', 'record' => (string) $record];
         }
 
-        $this->model->write($changes);
+        $this->modelWrite($changes);
         $this->planPlaces(array_map(static fn (int $at): int => $parent, array_filter($this->plannedPlaces(), static fn (int $at): bool => in_array($at, $gone, true))));
 
         return $parent;
@@ -3291,7 +3290,7 @@ final class StockService
     public function changePlaceKind(int $place, int $type, string $way, string $today, string $title): void
     {
         // Several writes, one booking: whole or not at all (Verbucher, his word 2026-11-30 19:18).
-        $this->model->whole(function () use ($place, $type, $way, $today, $title): void {
+        $this->modelWhole(function () use ($place, $type, $way, $today, $title): void {
             $s      = $this->structure();
             $tree   = $this->locationTree();
             $places = $this->table('location');
@@ -3311,7 +3310,7 @@ final class StockService
             $lager   = $s->hasField('lager_location') ? array_values(array_filter($lagerOf->ids(), static fn (int $id): bool => array_intersect(array_map('intval', $lagerOf->all($id, $s->field('lager_location'))), $gone) !== [])) : [];
             $left    = [];
 
-            foreach ($gone === [] ? [] : $this->model->referrersOf($gone) as $referrers) {
+            foreach ($gone === [] ? [] : $this->modelReferrersOf($gone) as $referrers) {
                 foreach ($referrers as $id) {
                     if (! in_array($id, [...$gone, ...$lager], true) && ! $this->table('lot')->has($id) && ! $this->table('line')->has($id) && ! $this->table('transaction')->has($id)) {
                         $left[$id] = $id;
@@ -3323,7 +3322,7 @@ final class StockService
                 throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('Sätze %s verweisen noch auf einen Unterplatz', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
             }
 
-            $refs   = (array) ($this->model->write((new LocationChanges($s))->changeKind($place, $type, $this->placeTypes(), $places))['refs'] ?? []);
+            $refs   = (array) ($this->modelWrite((new LocationChanges($s))->changeKind($place, $type, $this->placeTypes(), $places))['refs'] ?? []);
             $to     = static fn (int $old): int => $targets[$old] === '' ? $place : (int) ($refs[$targets[$old]] ?? $place);
             $rows   = [];
             $ledger = $this->ledger();
@@ -3358,7 +3357,7 @@ final class StockService
                 )]];
             }
 
-            foreach (array_filter($this->model->ownProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)) as $node => $at) {
+            foreach (array_filter($this->modelOwnProperties(array_keys($this->tree()), self::PLACE_PROPERTY), static fn (bool|int $at): bool => is_int($at) && in_array($at, $gone, true)) as $node => $at) {
                 $changes[] = ['op' => 'set_setting', 'node' => $node, 'attribute' => self::PLACE_PROPERTY, 'value' => (string) $to($at)];
             }
 
@@ -3367,7 +3366,7 @@ final class StockService
             }
 
             if ($changes !== []) {
-                $this->model->write($changes);
+                $this->modelWrite($changes);
             }
 
             $planned = array_filter($this->plannedPlaces(), static fn (int $at): bool => in_array($at, $gone, true));
@@ -3380,7 +3379,7 @@ final class StockService
 
     public function copyPlace(int $place, string $name, bool $withBelow): int
     {
-        $answer = $this->model->write((new LocationChanges($this->structure()))->copy($place, $name, $withBelow, $this->locationTree(), $this->table('location')));
+        $answer = $this->modelWrite((new LocationChanges($this->structure()))->copy($place, $name, $withBelow, $this->locationTree(), $this->table('location')));
 
         return (int) ($answer['refs']['kopie0'] ?? 0);
     }
@@ -3399,7 +3398,7 @@ final class StockService
         $node   = (int) ($this->nodesOf([$thing])[$thing] ?? 0);
         $own    = $node > 0 ? $this->tableOf($node)->first($thing, $s->field('label')) : null;
         $label  = $own === null || trim($own) === '' ? null : sprintf(/* translators: %s: the name of the original */ __('%s (Kopie)', 'taxmod-stock'), $own);
-        $answer = $this->model->write((new MaterialCopy($s))->copy($thing, $lager, $this->table('lager'), $this->sourcesOf($lager), $label));
+        $answer = $this->modelWrite((new MaterialCopy($s))->copy($thing, $lager, $this->table('lager'), $this->sourcesOf($lager), $label));
 
         return (int) ($answer['refs']['kopie'] ?? 0);
     }
@@ -3423,7 +3422,7 @@ final class StockService
             $changes = [...$changes, ...$bookings->relocate($place, $tree->parentOf($place), $parent, $title === '' ? 'Umlagerung' : $title)];
         }
 
-        return $this->model->write([...$changes, ...$this->endedByHang([$place], $parent, $bookings, $title === '' ? 'Umlagerung' : $title)]);
+        return $this->modelWrite([...$changes, ...$this->endedByHang([$place], $parent, $bookings, $title === '' ? 'Umlagerung' : $title)]);
     }
 
     /**
@@ -3468,7 +3467,7 @@ final class StockService
 
         $bookings ??= new Bookings($this->structureWithKinds(), $today === '' ? current_time('Y-m-d') : $today);
 
-        return $this->model->write([...$changes, ...$this->endedByHang($moved, $parent, $bookings, $title === '' ? 'Umlagerung' : $title)]);
+        return $this->modelWrite([...$changes, ...$this->endedByHang($moved, $parent, $bookings, $title === '' ? 'Umlagerung' : $title)]);
     }
 
     /**
@@ -3563,7 +3562,7 @@ final class StockService
             $this->reservedPlaces()->checkFlag($place, $this->ledger(), $this->boundLots());
         }
 
-        return $this->model->write((new LocationChanges($this->structure()))->reserve($place, $reserved, $this->table('location')));
+        return $this->modelWrite((new LocationChanges($this->structure()))->reserve($place, $reserved, $this->table('location')));
     }
 
     /**
@@ -3769,7 +3768,7 @@ final class StockService
             throw StockError::notConfigured('values.kind_reservation');
         }
 
-        if ($subject <= 0 || $this->model->nodesOf([$subject]) === []) {
+        if ($subject <= 0 || $this->modelNodesOf([$subject]) === []) {
             throw StockError::noSubject();
         }
 
@@ -3783,7 +3782,7 @@ final class StockService
         $reservations = $this->reservations();
         $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within);
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
     }
 
     /**
@@ -3878,7 +3877,7 @@ final class StockService
         /* translators: %s: the name of the reservation taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
     }
 
     /**
@@ -3893,7 +3892,7 @@ final class StockService
         /* translators: %s: the name of the reservation taken back */
         $title        = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
     }
 
     public function notStockedReason(int $purchase): string
@@ -3929,7 +3928,7 @@ final class StockService
         $changes  = $changes === [] ? [] : [...$changes, ...$this->firstPictures($bookings->chosenThings())];
         $this->planPlaces($places);
 
-        return $changes === [] ? ['applied' => []] : $this->model->write($changes);
+        return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
     }
 
     /**
@@ -4005,7 +4004,7 @@ final class StockService
         $this->checkThings(array_values(array_filter(array_map(static fn (SplitRow $r): ?int => $r->thing, $rows))));
         $this->checkGroups(array_values(array_filter(array_map(static fn (SplitRow $r): ?NewThing => $r->new, $rows))));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->table('money')));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->table('money')));
     }
 
     /**
@@ -4025,7 +4024,7 @@ final class StockService
         $name = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
         $out  = [];
 
-        foreach ($this->model->tree($s->node('firm')) as $node => $row) {
+        foreach ($this->modelTree($s->node('firm')) as $node => $row) {
             $table = $this->tableOf($node);
 
             foreach ($table->ids() as $id) {
@@ -4058,7 +4057,7 @@ final class StockService
         $tiefe = [];
         $out   = [];
 
-        foreach ($this->model->tree($s->node('firm')) as $node => $row) {
+        foreach ($this->modelTree($s->node('firm')) as $node => $row) {
             $tiefe[$node] = isset($tiefe[$row['parent']]) ? $tiefe[$row['parent']] + 1 : 0;
 
             if ($row['hidden']) {
@@ -4092,7 +4091,7 @@ final class StockService
         }
 
         $s     = $this->structure();
-        $field = $s->hasField('order_platform') ? ($this->model->fields($s->node('order'))[$s->field('order_platform')] ?? null) : null;
+        $field = $s->hasField('order_platform') ? ($this->modelFields($s->node('order'))[$s->field('order_platform')] ?? null) : null;
         $this->platformFirms = [];
 
         // Before modeller 0.2.164 the field does not say whether it chooses records; a field without a data type does.
@@ -4102,7 +4101,7 @@ final class StockService
 
         $name = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
 
-        foreach (array_keys($this->model->tree($field['target'])) as $node) {
+        foreach (array_keys($this->modelTree($field['target'])) as $node) {
             $table = $this->tableOf((int) $node);
 
             foreach ($table->ids() as $id) {
@@ -4161,7 +4160,7 @@ final class StockService
                 $name = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
                 $read = static fn (Table $table, int $id, string $key): string => $s->hasField($key) ? trim((string) ($table->first($id, $s->field($key)) ?? '')) : '';
 
-                foreach (array_keys($this->model->tree($s->node('firm'))) as $node) {
+                foreach (array_keys($this->modelTree($s->node('firm'))) as $node) {
                     $table = $this->tableOf((int) $node);
 
                     foreach ($table->ids() as $id) {
@@ -4187,7 +4186,7 @@ final class StockService
             return 0;
         }
 
-        foreach ($this->model->fields($group) as $relation => $field) {
+        foreach ($this->modelFields($group) as $relation => $field) {
             if ($field['target'] === $s->node('manufacturer') && $field['kind'] === 'aggregation') {
                 return (int) $relation;
             }
@@ -4209,7 +4208,7 @@ final class StockService
             return '';
         }
 
-        return $this->model->controls($group, [$field], $prefix)[$field] ?? '';
+        return $this->modelControls($group, [$field], $prefix)[$field] ?? '';
     }
 
     /**
@@ -4220,7 +4219,7 @@ final class StockService
     {
         $field = $this->manufacturerField($group);
 
-        return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->model->typed($group, $submitted), [$field => true]);
+        return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), [$field => true]);
     }
 
     /** D-1184: the root of the contact branch — its own node, or the firms' node on a structure that does not name it. */
@@ -4240,7 +4239,7 @@ final class StockService
     {
         $root = $this->contactRoot();
 
-        return $root > 0 ? $this->model->tree($root) : [];
+        return $root > 0 ? $this->modelTree($root) : [];
     }
 
     /**
@@ -4363,7 +4362,7 @@ final class StockService
             $values[(string) $s->field('contact_first_name')] = trim($firstName);
         }
 
-        $answer = $this->model->write([
+        $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'kontakt', 'node' => (string) $node],
             ['op' => 'set_values', 'record' => '@kontakt', 'values' => $values],
         ]);
@@ -4376,7 +4375,7 @@ final class StockService
     {
         $s = $this->structure();
 
-        return $s->hasField('contact_first_name') && isset($this->model->fields($node)[$s->field('contact_first_name')]);
+        return $s->hasField('contact_first_name') && isset($this->modelFields($node)[$s->field('contact_first_name')]);
     }
 
     /**
@@ -4386,19 +4385,19 @@ final class StockService
      */
     public function removeContact(int $record): array
     {
-        return $this->model->write([['op' => 'remove_record', 'record' => $record]]);
+        return $this->modelWrite([['op' => 'remove_record', 'record' => $record]]);
     }
 
     /** D-1474: whether the modeller can keep choice lists (0.2.152). */
     public function canKeepChoiceLists(): bool
     {
-        return $this->model->canKeepChoiceLists();
+        return $this->modelCanKeepChoiceLists();
     }
 
     /** D-1474: the node every choice list hangs below (D-1457). */
     public function choiceRoot(): int
     {
-        return $this->model->constantsRoot();
+        return $this->modelConstantsRoot();
     }
 
     /**
@@ -4410,7 +4409,7 @@ final class StockService
     {
         $root = $this->choiceRoot();
 
-        return $root > 0 ? $this->model->tree($root) : [];
+        return $root > 0 ? $this->modelTree($root) : [];
     }
 
     /**
@@ -4421,7 +4420,7 @@ final class StockService
      */
     public function choiceUses(array $nodes): array
     {
-        return $this->model->constantUses($nodes);
+        return $this->modelConstantUses($nodes);
     }
 
     /** D-1474: «+ Wert» — a new value in a list, by the name he typed; its id. */
@@ -4434,7 +4433,7 @@ final class StockService
             throw StockError::choiceWithoutName();
         }
 
-        return $this->model->createChild($list, $name);
+        return $this->modelCreateChild($list, $name);
     }
 
     /** D-1474: «Umbenennen»; the change number. */
@@ -4447,7 +4446,7 @@ final class StockService
             throw StockError::choiceWithoutName();
         }
 
-        return $this->model->keepChoiceList('rename', [$node, $name]);
+        return $this->modelKeepChoiceList('rename', [$node, $name]);
     }
 
     /** D-1474, D-1458: «Zusammenführen» into a value of the same list; the modeller refuses with a reason. The change number. */
@@ -4459,7 +4458,7 @@ final class StockService
             throw StockError::notAChoice($into);
         }
 
-        return $this->model->keepChoiceList('merge', [$from, $into]);
+        return $this->modelKeepChoiceList('merge', [$from, $into]);
     }
 
     /** D-1474: «Löschen» — only a value nothing chooses; the change number. */
@@ -4467,13 +4466,13 @@ final class StockService
     {
         $this->choiceInTree($node);
 
-        return $this->model->keepChoiceList('trash', [$node]);
+        return $this->modelKeepChoiceList('trash', [$node]);
     }
 
     /** D-1474: take one of the changes above back by its number. */
     public function undoChoice(int $act): int
     {
-        return $this->model->keepChoiceList('undo', [$act]);
+        return $this->modelKeepChoiceList('undo', [$act]);
     }
 
     /**
@@ -4505,7 +4504,7 @@ final class StockService
                 continue;
             }
 
-            foreach ($this->model->tree($s->node($key)) as $id => $row) {
+            foreach ($this->modelTree($s->node($key)) as $id => $row) {
                 if (! $row['hidden'] && in_array($row['class'], ['Unit', 'Constant'], true)) {
                     $out[$kind][$id] = $row['name'];
                 }
@@ -4567,7 +4566,7 @@ final class StockService
             return (int) ($this->table('lot')->first($lot, $s->field('lot_thing')) ?? 0);
         }
 
-        return (int) ((($this->model->records([$lot]) ?? new Table([]))->first($lot, $s->field('lot_thing'))) ?? 0);
+        return (int) ((($this->modelRecords([$lot]) ?? new Table([]))->first($lot, $s->field('lot_thing'))) ?? 0);
     }
 
     /**
@@ -4586,13 +4585,13 @@ final class StockService
             return [];
         }
 
-        $subs = $this->model->referrers($heads, $s->field('lot_from_set')) ?? [];
+        $subs = $this->modelReferrers($heads, $s->field('lot_from_set')) ?? [];
 
         if ($subs === []) {
             return [];
         }
 
-        $rows    = $this->model->records($subs) ?? new Table([]);
+        $rows    = $this->modelRecords($subs) ?? new Table([]);
         $ledgers = [];
         $out     = [];
 
@@ -4655,7 +4654,7 @@ final class StockService
         $out    = [];
 
         foreach ($rows as $i => $row) {
-            $out[] = ['part' => $row->part, 'controls' => $this->model->controls($s->node('source'), $fields, 'quelle[' . $i . ']', $formId, (int) $row->part), 'row' => $row];
+            $out[] = ['part' => $row->part, 'controls' => $this->modelControls($s->node('source'), $fields, 'quelle[' . $i . ']', $formId, (int) $row->part), 'row' => $row];
         }
 
         return $out;
@@ -4688,7 +4687,7 @@ final class StockService
 
             $part   = absint($line['part'] ?? 0);
             $part   = in_array($part, $known, true) ? $part : 0;
-            $values = $this->model->typed($s->node('source'), array_diff_key($line, ['part' => 1, 'remove' => 1]));
+            $values = $this->modelTyped($s->node('source'), array_diff_key($line, ['part' => 1, 'remove' => 1]));
 
             if (! empty($line['remove']) || $values === []) {
                 if ($part > 0 && ! empty($line['remove'])) {
@@ -4701,7 +4700,7 @@ final class StockService
             $parts[$part > 0 ? (string) $part : 'new' . (int) $i] = array_map('strval', $values);
         }
 
-        return $this->model->write((new LagerChanges($s))->sourceLines($thing, $this->things()->lagerOf($thing), $parts, $removed));
+        return $this->modelWrite((new LagerChanges($s))->sourceLines($thing, $this->things()->lagerOf($thing), $parts, $removed));
     }
 
     /** @return array<string, mixed> the modeller's answer */
@@ -4731,7 +4730,7 @@ final class StockService
             throw StockError::notAUnit((int) ($input->unit ?? $input->prefix));
         }
 
-        return $this->model->write((new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input));
+        return $this->modelWrite((new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input));
     }
 
     /**
@@ -4781,7 +4780,7 @@ final class StockService
 
         $this->reservations()->checkConsumption($lot, $quantity, $place ?? $ledger->homeOf($lot), $purpose, $ledger, $reserved);
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->consumption($lot, $quantity, $purpose, $title, $place, $reason, $leaves === [] ? 0 : $art, $rests));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->consumption($lot, $quantity, $purpose, $title, $place, $reason, $leaves === [] ? 0 : $art, $rests));
     }
 
     /**
@@ -4825,7 +4824,7 @@ final class StockService
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->consumptionOfLots($rows, $purpose, $title, $reason, $leaves === [] ? 0 : $art));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->consumptionOfLots($rows, $purpose, $title, $reason, $leaves === [] ? 0 : $art));
     }
 
     /**
@@ -4884,7 +4883,7 @@ final class StockService
             }
         }
 
-        $money = $parts === [] ? null : $this->model->records(array_values(array_unique($parts)));
+        $money = $parts === [] ? null : $this->modelRecords(array_values(array_unique($parts)));
         $out   = [];
 
         foreach ($parts as $lot => $part) {
@@ -4915,7 +4914,7 @@ final class StockService
     {
         $pack = $this->packsOf([$thing])[$thing] ?? throw StockError::cutNotPossible($piecePins, 0);
         $full = $pack->content;
-        $rows = ($this->stripFacts([$thing], $this->model->nodesOf([$thing]))['rows'][$thing] ?? 1);
+        $rows = ($this->stripFacts([$thing], $this->modelNodesOf([$thing]))['rows'][$thing] ?? 1);
 
         if ($piecePins < 1 || $piecePins > $full || $piecePins % $rows !== 0 || $full % $rows !== 0) {
             throw StockError::cutNotPossible($piecePins, $full);
@@ -4966,7 +4965,7 @@ final class StockService
         $s    = $this->structureWithKinds();
 
         // D-1330: a build is booked as «Projekt» below «Verbrauch» once the structure names it.
-        return $this->dealOf($this->model->write((new Bookings($s, $today))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0)));
+        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0)));
     }
 
     /**
@@ -5068,7 +5067,7 @@ final class StockService
             ...$this->purchasePictureChanges(array_values(array_map('intval', $orders->all($order, $s->field('order_lines'))))),
         ];
 
-        return $changes === [] ? [] : $this->model->write($changes);
+        return $changes === [] ? [] : $this->modelWrite($changes);
     }
 
     /**
@@ -5115,7 +5114,7 @@ final class StockService
                 ? array_fill(0, (int) $r['quantity'], ['quantity' => 1.0] + $r) : [$r], $new));
         }
 
-        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
     }
 
     /**
@@ -5338,7 +5337,7 @@ final class StockService
 
         $changes = [...CostRecalculation::changes($s, $records['parts'], $parts, $values, $total), ...CostRecalculation::testChanges($s, $records, $test)];
 
-        return $changes === [] ? [] : $this->model->write($changes);
+        return $changes === [] ? [] : $this->modelWrite($changes);
     }
 
     /**
@@ -5347,7 +5346,7 @@ final class StockService
     public function createThing(string $name, int $group): int
     {
         $this->checkGroups([new NewThing($group, $name)]);
-        $answer = $this->model->write([
+        $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],
             ['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]],
         ]);
@@ -5365,7 +5364,7 @@ final class StockService
     {
         $branch = array_flip($this->branchOf($group));
         $things = $this->ledger()->things();
-        $inside = array_keys(array_filter($this->model->nodesOf($things), static fn (int $node): bool => isset($branch[$node])));
+        $inside = array_keys(array_filter($this->modelNodesOf($things), static fn (int $node): bool => isset($branch[$node])));
         $out    = [];
 
         foreach ($this->freeStockByPlace($inside, $except) as $thing => $at) {
@@ -5398,7 +5397,7 @@ final class StockService
             return [];
         }
 
-        $nodeOf = $this->model->nodesOf($this->ledger()->things());
+        $nodeOf = $this->modelNodesOf($this->ledger()->things());
         $inside = array_keys(array_filter($nodeOf, static function (int $node) use ($branches): bool {
             foreach ($branches as $branch) {
                 if (isset($branch[$node])) {
@@ -5490,7 +5489,7 @@ final class StockService
     public function bookPick(int $reference, int $box, array $lines, string $today, string $title): int
     {
         // Several writes, one booking: whole or not at all (Verbucher, his word 2026-11-30 19:18).
-        return $this->model->whole(function () use ($reference, $box, $lines, $today, $title): int {
+        return $this->modelWhole(function () use ($reference, $box, $lines, $today, $title): int {
             if ($reference <= 0) {
                 throw StockError::noSubject();
             }
@@ -5541,10 +5540,10 @@ final class StockService
                 }
             }
 
-            $deal = $cuts === [] ? 0 : $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+            $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
 
             if ($rows !== []) {
-                $deal = $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
+                $deal = $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
             }
 
             $redeem = [];
@@ -5658,7 +5657,7 @@ final class StockService
     {
         $thing = $line['thing'];
         $full  = $pack->content;
-        $rows  = $this->stripFacts([$thing], $this->model->nodesOf([$thing]))['rows'][$thing] ?? 1;
+        $rows  = $this->stripFacts([$thing], $this->modelNodesOf([$thing]))['rows'][$thing] ?? 1;
         // D-1535 (P1): all piece lengths of this material in one plan; one length is the old line `pieces` × `piece`.
         $want  = $line['cuts'] ?? [(int) ($line['piece'] ?? 0) => (int) ($line['pieces'] ?? 0)];
         $demand = [];
@@ -5806,7 +5805,7 @@ final class StockService
 
         $rows = BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, [], $reserved);
 
-        return $this->dealOf($this->model->write((new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)));
+        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)));
     }
 
     /**
@@ -5836,7 +5835,7 @@ final class StockService
             }
         }
 
-        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
     }
 
     /**
@@ -5888,7 +5887,7 @@ final class StockService
             $changes = [...$changes, ...$bookings->cancelReservation($list->subjectOf($deal), $positions, $title, '')];
         }
 
-        return $this->dealOf($this->model->write($changes));
+        return $this->dealOf($this->modelWrite($changes));
     }
 
     /**
@@ -6048,7 +6047,7 @@ final class StockService
         $paired   = (new Storno($s))->pairedLines($lines);
         $scrap    = $s->hasValue('kind_scrap') ? $s->value('kind_scrap') : null;
         $transfer = $s->hasValue('kind_transfer') ? $s->value('kind_transfer') : null;
-        $naming   = fn (array $references): array => $this->model->referrers($references, $s->field('transaction_reference'))
+        $naming   = fn (array $references): array => $this->modelReferrers($references, $s->field('transaction_reference'))
             ?? array_values(array_filter($deals->ids(), static fn (int $deal): bool => in_array((int) $deals->first($deal, $s->field('transaction_reference')), $references, true)));
         // Per Vorgang what it moved per material — for an Umbuchung only what it brought in — and whether a Storno took it back.
         $moved    = static function (int $deal, bool $inOnly) use ($deals, $lines, $ledger, $paired, $s): array {
@@ -6406,7 +6405,7 @@ final class StockService
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->sale($rows, $sale, $title)));
+        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->sale($rows, $sale, $title)));
     }
 
     /**
@@ -6421,7 +6420,7 @@ final class StockService
         $place = $this->backfillPlace($thing, $place);
         /* translators: %s: the material backfilled */
         $name   = sprintf(__('Nacherfassung: %s', 'taxmod-stock'), $this->recordLabels([$thing])[$thing] ?? '#' . $thing);
-        $answer = $this->model->write((new Bookings($this->structureWithKinds(), $today))->backfill($name, $thing, $quantity, $value, $place, $sale, $title));
+        $answer = $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->backfill($name, $thing, $quantity, $value, $place, $sale, $title));
 
         foreach ((array) ($answer['refs'] ?? []) as $ref => $id) {
             if (preg_match('/^l\d+$/', (string) $ref) === 1) {
@@ -6443,7 +6442,7 @@ final class StockService
     private function stripFacts(array $ids, array $nodes): ?array
     {
         $s      = $this->structure();
-        $things = $ids === [] ? new Table([]) : $this->model->records($ids);
+        $things = $ids === [] ? new Table([]) : $this->modelRecords($ids);
 
         if ($things === null) {
             return null;
@@ -6463,7 +6462,7 @@ final class StockService
             }
         }
 
-        $values    = $parts === [] ? new Table([]) : ($this->model->records(array_values(array_unique($parts))) ?? new Table([]));
+        $values    = $parts === [] ? new Table([]) : ($this->modelRecords(array_values(array_unique($parts))) ?? new Table([]));
         $canonical = static function (int $relation, int $thing) use ($things, $values): ?string {
             $part = $relation > 0 ? (int) $things->first($thing, $relation) : 0;
 
@@ -6511,15 +6510,15 @@ final class StockService
             return [];
         }
 
-        $nodes = $this->model->nodesOf($things);
+        $nodes = $this->modelNodesOf($things);
         $all   = $things;
 
         foreach (array_unique(array_values($nodes)) as $node) {
-            $all = [...$all, ...$this->model->table($node)->ids()];
+            $all = [...$all, ...$this->modelTable($node)->ids()];
         }
 
         $all   = array_values(array_unique($all));
-        $facts = $this->stripFacts($all, $nodes + $this->model->nodesOf(array_values(array_diff($all, $things))));
+        $facts = $this->stripFacts($all, $nodes + $this->modelNodesOf(array_values(array_diff($all, $things))));
 
         return $facts === null ? [] : RoundContact::counterparts($things, $facts['kinds'], $facts['poles'], $facts['contact'], (string) $s->value('contact_round'));
     }
@@ -6550,7 +6549,7 @@ final class StockService
             }
         }
 
-        $nodes  = $this->model->nodesOf(array_values(array_unique([...array_keys($wanted), ...array_keys($stock)])));
+        $nodes  = $this->modelNodesOf(array_values(array_unique([...array_keys($wanted), ...array_keys($stock)])));
         $wanted = array_filter($wanted, static fn (int $thing): bool => ($nodes[$thing] ?? 0) > 0, ARRAY_FILTER_USE_KEY);
         $wantedNodes = array_flip(array_map(static fn (int $thing): int => $nodes[$thing], array_keys($wanted)));
         $stock  = array_filter($stock, static fn (int $thing): bool => isset($wantedNodes[$nodes[$thing] ?? 0]), ARRAY_FILTER_USE_KEY);
@@ -6635,7 +6634,7 @@ final class StockService
             $rows[] = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $cut['thing'], 'pieces' => $cut['pieces'], 'into' => $into, 'name' => $label($cut['thing']), 'value' => self::scaled($perPin, (float) $facts['poles'][$cut['thing']]), 'rests' => $rests];
         }
 
-        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
     }
 
     /**
@@ -6700,7 +6699,7 @@ final class StockService
             $loss
         );
 
-        return $this->dealOf($this->model->write((new Bookings($this->structureWithKinds(), $today))->cut(
+        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut(
             [['lot' => $lot, 'place' => $place, 'take' => $strips, 'thing' => $first['thing'], 'pieces' => $first['quantity'], 'into' => $place, 'name' => $first['name'], 'value' => $first['value'], 'rests' => $out]],
             $source,
             $title,
@@ -6742,7 +6741,7 @@ final class StockService
             return [];
         }
 
-        $facts = $this->stripFacts($things, $this->model->nodesOf($things));
+        $facts = $this->stripFacts($things, $this->modelNodesOf($things));
         $out   = [];
 
         foreach ($things as $thing) {
@@ -6796,15 +6795,15 @@ final class StockService
      */
     private function stripsOfKind(array $ids): array
     {
-        $nodes = $this->model->nodesOf($ids);
+        $nodes = $this->modelNodesOf($ids);
         $all   = [];
 
         foreach (array_unique(array_values($nodes)) as $node) {
-            $all = [...$all, ...$this->model->table($node)->ids()];
+            $all = [...$all, ...$this->modelTable($node)->ids()];
         }
 
         $all   = array_values(array_unique([...$ids, ...$all]));
-        $facts = $this->stripFacts($all, $nodes + $this->model->nodesOf(array_values(array_diff($all, $ids))));
+        $facts = $this->stripFacts($all, $nodes + $this->modelNodesOf(array_values(array_diff($all, $ids))));
 
         if ($facts === null) {
             throw StockError::notConfigured('modeller.records');
@@ -6970,7 +6969,7 @@ final class StockService
 
         $record = $this->things()->lagerOf($thing);
         $own    = $record !== null && $s->hasField('lager_location') ? (int) $this->table('lager')->first($record, $s->field('lager_location')) : 0;
-        $node   = $this->model->nodesOf([$thing])[$thing] ?? 0;
+        $node   = $this->modelNodesOf([$thing])[$thing] ?? 0;
         $group  = $node > 0 ? ($this->groupProperty(self::PLACE_PROPERTY, [$node])[$node] ?? null) : null;
 
         foreach ([$own, is_int($group) ? $group : 0, (int) $this->locationSettings([])->unreferenced] as $place) {
@@ -7031,7 +7030,7 @@ final class StockService
         }
 
         /* translators: %s: record id of the sale taken back */
-        $this->model->write((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale), $who . ', ' . $now));
+        $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale), $who . ', ' . $now));
 
         return $count;
     }
@@ -7055,7 +7054,7 @@ final class StockService
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, $title, $who . ', ' . $now));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, $title, $who . ', ' . $now));
     }
 
     /**
@@ -7072,7 +7071,7 @@ final class StockService
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $now))->cancelCount($rows, $title, $who . ', ' . $now));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelCount($rows, $title, $who . ', ' . $now));
     }
 
     /**
@@ -7131,7 +7130,7 @@ final class StockService
             }
         }
 
-        $materials = $things === [] ? null : $this->model->records(array_values(array_unique($things)));
+        $materials = $things === [] ? null : $this->modelRecords(array_values(array_unique($things)));
         $revisions = [];
 
         foreach (array_unique($things) as $thing) {
@@ -7142,7 +7141,7 @@ final class StockService
             }
         }
 
-        $heads = $revisions === [] ? null : $this->model->records(array_values(array_unique($revisions)));
+        $heads = $revisions === [] ? null : $this->modelRecords(array_values(array_unique($revisions)));
         $steps = [];
 
         foreach (array_unique($revisions) as $revision) {
@@ -7150,7 +7149,7 @@ final class StockService
         }
 
         $all   = array_values(array_unique(array_merge([], ...array_values($steps))));
-        $parts = $all === [] ? null : $this->model->records($all);
+        $parts = $all === [] ? null : $this->modelRecords($all);
         $order = $s->hasField('test_order') ? $s->field('test_order') : 0;
         $lists = [];
 
@@ -7185,7 +7184,7 @@ final class StockService
      */
     public function recordTests(array $lots, ?TestResult $result, string $note, string $today): array
     {
-        return $this->model->write($this->testChanges($this->configuredQueue(), $lots, $result, $note, $today));
+        return $this->modelWrite($this->testChanges($this->configuredQueue(), $lots, $result, $note, $today));
     }
 
     /**
@@ -7233,7 +7232,7 @@ final class StockService
 
         $moves = $rows === [] ? [] : (new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), $reference, $this->reservations());
 
-        return $this->model->write([...$tests, ...$moves]);
+        return $this->modelWrite([...$tests, ...$moves]);
     }
 
     /** @return array<int, int> place → its parent place, for the place functions (D-1503) — one pass over the tree (CD-7) */
@@ -7281,7 +7280,7 @@ final class StockService
         $tests = $this->testChanges($this->configuredQueue(), $lots, $result, $note, $today);
 
         if (! in_array($result, [TestResult::Defect, TestResult::Partial], true)) {
-            return $this->model->write($tests);
+            return $this->modelWrite($tests);
         }
 
         $functions = $this->placeFunctions();
@@ -7301,7 +7300,7 @@ final class StockService
 
         $moves = $rows === [] ? [] : (new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, $note, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
-        return $this->model->write([...$tests, ...$moves]);
+        return $this->modelWrite([...$tests, ...$moves]);
     }
 
     /**
@@ -7380,7 +7379,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7392,7 +7391,7 @@ final class StockService
     public function usualPlaces(array $things): array
     {
         $s        = $this->structure();
-        $nodes    = $this->model->nodesOf($things);
+        $nodes    = $this->modelNodesOf($things);
         $settings = $this->locationSettings(array_values($nodes));
         $rules    = new LocationRules($settings->branches, array_map(static fn (int $place): array => [], $settings->branches), $settings->unreferenced, $s->value('location_default'));
         $lager    = $this->table('lager');
@@ -7454,7 +7453,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->dealOf($this->model->write([...$changes, ...(new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)]));
+        return $this->dealOf($this->modelWrite([...$changes, ...(new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)]));
     }
 
     /**
@@ -7590,7 +7589,7 @@ final class StockService
         }
 
         if (! $emptySource) {
-            return $this->model->write($changes);
+            return $this->modelWrite($changes);
         }
 
         $source = [];
@@ -7629,7 +7628,7 @@ final class StockService
             $changes = [...$changes, ...$bookings->correction(array_values($rest), 'Inventur: Quelle nach Umbuchen leer', 'Quelle nach Umbuchen leer')];
         }
 
-        return $this->model->write($changes);
+        return $this->modelWrite($changes);
     }
 
     /**
@@ -7718,7 +7717,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7779,7 +7778,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7793,7 +7792,7 @@ final class StockService
     {
         $this->checkThings([$to]);
 
-        return $this->model->write(\TaxmodStock\Core\MaterialChange::changes(
+        return $this->modelWrite(\TaxmodStock\Core\MaterialChange::changes(
             $this->structure(),
             $lots,
             $to,
@@ -7831,7 +7830,7 @@ final class StockService
 
         $this->guardUnblocked(array_map(static fn (TransferRow $move): int => $move->lot, $moves));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($moves, 'Umbuchung: ' . $note, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($moves, 'Umbuchung: ' . $note, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7866,7 +7865,7 @@ final class StockService
 
         $this->guardUnblocked(array_map(static fn (TransferRow $row): int => $row->lot, $rows));
 
-        return $this->model->write((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7884,7 +7883,7 @@ final class StockService
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
         // The way back is an Umbuchung too: it may not carry reserved goods into a reserved area (D-1082).
-        return $this->model->write((new Bookings($this->structureWithKinds(), $now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */
@@ -7915,7 +7914,7 @@ final class StockService
             $rows[$thing] = ['label' => $labels[$thing] ?? '', 'quantity' => $quantity];
         }
 
-        return $this->model->write($this->purchasing()->reorder($rows, $demand, $newName, $this->table('order'), $this->table('purchase')));
+        return $this->modelWrite($this->purchasing()->reorder($rows, $demand, $newName, $this->table('order'), $this->table('purchase')));
     }
 
     /**
@@ -7977,13 +7976,13 @@ final class StockService
             }
         }
 
-        return $this->model->write($this->purchasing()->source($demand, $purchase, $merchant, $number, $unitPrice, $this->table('order'), $this->table('purchase')));
+        return $this->modelWrite($this->purchasing()->source($demand, $purchase, $merchant, $number, $unitPrice, $this->table('order'), $this->table('purchase')));
     }
 
     /** @return array<string, mixed> */
     public function unsourcePosition(int $draft, int $purchase): array
     {
-        return $this->model->write($this->purchasing()->unsource($draft, $purchase, $this->table('order'), $this->table('purchase')));
+        return $this->modelWrite($this->purchasing()->unsource($draft, $purchase, $this->table('order'), $this->table('purchase')));
     }
 
     /**
@@ -7994,19 +7993,19 @@ final class StockService
      */
     public function moveDemandLines(int $from, array $positions, ?int $to, string $newName): array
     {
-        return $this->model->write($this->purchasing()->moveLines($from, $positions, $to, $newName, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->moveLines($from, $positions, $to, $newName, $this->table('order')));
     }
 
     /** @return array<string, mixed> */
     public function setPositionQuantity(int $order, int $purchase, string $quantity): array
     {
-        return $this->model->write($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order')));
     }
 
     /** @return array<string, mixed> */
     public function removePosition(int $order, int $purchase): array
     {
-        return $this->model->write($this->purchasing()->removeLine($order, $purchase, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->removeLine($order, $purchase, $this->table('order')));
     }
 
     /** @return array<string, mixed> */
@@ -8017,7 +8016,7 @@ final class StockService
         $merchant = $s->hasField('order_merchant') ? (string) $orders->first($draft, $s->field('order_merchant')) : '';
 
         // D-1405 (INFERRED): a firm is a platform when it carries an order link template (D-1249) — the model marks nothing else.
-        return $this->model->write($this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null));
+        return $this->modelWrite($this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null));
     }
 
     /**
@@ -8027,19 +8026,19 @@ final class StockService
      */
     public function orderBackToDraft(int $order, string $receivedOn): array
     {
-        return $this->model->write($this->purchasing()->backToDraft($order, $this->table('order'), $receivedOn));
+        return $this->modelWrite($this->purchasing()->backToDraft($order, $this->table('order'), $receivedOn));
     }
 
     /** @return array<string, mixed> */
     public function discardOrder(int $order): array
     {
-        return $this->model->write($this->purchasing()->discard($order, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->discard($order, $this->table('order')));
     }
 
     /** @return array<string, mixed> */
     public function restoreOrder(int $order): array
     {
-        return $this->model->write($this->purchasing()->restore($order, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->restore($order, $this->table('order')));
     }
 
     /** @param list<int> $things each must be a record under the things' root */
@@ -8050,7 +8049,7 @@ final class StockService
         }
 
         $tree  = $this->tree();
-        $nodes = $this->model->nodesOf($things);
+        $nodes = $this->modelNodesOf($things);
 
         foreach ($things as $thing) {
             if (! isset($nodes[$thing], $tree[$nodes[$thing]])) {
@@ -8084,5 +8083,332 @@ final class StockService
         $out = array_values(array_unique(array_filter(array_map($replace, $places), static fn (int $at): bool => $at > 0)));
 
         return $out === [] ? '' : ['values' => array_map('strval', $out)];
+    }
+
+    // ── The model through the one door of the request (D-1644, S1) ──────────────────────────────────────────────────────
+    // *The module kept a gateway with its own door; every module now reads through `ModelDoor::shared()`, which reads a node
+    // once for all of them and again after any write into the model. A refusal is said in the module's words.*
+
+
+
+    private function modelTable(int $node): Table
+    {
+        return new Table($this->modelAsk(fn (): array => ModelDoor::shared()->records($node)));
+    }
+
+    /**
+     * D-1555: the Feldkatalog in tree order; empty on a modeller without it.
+     *
+     * @return list<array{id: int, name: string, parent: int, depth: int, role: string, uses: int}>
+     */
+    private function modelCatalogue(): array
+    {
+        return method_exists(ModelDoor::shared(), 'catalogue') ? $this->modelAsk(fn (): array => ModelDoor::shared()->catalogue()) : [];
+    }
+
+    /** @return array<int, array{name: string, target: int, type: string|null, kind: string, multiplicity: string}> relation id → field */
+    private function modelFields(int $node): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->fields($node));
+    }
+
+    /**
+     * D-1250: the modeller's own controls for these fields, posted as `$prefix[relation]`; nothing on a modeller without them.
+     *
+     * @param list<int>          $relations
+     * @param array<int, string> $values characters by relation id where there is no record yet
+     * @param array<int, int>    $roots  relation id → the node its chooser is narrowed to
+     * @return array<int, string> relation id → markup, escaped
+     */
+    private function modelControls(int $node, array $relations, string $prefix, string $formId = '', int $record = 0, array $values = [], array $roots = []): array
+    {
+        // D-1298: `$roots` narrows a chooser to a branch (modeller 0.2.63); an older modeller ignores the extra argument.
+        return method_exists(ModelDoor::shared(), 'controls') ? ModelDoor::shared()->controls($node, $relations, $prefix, $formId, $record, $values, $roots) : [];
+    }
+
+    /**
+     * @param array<int|string, mixed> $submitted `$_POST[$prefix]`; `mixed`: as posted
+     * @return array<int, string> relation id → raw value, empty ones left out
+     */
+    private function modelTyped(int $node, array $submitted): array
+    {
+        return method_exists(ModelDoor::shared(), 'typed') ? ModelDoor::shared()->typed($node, $submitted) : [];
+    }
+
+    /**
+     * D-1259: a group property of these nodes, own or inherited; empty on a modeller without group properties.
+     *
+     * @param list<int> $nodes
+     * @return array<int, bool|int|null> node → value
+     */
+    private function modelProperties(array $nodes, string $key): array
+    {
+        return $nodes !== [] && method_exists(ModelDoor::shared(), 'propertiesOf') ? $this->modelAsk(fn (): array => ModelDoor::shared()->propertiesOf($nodes, $key)) : [];
+    }
+
+    /**
+     * D-1259: only the values set at these nodes themselves, nothing inherited (modeller 0.2.43).
+     *
+     * @param list<int> $nodes
+     * @return array<int, bool|int> node → own value; a node without one is missing
+     */
+    private function modelOwnProperties(array $nodes, string $key): array
+    {
+        return $nodes !== [] && method_exists(ModelDoor::shared(), 'ownPropertiesOf') ? $this->modelAsk(fn (): array => ModelDoor::shared()->ownPropertiesOf($nodes, $key)) : [];
+    }
+
+    /**
+     * D-1268: who points at these records through any field, in one read (modeller 0.2.45; deleting needs 0.2.47).
+     *
+     * @param list<int> $records
+     * @return array<int, list<int>> referred record → the records pointing at it
+     */
+    private function modelReferrersOf(array $records): array
+    {
+        // D-1270: before 0.2.47 removing a place emptied the oldest line naming it, and that line's stock moved home.
+        if (! method_exists(ModelDoor::shared(), 'referrersOf') || version_compare((string) \Taxmod\WordPress\Plugin::VERSION, '0.2.47', '<')) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old to delete a place (0.2.47).');
+        }
+
+        return $records === [] ? [] : $this->modelAsk(fn (): array => ModelDoor::shared()->referrersOf($records));
+    }
+
+    /** D-1284: the node a field points to (modeller 0.2.56); 0 before, so a label by Bauform simply stays away. */
+    private function modelTargetOf(int $relation): int
+    {
+        return method_exists(ModelDoor::shared(), 'targetOf') ? $this->modelAsk(fn (): array => [ModelDoor::shared()->targetOf($relation)])[0] : 0;
+    }
+
+    /**
+     * D-1291: the modeller's words for these fields of these records (modeller 0.2.59); none before, and the caller keeps its
+     * plain number.
+     *
+     * @param list<int> $records
+     * @param list<int> $relations
+     * @return array<int, array<int, string>> relation id → record id → word
+     */
+    private function modelFieldWords(array $records, array $relations): array
+    {
+        return method_exists(ModelDoor::shared(), 'fieldWords') ? $this->modelAsk(fn (): array => ModelDoor::shared()->fieldWords($records, $relations)) : [];
+    }
+
+    /** D8, D-1331: whether the modeller can make a node below another (0.2.79). */
+    private function modelCanCreateChild(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'createChild');
+    }
+
+    /** D8, D-1331: a new node below `$parent`, of its default child class; one act, undoable. */
+    private function modelCreateChild(int $parent, string $name): int
+    {
+        if (! $this->modelCanCreateChild()) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old to create a group (0.2.79).');
+        }
+
+        return (int) ($this->modelAsk(fn (): array => ['id' => ModelDoor::shared()->createChild($parent, $name)])['id'] ?? 0);
+    }
+
+    /** D-1474: whether the modeller offers the choice-list door (0.2.152). */
+    private function modelCanKeepChoiceLists(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'constantsRoot');
+    }
+
+    /** D-1479: whether the modeller knows variants (0.2.154): parents in the lists, «Als Varianten zusammenfassen». */
+    private function modelKnowsVariants(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'variantParents');
+    }
+
+    /**
+     * D-1479: variant → parent among the records of these nodes.
+     *
+     * @param list<int> $nodes
+     * @return array<int, int>
+     */
+    private function modelVariantParents(array $nodes): array
+    {
+        return $this->modelKnowsVariants() && $nodes !== [] ? $this->modelAsk(fn (): array => ModelDoor::shared()->variantParents($nodes)) : [];
+    }
+
+    /** D-1474: the node every choice list hangs below. */
+    private function modelConstantsRoot(): int
+    {
+        return $this->modelCanKeepChoiceLists() ? (int) ($this->modelAsk(fn (): array => ['id' => ModelDoor::shared()->constantsRoot()])['id'] ?? 0) : 0;
+    }
+
+    /**
+     * D-1474: how many values choose each of these nodes, in one query.
+     *
+     * @param list<int> $nodes
+     * @return array<int, int>
+     */
+    private function modelConstantUses(array $nodes): array
+    {
+        return $this->modelCanKeepChoiceLists() ? $this->modelAsk(fn (): array => ModelDoor::shared()->constantUses($nodes)) : [];
+    }
+
+    /**
+     * D-1474: one change to a choice list through the modeller's door — `rename`, `merge`, `trash` or `undo`; its change number.
+     *
+     * @param list<int|string> $arguments
+     */
+    private function modelKeepChoiceList(string $change, array $arguments): int
+    {
+        if (! $this->modelCanKeepChoiceLists()) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old to keep choice lists (0.2.152).');
+        }
+
+        return (int) ($this->modelAsk(fn (): array => ['act' => match ($change) {
+            'rename' => ModelDoor::shared()->renameNode((int) $arguments[0], (string) $arguments[1]),
+            'merge'  => ModelDoor::shared()->mergeConstant((int) $arguments[0], (int) $arguments[1]),
+            'trash'  => ModelDoor::shared()->trashUnusedConstant((int) $arguments[0]),
+            'undo'   => ModelDoor::shared()->undoModel((int) $arguments[0]),
+        }])['act'] ?? 0);
+    }
+
+    /** D-1259: one act, undoable; null lets the node inherit again. */
+    private function modelSetProperty(int $node, string $key, bool|int|null $value): void
+    {
+        if (! method_exists(ModelDoor::shared(), 'ownPropertiesOf')) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old for group properties (0.2.43).');
+        }
+
+        $this->modelAsk(function () use ($node, $key, $value): array {
+            ModelDoor::shared()->setProperty($node, $key, $value);
+
+            return [];
+        });
+    }
+
+    /** @return array<int, array{name: string, parent: int, class: string, hidden: bool}> */
+    private function modelTree(int $root): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->tree($root));
+    }
+
+    /**
+     * @param list<int> $records
+     * @return array<int, int> record id → node id
+     */
+    private function modelNodesOf(array $records): array
+    {
+        return ModelDoor::shared()->nodesOf($records);
+    }
+
+    /**
+     * @param list<int>                                   $nodes
+     * @param list<array{text: string, nodes: list<int>}> $conditions
+     * @return list<int>
+     */
+    private function modelRecordsMatching(array $nodes, array $conditions, int $limit): array
+    {
+        return ModelDoor::shared()->recordsMatching($nodes, $conditions, $limit);
+    }
+
+    /**
+     * @param list<int> $nodes
+     * @return array<int, int> record id → node id
+     */
+    private function modelRecordsOf(array $nodes, int $limit): array
+    {
+        return ModelDoor::shared()->recordsOf($nodes, $limit);
+    }
+
+    /**
+     * The records whose field `$relation` points at one of these, or null from a modeller without that read (before 0.1.184).
+     *
+     * @param list<int> $records
+     * @return list<int>|null
+     */
+    /**
+     * Live-Check 53: the records of a node dated `$from` to `$to` (both included); null on a modeller without the read.
+     *
+     * @return list<int>|null
+     */
+    private function modelRecordsDated(int $node, int $relation, string $from, string $to): ?array
+    {
+        return method_exists(ModelDoor::shared(), 'recordsDated') ? $this->modelAsk(fn (): array => ModelDoor::shared()->recordsDated($node, $relation, $from, $to)) : null;
+    }
+
+    private function modelReferrers(array $records, int $relation): ?array
+    {
+        return method_exists(ModelDoor::shared(), 'referrers') ? ModelDoor::shared()->referrers($records, $relation) : null;
+    }
+
+    /** D-1541: whether the modeller has the one rule book (0.2.194). */
+    private function modelKnowsRules(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'firstRule');
+    }
+
+    /**
+     * D-1541: the first rule that holds, decided by the modeller's rule book; null: none holds — the caller's default.
+     *
+     * @param list<array{id: int, position: int, conditions: array<int, int>, filters: list<array{field: int, value: string, operator: string}>}> $rules
+     * @param array<int, list<int>>    $context
+     * @param array<int, list<string>> $values
+     */
+    private function modelFirstRule(array $rules, array $context, array $values): ?int
+    {
+        return ModelDoor::shared()->firstRule($rules, $context, $values);
+    }
+
+    /** @param list<int> $records */
+    private function modelRecords(array $records): ?Table
+    {
+        return new Table(ModelDoor::shared()->valuesOf($records));
+    }
+
+    /** @return array<int, string> child node id → name */
+    private function modelChildren(int $node): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->children($node));
+    }
+
+    /** @return array{name: string, steps: array<int, int>} */
+    private function modelSubtree(int $root): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->subtree($root));
+    }
+
+
+    /**
+     * @param list<array<string, mixed>> $changes
+     * @return array<string, mixed> the modeller's answer, with the new ids under `refs`
+     */
+    private function modelWrite(array $changes): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+    }
+
+    /**
+     * Several writes of one booking as one act: whole or not at all (D-1419), and one undo (D-1410).
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private function modelWhole(callable $work): mixed
+    {
+        // ⚠️ *An older modeller without the bracket: the writes stand one by one, as before.*
+        if (! method_exists(ModelDoor::class, 'inAct')) {
+            return $work();
+        }
+
+        return ModelDoor::inAct($work)['result'];
+    }
+
+    /**
+     * @param callable(): array<mixed> $read
+     * @return array<mixed>
+     */
+    private function modelAsk(callable $read): array
+    {
+        try {
+            return $read();
+        } catch (ModelDoorRefused $refused) {
+            throw StockError::fromModel($refused->getMessage());
+        }
     }
 }

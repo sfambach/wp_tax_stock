@@ -242,7 +242,8 @@ final class StockPage
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
         // D-1585 step 3: each kind of booking asks its own right, the same one its tab and button are drawn with.
-        if (! current_user_can(StockRights::ofKind($kind))) {
+        // D-1650: the count from a material's head is the same booking as the mass form, entered with the right to book stock.
+        if (! current_user_can($kind === 'inventur' && isset($_POST[self::COUNT_PREFIX]) ? StockRights::ofHeadCount() : StockRights::ofKind($kind))) {
             Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
         }
         // D-1440: the one table of «Angekommen» holds the purchases of several orders; each row names its own.
@@ -3422,7 +3423,7 @@ final class StockPage
      */
     private function countDialog(int $thing): string
     {
-        if (! current_user_can(StockRights::ofKind('inventur'))) {
+        if (! current_user_can(StockRights::ofHeadCount())) {
             return '';
         }
 

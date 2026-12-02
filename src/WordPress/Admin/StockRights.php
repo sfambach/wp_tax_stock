@@ -37,9 +37,12 @@ final class StockRights
     /** The tabs of «Lager» that shape the store itself, not its stock (assumption C2). */
     private const STRUCTURE_TABS = ['lagerstruktur', 'platzarten'];
 
+    /** D-1650, his word 2026-12-02 «die massen buchen den admin überlassen»: the mass forms under «Massenbuchungen». */
+    private const MASS_TABS = ['inventur'];
+
     /** Kinds of the booking form by right; every kind not named books stock (assumption C3). */
     private const KINDS = [
-        Rights::CONFIGURE => ['ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
+        Rights::CONFIGURE => ['inventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
         Rights::WRITE_DATA => ['lager', 'verschieben', 'sammelverschieben', 'sammelvarianten', 'uebernehmen', 'kopieren', 'bilduebernehmen', 'quellen'],
         self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen'],
     ];
@@ -119,6 +122,15 @@ final class StockRights
 
     public static function ofTab(string $tab): string
     {
-        return in_array($tab, self::STRUCTURE_TABS, true) ? Rights::CONFIGURE : self::BOOK;
+        return in_array($tab, [...self::STRUCTURE_TABS, ...self::MASS_TABS], true) ? Rights::CONFIGURE : self::BOOK;
+    }
+
+    /**
+     * D-1650: the same count booked from one material's head asks what booking stock asks; the way in, not the booking, sets
+     * the right (the mass form of the same booking is configuration, {@see ofKind()}).
+     */
+    public static function ofHeadCount(): string
+    {
+        return self::BOOK;
     }
 }

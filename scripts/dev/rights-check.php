@@ -37,7 +37,8 @@ $purchase = $user('__sr_purchase', 'taxmod_purchase');
 $reader   = $user('__sr_reader', 'taxmod_read_only');
 $maker    = $user('__sr_maker', 'taxmod_manufacture');
 
-$pruefe(StockRights::ofKind('umbuchen') === StockRights::BOOK && StockRights::ofKind('inventur') === StockRights::BOOK, 'booking stock needs stock_book');
+$pruefe(StockRights::ofKind('umbuchen') === StockRights::BOOK && StockRights::ofHeadCount() === StockRights::BOOK, 'booking stock needs stock_book, the count from a material\'s head too (D-1650)');
+$pruefe(StockRights::ofKind('inventur') === Rights::CONFIGURE && StockRights::ofTab('inventur') === Rights::CONFIGURE, 'D-1650: the mass count (form and booking) is configuration');
 $pruefe(StockRights::ofKind('einlagern') === StockRights::INBOUND && StockRights::ofKind('angekommen') === StockRights::INBOUND, 'goods arrival needs «Wareneingang»');
 $pruefe(StockRights::ofKind('lager') === Rights::WRITE_DATA && StockRights::ofKind('kopieren') === Rights::WRITE_DATA, 'a material is a record: write_data (Prüftor 23.11.)');
 $pruefe(StockRights::ofKind('ort') === Rights::CONFIGURE && StockRights::ofTab('lagerstruktur') === Rights::CONFIGURE, 'the structure of the store is configuration');

@@ -309,7 +309,7 @@ final class StockService
         $lines   = $refs($lots, 'line_lot') ?? [];
         $deals   = $refs($lines, 'transaction_lines') ?? [];
         $orders  = $refs($bought, 'order_lines') ?? [];
-        $scoped  = new self($this->model);
+        $scoped  = new self();
         $read    = fn (array $ids): Table => $ids === [] ? new Table([]) : ($this->modelRecords($ids) ?? new Table([]));
         $nodes   = $this->modelNodesOf($things);
 
@@ -405,7 +405,7 @@ final class StockService
         }
 
         $orders = $s->hasField('order_date') ? ($this->modelRecordsDated($s->node('order'), $s->field('order_date'), $from, $to) ?? []) : [];
-        $scoped = new self($this->model);
+        $scoped = new self();
 
         $scoped->structure = $s;
         $scoped->tables    = [
@@ -3651,7 +3651,7 @@ final class StockService
             $planned = array_filter($this->plannedPlaces(), static fn (int $at): bool => in_array($at, $gone, true));
 
             if ($planned !== []) {
-                (new self($this->model))->planPlaces(array_map($to, $planned));
+                (new self())->planPlaces(array_map($to, $planned));
             }
         });
     }
@@ -4963,7 +4963,7 @@ final class StockService
                 continue;
             }
 
-            $ledgers[$thing] ??= (new self($this->model))->scopedTo($thing)->ledger();
+            $ledgers[$thing] ??= (new self())->scopedTo($thing)->ledger();
             $out[$head][]      = ['lot' => $sub, 'thing' => $thing, 'quantity' => $ledgers[$thing]->restOf($sub), 'places' => $ledgers[$thing]->placesOf($sub)];
         }
 

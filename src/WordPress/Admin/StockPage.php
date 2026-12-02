@@ -737,7 +737,7 @@ final class StockPage
             $rows[] = ['id' => $id, 'name' => $name, 'stock' => $stock, 'groupId' => $node ?? 0, 'placeIds' => $at, 'low' => $min !== null && $stock < (float) $min, 'words' => isset($aliases[$id]) ? [$aliases[$id]] : [],
                 // Optional fields (Structure::OPTIONAL_FIELDS): a model without a base unit has none to group by.
                 'unit' => $record === null || ! $s->hasField('lager_unit') ? '' : $lager->first($record, $s->field('lager_unit')) . '/' . ($s->hasField('lager_prefix') ? $lager->first($record, $s->field('lager_prefix')) : ''),
-                'cells' => $cells + ['stock' => $this->number($stock) . (isset($packs[$id]) ? ' ' . $this->inPacks($packs[$id], $stock) : ''), 'min' => $min === null ? '' : (string) $min],
+                'cells' => $cells + ['stock' => ListPage::number($stock) . (isset($packs[$id]) ? ' ' . $this->inPacks($packs[$id], $stock) : ''), 'min' => $min === null ? '' : (string) $min],
                 'sort'  => ['nr' => $id, 'stock' => $stock, 'min' => $min === null ? -1.0 : (float) $min,
                     'name' => mb_strtolower((string) preg_replace('/^#\d+( · )?/u', '', $name))]];
         }
@@ -880,7 +880,7 @@ final class StockPage
         foreach ($rows as $index => $row) {
             if (isset($sums[$row['id']])) {
                 $rows[$index]['stock']          = $sums[$row['id']];
-                $rows[$index]['cells']['stock'] = $this->number($sums[$row['id']]);
+                $rows[$index]['cells']['stock'] = ListPage::number($sums[$row['id']]);
                 $rows[$index]['sort']['stock']  = $sums[$row['id']];
                 $rows[$index]['parent']         = true;
                 unset($sums[$row['id']]);
@@ -898,7 +898,7 @@ final class StockPage
             }
 
             $rows[] = ['id' => $parent, 'parent' => true, 'name' => $name, 'stock' => $stock, 'low' => false, 'words' => [], 'unit' => '',
-                'cells' => $cells + ['stock' => $this->number($stock), 'min' => ''],
+                'cells' => $cells + ['stock' => ListPage::number($stock), 'min' => ''],
                 'sort'  => ['nr' => $parent, 'stock' => $stock, 'min' => -1.0, 'name' => mb_strtolower($name)]];
         }
 
@@ -1068,7 +1068,7 @@ final class StockPage
             $tile(__('Materialien', 'taxmod-stock'), (string) $totals['materials']),
             $tile(__('Mit Bestand', 'taxmod-stock'), (string) $totals['inStock'], $totals['inStock'] > 0 ? TileTone::Normal : TileTone::Empty),
             $tile(__('Unter Mindestbestand', 'taxmod-stock'), (string) $totals['low'], $totals['low'] > 0 ? TileTone::Alert : TileTone::Empty),
-            $tile(__('Menge gesamt', 'taxmod-stock'), $totals['quantity'] === null ? __('gemischte Einheiten', 'taxmod-stock') : $this->number($totals['quantity']),
+            $tile(__('Menge gesamt', 'taxmod-stock'), $totals['quantity'] === null ? __('gemischte Einheiten', 'taxmod-stock') : ListPage::number($totals['quantity']),
                 $totals['quantity'] === null ? TileTone::Empty : TileTone::Normal),
         ]);
     }
@@ -1179,7 +1179,7 @@ final class StockPage
             $at       = array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0);
 
             if ($at === []) {
-                $html .= '<li>' . $date . ' · ' . esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html($this->number($ledger->restOf($lot))) . $origin . '</li>';
+                $html .= '<li>' . $date . ' · ' . esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($ledger->restOf($lot))) . $origin . '</li>';
 
                 continue;
             }
@@ -1202,7 +1202,7 @@ final class StockPage
         $name    = $lines === [] ? '' : (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
 
         foreach ($lines as $line) {
-            $html .= '<li>' . sprintf($line['text'], esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html($this->number($line['quantity'])))
+            $html .= '<li>' . sprintf($line['text'], esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($line['quantity'])))
                 . ' · ' . esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots'])))
                 . ' · <a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php'))) . '">' . esc_html($places[$line['place']] ?? '#' . $line['place']) . '</a>'
                 . ($withTransfer ? ' ' . $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
@@ -1614,7 +1614,7 @@ final class StockPage
         $amountOf   = static function (?string $part) use ($money, $s): string {
             $amount = $part === null ? null : $money->first((int) $part, $s->field('money_amount'));
 
-            return $amount === null ? '—' : ListPage::number(round((float) $amount, 2), 2);
+            return $amount === null ? '—' : ListPage::number((float) $amount, 4);
         };
 
         // D-1249 on the material's purchases too (his report 2026-11-09 «habe kein link zur bestellung wie wirs vereinbart hatten»).
@@ -1633,7 +1633,7 @@ final class StockPage
             $count    = (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0);
             $each     = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
             // Without a total of its own, the price per piece times the quantity.
-            $sum      = $total !== null ? $amountOf($total) : ($each === null || $count <= 0.0 ? '—' : ListPage::number(round((float) $each * $count, 2), 2));
+            $sum      = $total !== null ? $amountOf($total) : ($each === null || $count <= 0.0 ? '—' : ListPage::number((float) $each * $count, 4));
             $article  = $s->hasField('purchase_number') ? trim((string) ($purchases->first($id, $s->field('purchase_number')) ?? '')) : '';
             $number   = $order === null ? '' : $inbound->orderNumber($order);
             // D-1310, his word 2026-11-11 «auf jeden fall sollte hier ein link zur internen bestellung bestehen»: purchase and order open
@@ -1726,7 +1726,7 @@ final class StockPage
         $empty   = $unit === __('Stück', 'taxmod-stock') ? '1' : '—';
         $content = static fn (array $l): string => (string) preg_replace('/<input\b(?![^>]*type="hidden")/', '<input placeholder="' . esc_attr($empty) . '"', $cell($l, 'source_content'), 1)
             . ' <span class="taxmod-stock-unit">' . esc_html($unit) . '</span>';
-        $price  = static fn (array $p): string => $p['price'] === null ? '—' : ListPage::number(round($p['price'], 2), 2) . ($p['date'] === '' ? '' : ' (' . ListPage::date(substr($p['date'], 0, 10)) . ')');
+        $price  = static fn (array $p): string => $p['price'] === null ? '—' : ListPage::number($p['price'], 4) . ($p['date'] === '' ? '' : ' (' . ListPage::date(substr($p['date'], 0, 10)) . ')');
         $more   = add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => 'einkauf', 'zeilen' => $blank + 1], admin_url('admin.php'));
         // C2 (D-1320): the suppliers' current offer per source, asked only on request — each a call to the supplier.
         $asking = has_filter(PurchasePage::OFFERS) !== false;
@@ -1858,7 +1858,7 @@ final class StockPage
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>' . ($first ? esc_html($name) : '') . '</td><td>'
                     . ($place > 0 && isset($places[$place]) ? '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))) . '">' . esc_html($places[$place]) . '</a>' : esc_html($places[$place] ?? '—'))
-                    . $this->reservedMark($place, $flags) . '</td><td>' . esc_html($this->number($quantity)) . '</td>'
+                    . $this->reservedMark($place, $flags) . '</td><td>' . esc_html(ListPage::number($quantity)) . '</td>'
                     . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
@@ -1881,9 +1881,9 @@ final class StockPage
         $low  = $min !== null && $stock < (float) $min;
 
         return Tiles::grid([
-            $tile(__('Menge', 'taxmod-stock'), $this->number($stock)),
-            $tile(__('Reserviert', 'taxmod-stock'), $this->number($held), $held > 0.0 ? TileTone::Normal : TileTone::Empty),
-            $tile(__('Verfügbar', 'taxmod-stock'), $this->number($stock - $held)),
+            $tile(__('Menge', 'taxmod-stock'), ListPage::number($stock)),
+            $tile(__('Reserviert', 'taxmod-stock'), ListPage::number($held), $held > 0.0 ? TileTone::Normal : TileTone::Empty),
+            $tile(__('Verfügbar', 'taxmod-stock'), ListPage::number($stock - $held)),
             $tile(__('Wert', 'taxmod-stock'), ListPage::money($worth)),
             $tile(__('Mindestbestand', 'taxmod-stock'), $min === null ? '—' : $min . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ])
@@ -2053,7 +2053,7 @@ final class StockPage
 
                 $rows .= '<tr><th scope="row" class="check-column"></th><td><a href="' . esc_url(self::thingUrl($row['thing'], 'bestand')) . '">' . esc_html(($names[$row['thing']] ?? '') !== '' ? $names[$row['thing']] : '#' . $row['thing']) . '</a></td>'
                     . '<td>' . ($at === [] ? '—' : implode('<br>', $at)) . '</td>'
-                    . '<td>' . esc_html($this->number($row['held'])) . '</td><td>' . esc_html($row['wanted'] === null ? '—' : $this->number($row['wanted'])) . '</td>'
+                    . '<td>' . esc_html(ListPage::number($row['held'])) . '</td><td>' . esc_html($row['wanted'] === null ? '—' : ListPage::number($row['wanted'])) . '</td>'
                     . '<td>' . esc_html($words[$row['state']] ?? $row['state']) . '</td><td></td></tr>';
             }
 
@@ -2462,7 +2462,7 @@ final class StockPage
 
         foreach ($list->ofThing($thing) as $deal => $quantity) {
             $subject = $list->all()[$deal]['subject'];
-            $items[] = '<li>' . esc_html($this->number($quantity)) . ' ' . esc_html__('reserviert', 'taxmod-stock') . ' → <a href="' . esc_url($this->reservationUrl('r' . $deal)) . '">'
+            $items[] = '<li>' . esc_html(ListPage::number($quantity)) . ' ' . esc_html__('reserviert', 'taxmod-stock') . ' → <a href="' . esc_url($this->reservationUrl('r' . $deal)) . '">'
                 . esc_html(sprintf(/* translators: %s: the subject of the reservation */ __('Reservierung für %s', 'taxmod-stock'), $subjects[$subject] ?? '#' . $subject)) . '</a></li>';
         }
 
@@ -2477,7 +2477,7 @@ final class StockPage
             }
 
             if ($quantity > 0.0) {
-                $items[] = '<li>' . esc_html($this->number($quantity)) . ' ' . esc_html__('reserviert', 'taxmod-stock') . ' → <a href="' . esc_url($this->reservationUrl('o' . $holder)) . '">'
+                $items[] = '<li>' . esc_html(ListPage::number($quantity)) . ' ' . esc_html__('reserviert', 'taxmod-stock') . ' → <a href="' . esc_url($this->reservationUrl('o' . $holder)) . '">'
                     . esc_html(sprintf(/* translators: %s: the reserved place, by its path */ __('Reservierung des Ortes %s', 'taxmod-stock'), $places[$holder] ?? $this->stock->locationTree()->pathOf($holder))) . '</a></li>';
             }
         }
@@ -2523,7 +2523,7 @@ final class StockPage
 
         foreach ($thing > 0 ? $ledger->lotsOf($thing) : [] as $lot) {
             if ($ledger->restOf($lot) > 0.0) {
-                $lotChoice[$lot] = '#' . $lot . ' · ' . substr((string) $lots->first($lot, $date), 0, 10) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . $this->number($ledger->restOf($lot));
+                $lotChoice[$lot] = '#' . $lot . ' · ' . substr((string) $lots->first($lot, $date), 0, 10) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . ListPage::number($ledger->restOf($lot));
             }
         }
 
@@ -2622,9 +2622,9 @@ final class StockPage
             $lines   = '';
 
             foreach ($head['positions'] as $line => $position) {
-                $lines .= '<li>' . $name($position['thing']) . ' · ' . esc_html($this->number($position['quantity']))
+                $lines .= '<li>' . $name($position['thing']) . ' · ' . esc_html(ListPage::number($position['quantity']))
                     . ($position['lot'] === null ? '' : ' · ' . esc_html__('Posten', 'taxmod-stock') . ' #' . esc_html((string) $position['lot']))
-                    . ' ' . $this->reservationStornoDialog($deal, $line, sprintf(/* translators: 1: material, 2: quantity */ __('%1$s, %2$s', 'taxmod-stock'), $things[$position['thing']] ?? '#' . $position['thing'], $this->number($position['quantity']))) . '</li>';
+                    . ' ' . $this->reservationStornoDialog($deal, $line, sprintf(/* translators: 1: material, 2: quantity */ __('%1$s, %2$s', 'taxmod-stock'), $things[$position['thing']] ?? '#' . $position['thing'], ListPage::number($position['quantity']))) . '</li>';
             }
 
             $body .= str_replace('<tr>', '<tr id="taxmod-stock-r' . esc_attr((string) $deal) . '">', ListPage::row(
@@ -2653,7 +2653,7 @@ final class StockPage
 
             foreach ($lots as $lot => $at) {
                 foreach ($at as $place => $quantity) {
-                    $lines .= '<li>' . $name((int) $ledger->thingOf($lot)) . ' · ' . esc_html($this->number($quantity)) . ' · ' . esc_html__('Posten', 'taxmod-stock') . ' #' . esc_html((string) $lot)
+                    $lines .= '<li>' . $name((int) $ledger->thingOf($lot)) . ' · ' . esc_html(ListPage::number($quantity)) . ' · ' . esc_html__('Posten', 'taxmod-stock') . ' #' . esc_html((string) $lot)
                         . ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) . '</li>';
                 }
 
@@ -2663,13 +2663,13 @@ final class StockPage
                 foreach ($given[$lot] ?? [] as $deal => $pieces) {
                     $pieces = min($pieces, $here);
                     $here  -= $pieces;
-                    $split .= '<li>' . esc_html($this->number($pieces)) . ' → <a href="' . esc_url($this->reservationUrl('r' . $deal)) . '">'
+                    $split .= '<li>' . esc_html(ListPage::number($pieces)) . ' → <a href="' . esc_url($this->reservationUrl('r' . $deal)) . '">'
                         . esc_html($subjects[$open[$deal]['subject']] ?? '#' . $open[$deal]['subject']) . '</a></li>';
                 }
 
                 if ($split !== '') {
                     $lines .= '<li style="list-style:none"><ul style="margin:0 0 0 1.5em">' . $split
-                        . '<li>' . esc_html($this->number(max(0.0, $here))) . ' → ' . esc_html(sprintf(/* translators: %s: the project of the box */ __('frei für %s', 'taxmod-stock'), $project)) . '</li></ul></li>';
+                        . '<li>' . esc_html(ListPage::number(max(0.0, $here))) . ' → ' . esc_html(sprintf(/* translators: %s: the project of the box */ __('frei für %s', 'taxmod-stock'), $project)) . '</li></ul></li>';
                 }
             }
 
@@ -2742,9 +2742,9 @@ final class StockPage
 
             foreach ($rows as $row) {
                 $lines .= '<tr><td><a href="' . esc_url(self::thingUrl($row['thing'], 'bestand')) . '">' . esc_html($name($row['thing'])) . '</a></td>'
-                    . '<td style="text-align:right">' . esc_html($this->number($row['needed'])) . '</td><td style="text-align:right">' . esc_html($this->number($row['present'])) . '</td>'
-                    . '<td style="text-align:right">' . ($row['missing'] > 0.0 ? '<strong>' . esc_html($this->number($row['missing'])) . '</strong>' : '') . '</td>'
-                    . '<td style="text-align:right">' . ($row['surplus'] > 0.0 ? esc_html($this->number($row['surplus'])) : '') . '</td></tr>';
+                    . '<td style="text-align:right">' . esc_html(ListPage::number($row['needed'])) . '</td><td style="text-align:right">' . esc_html(ListPage::number($row['present'])) . '</td>'
+                    . '<td style="text-align:right">' . ($row['missing'] > 0.0 ? '<strong>' . esc_html(ListPage::number($row['missing'])) . '</strong>' : '') . '</td>'
+                    . '<td style="text-align:right">' . ($row['surplus'] > 0.0 ? esc_html(ListPage::number($row['surplus'])) : '') . '</td></tr>';
             }
 
             $revisions = $bill === null || $bill->revisions === [] ? '' : '<p class="description">' . esc_html(sprintf(
@@ -4952,7 +4952,7 @@ final class StockPage
                 . '<td><a href="' . esc_url($this->lotUrl($thing, $lot)) . '">#' . esc_html((string) $lot) . '</a></td>'
                 . '<td><a href="' . esc_url($this->lotUrl($thing, $lot)) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a></td>'
                 . '<td>' . esc_html($inner) . $this->reservedMark($where, $flags) . '</td>'
-                . '<td>' . esc_html($this->number($quantity)) . '</td>'
+                . '<td>' . esc_html(ListPage::number($quantity)) . '</td>'
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'
                 . '<td style="text-align:right;white-space:nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place, preset: $homes[$thing] ?? 0)
                 . ' ' . $this->bookOutDialog($thing, $lot, $where, $quantity)
@@ -6407,18 +6407,13 @@ final class StockPage
         return $given !== '' ? $given : $kind . ' ' . $today;
     }
 
-    private function number(float $value): string
-    {
-        return ListPage::number($value);
-    }
-
     /** D-1178, his word «3 Leisten + 12 Pins»: the stock in whole packs and the rest. */
     private function inPacks(Pack $pack, float $pieces): string
     {
         [$packs, $rest] = $pack->split($pieces);
 
         /* translators: 1: whole packs, 2: name of the pack, 3: pieces left over */
-        return sprintf(__('(%1$d × %2$s + %3$s)', 'taxmod-stock'), $packs, $pack->name === '' ? __('Packung', 'taxmod-stock') : $pack->name, $this->number($rest));
+        return sprintf(__('(%1$d × %2$s + %3$s)', 'taxmod-stock'), $packs, $pack->name === '' ? __('Packung', 'taxmod-stock') : $pack->name, ListPage::number($rest));
     }
 
 

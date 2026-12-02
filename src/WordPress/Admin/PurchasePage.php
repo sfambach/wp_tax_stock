@@ -343,9 +343,9 @@ final class PurchasePage
         foreach ($rows as $thing => $row) {
             $body .= ListPage::row(self::BULK_FORM, (string) $thing, [
                 '<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '">' . esc_html($row['name']) . '</a>',
-                esc_html($this->number($row['stock'])),
-                esc_html($this->number($row['minimum'])),
-                esc_html($this->number($row['open'])),
+                esc_html(ListPage::number($row['stock'])),
+                esc_html(ListPage::number($row['minimum'])),
+                esc_html(ListPage::number($row['open'])),
             ], ListPage::iconButton('cart', __('Nachbestellen', 'taxmod-stock'), self::reorderUrl($thing)), '');
         }
 
@@ -391,7 +391,7 @@ final class PurchasePage
             $minimum = $record === null ? null : $lager->first($record, $s->field('lager_min'));
             $stock   = $ledger->stockOf($thing) - ($held[$thing] ?? 0.0);
             $come    = $open[$thing] ?? 0.0;
-            $rows[]  = [esc_html(($labels[$thing] ?? '') . ' (Nr. ' . $thing . ')'), esc_html($this->number($stock)), esc_html($minimum === null ? '—' : $minimum), esc_html($this->number($come)),
+            $rows[]  = [esc_html(($labels[$thing] ?? '') . ' (Nr. ' . $thing . ')'), esc_html(ListPage::number($stock)), esc_html($minimum === null ? '—' : $minimum), esc_html(ListPage::number($come)),
                 // D-1436/D-1500: the quantity with the unit the Lager counts this material in.
                 ListPage::quantity('quantity[' . $thing . ']', $units[$thing] ?? '', (string) Purchasing::proposedQuantity($minimum === null ? null : (float) $minimum, $stock, $come))];
         }
@@ -705,11 +705,6 @@ final class PurchasePage
         }
 
         return $html;
-    }
-
-    private function number(float $value): string
-    {
-        return ListPage::number($value);
     }
 
 

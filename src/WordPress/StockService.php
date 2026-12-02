@@ -1189,6 +1189,72 @@ final class StockService
         ];
     }
 
+    /**
+     * Stefan 2026-12-02 «felder nicht aus feldkatalog in inventur»: the modeller's own controls for one counted row (D-1250) —
+     * «Menge» of the Vorgang position, «Wert je Stück» as the lot's value with its currency, «Hinweis» as its description, and
+     * «Gesamtwert» in the same money control, only to be divided by the quantity (his choice 2026-12-02: kept, not stored).
+     * Drawn once under `$prefix`; the caller puts the row's index in. Empty strings on a modeller without them.
+     *
+     * @return array{quantity: string, value: string, total: string, note: string}
+     */
+    public function countControls(string $prefix): array
+    {
+        $s        = $this->structure();
+        $quantity = $s->field('line_quantity');
+        $value    = $s->lotValueInput();
+        $note     = $s->hasField('description') ? $s->field('description') : 0;
+        $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]');
+
+        return [
+            'quantity' => $this->modelControls($s->node('line'), [$quantity], $prefix . '[menge]')[$quantity] ?? '',
+            'value'    => $lot[$value] ?? '',
+            'total'    => $this->modelControls($s->node('lot'), [$value], $prefix . '[gesamt]')[$value] ?? '',
+            'note'     => $note === 0 ? '' : ($lot[$note] ?? ''),
+        ];
+    }
+
+    /**
+     * What was typed into one row's {@see countControls()}, read back by the modeller; a money field yields its amount and
+     * currency, nothing when no amount was typed.
+     *
+     * @param array<int|string, mixed> $row `$_POST['rows'][<i>]`; `mixed`: as posted
+     * @return array{quantity: string, value: array{amount: string, unit: ?string}|null, total: array{amount: string, unit: ?string}|null, note: string}
+     */
+    public function countTyped(array $row): array
+    {
+        $s     = $this->structure();
+        $value = $s->lotValueInput();
+        $lot   = $this->modelTyped($s->node('lot'), is_array($row['posten'] ?? null) ? $row['posten'] : []);
+        $total = $this->modelTyped($s->node('lot'), is_array($row['gesamt'] ?? null) ? $row['gesamt'] : []);
+        $note  = $s->hasField('description') ? ($lot[$s->field('description')] ?? '') : '';
+
+        return [
+            'quantity' => (string) ($this->modelTyped($s->node('line'), is_array($row['menge'] ?? null) ? $row['menge'] : [])[$s->field('line_quantity')] ?? ''),
+            'value'    => $this->typedMoney($lot[$value] ?? null),
+            'total'    => $this->typedMoney($total[$value] ?? null),
+            'note'     => is_string($note) ? $note : '',
+        ];
+    }
+
+    /**
+     * @param mixed $typed a money part as {@see modelTyped()} gives it back: part key → inner relation → characters; `mixed`: as typed
+     * @return array{amount: string, unit: ?string}|null
+     */
+    private function typedMoney(mixed $typed): ?array
+    {
+        $s     = $this->structure();
+        $inner = is_array($typed) ? reset($typed) : null;
+        $amount = is_array($inner) ? trim((string) ($inner[$s->field('money_amount')] ?? '')) : '';
+
+        if ($amount === '') {
+            return null;
+        }
+
+        $unit = is_array($inner) ? trim((string) ($inner[$s->field('money_unit')] ?? '')) : '';
+
+        return ['amount' => $amount, 'unit' => $unit === '' ? null : $unit];
+    }
+
     /** @return array<int, int> node → parent, the tree of the groups as the test rule (D-1002) walks it */
     public function groupParents(): array
     {
@@ -2378,7 +2444,8 @@ final class StockService
                 $r->quantity,
                 $r->value,
                 $r->note,
-                $r->total
+                $r->total,
+                $r->unit
             ),
             $rows
         );

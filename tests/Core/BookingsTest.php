@@ -52,6 +52,19 @@ final class BookingsTest extends TestCase
         self::assertArrayNotHasKey((string) $s->field('lot_value'), $none[2]);
     }
 
+    /** Stefan 2026-12-02: the currency typed into the modeller's money control goes with the value and with a spread total. */
+    #[Test]
+    public function the_typed_currency_stays_with_the_value_and_the_total(): void
+    {
+        $s     = Fixture::structure();
+        $unit  = (string) $s->field('money_unit');
+        $value = $this->valuesByNode((new Bookings($s, '2026-12-02'))->inventory([new InventoryRow(3912, null, 'BC547C', '40', '0,05', '', null, '777')], 'Inventur'));
+        $total = $this->valuesByNode((new Bookings($s, '2026-12-02'))->inventory([new InventoryRow(3912, null, 'BC547C', '40', null, '', '2,00', '777')], 'Inventur'));
+
+        self::assertSame('777', $value[2][(string) $s->field('lot_value')]['neu'][$unit]);
+        self::assertSame('777', $total[2][(string) $s->field('lot_value')]['neu'][$unit]);
+    }
+
     /** D-1627: with «Wert eingegeben» in the model the booked value goes there, «Wert je Stück» is the model's to calculate. */
     #[Test]
     public function the_value_goes_into_the_entered_field_where_the_model_has_one(): void

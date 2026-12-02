@@ -16,6 +16,8 @@ final class InventoryRow
         public readonly string $note,
         /** His word 2026-11-09: «manchmal habe ich auch nur den Gesamtwert aller Stücke» — used when no value per piece is given. */
         public readonly ?string $total = null,
+        /** The currency of the value or the total as the modeller's money control gave it (Stefan 2026-12-02); none is the site's default. */
+        public readonly ?string $unit = null,
     ) {
     }
 }

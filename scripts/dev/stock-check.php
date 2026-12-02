@@ -353,7 +353,7 @@ $angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value=
 $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
     && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error')
     // Live-Check 88: a required field in a closed dialog blocked the whole bar.
-    && str_contains($html, '<form novalidate method="post" id="taxmod-stock-lot-bulk"') && preg_match('/<select[^>]*name="subject"[^>]*form="taxmod-stock-lot-bulk"[^>]*required|<select[^>]*required[^>]*form="taxmod-stock-lot-bulk"/', $html) !== 1,
+    && str_contains($html, '<form novalidate method="post" id="taxmod-stock-lot-bulk"') && preg_match('/name="subject"[^>]*form="taxmod-stock-lot-bulk"|form="taxmod-stock-lot-bulk"[^>]*name="subject"/', $html) === 1 && preg_match('/<select[^>]*name="subject"[^>]*form="taxmod-stock-lot-bulk"[^>]*required|<select[^>]*required[^>]*form="taxmod-stock-lot-bulk"/', $html) !== 1,
     'Stefan 02.12.: «Bestand» ticks lot:place:thing into one bulk bar (Umbuchen, Standard-Lagerort, Ausbuchen, Reservieren); no lone «Reservieren» above');
 [$hakLot, $hakOrt] = $angehakt ? [(int) $wert[1], (int) $wert[2]] : [0, 0];
 $amPlatz = (new StockService())->ledger()->restAt($hakLot, $hakOrt);

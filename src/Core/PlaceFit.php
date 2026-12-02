@@ -2,6 +2,8 @@
 
 namespace TaxmodStock\Core;
 
+use Taxmod\Core\Renderer\DecimalText;
+
 /**
  * Whether a place of one kind fits into a place of another (D-1158): the outer size of the one against the inner size of
  * the other, each a Dimension of length, width and height. The kind it goes into chooses how that is calculated and how
@@ -97,13 +99,13 @@ final class PlaceFit
 
         foreach (['dimension_length', 'dimension_width', 'dimension_height'] as $field) {
             $part   = (int) $dimensions->first($dimension, $s->field($field));
-            $amount = $part > 0 ? $amounts->first($part, $s->field('money_amount')) : null;
+            $amount = $part > 0 ? DecimalText::typed((string) $amounts->first($part, $s->field('money_amount'))) : null;
 
-            if ($amount === null || trim($amount) === '' || ! is_numeric(str_replace(',', '.', trim($amount)))) {
+            if ($amount === null) {
                 return null;
             }
 
-            $sides[] = (float) str_replace(',', '.', trim($amount));
+            $sides[] = (float) $amount;
             $units[] = (string) $amounts->first($part, $s->field('money_unit'));
         }
 

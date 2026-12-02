@@ -1473,11 +1473,11 @@ final class StockService
 
         do {
             $hits    = $this->withStock($this->searchThings(implode(' ', $words), 100));
-            $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) > 0));
+            $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) DecimalText::typed($hit['quantity']) > 0));
             array_pop($words);
         } while ($stocked === [] && $words !== []);
 
-        $rest = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) <= 0));
+        $rest = array_values(array_filter($hits, static fn (array $hit): bool => (float) DecimalText::typed($hit['quantity']) <= 0));
 
         return array_slice([...$stocked, ...$rest], 0, $limit);
     }
@@ -1503,8 +1503,8 @@ final class StockService
             // Stefan 30.11.: a chip may name the group too («Sicherung»), not only a part of the name.
             static fn (array $hit): bool => $rule->keeps($hit['word'] . \Taxmod\Core\Renderer\SummaryRenderer::SEPARATOR . $hit['node'], $chips)
         ));
-        $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) > 0));
-        $rest    = array_values(array_filter($hits, static fn (array $hit): bool => (float) str_replace(',', '.', $hit['quantity']) <= 0));
+        $stocked = array_values(array_filter($hits, static fn (array $hit): bool => (float) DecimalText::typed($hit['quantity']) > 0));
+        $rest    = array_values(array_filter($hits, static fn (array $hit): bool => (float) DecimalText::typed($hit['quantity']) <= 0));
 
         return array_slice([...$stocked, ...$rest], 0, $limit);
     }
@@ -8090,7 +8090,7 @@ final class StockService
         $bookings = $this->bookings($today);
         $changes  = $bookings->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
-        $foundQuantity = $emptySource ? 0.0 : (float) str_replace(',', '.', $found);
+        $foundQuantity = $emptySource ? 0.0 : (float) DecimalText::typed($found);
 
         if ($foundQuantity > 1e-9) {
             $first   = $rows[0];
@@ -8117,7 +8117,7 @@ final class StockService
         $rest   = [];
 
         foreach ($rows as $row) {
-            $moved[$row->lot . ':' . $row->from] = ($moved[$row->lot . ':' . $row->from] ?? 0.0) + (float) str_replace(',', '.', $row->quantity);
+            $moved[$row->lot . ':' . $row->from] = ($moved[$row->lot . ':' . $row->from] ?? 0.0) + (float) DecimalText::typed($row->quantity);
         }
 
         foreach ([...array_map(static fn (TransferRow $r): array => [$r->lot, $r->from], $rows), ...$source] as [$lot, $place]) {
@@ -8158,7 +8158,7 @@ final class StockService
         }
 
         $ledger = $this->ledger();
-        $left   = (float) str_replace(',', '.', $quantity);
+        $left   = (float) DecimalText::typed($quantity);
         $rows   = [];
         sort($lots);
 

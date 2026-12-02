@@ -37,8 +37,14 @@ final class Bookings
     /** @var array<int, string> D-1264: purchase → the thing it went in as (an id, or the ref of a new one) in the last booking built */
     private array $chosen = [];
 
-    public function __construct(private readonly Structure $structure, private readonly string $today)
+    /** @var array<string, int|null> D-1656: the material of each lot this Vorgang creates, so its quantity gets the material's unit. */
+    private array $lotThings = [];
+
+    private readonly QuantityParts $quantities;
+
+    public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null)
     {
+        $this->quantities = $quantities ?? QuantityParts::plain();
     }
 
     /**
@@ -613,7 +619,7 @@ final class Bookings
         foreach ($calculation->scrap as $i => $piece) {
             $scrap['ausschuss' . $i] = [
                 (string) $s->field('calc_scrap_thing')    => (string) $piece['thing'],
-                (string) $s->field('calc_scrap_quantity') => $number($piece['quantity']),
+                (string) $s->field('calc_scrap_quantity') => $this->quantities->written($s->field('calc_scrap_quantity'), $number($piece['quantity']), (int) $piece['thing']),
             ];
         }
 
@@ -1064,6 +1070,7 @@ final class Bookings
         $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('lot')];
         $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
         $this->homes['@' . $ref] = (int) $values[(string) $s->field('lot_location')];
+        $this->lotThings['@' . $ref] = ctype_digit($thing) ? (int) $thing : null;
 
         return '@' . $ref;
     }
@@ -1080,7 +1087,13 @@ final class Bookings
             $values[(string) $s->field('line_lot')] = $lot;
         }
 
-        $values[(string) $s->field('line_quantity')] = $quantity;
+        // D-1656: the material's own unit where the line knows it, its lot's otherwise.
+        $values[(string) $s->field('line_quantity')] = $this->quantities->written(
+            $s->field('line_quantity'),
+            $quantity,
+            $thing ?? (array_key_exists($lot, $this->lotThings) ? $this->lotThings[$lot] : null),
+            ctype_digit($lot) ? (int) $lot : null
+        );
 
         if ($thing !== null) {
             $values[(string) $s->field('line_thing')] = (string) $thing;

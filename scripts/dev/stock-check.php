@@ -1611,8 +1611,10 @@ $_GET   = ['page' => StockPage::PAGE, 'tab' => 'verbrauch', 'lot' => (string) $e
 $html   = (new StockPage())->render();
 $mengeF = (int) $s->structure()->field('line_quantity');
 $pruefe(str_contains($html, 'taxmod-record-pick') && preg_match('/name="lot" value="' . $einLot . '" checked/', $html) === 1 && ! str_contains($html, 'name="thing"')
-    && str_contains($html, StockPage::LOT_BRANCH) && str_contains($html, StockPage::LOT_SEARCH) && str_contains($html, 'menge[' . $mengeF . ']') && str_contains($html, 'taxmod-stock-unit'),
-    'D-1299: Ausbuchen picks the lot in the tree chooser; «Menge» is the modeller\'s control with the material\'s unit beside it');
+    && str_contains($html, StockPage::LOT_BRANCH) && str_contains($html, StockPage::LOT_SEARCH) && str_contains($html, 'menge[' . $mengeF . ']')
+    // D-1656: a unit-value control carries its unit itself; the word beside it would name it twice.
+    && (getenv('TAXMOD_STOCK_QUANTITY') === 'unit' ? ! str_contains($html, 'taxmod-stock-unit') : str_contains($html, 'taxmod-stock-unit')),
+    'D-1299: Ausbuchen picks the lot in the tree chooser; «Menge» is the modeller\'s control with the material\'s unit beside it (D-1656: in it)');
 $ast    = [];
 foreach ($s->treeRows() as $reihe) {
     $ast = in_array($einLot, $ast, true) ? $ast : array_column($s->branchLots($reihe['id']), 'id');

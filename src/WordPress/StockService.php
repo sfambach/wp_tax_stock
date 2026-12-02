@@ -9,6 +9,7 @@ use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
+use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\CutSources;
 use TaxmodStock\Core\RoundContact;
 use TaxmodStock\Core\StripCut;
@@ -172,6 +173,12 @@ final class StockService
     private ?array $received = null;
 
     private ?ReservedPlaces $reservedPlaces = null;
+
+    /** D-1656: the reader and writer of the quantities, asked once per request. */
+    private ?QuantityParts $quantityParts = null;
+
+    /** @var array<int, int>|null D-1656: material → its Lager view record */
+    private ?array $lagerByThing = null;
 
     private ?PlaceFunctions $placeFunctions = null;
 
@@ -1217,7 +1224,7 @@ final class StockService
         $s = $this->structure();
 
         return [
-            'quantity' => $this->modelTyped($s->node('line'), $quantity)[$s->field('line_quantity')] ?? '',
+            'quantity' => $this->quantityParts()->typedNumber($this->modelTyped($s->node('line'), $quantity)[$s->field('line_quantity')] ?? ''),
             'kind'     => (int) ($this->modelTyped($s->node('transaction'), $kind)[$s->field('transaction_kind')] ?? 0),
         ];
     }
@@ -1230,7 +1237,7 @@ final class StockService
      *
      * @return array{quantity: string, value: string, total: string, note: string}
      */
-    public function countControls(string $prefix, ?string $valueAmount = null): array
+    public function countControls(string $prefix, ?string $valueAmount = null, ?int $thing = null): array
     {
         $s        = $this->structure();
         $quantity = $s->field('line_quantity');
@@ -1244,11 +1251,26 @@ final class StockService
         $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]', '', 0, $offered);
 
         return [
-            'quantity' => $this->modelControls($s->node('line'), [$quantity], $prefix . '[menge]')[$quantity] ?? '',
+            'quantity' => $this->modelControls($s->node('line'), [$quantity], $prefix . '[menge]', '', 0, $this->quantityOffered($thing))[$quantity] ?? '',
             'value'    => $lot[$value] ?? '',
             'total'    => $this->modelControls($s->node('lot'), [$value], $prefix . '[gesamt]')[$value] ?? '',
             'note'     => $note === 0 ? '' : ($lot[$note] ?? ''),
         ];
+    }
+
+    /**
+     * D-1656: the material's unit (and prefix) preselected in an empty quantity control — Stefan 02.12. «bei der menge fehlt die
+     * einheit»; nothing on a plain field or without a material.
+     *
+     * @return array<int, array<string, array<string, string>>>
+     */
+    private function quantityOffered(?int $thing): array
+    {
+        $s     = $this->structure();
+        $field = $s->field('line_quantity');
+        $part  = $thing === null ? '' : $this->quantityParts()->written($field, '', $thing);
+
+        return is_array($part) ? [$field => ['neu' => array_filter($part['neu'], static fn (string $value): bool => $value !== '')]] : [];
     }
 
     /**
@@ -1267,7 +1289,7 @@ final class StockService
         $note  = $s->hasField('description') ? ($lot[$s->field('description')] ?? '') : '';
 
         return [
-            'quantity' => (string) ($this->modelTyped($s->node('line'), is_array($row['menge'] ?? null) ? $row['menge'] : [])[$s->field('line_quantity')] ?? ''),
+            'quantity' => $this->quantityParts()->typedNumber($this->modelTyped($s->node('line'), is_array($row['menge'] ?? null) ? $row['menge'] : [])[$s->field('line_quantity')] ?? ''),
             'value'    => $this->typedMoney($lot[$value] ?? null),
             'total'    => $this->typedMoney($total[$value] ?? null),
             'note'     => is_string($note) ? $note : '',
@@ -1713,6 +1735,106 @@ final class StockService
         $s = $this->structure();
 
         return $s->hasNode('lager_use') ? $this->modelChildren($s->node('lager_use')) : [];
+    }
+
+    /**
+     * D-1656: «Menge», «Set-Inhalt» and «Kalkulationsausschuss» become one unit-value data element «Menge» and keep every number —
+     * each with its material's Lager unit and prefix, «Stück» where the material names none (Stefan 02.12. 21:07). One act in the
+     * modeller; `dry_run` writes nothing. After a real run the stock of every material and the findings of {@see consistency()}
+     * are compared with before; a difference is thrown, and the act it runs in is rolled back whole.
+     *
+     * @return array<string, mixed> `mixed`: counts, the act and the comparison
+     */
+    public function convertQuantities(bool $dryRun, bool $backup = true): array
+    {
+        $s    = $this->structure();
+        $door = ModelDoor::shared();
+
+        if (! method_exists($door, 'convertToUnitValues') || ! $s->hasValue('unit_piece')) {
+            throw StockError::fromModel('The modeller cannot convert quantities yet, or the structure names no «Stück» (unit_piece).');
+        }
+
+        if ($this->quantityParts()->isAmount($s->field('line_quantity'))) {
+            throw StockError::fromModel('«Menge» holds unit values already.');
+        }
+
+        $piece   = $s->value('unit_piece');
+        $allowed = [$piece => true];
+        $fields  = [];
+        $counts  = [];
+
+        foreach (['line_quantity' => 'line', 'set_content_quantity' => 'set_content', 'calc_scrap_quantity' => 'calculation_scrap'] as $key => $owner) {
+            if (! $s->hasField($key) || ! $s->hasNode($owner)) {
+                continue;
+            }
+
+            $table    = $this->table($owner);
+            $units    = [];
+            $prefixes = [];
+            $held     = 0;
+
+            foreach ($table->ids() as $record) {
+                if ($table->all($record, $s->field($key)) === []) {
+                    continue;
+                }
+
+                $held++;
+                $thing = $this->thingOfQuantity($table, $record, $key);
+                $unit  = $thing === null ? ['unit' => 0, 'prefix' => 0] : $this->lagerUnitOf($thing);
+
+                if ($unit['unit'] > 0) {
+                    $units[$record]          = $unit['unit'];
+                    $allowed[$unit['unit']] = true;
+
+                    if ($unit['prefix'] > 0) {
+                        $prefixes[$record] = $unit['prefix'];
+                    }
+                }
+            }
+
+            $fields[]     = ['node' => $s->node($owner), 'field' => $s->field($key), 'unit' => $piece, 'units' => $units, 'prefixes' => $prefixes];
+            $counts[$key] = ['values' => $held, 'own_unit' => count($units), 'prefix' => count($prefixes)];
+        }
+
+        $stockBefore = $this->stockSums();
+        $foundBefore = array_map('count', $this->consistency('2000-01-01'));
+        $answer      = $this->modelAsk(fn (): array => $door->convertToUnitValues('Menge', array_keys($allowed), $fields, $dryRun, $backup));
+        $report      = ['dry_run' => $dryRun, 'fields' => $counts, 'units' => array_keys($allowed)] + $answer;
+
+        if ($dryRun || $answer['act'] === 0) {
+            return $report;
+        }
+
+        $after      = new self();
+        $stockAfter = $after->stockSums();
+        $foundAfter = array_map('count', $after->consistency('2000-01-01'));
+
+        // Thrown inside the Verbucher's act (QuantityConversionAbility): the whole conversion is rolled back, nothing stays.
+        if ($stockAfter !== $stockBefore || $foundAfter !== $foundBefore) {
+            throw StockError::fromModel(sprintf('The stock read after the conversion differs (%d materials, findings %s → %s); nothing was written.',
+                count(array_diff_assoc($stockAfter, $stockBefore) + array_diff_assoc($stockBefore, $stockAfter)), json_encode($foundBefore), json_encode($foundAfter)));
+        }
+
+        return $report + ['materials' => count($stockAfter), 'stock_equal' => true, 'findings' => $foundAfter];
+    }
+
+    /**
+     * D-1656: the stock of every material, as text rounded to the millionth — what must not change when a quantity changes form.
+     *
+     * @return array<int, string>
+     */
+    private function stockSums(): array
+    {
+        $ledger = $this->ledger();
+        $out    = [];
+
+        foreach ($ledger->things() as $thing) {
+            $out[$thing] = number_format($ledger->stockOf($thing), 6, '.', '');
+        }
+
+        ksort($out);
+
+        return $out;
     }
 
     /**
@@ -2488,7 +2610,7 @@ final class StockService
             $rows
         );
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->inventory($named, $title));
+        return $this->modelWrite(($this->bookings($today))->inventory($named, $title));
     }
 
     /**
@@ -2556,7 +2678,7 @@ final class StockService
                 'quantity' => (string) ($row['quantity'] ?? ''), 'value' => isset($row['value']) && $row['value'] !== '' ? (string) $row['value'] : null, 'name' => $name];
         }
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->correction($plain, 'Korrektur: ' . $note, $note));
+        return $this->modelWrite(($this->bookings($today))->correction($plain, 'Korrektur: ' . $note, $note));
     }
 
     /**
@@ -2589,7 +2711,7 @@ final class StockService
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
         [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money);
 
-        $bookings = new Bookings($this->structureWithKinds(), $today);
+        $bookings = $this->bookings($today);
         $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
             $order,
             $choices,
@@ -3337,7 +3459,7 @@ final class StockService
         $gone     = $plan['gone'];
         $tree     = $this->locationTree();
         $ledger   = $this->ledger();
-        $bookings = new Bookings($this->structureWithKinds(), $today);
+        $bookings = $this->bookings($today);
         $rules    = new LocationChanges($s);
         $changes  = $plan['lots'] === [] ? [] : $bookings->transfer($plan['lots'], $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
@@ -3466,7 +3588,7 @@ final class StockService
                 }
             }
 
-            $bookings = new Bookings($this->structureWithKinds(), $today);
+            $bookings = $this->bookings($today);
             $changes  = $rows === [] ? [] : $bookings->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
             // A box put into an old place moves on to its new one, with what is in it (D-1091).
@@ -3546,7 +3668,7 @@ final class StockService
         $changes = (new LocationChanges($this->structure()))->move($place, $parent, $tree, $this->table('location'));
         $this->reservedPlaces()->checkHang($place, $parent, $this->ledger(), $this->boundLots());
 
-        $bookings = new Bookings($this->structureWithKinds(), $today === '' ? current_time('Y-m-d') : $today);
+        $bookings = $this->bookings($today === '' ? current_time('Y-m-d') : $today);
 
         // D-1091: a box that moves is a Vorgang «Umlagerung» in the same step; a fixed place is a change of the structure only.
         if ($this->relocates() && $tree->isMovable($place) && $tree->parentOf($place) !== $parent) {
@@ -3573,7 +3695,7 @@ final class StockService
         $ledger   = $this->ledger();
         $bound    = $this->boundLots();
         $relocate = $this->relocates();
-        $bookings = $relocate ? new Bookings($this->structureWithKinds(), $today === '' ? current_time('Y-m-d') : $today) : null;
+        $bookings = $relocate ? $this->bookings($today === '' ? current_time('Y-m-d') : $today) : null;
         $changes  = [];
         $moved    = [];
 
@@ -3596,7 +3718,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        $bookings ??= new Bookings($this->structureWithKinds(), $today === '' ? current_time('Y-m-d') : $today);
+        $bookings ??= $this->bookings($today === '' ? current_time('Y-m-d') : $today);
 
         return $this->modelWrite([...$changes, ...$this->endedByHang($moved, $parent, $bookings, $title === '' ? 'Umlagerung' : $title)]);
     }
@@ -3913,7 +4035,7 @@ final class StockService
         $reservations = $this->reservations();
         $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within);
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
+        return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
     }
 
     /**
@@ -4008,7 +4130,7 @@ final class StockService
         /* translators: %s: the name of the reservation taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
+        return $this->modelWrite(($this->bookings($now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
     }
 
     /**
@@ -4023,7 +4145,7 @@ final class StockService
         /* translators: %s: the name of the reservation taken back */
         $title        = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
+        return $this->modelWrite(($this->bookings($now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
     }
 
     public function notStockedReason(int $purchase): string
@@ -4053,7 +4175,7 @@ final class StockService
 
         $this->checkGroups(array_values(array_filter($things, static fn (int|NewThing $t): bool => $t instanceof NewThing)));
         $inOrder = array_map('intval', $this->table('order')->all($order, $this->structure()->field('order_lines')));
-        $bookings = new Bookings($this->structureWithKinds(), current_time('Y-m-d'));
+        $bookings = $this->bookings(current_time('Y-m-d'));
         $changes  = [...$this->quantityChanges($quantities, $inOrder)[0], ...$bookings->assign($order, $things, $this->table('order'), $this->table('purchase'))];
         // D-1264: a material without a picture takes its purchase's, in the same act.
         $changes  = $changes === [] ? [] : [...$changes, ...$this->firstPictures($bookings->chosenThings())];
@@ -4216,7 +4338,7 @@ final class StockService
         $this->checkThings(array_values(array_filter(array_map(static fn (SplitRow $r): ?int => $r->thing, $rows))));
         $this->checkGroups(array_values(array_filter(array_map(static fn (SplitRow $r): ?NewThing => $r->new, $rows))));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->table('money')));
+        return $this->modelWrite(($this->bookings(current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->table('money')));
     }
 
     /**
@@ -4992,7 +5114,7 @@ final class StockService
 
         $this->reservations()->checkConsumption($lot, $quantity, $place ?? $ledger->homeOf($lot), $purpose, $ledger, $reserved);
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->consumption($lot, $quantity, $purpose, $title, $place, $reason, $leaves === [] ? 0 : $art, $rests));
+        return $this->modelWrite(($this->bookings($today))->consumption($lot, $quantity, $purpose, $title, $place, $reason, $leaves === [] ? 0 : $art, $rests));
     }
 
     /**
@@ -5036,7 +5158,7 @@ final class StockService
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->consumptionOfLots($rows, $purpose, $title, $reason, $leaves === [] ? 0 : $art));
+        return $this->modelWrite(($this->bookings($today))->consumptionOfLots($rows, $purpose, $title, $reason, $leaves === [] ? 0 : $art));
     }
 
     /**
@@ -5177,7 +5299,7 @@ final class StockService
         $s    = $this->structureWithKinds();
 
         // D-1330: a build is booked as «Projekt» below «Verbrauch» once the structure names it.
-        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0)));
+        return $this->dealOf($this->modelWrite((new Bookings($s, $today, $this->quantityParts()))->build($rows, $reference, $title, $s->hasValue('kind_build') ? $s->value('kind_build') : 0)));
     }
 
     /**
@@ -5326,7 +5448,7 @@ final class StockService
                 ? array_fill(0, (int) $r['quantity'], ['quantity' => 1.0] + $r) : [$r], $new));
         }
 
-        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
     }
 
     /**
@@ -5792,10 +5914,10 @@ final class StockService
                 }
             }
 
-            $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+            $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite(($this->bookings($today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
 
             if ($rows !== []) {
-                $deal = $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
+                $deal = $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
             }
 
             $redeem = [];
@@ -6057,7 +6179,7 @@ final class StockService
 
         $rows = BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, [], $reserved);
 
-        return $this->dealOf($this->modelWrite((new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)));
+        return $this->dealOf($this->modelWrite((new Bookings($s, $today, $this->quantityParts()))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)));
     }
 
     /**
@@ -6087,7 +6209,7 @@ final class StockService
             }
         }
 
-        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
     }
 
     /**
@@ -6131,7 +6253,7 @@ final class StockService
         }
 
         // D-1582: what leaves a reserved box ends its assignment there; the way back itself is not checked (D-1528).
-        $bookings = new Bookings($this->structureWithKinds(), $today);
+        $bookings = $this->bookings($today);
         $changes  = $bookings->transfer($rows, $title, $ledger, '', null, [], $reference);
         $list     = $this->reservations();
 
@@ -6657,7 +6779,7 @@ final class StockService
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->sale($rows, $sale, $title)));
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title)));
     }
 
     /**
@@ -6672,7 +6794,7 @@ final class StockService
         $place = $this->backfillPlace($thing, $place);
         /* translators: %s: the material backfilled */
         $name   = sprintf(__('Nacherfassung: %s', 'taxmod-stock'), $this->recordLabels([$thing])[$thing] ?? '#' . $thing);
-        $answer = $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->backfill($name, $thing, $quantity, $value, $place, $sale, $title));
+        $answer = $this->modelWrite(($this->bookings($today))->backfill($name, $thing, $quantity, $value, $place, $sale, $title));
 
         foreach ((array) ($answer['refs'] ?? []) as $ref => $id) {
             if (preg_match('/^l\d+$/', (string) $ref) === 1) {
@@ -6886,7 +7008,7 @@ final class StockService
             $rows[] = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $cut['thing'], 'pieces' => $cut['pieces'], 'into' => $into, 'name' => $label($cut['thing']), 'value' => self::scaled($perPin, (float) $facts['poles'][$cut['thing']]), 'rests' => $rests];
         }
 
-        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
     }
 
     /**
@@ -6951,7 +7073,7 @@ final class StockService
             $loss
         );
 
-        return $this->dealOf($this->modelWrite((new Bookings($this->structureWithKinds(), $today))->cut(
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->cut(
             [['lot' => $lot, 'place' => $place, 'take' => $strips, 'thing' => $first['thing'], 'pieces' => $first['quantity'], 'into' => $place, 'name' => $first['name'], 'value' => $first['value'], 'rests' => $out]],
             $source,
             $title,
@@ -7282,7 +7404,7 @@ final class StockService
         }
 
         /* translators: %s: record id of the sale taken back */
-        $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale), $who . ', ' . $now));
+        $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale), $who . ', ' . $now));
 
         return $count;
     }
@@ -7306,7 +7428,7 @@ final class StockService
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelConsumption($rows, $title, $who . ', ' . $now));
+        return $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now));
     }
 
     /**
@@ -7323,7 +7445,7 @@ final class StockService
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->cancelCount($rows, $title, $who . ', ' . $now));
+        return $this->modelWrite(($this->bookings($now))->cancelCount($rows, $title, $who . ', ' . $now));
     }
 
     /**
@@ -7482,7 +7604,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        $moves = $rows === [] ? [] : (new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), $reference, $this->reservations());
+        $moves = $rows === [] ? [] : ($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), $reference, $this->reservations());
 
         return $this->modelWrite([...$tests, ...$moves]);
     }
@@ -7550,7 +7672,7 @@ final class StockService
             }
         }
 
-        $moves = $rows === [] ? [] : (new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, $note, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
+        $moves = $rows === [] ? [] : ($this->bookings($today))->transfer($rows, $title, $ledger, $note, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
         return $this->modelWrite([...$tests, ...$moves]);
     }
@@ -7631,7 +7753,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -7705,7 +7827,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->dealOf($this->modelWrite([...$changes, ...(new Bookings($s, $today))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)]));
+        return $this->dealOf($this->modelWrite([...$changes, ...(new Bookings($s, $today, $this->quantityParts()))->build($rows, $reference, $title, $s->value('kind_scrap'), $reason)]));
     }
 
     /**
@@ -7828,7 +7950,7 @@ final class StockService
      */
     private function writeTransfer(array $rows, string $today, string $title, Ledger $ledger, bool $emptySource, string $found = ''): array
     {
-        $bookings = new Bookings($this->structureWithKinds(), $today);
+        $bookings = $this->bookings($today);
         $changes  = $bookings->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
         $foundQuantity = $emptySource ? 0.0 : (float) str_replace(',', '.', $found);
@@ -7969,7 +8091,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -8030,7 +8152,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -8082,7 +8204,7 @@ final class StockService
 
         $this->guardUnblocked(array_map(static fn (TransferRow $move): int => $move->lot, $moves));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($moves, 'Umbuchung: ' . $note, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($today))->transfer($moves, 'Umbuchung: ' . $note, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -8117,7 +8239,7 @@ final class StockService
 
         $this->guardUnblocked(array_map(static fn (TransferRow $row): int => $row->lot, $rows));
 
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /**
@@ -8135,7 +8257,7 @@ final class StockService
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
         // The way back is an Umbuchung too: it may not carry reserved goods into a reserved area (D-1082).
-        return $this->modelWrite((new Bookings($this->structureWithKinds(), $now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+        return $this->modelWrite(($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
     /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */
@@ -8345,7 +8467,147 @@ final class StockService
 
     private function modelTable(int $node): Table
     {
-        return new Table($this->modelAsk(fn (): array => ModelDoor::shared()->records($node)));
+        return $this->quantitiesFolded(new Table($this->modelAsk(fn (): array => ModelDoor::shared()->records($node))));
+    }
+
+    /**
+     * D-1656: every quantity a table holds, read through the one reader — a part becomes its number in the material's Lager unit.
+     * Only a table that holds a quantity asks; one read for the parts, one for their conversions (CD-7).
+     */
+    private function quantitiesFolded(Table $table): Table
+    {
+        $s      = $this->structure();
+        $keys   = [];
+
+        foreach (QuantityParts::KEYS as $key) {
+            if ($s->hasField($key)) {
+                $keys[$s->field($key)] = $key;
+            }
+        }
+
+        $fields = [];
+
+        foreach ($table->ids() as $record) {
+            foreach (array_intersect_key($table->valuesOf($record), $keys) as $field => $values) {
+                $fields[$field] = true;
+            }
+
+            if (count($fields) === count($keys)) {
+                break;
+            }
+        }
+
+        if ($fields === []) {
+            return $table;
+        }
+
+        $fields     = array_keys($fields);
+        $quantities = $this->quantityParts();
+        $parts      = $quantities->partsIn($table, $fields);
+
+        if ($parts === []) {
+            return $table;
+        }
+
+        $held = $this->modelAsk(fn (): array => ModelDoor::shared()->unitValueParts($parts));
+
+        return $quantities->folded(
+            $table,
+            $fields,
+            $held,
+            fn (int $record, int $field): ?int => $this->thingOfQuantity($table, $record, $keys[$field]),
+            fn (array $prefixes): array => $this->modelAsk(fn (): array => ModelDoor::shared()->factorsOf($prefixes))
+        );
+    }
+
+    /** D-1656: the material a quantity counts — the position's own, else its lot's. */
+    private function thingOfQuantity(Table $table, int $record, string $key): ?int
+    {
+        $s     = $this->structure();
+        $owner = ['set_content_quantity' => 'set_content_thing', 'calc_scrap_quantity' => 'calc_scrap_thing', 'line_quantity' => 'line_thing'][$key];
+        $own   = $s->hasField($owner) ? (int) $table->first($record, $s->field($owner)) : 0;
+
+        if ($own > 0) {
+            return $own;
+        }
+
+        $lot = $key === 'line_quantity' ? (int) $table->first($record, $s->field('line_lot')) : 0;
+
+        return $lot > 0 ? ((int) $this->table('lot')->first($lot, $s->field('lot_thing')) ?: null) : null;
+    }
+
+    /**
+     * D-1656: the one reader and writer of quantities; plain numbers on a modeller without unit-value parts or before the act.
+     */
+    public function quantityParts(): QuantityParts
+    {
+        if ($this->quantityParts !== null) {
+            return $this->quantityParts;
+        }
+
+        $s      = $this->structure();
+        $fields = array_values(array_map(static fn (string $key): int => $s->field($key), array_filter(QuantityParts::KEYS, static fn (string $key): bool => $s->hasField($key))));
+        $door   = ModelDoor::shared();
+
+        if ($fields === [] || ! method_exists($door, 'unitValueParts') || ! $s->hasValue('unit_piece')) {
+            return $this->quantityParts = QuantityParts::plain();
+        }
+
+        $amounts = $this->modelAsk(fn (): array => $door->amountFields($fields));
+
+        if ($amounts === []) {
+            return $this->quantityParts = QuantityParts::plain();
+        }
+
+        [$number, $unit, $prefix] = $this->modelAsk(fn (): array => $door->unitValueFields());
+
+        return $this->quantityParts = new QuantityParts(
+            array_fill_keys($amounts, true),
+            $number,
+            $unit,
+            $prefix,
+            $s->value('unit_piece'),
+            fn (int $thing): array => $this->lagerUnitOf($thing),
+            fn (int $lot): ?int => ((int) $this->table('lot')->first($lot, $s->field('lot_thing'))) ?: null,
+        );
+    }
+
+    /**
+     * D-1656, D-1019: the Lager unit and prefix of a material, 0 where it names none — from the Lager view, not through
+     * {@see self::things()}, which reads the ledger and so the quantities themselves.
+     *
+     * @return array{unit: int, prefix: int}
+     */
+    private function lagerUnitOf(int $thing): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_unit')) {
+            return ['unit' => 0, 'prefix' => 0];
+        }
+
+        $lager = $this->table('lager');
+
+        if ($this->lagerByThing === null) {
+            $this->lagerByThing = [];
+
+            foreach ($lager->ids() as $record) {
+                $this->lagerByThing[(int) $lager->first($record, $s->field('lager_thing'))] ??= $record;
+            }
+        }
+
+        $record = $this->lagerByThing[$thing] ?? null;
+
+        return $record === null ? ['unit' => 0, 'prefix' => 0] : [
+            'unit'   => (int) $lager->first($record, $s->field('lager_unit')),
+            'prefix' => $s->hasField('lager_prefix') ? (int) $lager->first($record, $s->field('lager_prefix')) : 0,
+        ];
+    }
+
+    /** D-1656: a Vorgang's bookings, writing quantities through {@see self::quantityParts()}. */
+    private function bookings(string $today): Bookings
+    {
+        return new Bookings($this->structureWithKinds(), $today, $this->quantityParts());
     }
 
     /**
@@ -8609,7 +8871,7 @@ final class StockService
     /** @param list<int> $records */
     private function modelRecords(array $records): ?Table
     {
-        return new Table(ModelDoor::shared()->valuesOf($records));
+        return $this->quantitiesFolded(new Table(ModelDoor::shared()->valuesOf($records)));
     }
 
     /** @return array<int, string> child node id → name */

@@ -3423,7 +3423,7 @@ final class StockPage
         }
 
         $suggestion = $this->stock->priceSuggestion($thing);
-        $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored());
+        $controls   = $this->stock->countControls(self::COUNT_PREFIX, $suggestion?->stored(), $thing);
         $hint       = $suggestion === null ? __('Kein Posten dieses Materials hat einen Wert; leer lassen, wenn unbekannt.', 'taxmod-stock')
             /* translators: 1: number of lots, 2: the mean per piece */
             : sprintf(_n('Vorschlag: Wert des einen Postens mit Wert (%2$s).', 'Vorschlag: Mittelwert aus %1$d Posten mit Wert (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::money($suggestion->amount));
@@ -5294,6 +5294,11 @@ final class StockPage
     {
         if ($control === '') {
             return ListPage::quantity('quantity', $unit, '', ['required' => 'required']);
+        }
+
+        // D-1656: a unit-value control carries its own unit; the word beside it would name it twice.
+        if ($this->stock->quantityParts()->isAmount($this->stock->structure()->field('line_quantity'))) {
+            return $control;
         }
 
         // The frame sizes the modeller's input as its first input (admin.css), so the markup stays as the record form drew it.

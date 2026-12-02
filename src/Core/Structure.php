@@ -193,6 +193,8 @@ final class Structure
         'operator_equals',
         // D-1425: where a part's price came from, and the unit the calculation's times are kept in.
         'price_source_lot', 'price_source_last_purchase', 'unit_second',
+        // D-1656: «Stück», the unit of a quantity whose material names no Lager unit.
+        'unit_piece',
         // D-1535 (P4): «Rundkontakt» in «Kontaktarten».
         'contact_round',
     ];

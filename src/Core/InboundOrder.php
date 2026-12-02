@@ -110,7 +110,7 @@ final class InboundOrder
         return array_values(array_filter($all, fn (int $p): bool => ($this->purchases[$p] ?? null)?->stage() === $tab));
     }
 
-    /** His word 2026-12-02 «das einbuchungsdatum sollte zählen»: the archive days run from the booking, else as before. */
+    /** D-1639, his word 2026-12-02 «das einbuchungsdatum sollte zählen»: the archive days run from the booking, else as before. */
     private function doneOn(): ?string
     {
         foreach ([$this->bookedOn, $this->receivedOn, $this->orderedOn] as $day) {

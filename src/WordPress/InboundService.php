@@ -14,6 +14,7 @@ use TaxmodStock\Core\PriceCheck;
 use TaxmodStock\Core\PurchaseStatus;
 use TaxmodStock\Core\ReceiptReversal;
 use TaxmodStock\Core\StockError;
+use TaxmodStock\Core\Storno;
 use TaxmodStock\Core\TestQueue;
 use TaxmodStock\Core\TestResult;
 
@@ -113,26 +114,34 @@ final class InboundService
     }
 
     /**
-     * Order → the day of its latest goods receipt Vorgang, from one read of the Vorgänge (CD-7).
+     * D-1639 (his word 2026-12-02 «das einbuchungsdatum sollte zählen»): order → the day of its latest goods receipt Vorgang
+     * that a Storno did not take back, from one read of the Vorgänge and their lines (CD-7).
      *
      * @return array<int, string>
      */
     private function bookedOn(): array
     {
-        $s = $this->stock->structure();
+        $s = $this->stock->structureWithKinds();
 
         if (! $s->hasField('transaction_order') || ! $s->hasField('transaction_date') || ! $s->hasValue('kind_receipt')) {
             return [];
         }
 
-        $deals = $this->stock->table('transaction');
-        $out   = [];
+        $deals  = $this->stock->table('transaction');
+        $paired = (new Storno($s))->pairedLines($this->stock->table('line'));
+        $out    = [];
+        // A receipt whose every line a Storno paired off was taken back: it books nothing, so it dates nothing.
+        $active = static function (int $deal) use ($deals, $paired, $s): bool {
+            $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
+
+            return $mine === [] || array_diff_key(array_flip($mine), $paired) !== [];
+        };
 
         foreach ($deals->ids() as $deal) {
             $order = (int) $deals->first($deal, $s->field('transaction_order'));
             $day   = substr(trim((string) ($deals->first($deal, $s->field('transaction_date')) ?? '')), 0, 10);
 
-            if ($order > 0 && $day !== '' && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_receipt') && $day > ($out[$order] ?? '')) {
+            if ($order > 0 && $day !== '' && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_receipt') && $day > ($out[$order] ?? '') && $active($deal)) {
                 $out[$order] = $day;
             }
         }

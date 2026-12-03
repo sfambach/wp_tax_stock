@@ -835,7 +835,9 @@ final class StockPage
             // His screenshot 2026-11-21 17:14: with more lots the square stays, locked, so every row's actions line up (D-1511 rule 3).
             $move  = match (true) {
                 count($held) === 1 => $this->transferDialog($id, $held[0][0], $held[0][1], $held[0][2], $places, 0, true) . ' ',
-                count($held) > 1 && self::icon('ICON_TRANSFER') !== '' => ListPage::iconButton(self::icon('ICON_TRANSFER'), __('Umbuchen', 'taxmod-stock'), disabled: __('Mehrere Posten: unten je Posten umbuchen', 'taxmod-stock')) . ' ',
+                // Stefan 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: with more lots the row moves all of them to
+                // one place — the same booking as the bulk «Bestand an anderen Lagerort …» for this one material.
+                count($held) > 1 => $this->wholeTransferDialog($id, $held, $places) . ' ',
                 default => '',
             };
             // D-1147: the lots are drawn when the row opens, not with the list.
@@ -2191,7 +2193,14 @@ final class StockPage
                 ['label' => __('Menge', 'taxmod-stock'), 'control' => ListPage::quantity('quantity', $this->stock->unitWords([$thing])[$thing] ?? '', DecimalText::stored($quantity, 3)),
                     'hint' => __('Weniger als alles teilt den Posten auf zwei Orte.', 'taxmod-stock')],
                 ['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $preset !== $from ? $preset : 0, '', [$from]),
-                    'hint' => __('Bucht die Menge vom bisherigen Ort ab und am neuen zu, als Vorgang «Umbuchung»; «Stornieren» bei den Vorgängen nimmt es zurück.', 'taxmod-stock')],
+                    // Stefan 03.12. «beim zweiten Mal taucht die Box nicht in der Suche auf»: the place the lot lies at now cannot be its
+                    // goal, and the dialog says which one that is.
+                    'hint' => __('Bucht die Menge vom bisherigen Ort ab und am neuen zu, als Vorgang «Umbuchung»; «Stornieren» bei den Vorgängen nimmt es zurück.', 'taxmod-stock')
+                        . ' ' . sprintf(
+                            /* translators: %s: the place the lot lies at now */
+                            __('Nicht wählbar ist der Ort, an dem der Posten jetzt liegt: %s.', 'taxmod-stock'),
+                            $places[$from] ?? '#' . $from
+                        )],
                 // D-1414, changed by his word 2026-11-18 08:08 «eher … so eine Checkbox … Wenn der Benutzer sagt, ach, jetzt ist der
                 // Platz leer, dann kann er das ticken. Ansonsten wird nichts Inventur gebucht»: off by default; the tick is the consent.
                 ['label' => __('Quelle leer', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'source_empty', '1') . ' '
@@ -2208,6 +2217,31 @@ final class StockPage
             . ($returnPlace > 0 ? $this->returnFields('lagerorte', $returnPlace) : '')
             . ($toList ? '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">' : '')
             . ListPage::dialogAction('taxmod-stock-transfer-' . $lot . '-' . $from . ($toList ? '-list' : ''), __('Umbuchen', 'taxmod-stock'), $this->dialogTitle(__('Umbuchen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'umbuchen', __('Umbuchen', 'taxmod-stock'), '', self::icon('ICON_TRANSFER'))
+            . '</form>';
+    }
+
+    /**
+     * Stefan 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: «Umbuchen» of a material held as several lots or
+     * at several places — every lot from every place to one place, one Umbuchung («sammelumbuchen»), taken back by «Stornieren».
+     *
+     * @param list<array{0: int, 1: int, 2: float}> $held   lot, place, quantity
+     * @param array<int, string>                    $places
+     */
+    private function wholeTransferDialog(int $thing, array $held, array $places): string
+    {
+        $from = implode('; ', array_map(static fn (array $line): string => ($places[$line[1]] ?? '#' . $line[1]) . ' · ' . ListPage::number($line[2]), $held));
+        $body = '<input type="hidden" name="selected[]" value="' . esc_attr((string) $thing) . '">'
+            . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">'
+            . self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location'),
+                'hint' => sprintf(
+                    /* translators: %s: every place the material lies at now, with its quantity */
+                    __('Bucht alle Posten dieses Materials an den gewählten Ort um (jetzt: %s) — ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock'),
+                    $from
+                )]]);
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-transfer-all-' . $thing, __('Umbuchen', 'taxmod-stock'), preg_replace('/ \(P-0\)$/', '', $this->dialogTitle(__('Umbuchen', 'taxmod-stock'), $thing, 0)), $body, 'booking', 'sammelumbuchen', __('Umbuchen', 'taxmod-stock'), '', self::icon('ICON_TRANSFER'))
             . '</form>';
     }
 

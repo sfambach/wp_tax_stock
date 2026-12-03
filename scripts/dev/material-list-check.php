@@ -23,7 +23,9 @@ foreach ([
     'place keeps a share of its own'                       => str_contains($page, "new ListColumn('places', __('Lagerort', 'taxmod-stock'));"),
     'the picture does not give way when narrow'            => str_contains($page, "['width' => '56px', 'filterable' => false] + \$narrow)"),
     'the actions column is wider than four squares'        => str_contains($page, "private const MATERIAL_ACTIONS = '10.5em';"),
-    'several lots leave the Umbuchen square out'           => str_contains($page, "ListPage::iconButton(self::icon('ICON_TRANSFER'), __('Umbuchen', 'taxmod-stock'), disabled:"),
+    // ⚠️ Changed with Stefan's word 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: the square of several lots is
+    // no longer locked — it moves every lot to one place (was: locked, «unten je Posten umbuchen», D-1511 rule 3).
+    'several lots leave the Umbuchen square out'           => str_contains($page, 'count($held) > 1 => $this->wholeTransferDialog($id, $held, $places)'),
     // D-1568: the other names come in one read for the whole list (CD-7), and only where the structure names the field.
     'the search does not read the other names once for the list' => str_contains($page, "\$this->stock->fieldWords(array_keys(\$all), ['thing_aliases'])['thing_aliases'] ?? []"),
     'a row does not carry its other names as search words'       => str_contains($page, "'words' => isset(\$aliases[\$id]) ? [\$aliases[\$id]] : []"),

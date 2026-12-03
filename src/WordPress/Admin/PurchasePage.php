@@ -576,7 +576,7 @@ final class PurchasePage
 
             $text  = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
             $price = $text('price');
-            $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : '<a href="' . esc_url($text('url')) . '" target="_blank" rel="noopener">' . esc_html($text('number')) . '</a>',
+            $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
                 esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description')),
                 esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),

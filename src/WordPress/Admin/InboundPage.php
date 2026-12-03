@@ -551,7 +551,7 @@ final class InboundPage
     {
         $facts  = $this->inbound->orderFacts($order->id);
         $number = $facts['number'] === '' ? '' : ($facts['link'] === null ? esc_html($facts['number'])
-            : '<a href="' . esc_url($facts['link']) . '" target="_blank" rel="noopener">' . esc_html($facts['number']) . '</a>');
+            : \Taxmod\WordPress\Admin\Link::to($facts['link'], $facts['number']));
         $first  = $facts['platform'] === '' && $number === '' ? esc_html($label) : implode(' · ', array_filter([esc_html($facts['platform']), $number]));
 
         return $first . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
@@ -599,7 +599,7 @@ final class InboundPage
             . $fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage)))
             . $fact(__('Bestellt am', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10))))
             // D-1249: the order at its platform, from the firm's template — built here, never stored.
-            . $fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : '<a href="' . esc_url($orderLink) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('Bei der Plattform öffnen', 'taxmod-stock') . '</a>')
+            . $fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Bei der Plattform öffnen', 'taxmod-stock')))
             . $fact(__('Sendung', 'taxmod-stock'), $this->trackingCell($order))
             . $fact(__('Angekommen', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10))))
             . $fact(__('Käufe', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked'])))
@@ -874,7 +874,7 @@ final class InboundPage
 
             $link    = $key === 'purchase_number' ? $inbound->productLink($order, $value) : null;
             $facts[] = ($name === '' ? '' : esc_html($name) . ': ')
-                . ($link === null ? esc_html($value) : '<a href="' . esc_url($link) . '" target="_blank" rel="noopener noreferrer">' . esc_html($value) . '</a>');
+                . ($link === null ? esc_html($value) : \Taxmod\WordPress\Admin\Link::to($link, $value));
         }
 
         return $facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>';
@@ -893,7 +893,7 @@ final class InboundPage
         return match (true) {
             $value === ''   => '',
             $link === null  => '<br><span class="description">' . esc_html($value) . '</span>',
-            default         => '<br><span class="description"><a href="' . esc_url($link) . '" target="_blank" rel="noopener noreferrer">' . esc_html($value) . '</a></span>',
+            default         => '<br><span class="description">' . \Taxmod\WordPress\Admin\Link::to($link, $value) . '</span>',
         };
     }
 

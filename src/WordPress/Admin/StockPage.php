@@ -1620,7 +1620,7 @@ final class StockPage
         // D-1249 on the material's purchases too (his report 2026-11-09 «habe kein link zur bestellung wie wirs vereinbart hatten»).
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
         $linked  = static fn (string $text, ?string $url): string => $text === '' ? '—' : ($url === null ? esc_html($text)
-            : '<a href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($text) . '</a>');
+            : \Taxmod\WordPress\Admin\Link::to($url, $text));
 
         $rows = [];
 
@@ -1646,9 +1646,9 @@ final class StockPage
             $shop     = $order === null ? null : $inbound->orderLink($order);
             $word     = (string) $purchases->first($id, $s->field('label'));
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each];
-            $rows[]   = [($inside === null ? esc_html($word) : '<a href="' . esc_url($inside) . '" target="_blank" rel="noopener">' . esc_html($word) . '</a>')
+            $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
                 . ($article === '' ? '' : '<br><span class="description">' . $linked($article, $order === null ? null : $inbound->productLink($order, $article)) . '</span>'),
-                ($inside === null ? '—' : '<a href="' . esc_url($inside) . '" target="_blank" rel="noopener">' . esc_html($number === '' ? '#' . $order : $number) . '</a>')
+                ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
                 . ($shop === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Beim Händler öffnen', 'taxmod-stock'), $shop))),
                 esc_html($merchant === '' ? '—' : $merchant),
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : $date),
@@ -1697,7 +1697,7 @@ final class StockPage
             if ($offer !== null) {
                 $text     = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
                 $said     = trim($text('merchant') . ' ' . ($text('price') === '' ? '—' : $text('price') . ' ' . $text('currency'))) . ' · ' . sprintf(/* translators: %d: pieces in stock */ __('%d am Lager', 'taxmod-stock'), (int) ($offer['stock'] ?? 0));
-                $rows[$i] = $text('url') === '' ? esc_html($said) : '<a href="' . esc_url($text('url')) . '" target="_blank" rel="noopener noreferrer">' . esc_html($said) . '</a>';
+                $rows[$i] = $text('url') === '' ? esc_html($said) : \Taxmod\WordPress\Admin\Link::to($text('url'), $said);
             }
         }
 
@@ -1868,8 +1868,8 @@ final class StockPage
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? esc_html__('Inventur', 'taxmod-stock')
-                        : '<a href="' . esc_url(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
-                            : PurchasePage::url(['kauf' => (string) (int) $purchase])) . '" target="_blank" rel="noopener">#' . esc_html((string) $purchase) . '</a>') : '') . '</td>'
+                        : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
+                            : PurchasePage::url(['kauf' => (string) (int) $purchase]), '#' . (string) $purchase)) : '') . '</td>'
                     . '<td>' . ($first ? ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) : '') . '</td>'
                     . '<td style="text-align:right;white-space:nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)

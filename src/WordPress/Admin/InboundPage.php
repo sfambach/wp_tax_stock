@@ -441,7 +441,7 @@ final class InboundPage
                 . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="store">'
                 . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
                 . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-                . '<button type="submit" class="button button-primary" title="' . esc_attr__('Einlagern', 'taxmod-stock') . '">' . esc_html__('Einlagern', 'taxmod-stock') . '</button></form>', '');
+                . ListPage::button(__('Einlagern', 'taxmod-stock'), primary: true) . '</form>', '');
         }
 
         $bar = ListPage::bulkBar(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));

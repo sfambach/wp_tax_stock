@@ -262,13 +262,12 @@ final class ChoiceListsPage
                 ? sprintf(_n('Wird %d-mal gewählt – zuerst zusammenführen.', 'Wird %d-mal gewählt – zuerst zusammenführen.', $used, 'taxmod-stock'), $used)
                 : __('Hat Werte darunter.', 'taxmod-stock');
 
-            return '<button type="button" class="button" disabled title="' . esc_attr($why) . '">' . \Taxmod\Core\Renderer\IconMarkup::dashicon('trash') . '</button>';
+            return ListPage::iconButton('trash', __('Löschen', 'taxmod-stock'), disabled: $why);
         }
 
-        return $this->formStart($list, $value)
-            /* translators: %s: value */
-            . '<button type="submit" class="button" name="booking" value="loeschen" title="' . esc_attr__('Löschen', 'taxmod-stock') . '"' . ListPage::confirm(sprintf(__('«%s» löschen? Er liegt danach im Papierkorb und lässt sich zurücknehmen.', 'taxmod-stock'), $name)) . '>'
-            . \Taxmod\Core\Renderer\IconMarkup::dashicon('trash') . '</button></form>';
+        /* translators: %s: value */
+        return $this->formStart($list, $value, sprintf(__('«%s» löschen? Er liegt danach im Papierkorb und lässt sich zurücknehmen.', 'taxmod-stock'), $name))
+            . ListPage::iconButton('trash', __('Löschen', 'taxmod-stock'), name: 'booking', value: 'loeschen') . '</form>';
     }
 
     /** D-1474: «Rückgängig» for this user's last change on this page, while it is fresh. */
@@ -281,13 +280,13 @@ final class ChoiceListsPage
 
         $label = __('Letzte Änderung rückgängig', 'taxmod-stock');
 
-        return $this->formStart($node) . '<button type="submit" class="button taxmod-icon-button" name="booking" value="zuruecknehmen" title="' . esc_attr($label) . '">'
-            . ListPage::icon('undo', $label) . '</button></form>';
+        return $this->formStart($node) . ListPage::iconButton('undo', $label, name: 'booking', value: 'zuruecknehmen') . '</form>';
     }
 
-    private function formStart(int $list, int $value = 0): string
+    /** `$confirm` asks before the form is sent (D-1063), so its button can be the shared one (D-1661). */
+    private function formStart(int $list, int $value = 0, string $confirm = ''): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline"' . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="liste" value="' . esc_attr((string) $list) . '">'
             . ($value > 0 ? '<input type="hidden" name="wert" value="' . esc_attr((string) $value) . '">' : '')

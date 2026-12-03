@@ -245,8 +245,7 @@ final class ContactsPage
         }
 
         return $this->formStart($node) . '<input type="hidden" name="kontakt" value="' . esc_attr((string) $contact) . '">'
-            . '<button type="submit" class="button" name="booking" value="zuruecknehmen"' . ListPage::confirm(__('Den eben angelegten Kontakt mit allen eingetragenen Werten wieder entfernen?', 'taxmod-stock')) . '>'
-            . esc_html__('Anlegen zurücknehmen', 'taxmod-stock') . '</button></form>';
+            . ListPage::button(__('Anlegen zurücknehmen', 'taxmod-stock'), '', false, 'booking', 'zuruecknehmen', attributes: ['data-taxmod-confirm' => __('Den eben angelegten Kontakt mit allen eingetragenen Werten wieder entfernen?', 'taxmod-stock')]) . '</form>';
     }
 
     private function formStart(int $node): string

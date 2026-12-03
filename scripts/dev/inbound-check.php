@@ -445,10 +445,11 @@ $wePage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin
 $pruefe(! str_contains($html, 'name="purchases[]"') || preg_match('/value="wareneingangzurueck-\d+"/', $html) === 1, '«Eingebucht»: «Rückgängig» per position as in the bulk bar');
 $pruefe((! preg_match('/value="positioneinlagern-\d+"/', $angekommen) || preg_match('/value="nichtangekommen-\d+"/', $angekommen) === 1) && preg_match('/value="nichtangekommen-\d+"/', $assignForm) === 0, '«Angekommen»: «Auf Versendet zurückstellen» per position, not before arrival');
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "in_array(\$lock, ['purchase_undetermined', 'purchase_without_thing'], true) ? \$this->arrivedButton(\$assign, \$purchase) . \$this->notArrivedButton(\$assign, \$purchase)")
-    && preg_match('/value="nichtangekommen-\d+"[^>]*>.{0,200}Zurück zu Versendet/s', $angekommen) === 1, 'Live-Check 43: «Zurück zu Versendet» by that word, also on a lot or a purchase without material');
+    && preg_match('/value="nichtangekommen-\d+"[^>]*(?:title|aria-label)="Zurück zu Versendet"/', $angekommen) === 1, 'Live-Check 43: «Zurück zu Versendet» by that word, also on a lot or a purchase without material');
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
-$pruefe(str_contains($wePage, "ListPage::icon('format-image', __('Bild übernehmen', 'taxmod-stock'))"), '«Bild übernehmen» is a square with its icon');
+// D-1661: the square is the shared icon button.
+$pruefe(str_contains($wePage, "ListPage::iconButton('format-image', __('Bild übernehmen', 'taxmod-stock')"), '«Bild übernehmen» is a square with its icon');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered', 'filter' => 'overdue', 's' => 'retro'];
 $html = (new InboundPage())->render();
@@ -467,10 +468,11 @@ $pruefe(str_contains($hier, 'value="' . $r['kaufP1'] . '" checked') && ! str_con
     'D-1411: «Angekommen» shows the arrived purchase ticked, «Versendet» the other one alone');
 $pruefe(str_contains($hier, 'value="ask:taxmod-stock-book-' . $r['o10'] . '"') && ! str_contains($hier, '>Wareneingang buchen</button>') && str_contains($hier, 'value="nichtangekommen"'),
     'D-1411: «Wareneingang buchen …» and «Nicht angekommen …» are choices of the bulk bar for the ticked purchases');
-$einlagern = static fn (string $html): bool => preg_match('#(>Einlagern</button>|<span class="screen-reader-text">Einlagern</span></button>)#', $html) === 1;
+// D-1661: the shared icon button carries the word as title and aria-label, the text button shows it.
+$einlagern = static fn (string $html): bool => preg_match('#(>Einlagern</button>|<button type="submit"[^>]* title="Einlagern"[^>]* aria-label="Einlagern">)#', $html) === 1;
 $pruefe($einlagern($hier) && ! $einlagern($weg), 'his finding 2026-11-18 17:19: «Einlagern» per row in the order view under «Angekommen», none while assigning under «Versendet»');
 // D-1451: the row acts of the receipt are icon squares with the word as tooltip, the material's name wraps (D-1448, 17:57).
-$pruefe(! defined(\Taxmod\WordPress\Admin\ListPage::class . '::ICON_STORE') || (str_contains($hier, 'taxmod-row-actions') && preg_match('#<button type="submit" class="button button-primary" title="Einlagern"#', $hier) === 1), 'D-1451, his finding 18:24/18:25: «Einlagern» is a framed square like its neighbours, the tooltip on the button itself');
+$pruefe(! defined(\Taxmod\WordPress\Admin\ListPage::class . '::ICON_STORE') || (str_contains($hier, 'taxmod-row-actions') && preg_match('#<button type="submit" class="button taxmod-square" title="Einlagern"#', $hier) === 1), 'D-1451, his finding 18:24/18:25: «Einlagern» is a framed square like its neighbours, the tooltip on the button itself');
 $pruefe(str_contains($hier, 'taxmod-record-wrap'), 'D-1448, his word 17:57 «Material … könnte ja auch ruhig umbrechen»: the receipt\'s material chooser wraps its name');
 $pruefe(str_contains($hier, 'thing[' . $r['kaufP1'] . ']" value="' . $r['kabel'] . '" checked'), 'his report 2026-11-16: the material chosen on its way stands chosen at the receipt');
 foreach (['shipped', 'arrived'] as $reiter) {

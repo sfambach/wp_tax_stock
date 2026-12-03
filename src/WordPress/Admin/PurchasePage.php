@@ -110,6 +110,8 @@ final class PurchasePage
                 'ordered'   => $this->stock->markOrdered($order, $text('number')),
                 'back'      => $this->stock->orderBackToDraft($order, (string) (($this->inbound->orders()[$order] ?? null)?->receivedOn ?? '')),
                 'discard'   => $this->stock->discardOrder($order),
+                'private'   => $this->stock->closeOrdersWithoutStock([$order], __('privat', 'taxmod-stock')),
+                'unprivate' => $this->stock->reopenOrdersForStock([$order]),
                 'restore'   => $this->stock->restoreOrder($order),
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
@@ -459,7 +461,12 @@ final class PurchasePage
         $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), $tab, true, row: true)
             : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Nochmal bestellen', 'taxmod-stock'), $tab, false, row: true)
             : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['bedarf' => $order])) . ' ' : ''));
-        return $again . match ($tab) {
+        // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
+        // open purchase, and its way back once one is closed (D-1611).
+        $private = ($this->stock->openPurchasesOf($order) > 0 ? $this->button('private', $order, 0, __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false, row: true) : '')
+            . ($this->stock->closedPurchasesOf($order) > 0 ? $this->button('unprivate', $order, 0, __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false, row: true) : '');
+
+        return $again . $private . match ($tab) {
             'bedarf', 'bestellen' => $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
             'bestellt'  => $this->button('back', $order, 0, __('Zurück zu Entwurf', 'taxmod-stock'), $tab, false, row: true)
@@ -689,6 +696,8 @@ final class PurchasePage
         'restore'  => 'undo',
         'unsource' => 'undo',
         'remove'   => 'trash',
+        'private'  => 'hidden',
+        'unprivate' => 'undo',
     ];
 
     private function hidden(string $op, string $tab): string

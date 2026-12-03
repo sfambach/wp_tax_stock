@@ -3137,6 +3137,24 @@ final class StockService
         return $this->modelWrite($changes);
     }
 
+    /** How many purchases of an order are closed without stock — whether its way back is offered. */
+    public function closedPurchasesOf(int $order): int
+    {
+        $s      = $this->structure();
+        $closed = NotStocked::purchases($s, $this->table('purchase'));
+
+        return count(array_filter($this->table('order')->all($order, $s->field('order_lines')), static fn (string $p): bool => isset($closed[(int) $p])));
+    }
+
+    /** How many purchases of an order are still open — neither booked nor closed without stock. */
+    public function openPurchasesOf(int $order): int
+    {
+        $s    = $this->structure();
+        $done = $this->receivedPurchases() + NotStocked::purchases($s, $this->table('purchase'));
+
+        return count(array_filter($this->table('order')->all($order, $s->field('order_lines')), static fn (string $p): bool => ! isset($done[(int) $p])));
+    }
+
     /**
      * D-1611: the way back — every purchase of these orders closed without stock is open again, one write.
      *

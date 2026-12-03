@@ -123,7 +123,7 @@ final class StockPage
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
-    private const RECEIPT_KINDS = ['positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
+    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
@@ -382,6 +382,7 @@ final class StockPage
                 'positioneinlagern' => $this->storePosition(absint($_POST['order'] ?? 0), $rowPurchase, $today),
                 'wareneingang' => $this->bookReceiptConfirmed($multi, $today),
                 'aufteilen'    => $this->stock->splitPurchase(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $this->splitRows()),
+                'bestellungprivat' => $this->stock->closeOrdersWithoutStock($this->ordersOfTicked($multi), __('privat', 'taxmod-stock')),
                 'seteinlagern' => $this->bookSet(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $today),
                 // D-1681: the set goes back to the goods receipt as a whole; its rows wait for the form that opens next.
                 'setaendern'   => $reopened = $this->reopenSet($rowPurchase),
@@ -516,6 +517,7 @@ final class StockPage
                 'zerlegen'  => __('Zerlegt: die Stücke liegen als eigene Posten am selben Platz, je Länge ein Material.', 'taxmod-stock'),
                 'materialwechsel', 'sammelmaterialwechsel' => __('Material geändert: Posten und Kauf gehören jetzt zum gewählten Material, die Vorgänge sind mitgegangen. Zurück: dort wieder «Falsches Material» und das alte wählen.', 'taxmod-stock'),
                 'aufteilen' => __('Aufgeteilt: jede Zeile ist jetzt ein Kauf mit seinem Material und kann eingebucht werden.', 'taxmod-stock'),
+                'bestellungprivat' => __('Privat: alle offenen Käufe der Bestellung sind ohne Lager abgeschlossen. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock'),
                 'seteinlagern' => __('Set eingelagert: der Kopf-Posten mit Wert 0, je Zeile ein Unter-Posten «aus Set» mit dem Preis je Stück. Zurück: «Rückgängig» am Kauf oder «Set ändern» am Set.', 'taxmod-stock'),
                 'setaendern'   => __('Set zurück im Wareneingang: Inhalt ändern und neu einlagern; der Preis je Stück wird neu berechnet.', 'taxmod-stock'),
                 'zuordnen'  => __('Zuordnung gespeichert: Material und Lagerort bleiben stehen, noch nichts eingebucht.', 'taxmod-stock'),
@@ -559,7 +561,7 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
-                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
@@ -575,7 +577,7 @@ final class StockPage
             $failed = true;
             Notice::remember('error', Messages::of($e));
             $back = match ($kind) {
-                'positioneinlagern', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
                 'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
@@ -3352,6 +3354,23 @@ final class StockPage
         return $rows;
     }
 
+    /**
+     * The orders a bulk act of the receipt names: the one order of its page, or on «Angekommen» the orders of the ticked purchases.
+     *
+     * @return list<int>
+     */
+    private function ordersOfTicked(bool $multi): array
+    {
+        if (! $multi) {
+            return array_filter([absint($_POST['order'] ?? 0)]) ?: throw StockError::nothingToBook();
+        }
+
+        $orderOf = array_map('absint', (array) ($_POST['order_of'] ?? []));
+        $orders  = array_map(static fn (int $purchase): int => $orderOf[$purchase] ?? 0, array_map('absint', (array) ($_POST['purchases'] ?? [])));
+
+        return array_values(array_unique(array_filter($orders))) ?: throw StockError::nothingToBook();
+    }
+
     /** D-1681: the row's way into the set form — a square of the row's size, the word as tooltip (D-1451). */
     private function setLink(int $order, int $purchase, string $back): string
     {
@@ -3971,6 +3990,15 @@ final class StockPage
                 $asks['taxmod-stock-notarrived-' . $order] = $ask('taxmod-stock-notarrived-' . $order, __('Auf «Versendet» zurückstellen …', 'taxmod-stock'), __('Angehakte Käufe auf «Versendet» zurückstellen', 'taxmod-stock'),
                     '<p>' . esc_html__('Die angehakten Käufe gehen zurück unter «Versendet» bzw. «Bestellt»; die anderen bleiben unter «Angekommen».', 'taxmod-stock') . '</p>', 'nichtangekommen', __('Zurück zu Versendet', 'taxmod-stock'));
             }
+        }
+
+        if (! $unbookOnly) {
+            // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): on «Angekommen» and on the order's own page —
+            // every open purchase of this order, or of the orders of the ticked purchases, closed as «privat».
+            $asks['taxmod-stock-private-' . $order] = $ask('taxmod-stock-private-' . $order, __('Ganze Bestellung privat …', 'taxmod-stock'), __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'),
+                '<p>' . esc_html($order > 0
+                    ? __('Alle offenen Käufe dieser Bestellung werden als «privat» ohne Lager abgeschlossen; eingebuchte bleiben. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock')
+                    : __('Alle offenen Käufe der Bestellungen der angehakten Käufe werden als «privat» ohne Lager abgeschlossen; eingebuchte bleiben. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock')) . '</p>', 'bestellungprivat', __('Privat', 'taxmod-stock'));
         }
 
         if ($canClose) {

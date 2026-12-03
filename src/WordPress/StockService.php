@@ -1876,6 +1876,157 @@ final class StockService
     }
 
     /**
+     * D-1644 S3: the ledger of these lots only — their lines and the Vorgänge of those lines, read along the references — for a
+     * page that shows a handful of lots. Profiled 02.12. on an order page: its test lots read the whole book (23 620 value
+     * rows). The whole {@see ledger()} where the books were read whole already, or the modeller cannot follow references.
+     *
+     * @param list<int> $lots
+     */
+    public function ledgerOf(array $lots): Ledger
+    {
+        $s = $this->structure();
+
+        if ($lots === []) {
+            return new Ledger($s, new Table([]), new Table([]), new Table([]));
+        }
+
+        if (isset($this->tables[$s->node('lot')], $this->tables[$s->node('line')])) {
+            return $this->ledger();
+        }
+
+        $lines = $this->modelReferrers($lots, $s->field('line_lot'));
+
+        if ($lines === null) {
+            return $this->ledger();
+        }
+
+        $deals = $lines === [] ? [] : ($this->modelReferrers($lines, $s->field('transaction_lines')) ?? []);
+
+        return new Ledger($s, $this->recordsOf('lot', $lots), $this->recordsOf('line', $lines), $this->recordsOf('transaction', $deals));
+    }
+
+    /**
+     * D-1644 S3: the material of these lots only — one read of their records, not the whole book. Profiled 02.12. on an order
+     * page: pricing a handful of lots built the whole ledger for {@see Ledger::thingOf()}.
+     *
+     * @param list<int> $lots
+     * @return array<int, int> lot → material; a lot that does not exist is left out
+     */
+    public function thingsOfLots(array $lots): array
+    {
+        $field = $this->structure()->field('lot_thing');
+        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $table = $this->recordsOf('lot', $lots);
+        $out   = [];
+
+        foreach ($lots as $lot) {
+            if ($table->has($lot)) {
+                $out[$lot] = (int) $table->first($lot, $field);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1644 S3: these lines and the Storno lines that cancel one of them, wherever those are booked — so that
+     * {@see Storno::pairedLines()} pairs as over the whole book. The lines as they are where the book was read whole.
+     */
+    private function withStornoLines(Table $lines): Table
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('line_reverses') || isset($this->tables[$s->node('line')])) {
+            return $lines;
+        }
+
+        $stornos = $this->referringTo($lines->ids(), 'line_reverses', 'line');
+
+        return $stornos === null ? $this->table('line') : $this->recordsOf('line', array_values(array_unique([...$lines->ids(), ...$stornos])));
+    }
+
+    /**
+     * D-1644 S3: the records whose field `$field` points at one of these — read along the reference, not the whole node. Null
+     * where the modeller cannot follow references, or the node holding `$field` was read whole already: the caller reads whole.
+     *
+     * @param list<int> $records
+     * @return list<int>|null
+     */
+    public function referringTo(array $records, string $field, string $node): ?array
+    {
+        $s = $this->structure();
+
+        if (isset($this->tables[$s->node($node)])) {
+            return null;
+        }
+
+        $records = array_values(array_unique(array_filter(array_map('intval', $records))));
+
+        return $records === [] ? [] : $this->modelReferrers($records, $s->field($field));
+    }
+
+    /**
+     * D-1644 S3: the ledger of the lots that lie or lay on these places — booked there by a line, or at home there — read along
+     * the references. Profiled 03.12. on an order page: the boxes of its orders built the whole book (≈ 58 000 rows). The whole
+     * {@see ledger()} where the book was read whole already, or the modeller cannot follow references.
+     *
+     * @param list<int> $places
+     */
+    public function ledgerAt(array $places): Ledger
+    {
+        $s = $this->structure();
+
+        if ($places === [] || isset($this->tables[$s->node('lot')], $this->tables[$s->node('line')]) || ! $s->hasField('line_location')) {
+            return $this->ledger();
+        }
+
+        $lines = $this->referringTo($places, 'line_location', 'line');
+        $homes = $this->referringTo($places, 'lot_location', 'lot');
+
+        if ($lines === null || $homes === null) {
+            return $this->ledger();
+        }
+
+        $book = $this->recordsOf('line', $lines);
+        $lots = array_map(static fn (int $line): int => (int) $book->first($line, $s->field('line_lot')), $book->ids());
+
+        return $this->ledgerOf(array_values(array_unique(array_filter([...$lots, ...$homes]))));
+    }
+
+    /**
+     * D-1644 S3: the Vorgänge whose «Bezug» names one of these, and their lines — read along the references, not both books.
+     * Both books where they were read whole already, or the modeller cannot follow references.
+     *
+     * @param list<int> $references
+     * @return array{0: Table, 1: Table} the Vorgänge, their lines
+     */
+    private function dealsNaming(array $references): array
+    {
+        $s = $this->structure();
+
+        if (isset($this->tables[$s->node('transaction')], $this->tables[$s->node('line')])) {
+            return [$this->table('transaction'), $this->table('line')];
+        }
+
+        $deals = $this->modelReferrers(array_values(array_unique(array_map('intval', $references))), $s->field('transaction_reference'));
+
+        if ($deals === null) {
+            return [$this->table('transaction'), $this->table('line')];
+        }
+
+        $dealTable = $this->recordsOf('transaction', $deals);
+        $lineIds   = [];
+
+        foreach ($dealTable->ids() as $deal) {
+            foreach ($dealTable->all($deal, $s->field('transaction_lines')) as $line) {
+                $lineIds[(int) $line] = true;
+            }
+        }
+
+        return [$dealTable, $this->recordsOf('line', array_keys($lineIds))];
+    }
+
+    /**
      * Only these records of a node — one query, not the whole node (CD-7). Falls back to the whole node if the
      * modeller cannot read single records.
      *
@@ -2340,9 +2491,10 @@ final class StockService
      * of just these records. A list of lots from many groups asked each group whole for it — one read and the whole group in
      * memory per group on the page (CD-7; as {@see recordLabels()} names them, D-1195).
      *
-     * @param list<int> $things
+     * @param list<int>            $things
+     * @param array<int, int>|null $nodes D-1644 S3: material → its group where the caller knows it, so the whole materials are not built
      */
-    public function rememberForms(array $things): void
+    public function rememberForms(array $things, ?array $nodes = null): void
     {
         $s       = $this->structure();
         $missing = array_values(array_diff(array_unique(array_map('intval', $things)), array_keys($this->forms)));
@@ -2352,7 +2504,7 @@ final class StockService
         $field = $s->hasField('thing_form') ? $s->field('thing_form') : 0;
         $rest  = [];
         foreach ($missing as $thing) {
-            $node = $field > 0 ? $this->things()->nodeOf($thing) : null;
+            $node = $field <= 0 ? null : ($nodes === null ? $this->things()->nodeOf($thing) : ($nodes[$thing] ?? null));
             // As in {@see recordLabels()}: a scoped view holds only its own material's row of a node (D-1381).
             if ($node !== null && isset($this->tables[$node]) && $this->tables[$node]->has($thing)) {
                 $this->forms[$thing] = (int) $this->tables[$node]->first($thing, $field);
@@ -2806,6 +2958,32 @@ final class StockService
             ->withUnknownName(static fn (int $id): string => sprintf(/* translators: %d: record id of the deleted place */ __('gelöschter Ort #%d', 'taxmod-stock'), $id));
     }
 
+    /** @var array<int, int> D-1644 S3: lot → the group of its material, filled by {@see rememberLots()} */
+    private array $groupOfLot = [];
+
+    /** D-1644 S3: the ledger of the lots named to {@see rememberLots()} */
+    private ?Ledger $lotsLedger = null;
+
+    /**
+     * D-1644 S3: what {@see labelRule()} asks about these lots — their materials' groups and Bauform, where they lie — read for
+     * just these lots in one go. Profiled 02.12. on an order page: the label buttons of its lots built all materials (8 690
+     * rows) and the whole book.
+     *
+     * @param list<int> $lots
+     */
+    public function rememberLots(array $lots): void
+    {
+        $thingOf          = $this->thingsOfLots($lots);
+        $things           = array_values(array_unique(array_filter($thingOf)));
+        $nodes            = $things === [] ? [] : ($this->things !== null ? array_filter(array_combine($things, array_map(fn (int $t): ?int => $this->things()->nodeOf($t), $things))) : $this->modelNodesOf($things));
+        $this->lotsLedger = $this->ledgerOf(array_keys($thingOf));
+        $this->rememberForms($things, $nodes);
+
+        foreach ($thingOf as $lot => $thing) {
+            $this->groupOfLot[$lot] = (int) ($nodes[$thing] ?? 0);
+        }
+    }
+
     /**
      * D-1519: the print rule that holds for this label — of a material (`material`), of a lot of it (`lot`), of a place (`location`,
      * `$record` the place, `$placeType` its type, D-1563) — or null: no rule holds, or the labels module asks none (an older one answers no rules at all).
@@ -2839,12 +3017,14 @@ final class StockService
 
             return $labels->ruleFor(LabelQuestion::forPlace($s->node('location'), $placeType, $record, $above, $from));
         }
-        $this->rememberForms([$record]);
-        $group = (int) ($this->things()->nodeOf($record) ?? 0);
+        // D-1644 S3: a lot named to rememberLots() answers from what was read for it; else the whole materials and book.
+        $known = $kind === 'lot' && $lot > 0 && isset($this->groupOfLot[$lot]);
+        $known || $this->rememberForms([$record]);
+        $group = $known ? $this->groupOfLot[$lot] : (int) ($this->things()->nodeOf($record) ?? 0);
         $form  = $this->forms[$record] ?? 0;
 
         // D-1576: where it lies rides along too, for a filter on the lot's «Lagerort» — from the book, built once (CD-7).
-        $ledger = $this->ledger();
+        $ledger = $known && $this->lotsLedger !== null ? $this->lotsLedger : $this->ledger();
         $places = [];
         foreach ($kind === 'lot' && $lot > 0 ? [$lot] : $ledger->lotsOf($record) as $one) {
             $places = [...$places, ...array_keys(array_filter($ledger->placesOf($one), static fn (float $q): bool => $q > 0.0))];
@@ -3265,8 +3445,8 @@ final class StockService
             return [];
         }
 
-        $ledger = $this->ledger();
         $tree   = $this->locationTree();
+        $ledger = $this->ledgerAt(array_merge(...array_map(static fn (int $box): array => $tree->withAllBelow($box), $boxes)));
         $out    = [];
 
         foreach ($boxes as $box) {
@@ -4144,12 +4324,12 @@ final class StockService
     public function reservationsOf(array $subjects): array
     {
         $wanted = array_flip($subjects);
-        $ledger = $this->ledger();
         $out    = array_fill_keys($subjects, []);
         $s      = $this->structure();
-        $lines  = $s->hasField('line_position') ? $this->table('line') : null;
+        [$reservations, $book, $ledger] = $this->reservationsAbout($subjects);
+        $lines  = $s->hasField('line_position') ? $book : null;
 
-        foreach ($this->reservations()->open() as $deal => $head) {
+        foreach ($reservations->open() as $deal => $head) {
             if (! isset($wanted[$head['subject']])) {
                 continue;
             }
@@ -4161,6 +4341,46 @@ final class StockService
         }
 
         return $out;
+    }
+
+    /**
+     * D-1644 S3: the reservations of these subjects only — the Vorgänge naming them, their lines and the ledger of their lots,
+     * read along the references. Profiled 02.12. on an order page: its reservations built the whole book (≈ 58 000 rows).
+     * The whole {@see reservations()} where the books were read whole already, or the modeller cannot follow references.
+     *
+     * @param list<int> $subjects
+     * @return array{0: Reservations, 1: Table, 2: Ledger} the reservations, the lines they were read from, the ledger
+     */
+    private function reservationsAbout(array $subjects): array
+    {
+        $s     = $this->structure();
+        $whole = fn (): array => [$this->reservations(), $this->table('line'), $this->ledger()];
+
+        if ($subjects === [] || isset($this->tables[$s->node('line')])) {
+            return $whole();
+        }
+
+        $deals = $this->referringTo($subjects, 'transaction_reference', 'transaction');
+        $more  = $s->hasField('transaction_project') ? $this->referringTo($subjects, 'transaction_project', 'transaction') : [];
+
+        if ($deals === null || $more === null) {
+            return $whole();
+        }
+
+        $dealTable = $this->recordsOf('transaction', array_values(array_unique([...$deals, ...$more])));
+        $lineIds   = [];
+
+        foreach ($dealTable->ids() as $deal) {
+            foreach ($dealTable->all($deal, $s->field('transaction_lines')) as $line) {
+                $lineIds[(int) $line] = true;
+            }
+        }
+
+        $lines = $this->withStornoLines($this->recordsOf('line', array_keys($lineIds)));
+        $lots  = array_map(static fn (int $line): int => (int) $lines->first($line, $s->field('line_lot')), $lines->ids());
+        $ledger = $this->ledgerOf(array_values(array_unique(array_filter($lots))));
+
+        return [Reservations::from($this->structureWithKinds(), $dealTable, $lines, $ledger), $lines, $ledger];
     }
 
     /**
@@ -5520,7 +5740,7 @@ final class StockService
      */
     public function costBreakdown(array $lots): array
     {
-        $found = $this->calculations();
+        $found = $this->calculations($lots);
         $out   = [];
 
         foreach ($lots as $lot) {
@@ -5552,7 +5772,7 @@ final class StockService
      *
      * @return array{byLot: array<int, array<string, mixed>>, records: array<int, array{calc: int, test: int, parts: list<array{record: int, price: int}>, lots: list<int>}>}
      */
-    private function calculations(): array
+    private function calculations(?array $lots = null): array
     {
         $s = $this->structure();
 
@@ -5560,8 +5780,7 @@ final class StockService
             return ['byLot' => [], 'records' => []];
         }
 
-        $deals  = $this->table('transaction');
-        $lines  = $this->table('line');
+        [$deals, $lines] = $lots === null ? [$this->table('transaction'), $this->table('line')] : $this->dealsOfLots($lots);
         $heads  = [];
 
         foreach ($deals->ids() as $deal) {
@@ -5667,6 +5886,41 @@ final class StockService
     }
 
     /**
+     * D-1644 S3: only the Vorgänge that booked these lots, and their lines — two reads along the references instead of both whole
+     * books. Profiled 02.12. on an order page: the cost of its lots read 35 073 + 23 925 value rows for a handful of lots.
+     * Falls back to the whole books on a modeller that cannot follow references, or where they were read whole already.
+     *
+     * @param list<int> $lots
+     * @return array{0: Table, 1: Table} the Vorgänge, their lines
+     */
+    private function dealsOfLots(array $lots): array
+    {
+        $s     = $this->structure();
+        $whole = isset($this->tables[$s->node('transaction')], $this->tables[$s->node('line')]);
+        $own   = $lots === [] || $whole ? null : $this->modelReferrers(array_values(array_unique(array_map('intval', $lots))), $s->field('line_lot'));
+        $deals = $own === null || $own === [] ? null : $this->modelReferrers($own, $s->field('transaction_lines'));
+
+        if ($lots === [] || $own === [] || $deals === []) {
+            return [new Table([]), new Table([])];
+        }
+
+        if ($own === null || $deals === null) {
+            return [$this->table('transaction'), $this->table('line')];
+        }
+
+        $dealTable = $this->recordsOf('transaction', $deals);
+        $lineIds   = [];
+
+        foreach ($dealTable->ids() as $deal) {
+            foreach ($dealTable->all($deal, $s->field('transaction_lines')) as $line) {
+                $lineIds[(int) $line] = true;
+            }
+        }
+
+        return [$dealTable, $this->recordsOf('line', array_keys($lineIds))];
+    }
+
+    /**
      * D-1609, Stefan 01.12. «Preis neu berechnen»: the completion that brought `$lot` in — its frozen breakdown, the records
      * it is kept in, and the lots its build took. The frozen parts do not name their lots; the build is the one Vorgang
      * «Verbrauch» of the same order and day booked since the order's previous receipt ({@see CostRecalculation::buildOf()}).
@@ -5689,7 +5943,7 @@ final class StockService
      */
     public function completionsOf(array $lots, bool $strict = false): array
     {
-        $found  = $this->calculations();
+        $found  = $this->calculations($lots);
         $wanted = [];
 
         foreach ($lots as $lot) {
@@ -5705,12 +5959,12 @@ final class StockService
         }
 
         $s       = $this->structure();
-        $deals   = $this->table('transaction');
-        $lines   = $this->table('line');
+        // D-1644 S3: only the Vorgänge of these orders, and their lines — not both books.
+        [$deals, $lines] = $this->dealsNaming(array_map(static fn (array $b): int => (int) $b['order'], array_values($wanted)));
         $kinds   = array_filter([$s->hasValue('kind_build') ? $s->value('kind_build') : 0, $s->value('kind_consumption')]);
         $receipt = $s->value('kind_receipt');
         $positionField = $s->hasField('line_position') ? $s->field('line_position') : null;
-        $paired        = $positionField === null ? [] : (new Storno($s))->pairedLines($lines);
+        $paired        = $positionField === null ? [] : (new Storno($s))->pairedLines($this->withStornoLines($lines));
         $orders  = array_flip(array_map(static fn (array $b): int => (int) $b['order'], $wanted));
         $ofOrder = [];
 
@@ -5755,8 +6009,18 @@ final class StockService
         }
 
         $out    = [];
-        $ledger = $this->ledger();
-        $boards = $this->revisionPositionsOfLots(array_keys($wanted));
+        $seen   = array_keys($wanted);
+
+        foreach ($ofOrder as $dealsOfOrder) {
+            foreach ($dealsOfOrder as $deal) {
+                foreach ([...$deal['rows'], ...$deal['refill'], ...$deal['arrived']] as $row) {
+                    $seen[] = $row['lot'];
+                }
+            }
+        }
+
+        $thingOf = $this->thingsOfLots($seen);
+        $boards  = $this->revisionPositionsOfLots(array_keys($wanted), $thingOf);
 
         foreach ($wanted as $lot => $breakdown) {
             $mine = array_values(array_filter($ofOrder[(int) $breakdown['order']] ?? [], static fn (array $d): bool => $d['refill'] === []));
@@ -5771,8 +6035,8 @@ final class StockService
                 continue;
             }
 
-            $thing   = $ledger->thingOf($lot) ?? 0;
-            $refills = CostRecalculation::refillsOf($ofOrder[(int) $breakdown['order']] ?? [], $breakdown['deal'], $boards[$lot] ?? [], static fn (int $l): int => $ledger->thingOf($l) ?? 0, $thing);
+            $thing   = $thingOf[$lot] ?? 0;
+            $refills = CostRecalculation::refillsOf($ofOrder[(int) $breakdown['order']] ?? [], $breakdown['deal'], $boards[$lot] ?? [], static fn (int $l): int => $thingOf[$l] ?? 0, $thing);
 
             $out[$lot] = ['breakdown' => $breakdown, 'records' => $found['records'][$breakdown['deal']], 'taken' => $taken, 'refills' => $refills];
         }
@@ -5784,10 +6048,11 @@ final class StockService
      * D-1652: the parts-list positions of each lot's board — material → «für Revision» → its positions; one read of the
      * materials and one of the revisions (CD-7). A lot whose material names no revision has none.
      *
-     * @param list<int> $lots
+     * @param list<int>       $lots
+     * @param array<int, int> $thingOf lot → material, {@see thingsOfLots()}
      * @return array<int, list<int>> lot → positions
      */
-    private function revisionPositionsOfLots(array $lots): array
+    private function revisionPositionsOfLots(array $lots, array $thingOf): array
     {
         $s = $this->structure();
 
@@ -5795,8 +6060,7 @@ final class StockService
             return [];
         }
 
-        $ledger = $this->ledger();
-        $things = array_filter(array_combine($lots, array_map(static fn (int $lot): int => $ledger->thingOf($lot) ?? 0, $lots)) ?: []);
+        $things = array_filter(array_combine($lots, array_map(static fn (int $lot): int => $thingOf[$lot] ?? 0, $lots)) ?: []);
 
         if ($things === []) {
             return [];
@@ -6638,8 +6902,7 @@ final class StockService
             return $out;
         }
 
-        $deals = $this->table('transaction');
-        $lines = $this->table('line');
+        [$deals, $lines] = $this->dealsNaming($references);
 
         foreach ($deals->ids() as $deal) {
             $reference = (int) $deals->first($deal, $s->field('transaction_reference'));
@@ -6727,10 +6990,11 @@ final class StockService
     {
         $s        = $this->structure();
         $received = $this->receivedForAll(array_values(array_unique($references)));
-        $ledger   = $this->ledger();
+        $lots     = array_values(array_unique(array_merge([], ...array_values($received))));
+        $ledger   = $this->ledgerOf($lots);
         $stock    = $ledger->stockByPlace();
-        $table    = $this->table('lot');
-        $blocked  = array_flip($this->blockedLots(array_values(array_unique(array_merge([], ...array_values($received))))));
+        $table    = $this->recordsOf('lot', $lots);
+        $blocked  = array_flip($this->blockedLots($lots));
         $read     = static fn (int $lot, string $key): string => $s->hasField($key) ? (string) ($table->first($lot, $s->field($key)) ?? '') : '';
         $all      = [];
 
@@ -8006,7 +8270,7 @@ final class StockService
             return [];
         }
 
-        $table     = $this->table('lot');
+        $table     = $this->recordsOf('lot', $lots);
         $untested  = $s->hasValue('condition_untested') ? (string) $s->value('condition_untested') : null;
         $condition = static fn (int $lot): string => (string) ($table->first($lot, $s->field('lot_condition')) ?? '');
         $empty     = array_values(array_filter($lots, static fn (int $lot): bool => $condition($lot) === ''));

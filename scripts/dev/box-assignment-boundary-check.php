@@ -168,5 +168,15 @@ try {
 $bau = apply_filters(Plugin::BOOK_BUILD, null, ['reference' => $a2, 'place' => $box, 'lines' => [$thing => 2], 'title' => 'Bau', 'date' => '2026-11-22']);
 $pruefe($bau instanceof WP_Error && (new StockService())->ledger()->restAt($lot, $box) === 3.0, 'a build of order 2 does not take order 1\'s 2');
 
+// D-1644 S3: the reservations of a few subjects, read along the references, are those of the whole book.
+$wenige  = [$a1, $a2, $atari];
+$gezielt = (new StockService())->reservationsOf($wenige);
+$ganz    = new StockService();
+$ganz->table('line');
+$ganz->table('lot');
+$pruefe($gezielt === $ganz->reservationsOf($wenige) && ($gezielt[$a1] ?? []) !== [], 'D-1644 S3: reservationsOf() of a few subjects = the same from the whole book');
+$pruefe((new StockService())->presentInEach([$box, $r['lager']]) === $ganz->presentInEach([$box, $r['lager']]) && ((new StockService())->presentInEach([$box])[$box][$thing] ?? 0.0) === 3.0,
+    'D-1644 S3: presentInEach() of a few places = the same from the whole book');
+
 echo $fehler === 0 ? "green\n" : "{$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

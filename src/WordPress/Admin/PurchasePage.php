@@ -191,7 +191,7 @@ final class PurchasePage
         return ListPage::recordHead(__('Bedarf', 'taxmod-stock'), $label === '' ? '#' . $demand : $label, self::url(['tab' => 'bedarf']), __('Zum Bedarf', 'taxmod-stock')) . $passed
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>'
-            . ListPage::toolbar([[...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', true)] : []), $this->addDialog($demand, 'bedarf'), $move]])
+            . ListPage::toolbar([[...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', true)] : []), $this->addDialog($demand, 'bedarf'), $move, $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]])
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $purchases), $orders, $purchases, $form);
     }
 
@@ -345,7 +345,7 @@ final class PurchasePage
 
         foreach ($rows as $thing => $row) {
             $body .= ListPage::row(self::BULK_FORM, (string) $thing, [
-                '<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '">' . esc_html($row['name']) . '</a>',
+                \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $row['name']),
                 esc_html(ListPage::number($row['stock'])),
                 esc_html(ListPage::number($row['minimum'])),
                 esc_html(ListPage::number($row['open'])),
@@ -463,16 +463,23 @@ final class PurchasePage
             : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['bedarf' => $order])) . ' ' : ''));
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
-        $private = ($this->stock->openPurchasesOf($order) > 0 ? $this->button('private', $order, 0, __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false, row: true) : '')
-            . ($this->stock->closedPurchasesOf($order) > 0 ? $this->button('unprivate', $order, 0, __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false, row: true) : '');
-
-        return $again . $private . match ($tab) {
+        return $again . $this->privateButtons($tab, $order) . match ($tab) {
             'bedarf', 'bestellen' => $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
             'bestellt'  => $this->button('back', $order, 0, __('Zurück zu Entwurf', 'taxmod-stock'), $tab, false, row: true)
                 . ListPage::iconButton('download', __('Wareneingang', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered'])),
             default     => $this->button('restore', $order, 0, __('Wiederherstellen', 'taxmod-stock'), $tab, true, row: true),
         };
+    }
+
+    /**
+     * Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
+     * open purchase, and its way back once one is closed (D-1611) — in a row, on an order's page and on a demand's page alike.
+     */
+    private function privateButtons(string $tab, int $order): string
+    {
+        return ($this->stock->openPurchasesOf($order) > 0 ? $this->button('private', $order, 0, __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false, row: true) : '')
+            . ($this->stock->closedPurchasesOf($order) > 0 ? $this->button('unprivate', $order, 0, __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false, row: true) : '');
     }
 
     /** D-1183 for Einkauf: a draft, an order or a dropped one on a page of its own — its buttons, positions and the way back. */
@@ -505,7 +512,7 @@ final class PurchasePage
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
-            $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? '<a href="' . esc_url(StockPage::thingUrl($thing, 'einkauf')) . '">' . esc_html((string) $purchases->first($line, $s->field('label'))) . '</a>' : esc_html((string) $purchases->first($line, $s->field('label'))))
+            $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span></td><td>' . esc_html($number === '' ? '—' : $number) . '</td>'
                 . '<td>' . ($edit ? $this->quantityForm($order, $line, (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), $tab) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
                 . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td><td style="text-align:right;white-space:nowrap">'

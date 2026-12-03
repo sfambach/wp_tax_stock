@@ -839,9 +839,9 @@ final class StockPage
                     'name'  => '<strong><a href="' . $link . '">' . esc_html($text === '' ? '—' : $text) . '</a></strong>',
                     'stock' => '<span' . ($row['low'] ? ' style="color:#b32d2e;font-weight:600"' : '') . '>' . esc_html($text) . '</span>',
                     // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe».
-                    'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php'))) . '">' . esc_html($text) . '</a>' : esc_html($text === '' ? '—' : $text),
+                    'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php')), $text) : esc_html($text === '' ? '—' : $text),
                     'places' => ($row['placeIds'] ?? []) === [] ? esc_html($text === '' ? '—' : $text) : implode('; ', array_map(
-                        static fn (int $place, string $path): string => '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))) . '">' . esc_html($path) . '</a>',
+                        static fn (int $place, string $path): string => \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $path),
                         array_keys($row['placeIds']), $row['placeIds'])),
                     default => esc_html($text === '' ? '—' : $text),
                 };
@@ -1227,7 +1227,7 @@ final class StockPage
         foreach ($lines as $line) {
             $html .= '<li>' . sprintf($line['text'], esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($line['quantity'])))
                 . ' · ' . esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots'])))
-                . ' · <a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php'))) . '">' . esc_html($places[$line['place']] ?? '#' . $line['place']) . '</a>'
+                . ' · ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php')), $places[$line['place']] ?? '#' . $line['place'])
                 . ($withTransfer ? ' ' . $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
                 . implode('', array_map(fn (int $lot): string => ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? ''), $line['lots']))
                 . '</li>';
@@ -1558,7 +1558,7 @@ final class StockPage
         $links = [];
 
         foreach ($this->stock->pathNodes($node) as $group => $name) {
-            $links[] = '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => $group], admin_url('admin.php'))) . '">' . esc_html($name) . '</a>';
+            $links[] = \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => $group], admin_url('admin.php')), $name);
         }
 
         return implode(' ▸ ', $links);
@@ -1588,11 +1588,11 @@ final class StockPage
         $chips     = [];
 
         if ($bought > 0) {
-            $chips[] = '<a href="' . esc_url($this->thingUrl($thing, 'einkauf')) . '">' . esc_html(sprintf(/* translators: %d: purchases */ _n('%d Kauf', '%d Käufe', $bought, 'taxmod-stock'), $bought)) . '</a>';
+            $chips[] = \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'einkauf'), sprintf(/* translators: %d: purchases */ _n('%d Kauf', '%d Käufe', $bought, 'taxmod-stock'), $bought));
         }
 
         if ($lots > 0) {
-            $chips[] = '<a href="' . esc_url($this->thingUrl($thing, 'bestand')) . '">' . esc_html(sprintf(/* translators: %d: lots */ _n('%d Charge', '%d Chargen', $lots, 'taxmod-stock'), $lots)) . '</a>';
+            $chips[] = \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), sprintf(/* translators: %d: lots */ _n('%d Charge', '%d Chargen', $lots, 'taxmod-stock'), $lots));
         }
 
         return $chips === [] ? '' : '<p class="taxmod-stock-chips">' . implode(' · ', $chips) . '</p>';
@@ -1925,7 +1925,7 @@ final class StockPage
                     // His wish 2026-11-08: «Bitte auch das Material anzeigen hier in der Liste».
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>' . ($first ? esc_html($name) : '') . '</td><td>'
-                    . ($place > 0 && isset($places[$place]) ? '<a href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))) . '">' . esc_html($places[$place]) . '</a>' : esc_html($places[$place] ?? '—'))
+                    . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
                     . $this->reservedMark($place, $flags) . '</td><td>' . esc_html(ListPage::number($quantity)) . '</td>'
                     . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
@@ -2053,7 +2053,7 @@ final class StockPage
 
         $names   = $this->stock->recordLabels(array_values(array_unique($things)));
         $euro    = static fn (?float $amount): string => $amount === null ? '—' : esc_html(ListPage::number($amount, 4) . ' €');
-        $name    = static fn (int $thing): string => '<a href="' . esc_url(self::thingUrl($thing, 'bestand')) . '">' . esc_html(($names[$thing] ?? '') !== '' ? $names[$thing] : '#' . $thing) . '</a>';
+        $name    = static fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to(self::thingUrl($thing, 'bestand'), ($names[$thing] ?? '') !== '' ? $names[$thing] : '#' . $thing);
         $sources = ['lot' => __('Posten', 'taxmod-stock'), 'last_purchase' => __('letzter Kauf', 'taxmod-stock'), 'none' => __('ohne Preis', 'taxmod-stock')];
         $html    = '';
 
@@ -2150,7 +2150,7 @@ final class StockPage
                     }
                 }
 
-                $rows .= '<tr><th scope="row" class="check-column"></th><td><a href="' . esc_url(self::thingUrl($row['thing'], 'bestand')) . '">' . esc_html(($names[$row['thing']] ?? '') !== '' ? $names[$row['thing']] : '#' . $row['thing']) . '</a></td>'
+                $rows .= '<tr><th scope="row" class="check-column"></th><td>' . \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), ($names[$row['thing']] ?? '') !== '' ? $names[$row['thing']] : '#' . $row['thing']) . '</td>'
                     . '<td>' . ($at === [] ? '—' : implode('<br>', $at)) . '</td>'
                     . '<td>' . esc_html(ListPage::number($row['held'])) . '</td><td>' . esc_html($row['wanted'] === null ? '—' : ListPage::number($row['wanted'])) . '</td>'
                     . '<td>' . esc_html($words[$row['state']] ?? $row['state']) . '</td><td></td></tr>';
@@ -2745,7 +2745,7 @@ final class StockPage
         $things   = $this->stock->things()->all();
         $open     = $list->open();
         $subjects = $this->stock->recordLabels(array_values(array_unique(array_filter(array_map(static fn (array $h): int => $h['subject'], $open)))));
-        $name     = fn (int $thing): string => '<a href="' . esc_url($this->thingUrl($thing, 'bestand')) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a>';
+        $name     = fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing);
         $body     = '';
 
         foreach ($open as $deal => $head) {
@@ -2872,7 +2872,7 @@ final class StockPage
             $lines   = '';
 
             foreach ($rows as $row) {
-                $lines .= '<tr><td><a href="' . esc_url(self::thingUrl($row['thing'], 'bestand')) . '">' . esc_html($name($row['thing'])) . '</a></td>'
+                $lines .= '<tr><td>' . \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $name($row['thing'])) . '</td>'
                     . '<td style="text-align:right">' . esc_html(ListPage::number($row['needed'])) . '</td><td style="text-align:right">' . esc_html(ListPage::number($row['present'])) . '</td>'
                     . '<td style="text-align:right">' . ($row['missing'] > 0.0 ? '<strong>' . esc_html(ListPage::number($row['missing'])) . '</strong>' : '') . '</td>'
                     . '<td style="text-align:right">' . ($row['surplus'] > 0.0 ? esc_html(ListPage::number($row['surplus'])) : '') . '</td></tr>';
@@ -2995,7 +2995,7 @@ final class StockPage
             // Stefan 2026-12-02 «die we nummer mit anzeigen damit man in den beständen sieht ob sie gleich sind»: each Vorgang
             // carries its record number, so two lots from one Wareneingang — or a double booking from two — show at a glance.
             $out[$lot]  = ($out[$lot] ?? '') . '<li>' . esc_html($deal === null ? '—' : substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10))
-                . ' · ' . (isset($origins[$deal ?? 0]) ? '<a href="' . esc_url($origins[$deal]) . '">' . esc_html($kinds[$kind] ?? '') . '</a>' : esc_html($kinds[$kind] ?? ''))
+                . ' · ' . (isset($origins[$deal ?? 0]) ? \Taxmod\WordPress\Admin\Link::to($origins[$deal], $kinds[$kind] ?? '') : esc_html($kinds[$kind] ?? ''))
                 . ($deal === null ? '' : ' #' . esc_html((string) $deal))
                 . ($place > 0 ? ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) : '')
                 . ' · ' . esc_html((string) $lines->first($line, $s->field('line_quantity'))) . $storno . '</li>';
@@ -3644,7 +3644,7 @@ final class StockPage
 
         for ($i = 0; $i < self::ROWS; $i++) {
             $row   = array_map(static fn (string $control): string => str_replace(self::ROW_TOKEN, (string) $i, $control), $controls);
-            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->recordPicker('rows[' . $i . '][thing]', null, '') . ' ' . $this->inventoryNewThing($i) . '</td>'
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->referenceField($this->recordPicker('rows[' . $i . '][thing]', null, ''), $this->inventoryNewThing($i), '', 'rows[' . $i . '][thing]') . '</td>'
                 . '<td>' . $this->consumptionQuantity($row['quantity'], '') . '</td>'
                 . '<td>' . $row['value'] . '</td>'
                 . '<td>' . $row['total'] . '</td>'
@@ -4481,8 +4481,14 @@ final class StockPage
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
             // His word 2026-12-03 «das plus für neues material sollte auch beim material stehen»: the «+» beside the chooser it fills.
-            . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true)
-            . ($model === null ? ' ' . $this->newThingDialog($purchase, $formId) : '') . '</td>'
+            // D-1684 (his word 03.12. «funktionsfeld für material … mit anlegen und ansehen»): field · create · view in one line.
+            . $this->referenceField(
+                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true),
+                // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
+                $this->newThingDialog($purchase, $formId),
+                $model === null ? '' : self::thingUrl($model, 'daten'),
+                'thing[' . $purchase . ']'
+            ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
                 . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
@@ -4527,7 +4533,7 @@ final class StockPage
         foreach ($tree->ordered() as [$place, $depth]) {
             $row   = $rows[$place] ?? ['lots' => 0, 'things' => []];
             $all   = array_sum(array_map(static fn (int $p): int => $rows[$p]['lots'] ?? 0, $tree->withAllBelow($place)));
-            $links = array_map(fn (int $thing): string => '<a href="' . esc_url($this->thingUrl($thing, 'bestand')) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a>', $row['things']);
+            $links = array_map(fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing), $row['things']);
             $name  = str_repeat('— ', $depth) . '<strong>' . esc_html((string) (array_reverse(explode(' › ', $tree->pathOf($place)))[0])) . '</strong>'
                 . ($tree->isMovable($place) ? ' <span class="description">(' . esc_html__('beweglich', 'taxmod-stock') . ')</span>' : '')
                 . $this->reservedMark($place, $flags);
@@ -4549,7 +4555,7 @@ final class StockPage
 
         if (isset($rows[0])) {
             $body .= '<tr><th scope="row" class="check-column"></th><td><em>' . esc_html__('ohne Lagerort', 'taxmod-stock') . '</em></td><td></td><td>' . esc_html((string) $rows[0]['lots']) . '</td><td>'
-                . implode(', ', array_map(fn (int $thing): string => '<a href="' . esc_url($this->thingUrl($thing, 'bestand')) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a>', $rows[0]['things'])) . '</td><td></td></tr>';
+                . implode(', ', array_map(fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing), $rows[0]['things'])) . '</td><td></td></tr>';
         }
 
         $table = ListPage::table([[__('Lagerort', 'taxmod-stock'), '22em'], [__('Projekt', 'taxmod-stock'), '9em'], [__('Posten', 'taxmod-stock'), '8em'],
@@ -4782,7 +4788,8 @@ final class StockPage
 
     /**
      * What a place's label says (D-1032): kind (O fixed, K box), id, its own name, and a second line — «Projekt: …» and, for
-     * a fixed place only, where it sits (D-1141: a box moves, so its parent would be wrong tomorrow).
+     * a fixed place only, where it sits (D-1141: a box moves, so its parent would be wrong tomorrow). The layout's field «ort»
+     * names where it sits for a box too (D-1685).
      *
      * @return array{0: string, 1: int, 2: string, 3: string, 4: int, 5: array<string, mixed>}
      */
@@ -4814,7 +4821,10 @@ final class StockPage
         // D-1153: the place type's template brings size and layout; its fields beyond code, title and subtitle are named here.
         $s      = $this->stock->structure();
         $type   = $s->hasField('location_place_type') ? (int) $this->stock->table('location')->first($place, $s->field('location_place_type')) : 0;
-        $parent = ! $movable && $tree->parentOf($place) > 0 ? $tree->pathOf($tree->parentOf($place)) : '';
+        // D-1685, his box label 62×62 on 2026-12-03 («das EG-Regal … ganz oben einfach zentriert»): the field «ort» carries where a box
+        // sits now too; the second line keeps D-1141 and names it for a fixed place only.
+        $where  = $tree->parentOf($place) > 0 ? $tree->pathOf($tree->parentOf($place)) : '';
+        $parent = $movable ? '' : $where;
         $labels   = $this->stock->labelTemplates();
         $chosen   = $instead;
         $template = $instead > 0 ? $labels->get($instead) : null;
@@ -4837,7 +4847,7 @@ final class StockPage
         ])), $copies, $template === null && $instead === 0 ? ['no_rule' => true] : $labels->dialog($chosen, $origin + [
             // D-1160: the modeller reads the fields the layout names from the place itself; these fill what it has no field for.
             'record' => $place,
-            'values' => ['bezeichnung' => $tree->titleOf($place), 'kurzzeichen' => $tree->shortOf($place), 'projekt' => $project, 'ort' => $parent],
+            'values' => ['bezeichnung' => $tree->titleOf($place), 'kurzzeichen' => $tree->shortOf($place), 'projekt' => $project, 'ort' => $where],
         ], $this->contentsOf([$place])[$place] + ['words' => [
             'label' => __('Inhalt andrucken', 'taxmod-stock'), '' => __('Nichts', 'taxmod-stock'), 'categories' => __('Kategorien', 'taxmod-stock'),
             'materials' => __('Materialien', 'taxmod-stock'), /* translators: %d: names left out */ 'more' => __('+%d weitere', 'taxmod-stock'),
@@ -5282,8 +5292,8 @@ final class StockPage
                 . '<th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $where . ':' . $thing, ['form' => self::PLACE_FORM, 'label' => __('Auswählen', 'taxmod-stock')]) . '</th>'
                 // His question 2026-11-08: «müsste dann nicht eigentlich der Bestand angezeigt werden, anstatt das Material?» —
                 // the row is a lot, so the lot stands first and leads to its own line in the material's Bestand.
-                . '<td><a href="' . esc_url($this->lotUrl($thing, $lot)) . '">#' . esc_html((string) $lot) . '</a></td>'
-                . '<td><a href="' . esc_url($this->lotUrl($thing, $lot)) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a></td>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to($this->lotUrl($thing, $lot), '#' . $lot) . '</td>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to($this->lotUrl($thing, $lot), $things[$thing] ?? '#' . $thing) . '</td>'
                 . '<td>' . esc_html($inner) . $this->reservedMark($where, $flags) . '</td>'
                 . '<td>' . esc_html(ListPage::number($quantity)) . '</td>'
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'
@@ -5322,7 +5332,7 @@ final class StockPage
         $things = $this->stock->things()->all();
 
         return '<h3>' . esc_html__('ohne Lagerort', 'taxmod-stock') . '</h3><p>'
-            . implode(', ', array_map(fn (int $thing): string => '<a href="' . esc_url($this->thingUrl($thing, 'bestand')) . '">' . esc_html($things[$thing] ?? '#' . $thing) . '</a>', $rows[0]['things'])) . '</p>';
+            . implode(', ', array_map(fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing), $rows[0]['things'])) . '</p>';
     }
 
     /** Where a form of the split page goes back to: the same tab with the same place open. */
@@ -6272,6 +6282,35 @@ final class StockPage
         ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase);
     }
 
+    /**
+     * D-1684: a material field with its functions — the modeller's reference field when it has one, else the old line (an older
+     * modeller): field, then create. «View» opens the material's data in its menu area (D-1682).
+     */
+    private function referenceField(string $field, string $create, string $viewUrl, string $input): string
+    {
+        if (! method_exists(ListPage::class, 'referenceField')) {
+            return $field . ($create === '' ? '' : ' ' . $create);
+        }
+
+        return ListPage::referenceField($field, '', $create, $viewUrl, '', $input, __('Material ansehen', 'taxmod-stock'));
+    }
+
+    /**
+     * D-1684 V3: «view» once per page for the material fields of the receipt (`thing[…]`) and the inventory (`rows[…]`); the
+     * modeller's script copies it into a field once a material is chosen there, so no row carries it (receipt ceiling D-1310).
+     */
+    private function referenceViews(): string
+    {
+        if (! method_exists(ListPage::class, 'referenceView')) {
+            return '';
+        }
+
+        $template = str_replace('987654321', '%d', self::thingUrl(987654321, 'daten'));
+        $label    = __('Material ansehen', 'taxmod-stock');
+
+        return ListPage::referenceView($template, 'thing[', $label) . ListPage::referenceView($template, 'rows[', $label);
+    }
+
     /** Stefan 2026-11-14 «einfach ein Material wählen»: the material chooser of the stock with what it needs, for another page. */
     public function materialPicker(string $name): string
     {
@@ -6330,6 +6369,7 @@ final class StockPage
             . ' data-take="' . esc_attr__('Übernehmen', 'taxmod-stock') . '"'
             . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"'
             . ' data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"></span>'
+            . ($lots ? '' : $this->referenceViews())
             . self::unitScript($address(self::THING_UNIT));
     }
 

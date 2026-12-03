@@ -841,7 +841,9 @@ $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $schrank];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'data-taxmod-stock-lot="' . $posten . ':' . $kiste . ':' . rtrim(rtrim(number_format($menge, 3, '.', ''), '0'), '.') . ':' . $bc . '"') && str_contains($html, '__Schublade 2 › __Kiste') && str_contains($html, 'BC547C'), 'Lagerorte: what lies at the place and below it, each row draggable onto a place');
 // His question 2026-11-08: «müsste dann nicht eigentlich der Bestand angezeigt werden, anstatt das Material?»
-$pruefe(str_contains($html, '<a href="' . esc_url(StockPage::lotUrl($bc, $posten)) . '">#' . $posten . '</a></td><td><a href="' . esc_url(StockPage::lotUrl($bc, $posten)) . '">BC547C'), 'Platzbestand: each row starts with its lot, and lot and material both lead to that lot in the material\'s Bestand');
+// D-1682: the lot stands under Stammdaten › Material, so from the Platzbestand both links open that area's tab (↗).
+$lotLink = '~<a href="' . preg_quote(esc_url(StockPage::lotUrl($bc, $posten)), '~') . '"[^>]*>';
+$pruefe(preg_match($lotLink . '#' . $posten . '\b.*?</a></td><td>' . substr($lotLink, 1) . 'BC547C~', $html) === 1, 'Platzbestand: each row starts with its lot, and lot and material both lead to that lot in the material\'s Bestand');
 $pruefe(! has_filter('taxmod_label_button') || str_contains($html, 'value="P-' . $posten . '"'), 'Platzbestand: each lot has its own «Etikett drucken» (his word 2026-11-08: «das Drucken pro Posten»)');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $bc, 'view' => 'bestand'];
 $bestandHtml = (new StockPage())->render();
@@ -1682,10 +1684,10 @@ $html = (new StockPage())->render();
 $pruefe($mitKauf === 0 || preg_match('/#taxmod-stock-purchase-' . $mitKauf . '" target="(_blank|taxmod-[a-z-]+)"/', $html) === 1 || str_contains($html, 'taxmod_open_record=' . $mitKauf . '" target="_blank"'),
     'D-1310: the Bestand list links a lot\'s purchase to its order\'s view at the purchase, in a new tab');
 // Stefan 01.12. «warum dann da kein Link zum Wareneingang ist»: a Vorgang links to its origin — the receipt to its order — with the way back.
-$pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress\Admin\InboundPage::PAGE, '~') . '[^"]*order=\\d+[^"]*taxmod_from_label=[^"]*">Wareneingang</a>~', $html),
+$pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress\Admin\InboundPage::PAGE, '~') . '[^"]*order=\\d+[^"]*taxmod_from_label=[^"]*"[^>]*>Wareneingang\b~', $html),
     'Vorgänge: «Wareneingang» links to its order in the Wareneingang, with the way back to the Bestand');
 // Stefan 02.12. «die we nummer mit anzeigen»: each Vorgang names its record number behind its kind.
-$pruefe((bool) preg_match('~>Wareneingang</a> #\\d+~', $html), 'Vorgänge: «Wareneingang» shows its Vorgang number');
+$pruefe((bool) preg_match('~>Wareneingang\b.*?</a> #\\d+~', $html), 'Vorgänge: «Wareneingang» shows its Vorgang number');
 // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to a row lands on it after the page settled, and the row is marked.
 $pruefe(str_contains($html, ':target>*{background:') && str_contains($html, 'addEventListener("load"') && str_contains($html, 'scrollIntoView({block:"center"})'),
     'a link to one row (#taxmod-stock-…) is scrolled to after load and marked');

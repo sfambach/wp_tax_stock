@@ -82,6 +82,8 @@ final class Messages
             'variants_need_two'         => __('Mindestens zwei Materialien anhaken, um sie als Varianten zusammenzufassen.', 'taxmod-stock'),
             /* translators: %s: lot numbers */
             'no_standard_place'         => sprintf(__('Ohne Standard-Lagerort: %s. Für diese Posten das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock'), $error->detail),
+            /* translators: %s: purchase numbers */
+            'price_unconfirmed'         => sprintf(__('Nicht eingebucht: der Stückpreis von %s weicht stark vom letzten Kauf ab. Bitte prüfen und «Preis stimmt» anhaken.', 'taxmod-stock'), $error->detail),
             'nothing_to_book'           => __('Nichts zu buchen: keine Zeile ausgefüllt.', 'taxmod-stock'),
             'lot_has_value'             => __('Der Posten hat schon einen Wert je Stück.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */

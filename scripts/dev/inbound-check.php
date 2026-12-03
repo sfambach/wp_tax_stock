@@ -309,7 +309,12 @@ $pruefe(str_contains($quelle('WordPress/Admin/InboundPage.php'), '$this->inbound
     && str_contains($quelle('WordPress/Admin/StockPage.php'), 'InboundPage::priceWarning($warned[$purchase] ?? null)'), 'D-1375: the purchases of an order carry the price warning beside their unit price');
 $pruefe(str_contains($quelle('WordPress/Admin/SettingsPage.php'), 'taxmod_stock_price_warn_percent') && str_contains($quelle('WordPress/Admin/SettingsPage.php'), 'StockService::PRICE_WARN_PERCENT'), 'D-1375: the share is set and saved in the Lager settings');
 delete_option(StockService::PRICE_WARN_PERCENT);
-$pruefe((new StockService())->priceWarnPercent() === 20, 'D-1375: 20 % unless changed');
+// His choice 2026-12-03 «50 % nach oben und unten»: the default moved from 20 to 50.
+$pruefe((new StockService())->priceWarnPercent() === 50, 'D-1375: 50 % unless changed');
+// His choice 2026-12-03: both bookings of a purchase wait for «Preis stimmt» when its price is warned of.
+$lager = $quelle('WordPress/Admin/StockPage.php');
+$pruefe(substr_count($lager, '$this->requirePriceConfirmed(') === 2 && str_contains($lager, "'price_ok['") && str_contains($quelle('WordPress/Admin/Messages.php'), "'price_unconfirmed'"),
+    'D-1375: «Einbuchen» and «Einlagern» refuse a warned price until «Preis stimmt» is ticked');
 $pruefe((new InboundService())->priceWarnings(array_values(array_map('intval', (new StockService())->table('purchase')->ids()))) === [], 'D-1375: without unit prices nothing warns, and nothing breaks');
 
 // His word 2026-11-05: no rows to open any more — a click on an order opens its own view with its purchases.

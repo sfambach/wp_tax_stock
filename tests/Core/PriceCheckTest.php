@@ -21,15 +21,28 @@ final class PriceCheckTest extends TestCase
         self::assertEqualsWithDelta(900.0, $warnings[3]['percent'], 0.001);
     }
 
-    public function testNoWarningAtOrBelowTheShareNorDownwards(): void
+    public function testNoWarningWithinTheShareEitherWay(): void
     {
         $purchases = [
             1 => ['material' => 7, 'date' => '2026-01-01', 'unit' => 1.00],
-            2 => ['material' => 7, 'date' => '2026-02-01', 'unit' => 1.20],
-            3 => ['material' => 7, 'date' => '2026-03-01', 'unit' => 0.10],
+            2 => ['material' => 7, 'date' => '2026-02-01', 'unit' => 1.50],
+            3 => ['material' => 7, 'date' => '2026-03-01', 'unit' => 0.75],
         ];
 
-        self::assertSame([], PriceCheck::warnings([2, 3], $purchases, 20.0));
+        self::assertSame([], PriceCheck::warnings([2, 3], $purchases, 50.0));
+    }
+
+    public function testWarnsBelowTheShareUnderTheLastEarlierPurchase(): void
+    {
+        $purchases = [
+            1 => ['material' => 7, 'date' => '2026-01-01', 'unit' => 2.85],
+            2 => ['material' => 7, 'date' => '2026-02-01', 'unit' => 1.00],
+        ];
+
+        $warnings = PriceCheck::warnings([2], $purchases, 50.0);
+
+        self::assertSame(1, $warnings[2]['previous']);
+        self::assertLessThan(-50.0, $warnings[2]['percent']);
     }
 
     public function testLaterPurchasesOtherMaterialsAndMissingPricesDoNotCount(): void

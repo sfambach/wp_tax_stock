@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * D-1375, changed by D-NEU (his choice 2026-12-03 «50 % nach oben und unten»): whether a purchase's unit price lies more than a
+ * D-1375, changed by D-1662 (his choice 2026-12-03 «50 % nach oben und unten»): whether a purchase's unit price lies more than a
  * set share above or below the last earlier purchase of the same material. His wish 2026-11-15 after a pack price stood as the
  * unit price (D-1374); downwards since a pack price divided twice and prices shifted by an import (check 105, 2026-12-02).
  *

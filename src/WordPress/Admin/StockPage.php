@@ -2945,7 +2945,14 @@ final class StockPage
         $icon = self::icon($constant);
 
         if ($icon !== '') {
-            return ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, disabled: $why);
+            // D-1683: a row's main function is blue, grey while it cannot be done; an older modeller without the flag draws it plain.
+            static $knows = null;
+            $knows ??= (new \ReflectionMethod(ListPage::class, 'iconButton'))->getNumberOfParameters() >= 11;
+            $main    = $primary && $knows;
+
+            return $main
+                ? ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, disabled: $why, primary: true)
+                : ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, disabled: $why);
         }
 
         return $why !== ''
@@ -4317,7 +4324,7 @@ final class StockPage
         // His finding 2026-11-18 17:19: «Einlagern» per row in the order's own view too, not only in the overview; never while assigning («Versendet»).
         $store    = $assign ? '' : ($look['arrival'] > 0 || $proposed > 0
             ? $this->iconOrWordButton('ICON_STORE', __('Einlagern', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true) . ' '
-            : $this->iconOrWordButton('ICON_STORE', __('Einlagern', 'taxmod-stock'), '', false, __('Ohne Lagerort braucht «Einlagern» den «Lagerort Wareneingang» in den Einstellungen.', 'taxmod-stock')) . ' ');
+            : $this->iconOrWordButton('ICON_STORE', __('Einlagern', 'taxmod-stock'), '', true, __('Ohne Lagerort braucht «Einlagern» den «Lagerort Wareneingang» in den Einstellungen.', 'taxmod-stock')) . ' ');
 
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'

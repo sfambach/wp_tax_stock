@@ -3543,8 +3543,9 @@ final class StockService
      * select only while the model has no tree of places or the modeller offers no chooser. Empty means «none» (or the top level).
      *
      * @param list<int> $exclude places left out with everything under them
+     * @param string    $title   what the dialog chooses, «Wählen: …»; empty: «Lagerort»
      */
-    public function placeChooser(string $name, int $chosen = 0, string $form = '', array $exclude = [], array $preferred = [], bool $inline = false, bool $shared = false): string
+    public function placeChooser(string $name, int $chosen = 0, string $form = '', array $exclude = [], array $preferred = [], bool $inline = false, bool $shared = false, string $title = ''): string
     {
         try {
             $s = $this->structure();
@@ -3568,6 +3569,8 @@ final class StockService
                 'inline'       => $inline,
                 // The tree once per page, however many rows open it ({@see self::sharedTrees()}); an older modeller ignores it.
                 'shared'       => $shared && $form !== '' && ! $inline,
+                // Stefan 03.12. «Wählen: Bauteile»: the dialog names what is chosen, not the first place of the tree (D-1436).
+                'title'        => $title !== '' ? $title : __('Lagerort', 'taxmod-stock'),
             ], static fn (mixed $v): bool => $v !== '' && $v !== 0 && $v !== [] && $v !== false));
 
             if ($choice !== '') {

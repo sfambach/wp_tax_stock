@@ -111,6 +111,17 @@ $_GET = ['page' => 'taxmod-stock'];
 $controls = $s->countControls('zaehl', null, $fluss);
 $pruefe(str_contains($controls['quantity'], 'value="' . $einheiten['refs']['l'] . '" selected') || str_contains($controls['quantity'], "value='" . $einheiten['refs']['l'] . "' selected"), 'the inventory dialog preselects the material\'s unit');
 
+// Live-Check 03.12.: the inventory's bulk table drew its empty row with «Gramm» and «Australian Dollar» — the first entries of the sorted
+// lists (D-1658) — because nothing was offered: «Stück» and the site's currency stand preselected.
+$selected = static fn (string $html, int $id): bool => preg_match('/value=["\']' . $id . '["\'][^>]*selected/', $html) === 1;
+$waehrungen = array_keys($door->children($door->targetOf(4236)));
+$waehrung   = (int) (end($waehrungen) ?: 0);
+$struktur['values']['currency_default'] = $waehrung;
+update_option(StockService::OPTION, $struktur);
+$leer     = (new StockService())->countControls('rows[0]');
+$pruefe($selected($leer['quantity'], (int) $einheiten['refs']['st']) && ($waehrung === 0 || ($selected($leer['value'], (int) $waehrung) && $selected($leer['total'], (int) $waehrung))),
+    'an empty inventory row offers «Stück» and the site\'s currency, not the first of the list' . ($waehrung === 0 ? ' (no currency in the test structure)' : ''));
+
 // D-1667: a second run takes the Käufe-«Anzahl» into the same element, every number as «Stück»; a third is refused.
 $k_anz   = (int) $struktur['fields']['purchase_quantity'];
 $vorher  = array_filter(array_map(static fn (array $v): ?string => $v[$k_anz][0] ?? null, $door->valuesOf((new StockService())->table('purchase')->ids())));

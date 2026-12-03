@@ -1965,6 +1965,34 @@ final class StockService
     }
 
     /**
+     * D-1644 S3: the ledger of the lots that lie or lay on these places — booked there by a line, or at home there — read along
+     * the references. Profiled 03.12. on an order page: the boxes of its orders built the whole book (≈ 58 000 rows). The whole
+     * {@see ledger()} where the book was read whole already, or the modeller cannot follow references.
+     *
+     * @param list<int> $places
+     */
+    public function ledgerAt(array $places): Ledger
+    {
+        $s = $this->structure();
+
+        if ($places === [] || isset($this->tables[$s->node('lot')], $this->tables[$s->node('line')]) || ! $s->hasField('line_location')) {
+            return $this->ledger();
+        }
+
+        $lines = $this->referringTo($places, 'line_location', 'line');
+        $homes = $this->referringTo($places, 'lot_location', 'lot');
+
+        if ($lines === null || $homes === null) {
+            return $this->ledger();
+        }
+
+        $book = $this->recordsOf('line', $lines);
+        $lots = array_map(static fn (int $line): int => (int) $book->first($line, $s->field('line_lot')), $book->ids());
+
+        return $this->ledgerOf(array_values(array_unique(array_filter([...$lots, ...$homes]))));
+    }
+
+    /**
      * D-1644 S3: the Vorgänge whose «Bezug» names one of these, and their lines — read along the references, not both books.
      * Both books where they were read whole already, or the modeller cannot follow references.
      *
@@ -3421,8 +3449,8 @@ final class StockService
             return [];
         }
 
-        $ledger = $this->ledger();
         $tree   = $this->locationTree();
+        $ledger = $this->ledgerAt(array_merge(...array_map(static fn (int $box): array => $tree->withAllBelow($box), $boxes)));
         $out    = [];
 
         foreach ($boxes as $box) {

@@ -1255,13 +1255,8 @@ final class StockPage
      */
     public function lotLabelButton(int $lot): string
     {
-        $thing = (int) ($this->stock->ledger()->thingOf($lot) ?? 0);
-
-        if ($thing <= 0) {
-            return '';
-        }
-
-        return $this->lotLabel($thing, $lot, (string) ($this->stock->recordLabels([$thing])[$thing] ?? ''), $this->charges([$lot])[$lot] ?? '');
+        // D-1644 S3: as the buttons of many lots — read for this lot, not the whole book and all materials.
+        return $this->lotLabelButtons([$lot])[$lot] ?? '';
     }
 
     /**

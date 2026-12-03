@@ -173,7 +173,10 @@ $wenige  = [$a1, $a2, $atari];
 $gezielt = (new StockService())->reservationsOf($wenige);
 $ganz    = new StockService();
 $ganz->table('line');
+$ganz->table('lot');
 $pruefe($gezielt === $ganz->reservationsOf($wenige) && ($gezielt[$a1] ?? []) !== [], 'D-1644 S3: reservationsOf() of a few subjects = the same from the whole book');
+$pruefe((new StockService())->presentInEach([$box, $r['lager']]) === $ganz->presentInEach([$box, $r['lager']]) && ((new StockService())->presentInEach([$box])[$box][$thing] ?? 0.0) === 3.0,
+    'D-1644 S3: presentInEach() of a few places = the same from the whole book');
 
 echo $fehler === 0 ? "green\n" : "{$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

@@ -4782,7 +4782,8 @@ final class StockPage
 
     /**
      * What a place's label says (D-1032): kind (O fixed, K box), id, its own name, and a second line — «Projekt: …» and, for
-     * a fixed place only, where it sits (D-1141: a box moves, so its parent would be wrong tomorrow).
+     * a fixed place only, where it sits (D-1141: a box moves, so its parent would be wrong tomorrow). The layout's field «ort»
+     * names where it sits for a box too (D-1685).
      *
      * @return array{0: string, 1: int, 2: string, 3: string, 4: int, 5: array<string, mixed>}
      */
@@ -4814,7 +4815,10 @@ final class StockPage
         // D-1153: the place type's template brings size and layout; its fields beyond code, title and subtitle are named here.
         $s      = $this->stock->structure();
         $type   = $s->hasField('location_place_type') ? (int) $this->stock->table('location')->first($place, $s->field('location_place_type')) : 0;
-        $parent = ! $movable && $tree->parentOf($place) > 0 ? $tree->pathOf($tree->parentOf($place)) : '';
+        // D-1685, his box label 62×62 on 2026-12-03 («das EG-Regal … ganz oben einfach zentriert»): the field «ort» carries where a box
+        // sits now too; the second line keeps D-1141 and names it for a fixed place only.
+        $where  = $tree->parentOf($place) > 0 ? $tree->pathOf($tree->parentOf($place)) : '';
+        $parent = $movable ? '' : $where;
         $labels   = $this->stock->labelTemplates();
         $chosen   = $instead;
         $template = $instead > 0 ? $labels->get($instead) : null;
@@ -4837,7 +4841,7 @@ final class StockPage
         ])), $copies, $template === null && $instead === 0 ? ['no_rule' => true] : $labels->dialog($chosen, $origin + [
             // D-1160: the modeller reads the fields the layout names from the place itself; these fill what it has no field for.
             'record' => $place,
-            'values' => ['bezeichnung' => $tree->titleOf($place), 'kurzzeichen' => $tree->shortOf($place), 'projekt' => $project, 'ort' => $parent],
+            'values' => ['bezeichnung' => $tree->titleOf($place), 'kurzzeichen' => $tree->shortOf($place), 'projekt' => $project, 'ort' => $where],
         ], $this->contentsOf([$place])[$place] + ['words' => [
             'label' => __('Inhalt andrucken', 'taxmod-stock'), '' => __('Nichts', 'taxmod-stock'), 'categories' => __('Kategorien', 'taxmod-stock'),
             'materials' => __('Materialien', 'taxmod-stock'), /* translators: %d: names left out */ 'more' => __('+%d weitere', 'taxmod-stock'),

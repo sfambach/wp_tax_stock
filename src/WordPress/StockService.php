@@ -6807,16 +6807,14 @@ final class StockService
             return [];
         }
 
-        $deals    = $this->table('transaction');
-        $lines    = $this->table('line');
-        $ledger   = $this->ledger();
-        $paired   = (new Storno($s))->pairedLines($lines);
         $scrap    = $s->hasValue('kind_scrap') ? $s->value('kind_scrap') : null;
         $transfer = $s->hasValue('kind_transfer') ? $s->value('kind_transfer') : null;
+        [$deals, $lines, $thingOf] = $this->bookingsAbout($reference, $scrap, $transfer);
+        $paired   = (new Storno($s))->pairedLines($lines);
         $naming   = fn (array $references): array => $this->modelReferrers($references, $s->field('transaction_reference'))
             ?? array_values(array_filter($deals->ids(), static fn (int $deal): bool => in_array((int) $deals->first($deal, $s->field('transaction_reference')), $references, true)));
         // Per Vorgang what it moved per material — for an Umbuchung only what it brought in — and whether a Storno took it back.
-        $moved    = static function (int $deal, bool $inOnly) use ($deals, $lines, $ledger, $paired, $s): array {
+        $moved    = static function (int $deal, bool $inOnly) use ($deals, $lines, $thingOf, $paired, $s): array {
             $out  = [];
             $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
             $at   = [];
@@ -6826,7 +6824,7 @@ final class StockService
                 $position = $s->hasField('line_position') ? (int) ($lines->first($line, $s->field('line_position')) ?? 0) : 0;
                 $position > 0 && $at[$position] = $position;
 
-                $thing    = $ledger->thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0)) ?? 0;
+                $thing    = $thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0));
                 $quantity = (float) ($lines->first($line, $s->field('line_quantity')) ?? 0);
 
                 if ($thing > 0 && (! $inOnly || $quantity > 0.0)) {
@@ -6879,6 +6877,43 @@ final class StockService
         usort($out, static fn (array $a, array $b): int => [$a['date'], $a['deal']] <=> [$b['date'], $b['deal']]);
 
         return $out;
+    }
+
+    /**
+     * D-1644 S3: what {@see bookingsOf()} reads — the Vorgänge naming `$reference` and the Umbuchungen naming its scraps, their
+     * lines with the Storno lines cancelling them, and the material of their lots — along the references. Profiled 03.12. on an
+     * order page: its head built the whole book (≈ 58 000 rows). The whole books where they were read whole already, or the
+     * modeller cannot follow references.
+     *
+     * @return array{0: Table, 1: Table, 2: \Closure(int): int} the Vorgänge, their lines, lot → material (0 for none)
+     */
+    private function bookingsAbout(int $reference, ?int $scrap, ?int $transfer): array
+    {
+        $s      = $this->structure();
+        $direct = isset($this->tables[$s->node('line')]) ? null : $this->referringTo([$reference], 'transaction_reference', 'transaction');
+
+        if ($direct === null) {
+            $ledger = $this->ledger();
+
+            return [$this->table('transaction'), $this->table('line'), static fn (int $lot): int => $ledger->thingOf($lot) ?? 0];
+        }
+
+        $first   = $this->recordsOf('transaction', $direct);
+        $scraps  = $scrap === null ? [] : array_values(array_filter($direct, static fn (int $deal): bool => (int) $first->first($deal, $s->field('transaction_kind')) === $scrap));
+        $more    = $scraps === [] || $transfer === null ? [] : ($this->referringTo($scraps, 'transaction_reference', 'transaction') ?? []);
+        $deals   = $more === [] ? $first : $this->recordsOf('transaction', array_values(array_unique([...$direct, ...$more])));
+        $lineIds = [];
+
+        foreach ($deals->ids() as $deal) {
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lineIds[(int) $line] = true;
+            }
+        }
+
+        $lines   = $this->withStornoLines($this->recordsOf('line', array_keys($lineIds)));
+        $things  = $this->thingsOfLots(array_map(static fn (int $line): int => (int) $lines->first($line, $s->field('line_lot')), $lines->ids()));
+
+        return [$deals, $lines, static fn (int $lot): int => $things[$lot] ?? 0];
     }
 
     /** @return list<int> the lots the receipts naming `$reference` brought in (D-1303, book_output), one read of the Vorgänge */

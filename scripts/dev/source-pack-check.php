@@ -64,7 +64,7 @@ $q = static fn (string $nr, string $inhalt): array => [(string) $m['q_firma'] =>
 
 // The orders' «Positionen» are a composition (as live, D-1097): the purchases are written as parts of their order.
 $kauf = static fn (string $nr, string $anzahl): array => [(string) $r['label'] => $nr, (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m['res'],
-    (string) $r['k_anz'] => $anzahl, (string) $m['k_artnr'] => $nr];
+    (string) $r['k_anz'] => $anzahlWert($anzahl), (string) $m['k_artnr'] => $nr];
 $bestellung = static fn (string $ref, array $kaeufe): array => [
     ['op' => 'create_record', 'ref' => $ref, 'node' => $r['ord']],
     ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $r['label'] => $ref, (string) $r['o_hand'] => 'Reichelt', (string) $r['o_pos'] => $kaeufe]],

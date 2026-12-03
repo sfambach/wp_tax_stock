@@ -5,6 +5,7 @@ namespace TaxmodStock\Tests\Core;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\Purchasing;
+use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\Table;
@@ -44,6 +45,24 @@ final class PurchasingTest extends TestCase
         $changes = (new Purchasing($s, '2026-10-30'))->reorder([3912 => ['label' => 'BC547C', 'quantity' => '2']], self::DEMAND, '', $this->orders(), $this->purchases());
 
         self::assertSame([['op' => 'set_values', 'record' => '70', 'values' => [(string) $s->field('purchase_quantity') => '5']]], $changes);
+    }
+
+    #[Test]
+    public function with_unit_values_a_reorder_refills_the_held_part_and_writes_new_parts_in_pieces(): void
+    {
+        $s     = self::structure();
+        $field = $s->field('purchase_quantity');
+        $parts = new QuantityParts([$field => true], 4234, 4236, 4235, 4062, static fn (int $thing): array => ['unit' => 0, 'prefix' => 0]);
+        $buy   = new Purchasing($s, '2026-12-03', $parts);
+
+        $raised = $buy->reorder([3912 => ['label' => 'BC547C', 'quantity' => '2,5']], self::DEMAND, '', $this->orders(), $this->purchases());
+        self::assertSame(['0' => ['4234' => '5.5']], $raised[0]['values'][(string) $field], 'D-1667: 3 + 2,5 — not cut to a whole number, unit kept');
+
+        $added = $buy->reorder([4999 => ['label' => 'Kabel', 'quantity' => '1.5']], self::DEMAND, '', $this->orders(), $this->purchases());
+        self::assertSame(['neu' => ['4234' => '1.5', '4236' => '4062']], $added[1]['values'][(string) $field]);
+
+        $set = $buy->setQuantity(self::DEMAND, 70, '0,5', $this->orders(), $this->purchases());
+        self::assertSame(['0' => ['4234' => '0.5']], $set[0]['values'][(string) $field]);
     }
 
     #[Test]

@@ -227,7 +227,7 @@ final class PeriodPage
 
         foreach (array_slice($events, 0, self::LIST_LIMIT) as $e) {
             $names = array_map(
-                static fn (int $thing): string => '<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '">' . esc_html($things->has($thing) ? $things->name($thing) : '#' . $thing) . '</a>',
+                static fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $things->has($thing) ? $things->name($thing) : '#' . $thing),
                 array_keys($e['things'])
             );
             $rows[] = [
@@ -260,7 +260,7 @@ final class PeriodPage
         $rows   = [];
 
         foreach ($moved as $thing => $quantity) {
-            $rows[] = ['<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '">' . esc_html($things->has($thing) ? $things->name($thing) : '#' . $thing) . '</a>',
+            $rows[] = [\Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $things->has($thing) ? $things->name($thing) : '#' . $thing),
                 esc_html(ListPage::number(round($quantity, 2), 2))];
         }
 

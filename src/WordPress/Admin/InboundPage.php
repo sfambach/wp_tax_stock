@@ -132,6 +132,9 @@ final class InboundPage
                 // D-1060: a purchase marked private already in the order view, and taken back.
                 'private'   => $this->applied($this->inbound->stock()->closeWithoutStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0), __('privat', 'taxmod-stock'))),
                 'unprivate' => $this->applied($this->inbound->stock()->reopenForStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0))),
+                // His word 2026-12-03: the whole order (or every ticked one) private, and back.
+                'private_order'   => $this->applied($this->inbound->stock()->closeOrdersWithoutStock(array_values($ids), __('privat', 'taxmod-stock'))),
+                'unprivate_order' => $this->applied($this->inbound->stock()->reopenOrdersForStock(array_values($ids))),
                 // D-1264: the purchase's picture behind its material's pictures.
                 'take_picture' => $this->applied($this->inbound->stock()->takePurchasePicture(absint($_POST['purchase'] ?? 0))),
                 'tracking' => $this->applied($this->inbound->addTracking((int) ($ids[0] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['number'] ?? ''))))),
@@ -492,8 +495,8 @@ final class InboundPage
     {
         // D-1638: done orders go back under «Angekommen» together, as each does on its own.
         $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
-            ? ['fetch' => __('Zurück in Wareneingang', 'taxmod-stock')]
-            : ['arrived' => __('Angekommen', 'taxmod-stock')];
+            ? ['fetch' => __('Zurück in Wareneingang', 'taxmod-stock'), 'unprivate_order' => __('Nicht einlagern zurücknehmen', 'taxmod-stock')]
+            : ['arrived' => __('Angekommen', 'taxmod-stock'), 'private_order' => __('Privat (nicht einlagern)', 'taxmod-stock'), 'unprivate_order' => __('Nicht einlagern zurücknehmen', 'taxmod-stock')];
 
         if ($this->inbound->hasTracking()) {
             $actions['refresh'] = __('Sendungsstatus aktualisieren', 'taxmod-stock');
@@ -675,6 +678,18 @@ final class InboundPage
                 : '');
         }
 
+        // His word 2026-12-03 «bei der Übersicht fehlt der Button … privat nicht einlagern für den ganzen Kauf»: every open purchase
+        // of the order closed as «privat» at once, in every stage that still has one; the way back stands beside it (D-1611).
+        $statuses = array_values($order->purchases);
+
+        if (array_filter($statuses, static fn (PurchaseStatus $p): bool => $p->isOpen()) !== []) {
+            $html .= $this->button($order->id, 'private_order', __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false);
+        }
+
+        if (in_array(PurchaseStatus::NotStocked, $statuses, true)) {
+            $html .= $this->button($order->id, 'unprivate_order', __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false);
+        }
+
         // His wish 2026-11-01: «sendungsnummer hinzufügen mit in den kopf auf nehmen … als button der dialog öffnet» (D-1063).
         if (! in_array($stage, [InboundStage::Booked, InboundStage::Archived], true)) {
             $html .= $this->trackingButton($order->id, $tab);
@@ -718,6 +733,8 @@ final class InboundPage
         'refresh'      => 'update',
         'private'      => 'hidden',
         'unprivate'    => 'undo',
+        'private_order'   => 'hidden',
+        'unprivate_order' => 'undo',
         'take_picture' => 'format-image',
     ];
 

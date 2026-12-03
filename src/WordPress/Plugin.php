@@ -266,6 +266,16 @@ final class Plugin
         // D-1235, D-1238: the print thread asks for one material, lot or place label, as the dialog would build it.
         // D-1574, Prüftor zu Live-Check 15: the Materialgruppen page is a host of the modeller's node page — its acts come back here, also from admin-post.
         // D-1610: the Feldkatalog is a host too.
+        // D-1680 L6, his card 03.12.: a link area is an area of the logistics menu (Einkauf, Wareneingang, Bestand, Fertigung,
+        // Warenausgang, Stammdaten, Einstellungen), read from the navigation per page, tab and module — Material is a tab of the
+        // stock page but stands under Stammdaten. The navigation is built once per request. An older modeller never asks.
+        add_filter('taxmod_link_area', static function (mixed $area, string $page = '', string $tab = '', string $module = ''): string {
+            static $navigation = null;
+            $navigation ??= \TaxmodStock\WordPress\Admin\LogisticsShell::navigation();
+            $active       = $navigation->active($page, $tab, $page === Pages::MODULE ? $module : '');
+
+            return $active === null ? (string) $area : 'taxmod-' . $active['area'];
+        }, 10, 4);
         add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE]);
         // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
         // wahrscheinlich keinen Sinn» — no move and no reordering there. Every other host keeps its page until he looks at it.

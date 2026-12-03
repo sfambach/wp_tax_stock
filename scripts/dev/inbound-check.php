@@ -400,7 +400,8 @@ $plugin = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugi
 $pruefe(str_contains($plugin, "'admin_post_' . StockPage::ASSIGN"), 'the choice is saved without a reload, under its own action');
 $stockPage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
 $pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 2 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
-$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 2 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
+// D-1681: the set form's rows are a third «Neues Material» (split, set rows, inventory head), each under «Material».
+$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 3 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
 // D-1254: no act ends on an empty page.
 preg_match_all("/add_action\('admin_post_' \. [A-Za-z]+::[A-Z_]+, (.*)\);/", $plugin, $handlers);
 $pruefe($handlers[1] !== [] && array_filter($handlers[1], static fn (string $h): bool => ! str_starts_with($h, 'static fn () => Acts::run(') && ! str_starts_with($h, 'static fn () => Acts::json(')) === [], 'D-1254: every handler runs through Acts, a failure becomes a message on the page it came from');
@@ -733,7 +734,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // because record ids of another length move them; the three statements a row are what is left to take out (`CD-7`).*
 // *D-1592 (Stefan 29.11.): «Zurückstellen» und «Rückgängig» je Position heben die Bytes auf 5194; die Decke steigt auf 5200, die Abfragen bleiben.*
 // *D-1593 (Live-Check 43): «Zurück zu Versendet» ausgeschrieben, 5206 Bytes; die Decke steigt auf 5210.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5210];
+// *D-1681 (Stefan 03.12.): der Zeilen-Knopf «Als Set einlagern» am Wareneingang, 5435 Bytes gemessen (Prüftor); die Decke steigt auf 5440.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5440];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

@@ -112,6 +112,12 @@ final class Bookings
             $quantity = $count === null || (float) $count <= 0.0 ? '1' : QuantityParts::text((float) $count);
             $price    = $this->priceOf($purchase, $purchases, $money);
 
+            // D-1681: a set comes in as its head and one sub-lot per row of content.
+            if ($choice->set !== null) {
+                $this->receiveSet($name, $thing, $purchase, $quantity, $price, $choice);
+                continue;
+            }
+
             // D-1178: «Der Wareneingang bucht ganze Leisten» — packs bought, pieces in stock, the price per piece.
             $pack = isset($counted[$purchase]) ? null : $packs[(int) $thing] ?? null;
 
@@ -136,6 +142,77 @@ final class Bookings
         $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_status') => (string) $status]];
 
         return $this->finish($title, 'kind_receipt', [(string) $s->field('transaction_order') => (string) $order]);
+    }
+
+    /**
+     * D-1681 (D-1381): a set received — the head lot holds the sets bought, worth 0; each row of content becomes a sub-lot «aus Set»
+     * of the head, every piece worth the purchase's total over all pieces (Stefan 03.12. «Anzahl Teile durch Gesamtpreis»). Asked
+     * for, the rows per set become the head's «Set-Inhalt», replacing what it held.
+     *
+     * ```mermaid
+     * flowchart LR
+     *   K["Kauf"] --> H["Kopf-Posten: n Sets, Wert 0"]
+     *   K --> U["Unter-Posten je Zeile: Wert = Gesamt ÷ Stück"]
+     *   U -->|aus Set| H
+     *   U -.->|Zeilen je Set| S["Set-Inhalt am Set-Material"]
+     * ```
+     *
+     * @param array<string, array<string, string>>|null $price the purchase's price per set as a money part
+     */
+    private function receiveSet(string $name, string $thing, int $purchase, string $quantity, ?array $price, ReceiptChoice $choice): void
+    {
+        $s     = $this->structure;
+        $set   = $choice->set ?? throw StockError::setWithoutContent();
+        $part  = $price === null ? null : (array) array_values($price)[0];
+        $unit  = $part === null ? null : ($part[(string) $s->field('money_unit')] ?? null);
+        $total = $part === null ? 0.0 : (float) ($part[(string) $s->field('money_amount')] ?? 0) * (float) $quantity;
+        $head  = $this->lot($name, $thing, (string) $purchase, $this->moneyPart('0', $unit), '', $choice->location);
+
+        $this->line($name, $head, $quantity, null, $this->homeOf($head));
+
+        $counts = array_map(static fn (SplitRow $row): string => Quantity::positive($row->quantity), $set->rows);
+        $each   = $part === null ? null : $this->moneyPart(self::signed(SetReceipt::piecePrice($total, array_sum(array_map('floatval', $counts)))), $unit);
+        $from   = $s->hasField('lot_from_set') ? [(string) $s->field('lot_from_set') => $head] : [];
+        $wanted = [];
+
+        foreach ($set->rows as $index => $row) {
+            $member = $row->new !== null ? '@' . $this->newThing($row->new) : (string) ($row->thing ?? throw StockError::setWithoutContent());
+            $label  = trim($row->name) !== '' ? trim($row->name) : $name;
+            $sub    = $this->lot($label, $member, (string) $purchase, $each, '', $choice->location, $from);
+
+            $this->line($label, $sub, $counts[$index], null, $this->homeOf($sub));
+
+            $wanted['neu' . $index] = [
+                (string) $s->field('set_content_thing')    => $member,
+                (string) $s->field('set_content_quantity') => $this->quantities->written(
+                    $s->field('set_content_quantity'),
+                    self::signed((float) $counts[$index] / max(1.0, (float) $quantity)),
+                    ctype_digit($member) ? (int) $member : null,
+                    null
+                ),
+            ];
+        }
+
+        if (! $set->writeWanted || ! $s->hasField('lager_set_content')) {
+            return;
+        }
+
+        foreach ($set->oldWanted as $old) {
+            $this->changes[] = ['op' => 'remove_record', 'record' => $old];
+        }
+
+        if ($set->lagerRecord !== null) {
+            $this->changes[] = ['op' => 'set_values', 'record' => $set->lagerRecord, 'values' => [(string) $s->field('lager_set_content') => $wanted]];
+
+            return;
+        }
+
+        $ref             = $this->ref('l');
+        $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('lager')];
+        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [
+            (string) $s->field('lager_thing')       => $thing,
+            (string) $s->field('lager_set_content') => $wanted,
+        ]];
     }
 
     /**
@@ -1048,7 +1125,8 @@ final class Bookings
         return $this->homes[$lot] ?? null;
     }
 
-    private function lot(string $name, string $thing, ?string $purchase, ?array $value, string $note, ?int $location = null): string
+    /** @param array<string, string> $extra further values of the lot, relation id → raw value */
+    private function lot(string $name, string $thing, ?string $purchase, ?array $value, string $note, ?int $location = null, array $extra = []): string
     {
         $s   = $this->structure;
         $ref = $this->ref('l');
@@ -1073,7 +1151,7 @@ final class Bookings
         }
 
         $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('lot')];
-        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
+        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values + $extra];
         $this->homes['@' . $ref] = (int) $values[(string) $s->field('lot_location')];
         $this->lotThings['@' . $ref] = ctype_digit($thing) ? (int) $thing : null;
 

@@ -189,6 +189,18 @@ final class StockError extends \RuntimeException
         return new self('not_a_lot', (string) $purchaseId);
     }
 
+    /** D-1681: a set is received with at least one row of content. */
+    public static function setWithoutContent(): self
+    {
+        return new self('set_without_content', '');
+    }
+
+    /** D-1681: a set is changed only while nothing of it has left its lots; the lot named is one already used. */
+    public static function setAlreadyUsed(int $lot): self
+    {
+        return new self('set_already_used', (string) $lot);
+    }
+
     public static function thingWithoutName(): self
     {
         return new self('thing_without_name', '');

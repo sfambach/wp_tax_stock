@@ -75,7 +75,7 @@ final class RecordPage
             'bar'       => $bar,
             'details'   => $details,
             'sections'  => $sections,
-        ], (string) TAXMOD_STOCK_VERSION, 'Taxmod Stock');
+        ], (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'));
 
         if ($record <= 0) {
             return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Kein Datensatz gewählt.', 'taxmod-stock') . '</p></div>');
@@ -95,7 +95,7 @@ final class RecordPage
         }
 
         $bar = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)
-            ? Bar::buttons([[ListPage::iconLink('edit', __('Bearbeiten', 'taxmod-stock'), self::url($record, true))]])
+            ? Bar::buttons([[ListPage::button(__('Bearbeiten', 'taxmod-stock'), self::url($record, true), icon: 'edit')]])
             : '';
 
         // A folded section loads what it holds on its first opening (ListPage's loader), so nothing is asked until then (D-1666).

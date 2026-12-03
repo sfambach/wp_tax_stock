@@ -267,6 +267,11 @@ final class LogisticsShell
             $active = ['area' => 'stock', 'item' => '', 'group' => ''];
         }
 
+        // D-1675: the record view («Datensatz») is reached from every area and stands in the frame like them, under Stammdaten.
+        if ($active === null && $page === Pages::RECORD) {
+            $active = ['area' => 'masterdata', 'item' => '', 'group' => ''];
+        }
+
         if ($active === null) {
             return $side . $html;
         }

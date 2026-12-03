@@ -123,7 +123,7 @@ final class StockPage
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
-    private const RECEIPT_KINDS = ['positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
+    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
@@ -382,6 +382,7 @@ final class StockPage
                 'positioneinlagern' => $this->storePosition(absint($_POST['order'] ?? 0), $rowPurchase, $today),
                 'wareneingang' => $this->bookReceiptConfirmed($multi, $today),
                 'aufteilen'    => $this->stock->splitPurchase(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $this->splitRows()),
+                'bestellungprivat' => $this->stock->closeOrdersWithoutStock($this->ordersOfTicked($multi), __('privat', 'taxmod-stock')),
                 'seteinlagern' => $this->bookSet(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $today),
                 // D-1681: the set goes back to the goods receipt as a whole; its rows wait for the form that opens next.
                 'setaendern'   => $reopened = $this->reopenSet($rowPurchase),
@@ -516,6 +517,7 @@ final class StockPage
                 'zerlegen'  => __('Zerlegt: die Stücke liegen als eigene Posten am selben Platz, je Länge ein Material.', 'taxmod-stock'),
                 'materialwechsel', 'sammelmaterialwechsel' => __('Material geändert: Posten und Kauf gehören jetzt zum gewählten Material, die Vorgänge sind mitgegangen. Zurück: dort wieder «Falsches Material» und das alte wählen.', 'taxmod-stock'),
                 'aufteilen' => __('Aufgeteilt: jede Zeile ist jetzt ein Kauf mit seinem Material und kann eingebucht werden.', 'taxmod-stock'),
+                'bestellungprivat' => __('Privat: alle offenen Käufe der Bestellung sind ohne Lager abgeschlossen. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock'),
                 'seteinlagern' => __('Set eingelagert: der Kopf-Posten mit Wert 0, je Zeile ein Unter-Posten «aus Set» mit dem Preis je Stück. Zurück: «Rückgängig» am Kauf oder «Set ändern» am Set.', 'taxmod-stock'),
                 'setaendern'   => __('Set zurück im Wareneingang: Inhalt ändern und neu einlagern; der Preis je Stück wird neu berechnet.', 'taxmod-stock'),
                 'zuordnen'  => __('Zuordnung gespeichert: Material und Lagerort bleiben stehen, noch nichts eingebucht.', 'taxmod-stock'),
@@ -559,7 +561,7 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
-                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
@@ -575,7 +577,7 @@ final class StockPage
             $failed = true;
             Notice::remember('error', Messages::of($e));
             $back = match ($kind) {
-                'positioneinlagern', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
                 'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
@@ -3359,6 +3361,23 @@ final class StockPage
         return $rows;
     }
 
+    /**
+     * The orders a bulk act of the receipt names: the one order of its page, or on «Angekommen» the orders of the ticked purchases.
+     *
+     * @return list<int>
+     */
+    private function ordersOfTicked(bool $multi): array
+    {
+        if (! $multi) {
+            return array_filter([absint($_POST['order'] ?? 0)]) ?: throw StockError::nothingToBook();
+        }
+
+        $orderOf = array_map('absint', (array) ($_POST['order_of'] ?? []));
+        $orders  = array_map(static fn (int $purchase): int => $orderOf[$purchase] ?? 0, array_map('absint', (array) ($_POST['purchases'] ?? [])));
+
+        return array_values(array_unique(array_filter($orders))) ?: throw StockError::nothingToBook();
+    }
+
     /** D-1681: the row's way into the set form — a square of the row's size, the word as tooltip (D-1451). */
     private function setLink(int $order, int $purchase, string $back): string
     {
@@ -3501,12 +3520,12 @@ final class StockPage
 
         for ($i = 0; $i < self::ROWS; $i++) {
             $row   = array_map(static fn (string $control): string => str_replace(self::ROW_TOKEN, (string) $i, $control), $controls);
-            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->recordPicker('rows[' . $i . '][thing]', null, '') . '</td>'
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->recordPicker('rows[' . $i . '][thing]', null, '') . ' ' . $this->inventoryNewThing($i) . '</td>'
                 . '<td>' . $this->consumptionQuantity($row['quantity'], '') . '</td>'
                 . '<td>' . $row['value'] . '</td>'
                 . '<td>' . $row['total'] . '</td>'
                 . '<td>' . $row['note'] . '</td>'
-                . '<td style="text-align:right">' . $this->inventoryNewThing($i) . '</td></tr>';
+                . '<td></td></tr>';
         }
 
         $intro  = '<p>' . esc_html__('Gezählter Bestand ohne Kauf. Jede Zeile wird ein Bestandsposten. Wert je Stück oder Gesamtwert; der Gesamtwert wird auf die Menge umgerechnet.', 'taxmod-stock') . '</p>';
@@ -3980,6 +3999,15 @@ final class StockPage
             }
         }
 
+        if (! $unbookOnly) {
+            // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): on «Angekommen» and on the order's own page —
+            // every open purchase of this order, or of the orders of the ticked purchases, closed as «privat».
+            $asks['taxmod-stock-private-' . $order] = $ask('taxmod-stock-private-' . $order, __('Ganze Bestellung privat …', 'taxmod-stock'), __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'),
+                '<p>' . esc_html($order > 0
+                    ? __('Alle offenen Käufe dieser Bestellung werden als «privat» ohne Lager abgeschlossen; eingebuchte bleiben. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock')
+                    : __('Alle offenen Käufe der Bestellungen der angehakten Käufe werden als «privat» ohne Lager abgeschlossen; eingebuchte bleiben. Zurück: «Nicht einlagern zurücknehmen» an der Bestellung.', 'taxmod-stock')) . '</p>', 'bestellungprivat', __('Privat', 'taxmod-stock'));
+        }
+
         if ($canClose) {
             $asks['taxmod-stock-close-all-' . $order] = $ask('taxmod-stock-close-all-' . $order, __('Nicht einlagern …', 'taxmod-stock'), __('Angehakte ohne Lager abschließen', 'taxmod-stock'),
                 self::actForm([['label' => __('Grund', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'bulk_reason', self::presetReason(), ['form' => $formId, 'list' => 'taxmod-stock-reasons', 'size' => 40]),
@@ -4328,13 +4356,15 @@ final class StockPage
 
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
-            . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true) . '</td>'
+            // His word 2026-12-03 «das plus für neues material sollte auch beim material stehen»: the «+» beside the chooser it fills.
+            . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true)
+            . ($model === null ? ' ' . $this->newThingDialog($purchase, $formId) : '') . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
                 . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
-            . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
+            . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
                 . (isset($look['takable'][$purchase]) ? ListPage::iconButton('format-image', __('Bild übernehmen', 'taxmod-stock'), name: 'booking', value: 'bilduebernehmen-' . $purchase) : '')) . '</tr>';
     }

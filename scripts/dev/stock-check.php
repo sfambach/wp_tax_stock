@@ -1583,6 +1583,9 @@ $zeile = array_values(array_filter($liste, static fn (array $b): bool => $b['dea
 $pruefe(($storno['act'] ?? null) !== null && ($zeile['cancelled'] ?? false) === true && (! is_int($ersatz) || ($zeile['replacements'][0]['cancelled'] ?? false) === true)
     && ((new StockService())->presentIn($schrank)[$bc] ?? 0.0) === $vorStorno + (is_int($ersatz) ? 0.0 : 1.0),
     'D-1615: scrap and replacement taken back in one act; both say so, the box holds what it held before the scrap');
+$ganz = new StockService();
+$ganz->table('line');
+$pruefe($liste === $ganz->bookingsOf($auftrag) && $liste !== [], 'D-1644 S3: bookingsOf() read along the references = the same from the whole book (scrap, replacement, Storno)');
 $pruefe(is_int($ersatz) ? apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_TRANSFER, null, ['deal' => $ersatz, 'who' => 'check']) instanceof WP_Error : true,
     'D-1615: a replacement taken back once is refused the second time');
 // D-1330: a build is booked as «Projekt» below «Verbrauch».

@@ -443,7 +443,7 @@ final class LogisticsShell
     /** A menu entry's depth goes in as a CSS variable; how far that indents is said in admin.css (G7). */
     private static function indented(int $depth, bool $current): string
     {
-        return ' class="taxmod-shell-indent' . ($current ? ' is-current' : '') . '" style="--taxmod-depth:' . $depth . '"' . ($current ? ' aria-current="page"' : '');
+        return ' style="--taxmod-depth:' . $depth . '" class="taxmod-shell-indent' . ($current ? ' is-current" aria-current="page"' : '"');
     }
 
     private static function style(): string

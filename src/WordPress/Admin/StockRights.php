@@ -58,6 +58,7 @@ final class StockRights
         Pages::MATERIAL_GROUPS => Rights::MODEL,
         Pages::RULES           => Rights::CONFIGURE,
         Pages::FIELD_CATALOGUE => Rights::MODEL,
+        Pages::RECORD          => Rights::VIEW,
         Pages::SETTINGS        => Rights::VIEW,
         Pages::MODULE          => Rights::VIEW,
         Pages::TEST_RULES      => Rights::CONFIGURE,

@@ -27,6 +27,7 @@ use TaxmodStock\WordPress\Admin\PurchasePage;
 use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\RulesSetup;
 use TaxmodStock\WordPress\Admin\FieldCataloguePage;
+use TaxmodStock\WordPress\Admin\RecordPage;
 use TaxmodStock\WordPress\Admin\SettingsTab;
 use TaxmodStock\WordPress\Admin\StockPage;
 
@@ -40,7 +41,7 @@ final class Plugin
     public const MENU = Admin\Pages::INBOUND;
 
     /** The pages that draw the modeller's forms, choosers and dialogs — they get its stylesheet and scripts in the head. */
-    public const MODELLER_STYLED = [self::MENU, Pages::COCKPIT, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::MODULE, Pages::INBOUND, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::FIELD_CATALOGUE];
+    public const MODELLER_STYLED = [self::MENU, Pages::COCKPIT, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::MODULE, Pages::INBOUND, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::FIELD_CATALOGUE, Pages::RECORD];
 
     /** The modeller's menu, which every Taxmod module hangs its pages under (D-1028). */
     public const PARENT = 'taxmod';
@@ -357,6 +358,7 @@ final class Plugin
         add_filter('taxmod_list_details', static fn (?string $html, string $source, array $args): ?string => match ($source) {
             StockPage::DETAILS_MATERIAL => (new StockPage())->listDetails($html, $source, $args),
             ContactsPage::DETAILS       => (new ContactsPage())->listDetails($html, $source, $args),
+            RecordPage::DETAILS         => (new RecordPage())->referrers($args),
             default                     => $html,
         }, 10, 3);
         // D-1203: the modeller's scanner test page opens a scanned place, box or material here.
@@ -386,7 +388,12 @@ final class Plugin
         $stock = self::reading();
 
         try {
-            $key = self::homeOf($node, $stock) ?? self::homeOf($own > 0 ? $own : ($stock->nodesOf([$record])[$record] ?? 0), $stock);
+            $key = self::homeOf($node, $stock);
+
+            if ($key === null) {
+                $own = $own > 0 ? $own : ($stock->nodesOf([$record])[$record] ?? 0);
+                $key = self::homeOf($own, $stock) ?? ($own > 0 && self::onOwnPage() ? 'record' : null);
+            }
         } catch (StockError) {
             return $url;
         }
@@ -397,8 +404,28 @@ final class Plugin
             'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
             'lager'    => StockPage::thingUrl($record, 'bestand'),
             'sale'     => add_query_arg(['page' => Pages::MODULE, 'module' => 'taxmod-verkauf'], admin_url('admin.php')),
+            'contact'  => ContactsPage::url(['tab' => (string) ($own > 0 ? $own : $node), 'kontakt' => (string) $record]),
+            // D-1666: every other record that exists opens on this module's record page, never on the modeller's.
+            'record'   => RecordPage::url($record),
             default    => $url,
         };
+    }
+
+    /**
+     * D-1666: a record no branch here keeps opens on this module's record page only from this module's pages — in the modeller it
+     * stays the modeller's. An AJAX request (a lazy section, a dialog) is asked from the page it was sent from.
+     */
+    private static function onOwnPage(): bool
+    {
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash((string) $_GET['page'])) : '';
+
+        if ($page === '' && wp_doing_ajax()) {
+            $from = wp_get_referer();
+            parse_str((string) wp_parse_url(is_string($from) ? $from : '', PHP_URL_QUERY), $query);
+            $page = sanitize_key((string) ($query['page'] ?? ''));
+        }
+
+        return in_array($page, self::MODELLER_STYLED, true);
     }
 
     /** The branch `$node` lies in — the narrower ones first, since lots and places may hang below the materials. */
@@ -415,6 +442,10 @@ final class Plugin
             foreach (['lot', 'location', 'order', 'sale', 'lager'] as $key) {
                 self::$homes[$key] = $s->hasNode($key) ? array_fill_keys(array_keys(\Taxmod\WordPress\ModelDoor::shared()->tree($s->node($key))), true) : [];
             }
+
+            // D-1666: the contact branch is the one the structure names (D-1184), not a node found by its name.
+            $contacts               = $stock->contactRoot();
+            self::$homes['contact'] = $contacts > 0 ? array_fill_keys(array_keys(\Taxmod\WordPress\ModelDoor::shared()->tree($contacts)), true) : [];
         }
 
         foreach (self::$homes as $key => $nodes) {
@@ -2056,6 +2087,8 @@ final class Plugin
                 ?? \Taxmod\WordPress\Admin\ListPage::page(__('Regeln', 'taxmod-stock'), [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('Im Modell ist noch kein Knoten «Regeln» eingerichtet.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION))),
             // D-1555: Logistik › Einstellungen › Feldkatalog.
             add_submenu_page(self::PARENT, __('Feldkatalog', 'taxmod-stock'), __('Feldkatalog', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::FIELD_CATALOGUE), Pages::FIELD_CATALOGUE, $page(Pages::FIELD_CATALOGUE, static fn (): string => (new FieldCataloguePage())->render())),
+            // D-1666: Logistik › Datensatz, where the eye opens a record no page here keeps; no menu entry.
+            add_submenu_page(self::PARENT, __('Datensatz', 'taxmod-stock'), __('Datensatz', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RECORD), Pages::RECORD, $page(Pages::RECORD, static fn (): string => (new RecordPage())->render())),
             // D-1085: Logistik › Einstellungen › Grundeinstellungen, inside the navigation.
             add_submenu_page(self::PARENT, __('Grundeinstellungen', 'taxmod-stock'), __('Grundeinstellungen', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::SETTINGS), Pages::SETTINGS, $page(Pages::SETTINGS, static fn (): string => (new SettingsPage())->render())),
         ];
@@ -2087,7 +2120,7 @@ final class Plugin
         // Removed only when the menu is drawn: WordPress checks access to a page against the submenu, so removing them here
         // would lock the pages. D-1085: the modules' entries go too — the menu keeps Modeller, Logistik, maintenance, Configuration.
         add_action('admin_head', static function (): void {
-            foreach ([self::MENU, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::TEST_RULES, Pages::MODULE, ...ModulePage::menuEntries()] as $hidden) {
+            foreach ([self::MENU, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::TEST_RULES, Pages::MODULE, Pages::RECORD, ...ModulePage::menuEntries()] as $hidden) {
                 remove_submenu_page(self::PARENT, $hidden);
             }
         });

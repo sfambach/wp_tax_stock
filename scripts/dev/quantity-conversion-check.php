@@ -6,7 +6,8 @@
  * Builds the shared test structure with plain numbers, books a material counted in pieces and one counted in millilitres, then
  * converts through `taxmod-stock/convert-quantities`: dry_run writes nothing; the real run gives each line its material's unit and
  * prefix, «Stück» otherwise, and every stock reads the same; a new booking writes a part; the inventory dialog preselects the unit;
- * a second run is refused; undo_act brings back the numbers.
+ * a second run (D-1667) takes the Käufe-«Anzahl» in Stück and reads every purchase as before; a third is refused; undo_act brings
+ * back the numbers.
  *
  *     php scripts/dev/quantity-conversion-check.php [path/to/wordpress]
  */
@@ -110,8 +111,33 @@ $_GET = ['page' => 'taxmod-stock'];
 $controls = $s->countControls('zaehl', null, $fluss);
 $pruefe(str_contains($controls['quantity'], 'value="' . $einheiten['refs']['l'] . '" selected') || str_contains($controls['quantity'], "value='" . $einheiten['refs']['l'] . "' selected"), 'the inventory dialog preselects the material\'s unit');
 
+// D-1667: a second run takes the Käufe-«Anzahl» into the same element, every number as «Stück»; a third is refused.
+$k_anz   = (int) $struktur['fields']['purchase_quantity'];
+$vorher  = array_filter(array_map(static fn (array $v): ?string => $v[$k_anz][0] ?? null, $door->valuesOf((new StockService())->table('purchase')->ids())));
+$zweit   = $ability->answer(['dry_run' => true, 'backup' => false]);
+$pruefe(is_array($zweit) && $zweit['fits'] === true && ($zweit['fields']['purchase_quantity']['values'] ?? 0) === count($vorher) && ! isset($zweit['fields']['line_quantity']),
+    'a second dry_run takes only the purchase quantities (' . count($vorher) . ')' . (is_wp_error($zweit) ? ': ' . $zweit->get_error_message() : ' ' . json_encode($zweit)));
+$zweitLauf = $ability->run(['dry_run' => false, 'backup' => false]);
+$pruefe(is_array($zweitLauf) && ($zweitLauf['act'] ?? 0) > 0 && ($zweitLauf['stock_equal'] ?? false) === true && isset($zweitLauf['read_equal']['purchase_quantity']),
+    'the second run is one act; stock, purchase quantities and landed prices read the same' . (is_wp_error($zweitLauf) ? ': ' . $zweitLauf->get_error_message() : ' ' . json_encode($zweitLauf)));
+$s         = new StockService();
+$nachher   = $s->table('purchase');
+$gleich    = true;
+
+foreach ($vorher as $kauf => $zahl) {
+    $gleich = $gleich && (float) $nachher->first((int) $kauf, $k_anz) === (float) $zahl;
+}
+
+$teile = $door->unitValueParts(array_map(static fn (array $v): int => (int) ($v[$k_anz][0] ?? 0), $door->valuesOf(array_keys($vorher))));
+$pruefe($s->quantityParts()->isAmount($k_anz) && $gleich && array_unique(array_column($teile, 'unit')) === [(int) $einheiten['refs']['st']], 'each purchase quantity reads as before, as a part in Stück');
+
 $wieder = $ability->answer(['dry_run' => true, 'backup' => false]);
-$pruefe(is_wp_error($wieder), 'a second conversion is refused');
+$pruefe(is_wp_error($wieder), 'a third conversion is refused');
+
+$zurueck2 = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => (int) ($zweitLauf['act'] ?? 0)]]]);
+$s        = new StockService();
+$pruefe(! is_wp_error($zurueck2) && ! $s->quantityParts()->isAmount($k_anz) && (float) $s->table('purchase')->first((int) array_key_first($vorher), $k_anz) === (float) reset($vorher),
+    'D-1611: undo_act of the second run brings back the purchase numbers' . (is_wp_error($zurueck2) ? ' (' . $zurueck2->get_error_message() . ')' : ''));
 
 $zurueck = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => (int) ($lauf['act'] ?? 0)]]]);
 $s       = new StockService();

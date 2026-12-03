@@ -3381,37 +3381,48 @@ final class StockPage
             : add_query_arg(['page' => self::PAGE, 'tab' => 'wareneingang', 'order' => $order], admin_url('admin.php'));
         $html    = $this->formStart('seteinlagern')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . ($back === InboundPage::BACK ? '<input type="hidden" name="back" value="' . esc_attr($back) . '">' : '')
-            . ListPage::toolbar([[ListPage::button(__('Set einlagern', 'taxmod-stock'), '', true, 'submit', __('Set einlagern', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]])
-            . '<h2>' . esc_html(sprintf(/* translators: %s: the purchase */ __('Als Set einlagern: %s', 'taxmod-stock'), $labels[$purchase] ?? '#' . $purchase)) . '</h2>'
-            . '<p>' . esc_html(sprintf(
-                /* translators: 1: number of sets bought, 2: the purchase's total price */
-                __('%1$s Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
-                ListPage::number($count),
-                ListPage::money($total)
-            )) . '</p>'
-            . '<table class="form-table" role="presentation"><tbody>'
-            . '<tr><th scope="row">' . esc_html__('Set-Material', 'taxmod-stock') . '</th><td>' . $this->thingField('head', 'taxmod-stock-set-head', $model > 0 ? $model : null)
-                . ' <span class="description">' . esc_html__('oder neu:', 'taxmod-stock') . '</span> ' . $this->stock->groupChooser('head_group', 0, '', '', true) . ' ' . ListPage::field(InputKind::Line, 'head_name', '', ['placeholder' => __('Name des Sets', 'taxmod-stock')]) . '</td></tr>'
-            . '<tr><th scope="row">' . esc_html__('Lagerort', 'taxmod-stock') . '</th><td>' . $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], true) . '</td></tr>'
-            . '<tr><th scope="row">' . esc_html__('Set-Inhalt (Soll)', 'taxmod-stock') . '</th><td>' . ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept), 'label' => __('Zeilen je Set als Soll-Inhalt des Set-Materials speichern', 'taxmod-stock')]) . '</td></tr>'
-            . '</tbody></table>'
-            . '<table class="wp-list-table widefat striped table-view-list taxmod-stock-set-rows" data-total="' . esc_attr((string) $total) . '"><thead><tr><th scope="col" class="manage-column">' . esc_html__('Material', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('oder neu: Gruppe', 'taxmod-stock')
-            . '</th><th scope="col" class="manage-column">' . esc_html__('Bezeichnung', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">'
-            . esc_html__('€ je Stück', 'taxmod-stock') . '</th></tr></thead><tbody>';
+            . ($back === InboundPage::BACK ? '<input type="hidden" name="back" value="' . esc_attr($back) . '">' : '');
+        $bar     = ListPage::toolbar([[ListPage::button(__('Set einlagern', 'taxmod-stock'), '', true, 'submit', __('Set einlagern', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]]);
+        $intro   = '<p>' . esc_html(sprintf(
+            /* translators: 1: number of sets bought, 2: the purchase's total price */
+            __('%1$s Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
+            ListPage::number($count),
+            ListPage::money($total)
+        )) . '</p>';
+        $fields  = self::actForm([
+            ['label' => __('Set-Material', 'taxmod-stock'), 'control' => $this->thingField('head', 'taxmod-stock-set-head', $model > 0 ? $model : null)
+                . ' <span class="description">' . esc_html__('oder neu:', 'taxmod-stock') . '</span> ' . $this->stock->groupChooser('head_group', 0, '', '', true) . ' '
+                . ListPage::field(InputKind::Line, 'head_name', '', ['placeholder' => __('Name des Sets', 'taxmod-stock')])],
+            ['label' => __('Lagerort', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], true)],
+            ['label' => __('Set-Inhalt (Soll)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept), 'label' => __('Zeilen je Set als Soll-Inhalt des Set-Materials speichern', 'taxmod-stock')])],
+        ]);
+        $rows    = [];
 
         for ($i = 0; $i < max(self::ROWS, count($prefill) + 3); $i++) {
-            $row   = $prefill[$i] ?? null;
-            $html .= '<tr><td>' . $this->thingField('rows[' . $i . '][thing]', 'taxmod-stock-set-' . $i, $row === null ? null : $row['thing']) . '</td>'
-                . '<td>' . $this->stock->groupChooser('rows[' . $i . '][group]', 0, '', '', true) . '</td>'
-                . '<td>' . ListPage::field(InputKind::Line, 'rows[' . $i . '][name]') . '</td>'
-                . '<td>' . ListPage::field(InputKind::Number, 'rows[' . $i . '][quantity]', $row === null ? '' : ListPage::number($row['quantity']), ['min' => 1]) . '</td>'
-                . '<td class="taxmod-stock-set-each">—</td></tr>';
+            $row    = $prefill[$i] ?? null;
+            $rows[] = [
+                $this->thingField('rows[' . $i . '][thing]', 'taxmod-stock-set-' . $i, $row === null ? null : $row['thing']),
+                $this->stock->groupChooser('rows[' . $i . '][group]', 0, '', '', true),
+                ListPage::field(InputKind::Line, 'rows[' . $i . '][name]'),
+                ListPage::field(InputKind::Number, 'rows[' . $i . '][quantity]', $row === null ? '' : ListPage::number($row['quantity']), ['min' => 1]),
+                '<span class="taxmod-stock-set-each">—</span>',
+            ];
         }
+
+        // D-1665: the rows through the shared grid; the wrapper carries the total the price per piece is divided from.
+        $content = '<div class="taxmod-stock-set-rows" data-total="' . esc_attr((string) $total) . '">'
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('oder neu: Gruppe', 'taxmod-stock')], [__('Bezeichnung', 'taxmod-stock')], [__('Menge', 'taxmod-stock')], [__('€ je Stück', 'taxmod-stock')]], $rows)
+            . '<p class="taxmod-stock-set-pieces"></p></div>';
 
         self::setAssets();
 
-        return $html . '</tbody><tfoot><tr><td colspan="3"></td><td class="taxmod-stock-set-pieces"></td><td></td></tr></tfoot></table></form>';
+        return $html . \Taxmod\WordPress\Admin\Screen::block(
+            sprintf(/* translators: %s: the purchase */ __('Als Set einlagern: %s', 'taxmod-stock'), $labels[$purchase] ?? '#' . $purchase),
+            '',
+            $bar,
+            $intro . $fields . $content,
+            []
+        ) . '</form>';
     }
 
     /** D-1681: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */

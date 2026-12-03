@@ -355,7 +355,7 @@ final class InboundPage
             $rows    .= ListPage::row(self::BULK_FORM, (string) $lot, [
                 // His words 2026-11-20 «link zum bestand fehlt bei test auch», «link zum material um umstellen das test nicht nötig ist»:
                 // the material opens its page, «Bestand» its lot, the group the setting «Nach Wareneingang testen».
-                '<strong>' . ($thing === null ? esc_html('#' . $lot) : '<a href="' . esc_url(StockPage::thingUrl($thing, '')) . '">' . esc_html($things->word($thing)) . '</a>') . '</strong> <span class="description">' . esc_html(sprintf(/* translators: %d: material number */ __('Nr. %d', 'taxmod-stock'), (int) $thing)) . '</span>'
+                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, ''), $things->word($thing))) . '</strong> <span class="description">' . esc_html(sprintf(/* translators: %d: material number */ __('Nr. %d', 'taxmod-stock'), (int) $thing)) . '</span>'
                     . ($thing === null ? '' : '<br><span class="description"><a href="' . esc_url(StockPage::lotUrl($thing, $lot)) . '">' . esc_html__('Bestand', 'taxmod-stock') . '</a>'
                     . (($group = $things->nodeOf($thing)) === null ? '' : ' · <a href="' . esc_url(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $group], admin_url('admin.php'))) . '" title="' . esc_attr__('Dort steht «Nach Wareneingang testen».', 'taxmod-stock') . '">' . esc_html($stock->path($group)) . '</a>')
                     . '</span>'),
@@ -436,7 +436,7 @@ final class InboundPage
             $thing = $ledger->thingOf($lot);
             $to    = $usual[$thing ?? 0] ?? 0;
             $rows .= ListPage::row(self::STORE_FORM, (string) $lot, [
-                '<strong>' . ($thing === null ? esc_html('#' . $lot) : '<a href="' . esc_url(StockPage::lotUrl($thing, $lot)) . '">' . esc_html($things->word($thing)) . '</a>') . '</strong>',
+                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), $things->word($thing))) . '</strong>',
                 $this->placesCell($lot, $places),
                 esc_html($to > 0 ? ($places[$to] ?? $tree->pathOf($to)) : '—'),
                 esc_html(ListPage::number($ledger->restOf($lot))),
@@ -524,7 +524,7 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            '<strong><a href="' . esc_url(self::url(['tab' => $tab, 'order' => $order->id])) . '">' . esc_html($label) . '</a></strong>' . ($late ? ' <span style="color:#b32d2e;font-weight:600">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . ($late ? ' <span style="color:#b32d2e;font-weight:600">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -570,7 +570,7 @@ final class InboundPage
             $counts['booked'] > 0 ? esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d gebucht', 'taxmod-stock'), $counts['booked'])) : '',
         ]);
 
-        return '<strong><a href="' . esc_url(self::url(['tab' => $tab, 'order' => $order->id])) . '">' . esc_html($label) . '</a></strong>'
+        return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
             . ($late ? ' <span style="color:#b32d2e;font-weight:600">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');
@@ -847,10 +847,10 @@ final class InboundPage
             $at    = (int) $lots->first($lot, $s->field('lot_location'));
             $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
             $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
-            $out['material'][] = $thing === null ? esc_html('#' . $lot) : '<a href="' . esc_url(StockPage::thingUrl($thing, 'daten')) . '">' . esc_html($things->word($thing)) . '</a>';
+            $out['material'][] = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
             // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
-            $out['place'][]    = $place === '' ? '—' : '<a href="' . esc_url(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php'))) . '">' . esc_html($place) . '</a>';
-            $out['date'][]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : '<a href="' . esc_url(StockPage::lotUrl($thing, $lot)) . '">' . esc_html(ListPage::date($date)) . '</a>';
+            $out['place'][]    = $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
+            $out['date'][]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
         }
 
         return array_map(static fn (array $cells): string => implode('<br>', $cells), $out);
@@ -916,7 +916,7 @@ final class InboundPage
             ? sprintf(__('%1$s %% unter dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before)
             /* translators: 1: percent above, 2: the earlier unit price with its currency */
             : sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before);
-        $shown   = $order === null ? esc_html($text) : '<a href="' . esc_url(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous']) . '">' . esc_html($text) . '</a>';
+        $shown   = $order === null ? esc_html($text) : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
 
         return '<br><span class="taxmod-stock-price-warning" style="color:#b32d2e;white-space:nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
     }

@@ -272,7 +272,10 @@ final class Plugin
         add_filter('taxmod_link_area', static function (mixed $area, string $page = '', string $tab = '', string $module = ''): string {
             static $navigation = null;
             $navigation ??= \TaxmodStock\WordPress\Admin\LogisticsShell::navigation();
-            $active       = $navigation->active($page, $tab, $page === Pages::MODULE ? $module : '');
+            // D-1440: the stock page's receipt forms (split, set) are part of Wareneingang, not of the Bestand.
+            $active       = $page === Pages::STOCK && $tab === 'wareneingang'
+                ? $navigation->active(Pages::INBOUND, '')
+                : $navigation->active($page, $tab, $page === Pages::MODULE ? $module : '');
 
             return $active === null ? (string) $area : 'taxmod-' . $active['area'];
         }, 10, 4);

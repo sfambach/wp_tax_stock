@@ -4193,7 +4193,9 @@ final class StockPage
             . '<th scope="col" class="manage-column" style="width:' . $buy . '">' . esc_html__('Kauf', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material" style="width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
             . '</th><th scope="col" class="manage-column" style="width:6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».
-            . ($booked ? '<th scope="col" class="manage-column" style="width:8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th></tr>'
+            . ($booked ? '<th scope="col" class="manage-column" style="width:8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th>'
+                // Two squares side by side (print, undo); D-1668 allows up to four in a row.
+                . '<th scope="col" class="manage-column" style="width:6em;text-align:right">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>'
                 : '<th scope="col" class="manage-column" style="width:10em;text-align:right">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>');
     }
 
@@ -4285,7 +4287,9 @@ final class StockPage
                 // His word 2026-11-29 «konsistenz des ganzen we»: «Rückgängig» per position as in the bulk bar.
                 $undo  = $this->iconOrWordButton('ICON_UNDO', __('Rückgängig', 'taxmod-stock'), 'wareneingangzurueck-' . $purchase);
 
-                return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . ' ' . $undo . '</td></tr>';
+                // Stefan 03.12.: the day alone in its column, the icons side by side in the action column (D-1668, tabelle-entwurf).
+                return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . '</td>'
+                    . $actions(trim(($cells['actions'] ?? '') . ' ' . $undo)) . '</tr>';
             }
 
             return $html . '<td>' . ($model === null ? esc_html('—') : $this->materialLink($purchase, $model, '#' . $model . ' · ' . ($models[$model] ?? ''))) . '</td>'

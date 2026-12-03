@@ -731,7 +731,7 @@ final class InboundPage
      * picture before it (his wish 2026-11-09, D-1204), the pictures read once for every order shown.
      *
      * @param list<int> $orders
-     * @return \Closure(int): array{material: string, place: string, date: string}
+     * @return \Closure(int): array{material: string, place: string, date: string, actions: string}
      */
     private function wentWithPictures(array $orders): \Closure
     {
@@ -765,7 +765,8 @@ final class InboundPage
         return function (int $purchase) use ($thingOf, $pictures, $names, $lotsOf, $labels): array {
             $cells = $this->whereItWent($purchase);
             $print = implode(' ', array_filter(array_map(static fn (int $lot): string => $labels[$lot] ?? '', $lotsOf[$purchase] ?? [])));
-            $cells['date'] .= $print === '' ? '' : ' <span class="taxmod-row-actions">' . $print . '</span>';
+            // Stefan 03.12. «die Buttons alle zusammen … sieht nicht so schön aus»: the label buttons stand in the row's action column, not under the day.
+            $cells['actions'] = $print;
             $shown = '';
 
             foreach (array_keys($thingOf[$purchase] ?? []) as $thing) {

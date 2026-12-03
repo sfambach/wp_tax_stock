@@ -83,7 +83,9 @@ $probe   = $ability->answer(['dry_run' => true, 'backup' => false]);
 $pruefe(is_array($probe) && $probe['fits'] === true && ($probe['fields']['line_quantity']['values'] ?? 0) === 4 && ($probe['fields']['line_quantity']['prefix'] ?? 0) === 2, 'dry_run fits and counts four quantities, two in millilitres' . (is_wp_error($probe) ? ': ' . $probe->get_error_message() : ' ' . json_encode($probe)));
 $pruefe(! (new StockService())->quantityParts()->isAmount($r['p_menge']), 'and writes nothing');
 
-$lauf = $ability->answer(['dry_run' => false, 'backup' => false]);
+$lauf = $ability->run(['dry_run' => false, 'backup' => false]);
+$last = $ability->run(['last' => true]);
+$pruefe(is_array($last) && ($last['state'] ?? '') === 'done' && ($last['answer']['act'] ?? -1) === ($lauf['act'] ?? -2), 'the answer is kept: «last» reads it without running (a connector that gave up at 60 s)');
 $pruefe(is_array($lauf) && $lauf['act'] > 0 && ($lauf['stock_equal'] ?? false) === true, 'the conversion is one act and every stock reads the same' . (is_wp_error($lauf) ? ': ' . $lauf->get_error_message() : ' ' . json_encode($lauf)));
 
 $s     = new StockService();

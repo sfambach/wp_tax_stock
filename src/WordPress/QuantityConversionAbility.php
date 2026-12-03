@@ -14,6 +14,9 @@ final class QuantityConversionAbility
 {
     public const NAME = 'taxmod-stock/convert-quantities';
 
+    /** The last run's answer, kept beside the act: a run the connector gave up on (60 s) still finishes on the server. */
+    public const LAST = 'taxmod_stock_quantity_conversion_last';
+
     public function register(): void
     {
         if (! function_exists('wp_register_ability')) {
@@ -29,14 +32,42 @@ final class QuantityConversionAbility
                 'properties'           => [
                     'dry_run' => ['type' => 'boolean', 'default' => true],
                     'backup'  => ['type' => 'boolean', 'default' => true],
+                    'last'    => ['type' => 'boolean', 'default' => false, 'description' => __('Only read the answer of the last run (or that one is still running); runs nothing.', 'taxmod-stock')],
                 ],
                 'additionalProperties' => false,
             ],
             // Through the Verbucher: no booking runs beside it, and a stock that reads otherwise afterwards rolls the act back whole.
-            'execute_callback'    => fn (mixed $input = null): array|\WP_Error => Plugin::booking(fn (): array|\WP_Error => $this->answer(is_array($input) ? $input : [])),
+            'execute_callback'    => fn (mixed $input = null): array|\WP_Error => $this->run(is_array($input) ? $input : [], fn (): array|\WP_Error => Plugin::booking(fn (): array|\WP_Error => $this->answer(is_array($input) ? $input : []))),
             'permission_callback' => static fn (): bool => current_user_can(\Taxmod\WordPress\Rights::MODEL),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
+    }
+
+    /**
+     * ⚠️ *Gemessen 03.12. live: der Lauf dauerte länger als die 60 s des Connectors — er lief auf dem Server weiter, die Antwort war
+     * verloren. Darum steht sie danach hier, `last` liest sie, ohne zu sperren.*
+     *
+     * @param array<string, mixed> $input
+     * @param (\Closure(): (array<string, mixed>|\WP_Error))|null $booked the run through the Verbucher; without it, as a check calls it
+     * @return array<string, mixed>|\WP_Error
+     */
+    public function run(array $input, ?\Closure $booked = null): array|\WP_Error
+    {
+        if (! empty($input['last'])) {
+            $last = get_option(self::LAST, null);
+
+            return is_array($last) ? $last : new \WP_Error('taxmod_stock_no_run', __('No conversion has run yet.', 'taxmod-stock'));
+        }
+
+        $asked = ['dry_run' => ($input['dry_run'] ?? true) !== false, 'backup' => ($input['backup'] ?? true) !== false];
+        update_option(self::LAST, ['state' => 'running', 'since' => gmdate('c')] + $asked, false);
+
+        $answer = $booked !== null ? $booked() : Plugin::booking(fn (): array|\WP_Error => $this->answer($input));
+
+        update_option(self::LAST, ['state' => is_wp_error($answer) ? 'refused' : 'done', 'at' => gmdate('c')] + $asked
+            + (is_wp_error($answer) ? ['error' => $answer->get_error_message()] : ['answer' => $answer]), false);
+
+        return $answer;
     }
 
     /**

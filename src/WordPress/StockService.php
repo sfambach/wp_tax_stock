@@ -1804,8 +1804,9 @@ final class StockService
             $counts[$key] = ['values' => $held, 'own_unit' => count($units), 'prefix' => count($prefixes)];
         }
 
-        $stockBefore = $this->stockSums();
-        $foundBefore = array_map('count', $this->consistency('2000-01-01'));
+        // A dry run compares nothing: it writes nothing (measured 03.12.: the comparison read the whole book twice).
+        $stockBefore = $dryRun ? [] : $this->stockSums();
+        $foundBefore = $dryRun ? [] : array_map('count', $this->consistency('2000-01-01'));
         $answer      = $this->modelAsk(fn (): array => $door->convertToUnitValues('Menge', array_keys($allowed), $fields, $dryRun, $backup));
         $report      = ['dry_run' => $dryRun, 'fields' => $counts, 'units' => array_keys($allowed)] + $answer;
 

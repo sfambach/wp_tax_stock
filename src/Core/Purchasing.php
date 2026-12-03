@@ -30,8 +30,11 @@ final class Purchasing
 
     private int $counter = 0;
 
-    public function __construct(private readonly Structure $structure, private readonly string $today)
+    private readonly QuantityParts $quantities;
+
+    public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null)
     {
+        $this->quantities = $quantities ?? QuantityParts::plain();
     }
 
     /** A demand: a draft without a supplier. */
@@ -235,12 +238,15 @@ final class Purchasing
         $added = [];
 
         foreach ($things as $thing => $row) {
-            $quantity = (int) Quantity::positive($row['quantity']);
-            $quantity = max(1, $quantity);
+            // D-1667: a quantity in its unit — 2,5 m is not cut to 2.
+            $quantity = Quantity::positive($row['quantity']);
 
             if (isset($held[$thing])) {
-                $was             = (int) ($purchases->first($held[$thing], $s->field('purchase_quantity')) ?? 0);
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => (string) ($was + $quantity)]];
+                $was             = $purchases->first($held[$thing], $s->field('purchase_quantity'));
+                $sum             = QuantityParts::text((float) ($was ?? 0) + (float) $quantity);
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
+                    ? $this->quantities->rewritten($s->field('purchase_quantity'), $sum)
+                    : $this->quantities->written($s->field('purchase_quantity'), $sum, $thing)]];
                 continue;
             }
 
@@ -248,7 +254,7 @@ final class Purchasing
             $values = [
                 (string) $s->field('label')                 => trim($row['label']) !== '' ? trim($row['label']) : '#' . $thing,
                 (string) $s->field('purchase_model')        => (string) $thing,
-                (string) $s->field('purchase_quantity')     => (string) $quantity,
+                (string) $s->field('purchase_quantity')     => $this->quantities->written($s->field('purchase_quantity'), $quantity, $thing),
                 (string) $s->field('purchase_undetermined') => '0',
             ];
 
@@ -448,12 +454,18 @@ final class Purchasing
      *
      * @return list<array<string, mixed>>
      */
-    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders): array
+    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders, ?Table $purchases = null): array
     {
         $s = $this->structure;
         $this->requireDraftLine($order, $purchase, $orders);
+        $number = Quantity::positive($quantity);
+        $held   = $purchases?->first($purchase, $s->field('purchase_quantity'));
+        $thing  = $purchases === null ? null : ((int) $purchases->first($purchase, $s->field('purchase_model')) ?: null);
 
-        return [['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_quantity') => (string) max(1, (int) Quantity::positive($quantity))]]];
+        // D-1667: the part the position holds keeps its unit; a position without a quantity gets a new part.
+        return [['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_quantity') => $held !== null || $purchases === null
+            ? $this->quantities->rewritten($s->field('purchase_quantity'), $number)
+            : $this->quantities->written($s->field('purchase_quantity'), $number, $thing)]]];
     }
 
     /**
@@ -578,7 +590,7 @@ final class Purchasing
 
         foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
             $number = $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '';
-            $out[]  = ($number !== '' ? $number : (string) $purchases->first((int) $line, $s->field('label'))) . ' ' . (int) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1);
+            $out[]  = ($number !== '' ? $number : (string) $purchases->first((int) $line, $s->field('label'))) . ' ' . QuantityParts::text((float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1));
         }
 
         return $out;

@@ -1751,6 +1751,10 @@ final class StockService
      * modeller; `dry_run` writes nothing. After a real run the stock of every material and the findings of {@see consistency()}
      * are compared with before; a difference is thrown, and the act it runs in is rolled back whole.
      *
+     * D-1667: a second run, once «Menge» holds unit values, takes the Käufe-«Anzahl» and the Stücklisten-«Anzahl» into the same element,
+     * every number as «Stück» (Stefan 03.12.: «Bestandswerte = Stück»). It compares in addition each converted quantity as read, and
+     * the computed «Einstandspreis je Stück» of every purchase, before and after.
+     *
      * @return array<string, mixed> `mixed`: counts, the act and the comparison
      */
     public function convertQuantities(bool $dryRun, bool $backup = true): array
@@ -1762,17 +1766,22 @@ final class StockService
             throw StockError::fromModel('The modeller cannot convert quantities yet, or the structure names no «Stück» (unit_piece).');
         }
 
-        if ($this->quantityParts()->isAmount($s->field('line_quantity'))) {
-            throw StockError::fromModel('«Menge» holds unit values already.');
-        }
-
         $piece   = $s->value('unit_piece');
+        $parts   = $this->quantityParts();
+        $second  = $parts->isAmount($s->field('line_quantity'));
+        $owners  = $second
+            ? ['purchase_quantity' => 'purchase', 'position_count' => 'bom_position']
+            : ['line_quantity' => 'line', 'set_content_quantity' => 'set_content', 'calc_scrap_quantity' => 'calculation_scrap'];
         $allowed = [$piece => true];
         $fields  = [];
         $counts  = [];
 
-        foreach (['line_quantity' => 'line', 'set_content_quantity' => 'set_content', 'calc_scrap_quantity' => 'calculation_scrap'] as $key => $owner) {
-            if (! $s->hasField($key) || ! $s->hasNode($owner)) {
+        if ($second && ! method_exists($door, 'convertIntoUnitValue')) {
+            throw StockError::fromModel('The modeller cannot convert into an existing unit value yet (D-1667).');
+        }
+
+        foreach ($owners as $key => $owner) {
+            if (! $s->hasField($key) || ! $s->hasNode($owner) || $parts->isAmount($s->field($key))) {
                 continue;
             }
 
@@ -1787,6 +1796,12 @@ final class StockService
                 }
 
                 $held++;
+
+                // D-1667: the second run writes «Stück» throughout; only the first followed the material's Lager unit.
+                if ($second) {
+                    continue;
+                }
+
                 $thing = $this->thingOfQuantity($table, $record, $key);
                 $unit  = $thing === null ? ['unit' => 0, 'prefix' => 0] : $this->lagerUnitOf($thing);
 
@@ -1804,11 +1819,24 @@ final class StockService
             $counts[$key] = ['values' => $held, 'own_unit' => count($units), 'prefix' => count($prefixes)];
         }
 
+        if ($fields === []) {
+            throw StockError::fromModel('Every quantity holds unit values already.');
+        }
+
         // A dry run compares nothing: it writes nothing (measured 03.12.: the comparison read the whole book twice).
         $stockBefore = $dryRun ? [] : $this->stockSums();
         $foundBefore = $dryRun ? [] : array_map('count', $this->consistency('2000-01-01'));
-        $answer      = $this->modelAsk(fn (): array => $door->convertToUnitValues('Menge', array_keys($allowed), $fields, $dryRun, $backup));
-        $report      = ['dry_run' => $dryRun, 'fields' => $counts, 'units' => array_keys($allowed)] + $answer;
+        $readBefore  = $dryRun || ! $second ? [] : $this->quantitiesAsRead($owners) + ['landed' => $this->landedPrices()];
+        $element     = $second ? (int) ($this->modelFields($s->node('line'))[$s->field('line_quantity')]['target'] ?? 0) : 0;
+
+        if ($second && $element === 0) {
+            throw StockError::fromModel('«Menge» names no unit-value element.');
+        }
+
+        $answer = $second
+            ? $this->modelAsk(fn (): array => $door->convertIntoUnitValue($element, $fields, $dryRun, $backup))
+            : $this->modelAsk(fn (): array => $door->convertToUnitValues('Menge', array_keys($allowed), $fields, $dryRun, $backup));
+        $report = ['dry_run' => $dryRun, 'fields' => $counts, 'units' => array_keys($allowed)] + ($second ? ['element' => $element] : []) + $answer;
 
         if ($dryRun || $answer['act'] === 0) {
             return $report;
@@ -1817,6 +1845,7 @@ final class StockService
         $after      = new self();
         $stockAfter = $after->stockSums();
         $foundAfter = array_map('count', $after->consistency('2000-01-01'));
+        $readAfter  = $second ? $after->quantitiesAsRead($owners) + ['landed' => $after->landedPrices()] : [];
 
         // Thrown inside the Verbucher's act (QuantityConversionAbility): the whole conversion is rolled back, nothing stays.
         if ($stockAfter !== $stockBefore || $foundAfter !== $foundBefore) {
@@ -1824,7 +1853,74 @@ final class StockService
                 count(array_diff_assoc($stockAfter, $stockBefore) + array_diff_assoc($stockBefore, $stockAfter)), json_encode($foundBefore), json_encode($foundAfter)));
         }
 
-        return $report + ['materials' => count($stockAfter), 'stock_equal' => true, 'findings' => $foundAfter];
+        foreach ($readBefore as $what => $values) {
+            $differs = array_diff_assoc($values, $readAfter[$what] ?? []) + array_diff_assoc($readAfter[$what] ?? [], $values);
+
+            if ($differs !== []) {
+                throw StockError::fromModel(sprintf('«%s» reads differently after the conversion (%d records, e.g. %s); nothing was written.', $what, count($differs), (string) array_key_first($differs)));
+            }
+        }
+
+        return $report + ['materials' => count($stockAfter), 'stock_equal' => true, 'findings' => $foundAfter]
+            + ($second ? ['read_equal' => array_map('count', $readAfter)] : []);
+    }
+
+    /**
+     * D-1667: each of these quantities as the Lager reads it — record → number — for the comparison before and after a conversion.
+     *
+     * @param array<string, string> $owners field key → node key
+     * @return array<string, array<int, string>>
+     */
+    private function quantitiesAsRead(array $owners): array
+    {
+        $s   = $this->structure();
+        $out = [];
+
+        foreach ($owners as $key => $owner) {
+            if (! $s->hasField($key) || ! $s->hasNode($owner)) {
+                continue;
+            }
+
+            $table = $this->table($owner);
+
+            foreach ($table->ids() as $record) {
+                $value = $table->first($record, $s->field($key));
+
+                if ($value !== null) {
+                    $out[$key][$record] = QuantityParts::text((float) $value);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1667: the computed «Einstandspreis je Stück» of every purchase — record → amount — which reckons with «Anzahl» (D-1022).
+     *
+     * @return array<int, string>
+     */
+    private function landedPrices(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('purchase_landed_price')) {
+            return [];
+        }
+
+        $purchases = $this->table('purchase');
+        $money     = $this->table('money');
+        $out       = [];
+
+        foreach ($purchases->ids() as $purchase) {
+            $part = $purchases->first($purchase, $s->field('purchase_landed_price'));
+
+            if ($part !== null) {
+                $out[$purchase] = (string) ($money->first((int) $part, $s->field('money_amount')) ?? '');
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -4488,17 +4584,15 @@ final class StockService
                 continue;
             }
 
-            if (! ctype_digit($typed) || (int) $typed < 1) {
-                throw StockError::notAQuantity($typed);
-            }
-
-            $was = (int) $purchases->first($purchase, $s->field('purchase_quantity'));
-            if ((string) $was === $typed) {
+            // D-1667: a quantity in its unit — «2,5» (m) is a quantity, not a refusal.
+            $to  = (float) Quantity::positive($typed);
+            $was = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+            if (abs($was - $to) < 0.0000001) {
                 continue;
             }
 
             $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
-            [$change, $purchases, $money] = $this->rescaled($purchase, $was, (int) $typed, $purchases, $money, $was > 0 && $total !== null);
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null);
             $changes[] = $change;
         }
 
@@ -4511,10 +4605,15 @@ final class StockService
      *
      * @return array{0: array<string, mixed>, 1: Table, 2: Table} the change, and the purchases and amounts as they are after it
      */
-    private function rescaled(int $purchase, int $from, int $to, Table $purchases, Table $money, bool $scalePrice): array
+    private function rescaled(int $purchase, float $from, float $to, Table $purchases, Table $money, bool $scalePrice): array
     {
         $s      = $this->structure();
-        $values = [(string) $s->field('purchase_quantity') => (string) $to];
+        $field  = $s->field('purchase_quantity');
+        $text   = QuantityParts::text($to);
+        // D-1667: the part the purchase holds keeps its unit and prefix; a purchase without one gets the material's.
+        $values = [(string) $field => $purchases->first($purchase, $field) !== null
+            ? $this->quantityParts()->rewritten($field, $text)
+            : $this->quantityParts()->written($field, $text, ((int) $purchases->first($purchase, $s->field('purchase_model'))) ?: null)];
         $unit   = $purchases->first($purchase, $s->field('purchase_unit_price'));
 
         if ($scalePrice && $from > 0 && $unit !== null) {
@@ -4533,7 +4632,7 @@ final class StockService
             }
         }
 
-        return [['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values], $purchases->with($purchase, $s->field('purchase_quantity'), (string) $to), $money];
+        return [['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values], $purchases->with($purchase, $field, $text), $money];
     }
 
     /**
@@ -4556,9 +4655,9 @@ final class StockService
             if (! $pack->converts()) {
                 continue;
             }
-            $was = max(1, (int) $purchases->first($purchase, $s->field('purchase_quantity')));
+            $was = max(1.0, (float) $purchases->first($purchase, $s->field('purchase_quantity')));
             [$changes[], $purchases, $money] = $this->rescaled($purchase, $was, $was * $pack->factor, $purchases, $money, true);
-            $done[$purchase] = SourcePack::note($was, $pack->factor);
+            $done[$purchase] = SourcePack::note((int) round($was), $pack->factor);
         }
 
         return [$changes, $purchases, $money, $done];
@@ -4595,9 +4694,9 @@ final class StockService
 
         $changes = [];
         foreach ($marks as $purchase => [$packs]) {
-            $count = (int) $bought->first($purchase, $s->field('purchase_quantity'));
-            if ($count > 0 && $count !== $packs) {
-                [$changes[], $bought, $money] = $this->rescaled($purchase, $count, $packs, $bought, $money, true);
+            $count = (float) $bought->first($purchase, $s->field('purchase_quantity'));
+            if ($count > 0 && abs($count - $packs) > 0.0000001) {
+                [$changes[], $bought, $money] = $this->rescaled($purchase, $count, (float) $packs, $bought, $money, true);
             }
         }
 
@@ -8702,7 +8801,7 @@ final class StockService
     /** D-1027: purchasing — demand, source, order per supplier. */
     public function purchasing(): Purchasing
     {
-        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'));
+        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'), $this->quantityParts());
     }
 
     /**
@@ -8772,7 +8871,7 @@ final class StockService
             $thing = (int) ($purchases->first((int) $line, $s->field('purchase_model')) ?? 0);
 
             if ($thing > 0) {
-                $quantities[$thing] = (string) ((int) ($quantities[$thing] ?? 0) + max(1, (int) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1)));
+                $quantities[$thing] = QuantityParts::text((float) ($quantities[$thing] ?? 0) + max(1.0, (float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1)));
             }
         }
 
@@ -8826,7 +8925,7 @@ final class StockService
     /** @return array<string, mixed> */
     public function setPositionQuantity(int $order, int $purchase, string $quantity): array
     {
-        return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order'), $this->table('purchase')));
     }
 
     /** @return array<string, mixed> */
@@ -8977,7 +9076,8 @@ final class StockService
     private function thingOfQuantity(Table $table, int $record, string $key): ?int
     {
         $s     = $this->structure();
-        $owner = ['set_content_quantity' => 'set_content_thing', 'calc_scrap_quantity' => 'calc_scrap_thing', 'line_quantity' => 'line_thing'][$key];
+        $owner = ['set_content_quantity' => 'set_content_thing', 'calc_scrap_quantity' => 'calc_scrap_thing', 'line_quantity' => 'line_thing',
+            'purchase_quantity' => 'purchase_model', 'position_count' => 'position_part'][$key];
         $own   = $s->hasField($owner) ? (int) $table->first($record, $s->field($owner)) : 0;
 
         if ($own > 0) {

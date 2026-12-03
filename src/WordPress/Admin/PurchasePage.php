@@ -534,7 +534,7 @@ final class PurchasePage
     {
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="white-space:nowrap">' . $this->hidden('quantity', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . ListPage::field(InputKind::Number, 'quantity', $quantity, ['min' => '1', 'step' => '1']) . ' '
+            . ListPage::field(InputKind::Number, 'quantity', $quantity, ['min' => '0', 'step' => 'any']) . ' '
             . StockPage::saveButton(__('Menge speichern', 'taxmod-stock')) . '</form>';
     }
 
@@ -545,7 +545,8 @@ final class PurchasePage
     private function offersView(int $demand, int $purchase, Table $orders, Table $purchases): string
     {
         $s        = $this->stock->structure();
-        $quantity = max(1, (int) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 1));
+        // D-1667: the offers are priced for whole pieces; a quantity with a fraction asks for the next whole one.
+        $quantity = max(1, (int) ceil((float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 1)));
         $label    = (string) $purchases->first($purchase, $s->field('label'));
         $query    = isset($_GET['q']) ? sanitize_text_field(wp_unslash((string) $_GET['q'])) : $label;
         $back     = self::url(['tab' => 'bedarf', 'order' => $demand]);

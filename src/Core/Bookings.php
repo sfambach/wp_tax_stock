@@ -108,14 +108,15 @@ final class Bookings
             $name      = (string) $purchases->first($purchase, $s->field('label'));
             $thing    = $this->thingFor($purchase, $choice, $purchases);
             $count    = $purchases->first($purchase, $s->field('purchase_quantity'));
-            $quantity = $count === null || (int) $count < 1 ? '1' : (string) (int) $count;
+            // D-1667: a purchase counts in its unit — 2,5 m stays 2,5; only a missing or non-positive count books one.
+            $quantity = $count === null || (float) $count <= 0.0 ? '1' : QuantityParts::text((float) $count);
             $price    = $this->priceOf($purchase, $purchases, $money);
 
             // D-1178: «Der Wareneingang bucht ganze Leisten» — packs bought, pieces in stock, the price per piece.
             $pack = isset($counted[$purchase]) ? null : $packs[(int) $thing] ?? null;
 
             if ($pack !== null && ctype_digit($thing)) {
-                $quantity = (string) ((int) $quantity * $pack->content);
+                $quantity = QuantityParts::text((float) $quantity * $pack->content);
                 $part     = $price === null ? null : (array) array_values($price)[0];
                 $amount   = $part === null ? null : ($part[(string) $s->field('money_amount')] ?? null);
 
@@ -167,15 +168,18 @@ final class Bookings
         $shares = $this->sharesOf($purchase, $rows, $purchases, $money);
 
         foreach ($rows as $index => $row) {
-            $quantity = (string) (int) Quantity::positive($row->quantity);
+            $quantity = Quantity::positive($row->quantity);
             $thing    = $row->new !== null ? '@' . $this->newThing($row->new) : (string) ($row->thing ?? throw StockError::purchaseWithoutThing($purchase));
+            $first    = $index === 0;
             $values   = [
                 (string) $s->field('label')                 => trim($row->name),
                 (string) $s->field('purchase_model')        => $thing,
-                (string) $s->field('purchase_quantity')     => $quantity === '0' ? '1' : $quantity,
+                // D-1667: the first row is the purchase itself and refills the part it holds; the others are new purchases.
+                (string) $s->field('purchase_quantity')     => $first && $purchases->first($purchase, $s->field('purchase_quantity')) !== null
+                    ? $this->quantities->rewritten($s->field('purchase_quantity'), $quantity)
+                    : $this->quantities->written($s->field('purchase_quantity'), $quantity, ctype_digit($thing) ? (int) $thing : null),
                 (string) $s->field('purchase_undetermined') => '0',
             ];
-            $first    = $index === 0;
 
             if ($row->unitPrice !== null && $row->unitPrice !== '') {
                 $amount = Quantity::amount($row->unitPrice);

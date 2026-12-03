@@ -276,6 +276,14 @@ final class Plugin
 
             return $active === null ? (string) $area : 'taxmod-' . $active['area'];
         }, 10, 4);
+        // D-1675 (1): the head of a page names its module «Logistik» — every page of the logistics menu, read from the navigation.
+        add_filter('taxmod_page_module', static function (mixed $module, string $page = ''): string {
+            $tab = sanitize_key((string) wp_unslash($_GET['tab'] ?? ''));
+            $mod = sanitize_key((string) wp_unslash($_GET['module'] ?? ''));
+
+            return \TaxmodStock\WordPress\Admin\LogisticsShell::navigation()->active($page, $tab, $page === Pages::MODULE ? $mod : '') === null
+                ? (string) $module : __('Logistik', 'taxmod-stock');
+        }, 10, 2);
         add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE]);
         // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
         // wahrscheinlich keinen Sinn» — no move and no reordering there. Every other host keeps its page until he looks at it.

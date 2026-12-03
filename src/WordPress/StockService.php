@@ -1252,23 +1252,26 @@ final class StockService
         $value    = $s->lotValueInput();
         $note     = $s->hasField('description') ? $s->field('description') : 0;
         // D-1649: a value offered stands in the money control as a part typed in the site's currency (the form typed() gives back).
-        $offered  = $valueAmount === null ? [] : [$value => ['neu' => array_filter([
-            $s->field('money_amount') => $valueAmount,
+        // Live-Check 03.12.: without an amount the currency was offered nowhere, and the sorted list (D-1658) opened on «Australian
+        // Dollar» — the site's currency is offered in every money control, with or without an amount.
+        $money    = static fn (?string $amount): array => [$value => ['neu' => array_filter([
+            $s->field('money_amount') => $amount ?? '',
             $s->field('money_unit')   => $s->hasValue('currency_default') ? (string) $s->value('currency_default') : '',
         ], static fn (string $part): bool => $part !== '')]];
-        $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]', '', 0, $offered);
+        $lot      = $this->modelControls($s->node('lot'), array_values(array_filter([$value, $note])), $prefix . '[posten]', '', 0, $money($valueAmount));
 
         return [
             'quantity' => $this->modelControls($s->node('line'), [$quantity], $prefix . '[menge]', '', 0, $this->quantityOffered($thing))[$quantity] ?? '',
             'value'    => $lot[$value] ?? '',
-            'total'    => $this->modelControls($s->node('lot'), [$value], $prefix . '[gesamt]')[$value] ?? '',
+            'total'    => $this->modelControls($s->node('lot'), [$value], $prefix . '[gesamt]', '', 0, $money(null))[$value] ?? '',
             'note'     => $note === 0 ? '' : ($lot[$note] ?? ''),
         ];
     }
 
     /**
      * D-1656: the material's unit (and prefix) preselected in an empty quantity control — Stefan 02.12. «bei der menge fehlt die
-     * einheit»; nothing on a plain field or without a material.
+     * einheit»; «Stück» without a material (Stefan 03.12. «stück sollte vorbelegter standard sein» — live the sorted list opened on
+     * «Gramm»); nothing on a plain field.
      *
      * @return array<int, array<string, array<string, string>>>
      */
@@ -1276,7 +1279,7 @@ final class StockService
     {
         $s     = $this->structure();
         $field = $s->field('line_quantity');
-        $part  = $thing === null ? '' : $this->quantityParts()->written($field, '', $thing);
+        $part  = $this->quantityParts()->written($field, '', $thing);
 
         return is_array($part) ? [$field => ['neu' => array_filter($part['neu'], static fn (string $value): bool => $value !== '')]] : [];
     }

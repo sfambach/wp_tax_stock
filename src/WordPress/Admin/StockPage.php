@@ -2282,7 +2282,7 @@ final class StockPage
             . self::actForm([
                 ['label' => __('Menge', 'taxmod-stock'), 'control' => ListPage::quantity('quantity', $this->stock->unitWords([$thing])[$thing] ?? '', DecimalText::stored($quantity, 3)),
                     'hint' => __('Weniger als alles teilt den Posten auf zwei Orte.', 'taxmod-stock')],
-                ['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $preset !== $from ? $preset : 0, '', [$from]),
+                ['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $preset !== $from ? $preset : 0, '', [$from], title: __('Ziel-Lagerort', 'taxmod-stock')),
                     // Stefan 03.12. «beim zweiten Mal taucht die Box nicht in der Suche auf»: the place the lot lies at now cannot be its
                     // goal, and the dialog says which one that is.
                     'hint' => __('Bucht die Menge vom bisherigen Ort ab und am neuen zu, als Vorgang «Umbuchung»; «Stornieren» bei den Vorgängen nimmt es zurück.', 'taxmod-stock')
@@ -2322,7 +2322,7 @@ final class StockPage
         $from = implode('; ', array_map(static fn (array $line): string => ($places[$line[1]] ?? '#' . $line[1]) . ' · ' . ListPage::number($line[2]), $held));
         $body = '<input type="hidden" name="selected[]" value="' . esc_attr((string) $thing) . '">'
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">'
-            . self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location'),
+            . self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', title: __('Ziel-Lagerort', 'taxmod-stock')),
                 'hint' => sprintf(
                     /* translators: %s: every place the material lies at now, with its quantity */
                     __('Bucht alle Posten dieses Materials an den gewählten Ort um (jetzt: %s) — ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock'),
@@ -2396,7 +2396,7 @@ final class StockPage
      */
     private function bulkTransferAsk(): array
     {
-        $body = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, self::BULK_FORM),
+        $body = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, self::BULK_FORM, title: __('Ziel-Lagerort', 'taxmod-stock')),
                 'hint' => __('Bucht alles von den angehakten Materialien, jeden Posten von jedem Ort, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock')]])
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
@@ -4937,7 +4937,7 @@ final class StockPage
      */
     private function lotActions(string $form): array
     {
-        $body  = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, $form),
+        $body  = self::actForm([['label' => __('Nach', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, $form, title: __('Ziel-Lagerort', 'taxmod-stock')),
             'hint' => __('Bucht jeden angehakten Posten ganz vom Ort, an dem er liegt, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock')]]);
         $move  = [$form . '-move' => [__('Umbuchen nach …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-move', __('Umbuchen nach …', 'taxmod-stock'), __('Ausgewählte umbuchen', 'taxmod-stock'),
             $body, 'booking', 'postenumbuchen', __('Umbuchen', 'taxmod-stock'), $form) . '</div>']];
@@ -5104,7 +5104,7 @@ final class StockPage
     {
         $tree   = $this->stock->locationTree();
         $below  = array_values(array_filter(array_diff($tree->withAllBelow($place), [$place]), static fn (int $p): bool => $tree->parentOf($p) === $place));
-        $body   = '<div>' . esc_html__('Nach', 'taxmod-stock') . '<br>' . $this->stock->placeChooser('children_parent', $place, self::CHILD_FORM, $below)
+        $body   = '<div>' . esc_html__('Nach', 'taxmod-stock') . '<br>' . $this->stock->placeChooser('children_parent', $place, self::CHILD_FORM, $below, title: __('Ziel-Lagerort', 'taxmod-stock'))
             . ' <span class="description">' . esc_html__('leer: oberste Ebene', 'taxmod-stock') . '</span></div>'
             . '<p class="description">' . esc_html($this->stock->relocates()
                 ? __('Jeder gewählte Ort zieht mit allem, was darin liegt; eine bewegliche Kiste als Vorgang «Umlagerung».', 'taxmod-stock')

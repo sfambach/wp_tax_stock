@@ -40,6 +40,9 @@ foreach ([
     // Stefan 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: a material held as several lots moves from its row.
     'a material with several lots cannot be moved from its row' => str_contains($page, 'count($held) > 1 => $this->wholeTransferDialog($id, $held, $places)')
         && str_contains($page, "'taxmod-stock-transfer-all-' . \$thing"),
+    // Stefan 03.12. «Wählen: Bauteile»: the place dialog was named after the first place of the tree.
+    'a place dialog is named after the first place' => str_contains((string) file_get_contents($root . '/src/WordPress/StockService.php'), "'title'        => \$title !== '' ? \$title : __('Lagerort', 'taxmod-stock'),")
+        && substr_count($page, "title: __('Ziel-Lagerort', 'taxmod-stock')") === 5,
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

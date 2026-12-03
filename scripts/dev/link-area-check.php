@@ -35,11 +35,17 @@ if (! class_exists(Link::class)) {
     exit(1);
 }
 
-$page = static fn (string $slug): string => admin_url('admin.php?page=' . $slug);
+// The menu shows what the person may open; the owner may open everything.
+wp_set_current_user(1);
 
-check('L6: material and goods receipt are one area', Link::area($page(Pages::STOCK)) === Link::area($page(Pages::INBOUND)));
-check('L6: every page of the Lager is the area taxmod-lager', array_unique(array_map(static fn (string $s): string => Link::area($page($s)), [Pages::COCKPIT, Pages::PURCHASE, Pages::INBOUND, Pages::STOCK, Pages::CONTACTS, Pages::CHOICES, Pages::SETTINGS, Pages::RECORD, Pages::TEST_RULES])) === ['taxmod-lager']);
-check('L2: a jump between two Lager pages stays in the tab', Link::target($page(Pages::RECORD), Link::area($page(Pages::STOCK))) === '');
-check('L3: from the Lager to the modeller opens the modeller\'s tab', Link::target($page('taxmod'), 'taxmod-lager') === 'taxmod');
+$page = static fn (string $slug, string $tab = ''): string => admin_url('admin.php?page=' . $slug . ($tab === '' ? '' : '&tab=' . $tab));
+
+// His card 03.12.: the area is the area of the logistics menu.
+check('L6: Material is a tab of the stock page but stands under Stammdaten', Link::area($page(Pages::STOCK, 'material')) === 'taxmod-masterdata');
+check('L6: Verbrauch on the same page stands under Bestand', Link::area($page(Pages::STOCK, 'verbrauch')) === 'taxmod-stock');
+check('L6: Kontakte and Auswahllisten are Stammdaten too', Link::area($page(Pages::CONTACTS)) === 'taxmod-masterdata' && Link::area($page(Pages::CHOICES)) === 'taxmod-masterdata');
+check('L2: two steps of the goods receipt stay in the tab', Link::target($page(Pages::INBOUND, 'arrived'), Link::area($page(Pages::INBOUND, 'ordered'))) === '');
+check('L3: from Bestand to Material opens the Stammdaten tab', Link::target($page(Pages::STOCK, 'material'), Link::area($page(Pages::STOCK, 'verbrauch'))) === 'taxmod-masterdata');
+check('L3: from the Lager to the modeller opens the modeller\'s tab', Link::target($page('taxmod'), 'taxmod-stock') === 'taxmod');
 
 exit($bad === 0 ? 0 : 1);

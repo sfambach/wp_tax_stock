@@ -483,7 +483,7 @@ final class StockPage
                 'orteverschieben' => __('Verschoben: die gewählten Orte liegen jetzt dort, mit allem, was in ihnen liegt.', 'taxmod-stock'),
                 'umbuchen'       => $emptySource
                     ? __('Umgebucht; der Rest am alten Ort ist per Inventur auf 0 ausgebucht. Ein Undo nimmt beides zurück.', 'taxmod-stock')
-                    : ((float) str_replace(',', '.', $found) > 0.0
+                    : ((float) DecimalText::typed($found) > 0.0
                         ? __('Umgebucht; was am alten Platz noch liegt, ist dort per Inventur eingebucht. Ein Undo nimmt beides zurück.', 'taxmod-stock')
                             : __('Umgebucht: ein Vorgang «Umbuchung» mit Abgang am alten und Zugang am neuen Ort.', 'taxmod-stock')),
                 'sammelverschieben' => __('Verschoben: die gewählten Materialien stehen jetzt in der neuen Gruppe.', 'taxmod-stock'),
@@ -2084,7 +2084,7 @@ final class StockPage
         $lot      = $lots[0] ?? absint($_POST['lot'] ?? 0);
         $from     = absint($_POST['from'] ?? 0);
         $quantity = sanitize_text_field(wp_unslash((string) ($_POST['quantity'] ?? '')));
-        $amount   = (float) str_replace(',', '.', $quantity);
+        $amount   = (float) DecimalText::typed($quantity);
 
         if ($lot <= 0 || $from <= 0 || $amount <= 0.0 || $amount < $this->stock->restOfThingAt($lot, $from) - 1e-9) {
             return;

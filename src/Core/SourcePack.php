@@ -2,6 +2,8 @@
 
 namespace TaxmodStock\Core;
 
+use Taxmod\Core\Renderer\DecimalText;
+
 /**
  * D-1646 (closes D-1019): how many pieces one bought unit of a purchase is — the «Packungsinhalt» of the one source of its
  * material whose firm is the order's shop and whose number is the purchase's article number (the pairing D-1071 creates a
@@ -56,14 +58,14 @@ final class SourcePack
             return new self(1, self::SEVERAL_SOURCES);
         }
 
-        $content = trim(str_replace(',', '.', $match[0]->content));
-
-        if ($content === '') {
+        if (trim($match[0]->content) === '') {
             return new self(1, self::NO_CONTENT);
         }
 
+        $content = DecimalText::typed($match[0]->content);
+
         // ⚠️ INFERRED: the purchase counts whole units, so a content that is no whole number (0.5 m) is not converted but shown.
-        if (! is_numeric($content) || (float) $content < 1 || abs((float) $content - round((float) $content)) > 1e-9) {
+        if ($content === null || (float) $content < 1 || abs((float) $content - round((float) $content)) > 1e-9) {
             return new self(1, self::NOT_WHOLE);
         }
 

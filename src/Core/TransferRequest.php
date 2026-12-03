@@ -2,6 +2,8 @@
 
 namespace TaxmodStock\Core;
 
+use Taxmod\Core\Renderer\DecimalText;
+
 /**
  * The rows of an Umbuchung asked for from outside (taxmod-stock/book-transfer), checked before anything is booked: every lot and
  * place known, from and to differ, and no row takes more than is left at its place after the rows before it. The error names the row.
@@ -45,7 +47,7 @@ final class TransferRequest
             $key  = $lot . ':' . $from;
             $rest = $restAt($lot, $from) - ($taken[$key] ?? 0.0);
             $text = trim((string) ($row['quantity'] ?? ''));
-            $want = $text === '' ? $rest : (float) str_replace(',', '.', $text);
+            $want = $text === '' ? $rest : (float) DecimalText::typed($text);
 
             if ($want <= 0.0 || $want > $rest + 1e-9) {
                 throw new \InvalidArgumentException($step . ': lot ' . $lot . ' has ' . self::plain(max($rest, 0.0)) . ' at place ' . $from . ', not ' . ($text === '' ? 'anything' : $text) . '.');

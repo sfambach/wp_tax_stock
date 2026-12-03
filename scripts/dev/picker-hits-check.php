@@ -35,6 +35,11 @@ foreach ([
     'the places of a taken stock leave out the project'   => str_contains((string) file_get_contents($root . '/src/WordPress/Plugin.php'), "absint(\$args['except'] ?? 0), absint(\$args['within'] ?? 0));"),
     // Live-Check 02.12. («Falsches Material»): every entry of an opened group ended on «· 149000104424», the group's id.
     'an opened group shows the id of its group'           => str_contains($page, "['node' => (string) (\$tree[\$hit['node']]['name'] ?? '')] + \$hit"),
+    // Stefan 03.12. «beim zweiten Mal taucht die Box nicht in der Suche auf»: the Umbuchen dialog names the place it leaves out.
+    'the Umbuchen dialog hides its own place silently' => str_contains($page, "__('Nicht wählbar ist der Ort, an dem der Posten jetzt liegt: %s.', 'taxmod-stock')"),
+    // Stefan 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: a material held as several lots moves from its row.
+    'a material with several lots cannot be moved from its row' => str_contains($page, 'count($held) > 1 => $this->wholeTransferDialog($id, $held, $places)')
+        && str_contains($page, "'taxmod-stock-transfer-all-' . \$thing"),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

@@ -2889,6 +2889,7 @@ final class StockService
         $this->checkThings(array_values(array_filter(array_map(static fn (ReceiptChoice $c): ?int => $c->thing, $choices))));
         $this->refuseParents(array_values(array_filter(array_map(static fn (ReceiptChoice $c): ?int => $c->thing, $choices))));
         $this->checkGroups(array_values(array_filter(array_map(static fn (ReceiptChoice $c): ?NewThing => $c->new, $choices))));
+        $choices = $this->withSetContent($choices);
 
         // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — a quantity corrected in the receipt is written to the purchase
         // in the same step, and the receipt counts it.
@@ -2896,7 +2897,8 @@ final class StockService
         $things = [];
         foreach ($choices as $purchase => $c) {
             $thing             = $c->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : $c->thing;
-            $things[$purchase] = $thing !== null && $thing > 0 ? $thing : null;
+            // D-1680: a set is counted in sets, its rows in pieces — no pack converts it.
+            $things[$purchase] = $thing !== null && $thing > 0 && $c->set === null ? $thing : null;
         }
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
         [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money);
@@ -2921,6 +2923,82 @@ final class StockService
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
 
         return $result;
+    }
+
+    /**
+     * D-1680: the rows of each set checked like any chosen material, and the set told where its head keeps its «Set-Inhalt» —
+     * the head's Lager record and the parts it holds, one read per head.
+     *
+     * @param array<int, ReceiptChoice> $choices
+     * @return array<int, ReceiptChoice>
+     */
+    private function withSetContent(array $choices): array
+    {
+        $s = $this->structure();
+
+        foreach ($choices as $purchase => $choice) {
+            if ($choice->set === null) {
+                continue;
+            }
+
+            $this->checkThings(array_values(array_filter(array_map(static fn (SplitRow $r): ?int => $r->thing, $choice->set->rows))));
+            $this->refuseParents(array_values(array_filter(array_map(static fn (SplitRow $r): ?int => $r->thing, $choice->set->rows))));
+            $this->checkGroups(array_values(array_filter(array_map(static fn (SplitRow $r): ?NewThing => $r->new, $choice->set->rows))));
+
+            $head   = $choice->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : (int) ($choice->thing ?? 0);
+            $record = $head > 0 ? $this->things()->lagerOf($head) : null;
+            $old    = $record !== null && $s->hasField('lager_set_content') ? array_map('intval', $this->table('lager')->all($record, $s->field('lager_set_content'))) : [];
+
+            $choices[$purchase] = $choice->asSet($choice->set->on($record, $old));
+        }
+
+        return $choices;
+    }
+
+    /** D-1680: what a purchase cost in all — its price per bought unit (landed where known) times the units; 0 without a price. */
+    public function purchaseTotal(int $purchase): float
+    {
+        $s     = $this->structure();
+        $rows  = $this->table('purchase');
+        $part  = $rows->first($purchase, $s->field('purchase_landed_price')) ?? $rows->first($purchase, $s->field('purchase_unit_price'));
+        $price = $part === null ? null : $this->table('money')->first((int) $part, $s->field('money_amount'));
+        $count = (int) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 1);
+
+        return is_numeric($price) ? (float) $price * max(1, $count) : 0.0;
+    }
+
+    /**
+     * D-1680, Stefan 03.12. «dann muss es zurück in den Wareneingang … nur möglich, solange da nichts rausgebucht ist»: a set
+     * received goes back to the goods receipt as a whole — head and sub-lots — and what it held is handed back as the rows to
+     * enter again. Refused, with nothing changed, once any of its lots was used.
+     *
+     * @return array{order: int, purchase: int, rows: list<array{thing: int, quantity: float}>}
+     */
+    public function reopenSet(int $head): array
+    {
+        $s        = $this->structure();
+        $purchase = (int) ((($this->modelRecords([$head]) ?? new Table([]))->first($head, $s->field('lot_purchase'))) ?? 0);
+        $order    = 0;
+
+        foreach ($this->table('order')->ids() as $id) {
+            if (in_array((string) $purchase, $this->table('order')->all($id, $s->field('order_lines')), true)) {
+                $order = $id;
+                break;
+            }
+        }
+
+        if ($purchase <= 0 || $order <= 0) {
+            throw StockError::setAlreadyUsed($head);
+        }
+
+        $rows = array_map(static fn (array $held): array => ['thing' => $held['thing'], 'quantity' => $held['quantity']], $this->setHoldings([$head])[$head] ?? []);
+        $done = (new InboundService($this))->unbookFree($order, [$purchase]);
+
+        if (! in_array($purchase, $done['done'], true)) {
+            throw StockError::setAlreadyUsed((int) ($done['skipped'][$purchase] ?? $head));
+        }
+
+        return ['order' => $order, 'purchase' => $purchase, 'rows' => $rows];
     }
 
     /**

@@ -27,6 +27,7 @@ use TaxmodStock\Core\NewThing;
 use TaxmodStock\Core\LocationStock;
 use TaxmodStock\Core\LocationTree;
 use TaxmodStock\Core\ReceiptChoice;
+use TaxmodStock\Core\SetReceipt;
 use TaxmodStock\Core\SplitRow;
 use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\StockError;
@@ -110,6 +111,8 @@ final class StockPage
     /** Where {@see self::tools()} puts the search into the bar (D-1462). */
     private const SEARCH_SPOT = '<!--taxmod-stock-search-->';
     private const ROWS      = 6;
+    /** D-1680: the rows of a set taken back with «Set ändern», per user, until the set form books them again. */
+    private const SET_ROWS  = 'taxmod_stock_set_rows_';
     /** The place of the row's index in the names of the count's controls, drawn once (CD-7); survives sanitize_key. */
     private const ROW_TOKEN = 'countrowx';
     /** D-1649: the post key of the material head's count dialog. */
@@ -216,8 +219,9 @@ final class StockPage
                 'fertigung' => self::boxesInModule() === null ? $this->projectBoxList() : ListPage::toolbar([[ListPage::button(__('Projekt-Gebinde in der Fertigung öffnen', 'taxmod-stock'), (string) self::boxesInModule(), true)]]),
                 default     => absint($_GET['split'] ?? 0) > 0
                     ? $this->splitForm(absint($_GET['order'] ?? 0), absint($_GET['split']), sanitize_key((string) ($_GET['back'] ?? '')))
+                    : (absint($_GET['set'] ?? 0) > 0 ? $this->setForm(absint($_GET['order'] ?? 0), absint($_GET['set']), sanitize_key((string) ($_GET['back'] ?? ''))) 
                     // D-1440: booking is part of «Angekommen»; the old address is sent there before the page is drawn.
-                    : '<p><a href="' . esc_url(InboundPage::url(['tab' => \TaxmodStock\Core\InboundStage::Arrived->value])) . '">' . esc_html__('Eingebucht wird unter «Angekommen».', 'taxmod-stock') . '</a></p>',
+                    : '<p><a href="' . esc_url(InboundPage::url(['tab' => \TaxmodStock\Core\InboundStage::Arrived->value])) . '">' . esc_html__('Eingebucht wird unter «Angekommen».', 'taxmod-stock') . '</a></p>'),
             };
         } catch (StockError $e) {
             $html .= '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>';
@@ -238,7 +242,7 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(positioneinlagern|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
         // D-1585 step 3: each kind of booking asks its own right, the same one its tab and button are drawn with.
@@ -377,6 +381,9 @@ final class StockPage
                 'positioneinlagern' => $this->storePosition(absint($_POST['order'] ?? 0), $rowPurchase, $today),
                 'wareneingang' => $this->bookReceiptConfirmed($multi, $today),
                 'aufteilen'    => $this->stock->splitPurchase(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $this->splitRows()),
+                'seteinlagern' => $this->bookSet(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $today),
+                // D-1680: the set goes back to the goods receipt as a whole; its rows wait for the form that opens next.
+                'setaendern'   => $reopened = $this->reopenSet($rowPurchase),
                 'nichteinlagern' => $this->stock->closeWithoutStock(
                     absint($_POST['order'] ?? 0),
                     $rowPurchase,
@@ -508,6 +515,8 @@ final class StockPage
                 'zerlegen'  => __('Zerlegt: die Stücke liegen als eigene Posten am selben Platz, je Länge ein Material.', 'taxmod-stock'),
                 'materialwechsel', 'sammelmaterialwechsel' => __('Material geändert: Posten und Kauf gehören jetzt zum gewählten Material, die Vorgänge sind mitgegangen. Zurück: dort wieder «Falsches Material» und das alte wählen.', 'taxmod-stock'),
                 'aufteilen' => __('Aufgeteilt: jede Zeile ist jetzt ein Kauf mit seinem Material und kann eingebucht werden.', 'taxmod-stock'),
+                'seteinlagern' => __('Set eingelagert: der Kopf-Posten mit Wert 0, je Zeile ein Unter-Posten «aus Set» mit dem Preis je Stück. Zurück: «Rückgängig» am Kauf oder «Set ändern» am Set.', 'taxmod-stock'),
+                'setaendern'   => __('Set zurück im Wareneingang: Inhalt ändern und neu einlagern; der Preis je Stück wird neu berechnet.', 'taxmod-stock'),
                 'zuordnen'  => __('Zuordnung gespeichert: Material und Lagerort bleiben stehen, noch nichts eingebucht.', 'taxmod-stock'),
                 /* translators: %d: number of purchases */
                 'sammelnichteinlagern' => sprintf(_n('%d Kauf ohne Lager abgeschlossen, der Grund steht am Kauf.', '%d Käufe ohne Lager abgeschlossen, der Grund steht an jedem Kauf.', count($result), 'taxmod-stock'), count($result)),
@@ -549,7 +558,8 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
-                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
@@ -570,6 +580,8 @@ final class StockPage
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
+                'seteinlagern'      => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'set' => absint($_POST['purchase'] ?? 0)]],
+                'setaendern'        => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
                 'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
@@ -2053,7 +2065,7 @@ final class StockPage
                 /* translators: %d: the set lot */
                 ? sprintf(__('Inhalt von Set-Posten P-%d', 'taxmod-stock'), $head)
                 : __('Set-Inhalt (Soll)', 'taxmod-stock');
-            $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ListPage::table([
+            $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . ListPage::table([
                 [__('Material', 'taxmod-stock'), ''], [__('Posten und Ort', 'taxmod-stock'), ''], [__('Ist', 'taxmod-stock'), '6em'], [__('Soll', 'taxmod-stock'), '6em'], [__('Stand', 'taxmod-stock'), '8em'],
             ], $rows) . '</section>';
         }
@@ -3339,6 +3351,123 @@ final class StockPage
         return $rows;
     }
 
+    /** D-1680: the row's way into the set form — a square of the row's size, the word as tooltip (D-1451). */
+    private function setLink(int $order, int $purchase, string $back): string
+    {
+        return ListPage::iconLink('screenoptions', __('Als Set einlagern', 'taxmod-stock'), add_query_arg(array_filter(['page' => self::PAGE, 'tab' => 'wareneingang', 'order' => $order, 'set' => $purchase, 'back' => $back]), admin_url('admin.php'))) . ' ';
+    }
+
+    /**
+     * D-1680 (D-1381): a purchase received as a set — the set material (the purchase's «Modell», another, or a new one in a
+     * group), its place, and per row a material (or a new one) with its quantity. The rows come from the set material's
+     * «Set-Inhalt», or from the set just taken back with «Set ändern». Every piece is worth the total over all pieces.
+     */
+    private function setForm(int $order, int $purchase, string $back): string
+    {
+        $s       = $this->stock->structure();
+        $labels  = $this->stock->labels('purchase');
+        $model   = (int) ($this->stock->table('purchase')->first($purchase, $s->field('purchase_model')) ?? 0);
+        $count   = max(1, (int) ($this->stock->table('purchase')->first($purchase, $s->field('purchase_quantity')) ?? 1));
+        $total   = $this->stock->purchaseTotal($purchase);
+        $wanted  = $model > 0 ? $this->stock->setContentOf($model) : [];
+        $kept    = get_transient(self::SET_ROWS . get_current_user_id());
+        $prefill = is_array($kept) && (int) ($kept['purchase'] ?? 0) === $purchase
+            ? array_map(static fn (array $row): array => ['thing' => (int) $row['thing'], 'quantity' => (float) $row['quantity']], (array) $kept['rows'])
+            : array_map(static fn (int $thing, float $quantity): array => ['thing' => $thing, 'quantity' => $quantity * $count], array_keys($wanted), array_values($wanted));
+        $names   = $this->stock->recordLabels(array_values(array_filter([$model, ...array_column($prefill, 'thing')])));
+        $cancel  = $back === InboundPage::BACK
+            ? InboundPage::url(['order' => $order])
+            : add_query_arg(['page' => self::PAGE, 'tab' => 'wareneingang', 'order' => $order], admin_url('admin.php'));
+        $html    = $this->formStart('seteinlagern')
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+            . ($back === InboundPage::BACK ? '<input type="hidden" name="back" value="' . esc_attr($back) . '">' : '')
+            . ListPage::toolbar([[ListPage::button(__('Set einlagern', 'taxmod-stock'), '', true, 'submit', __('Set einlagern', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]])
+            . '<h2>' . esc_html(sprintf(/* translators: %s: the purchase */ __('Als Set einlagern: %s', 'taxmod-stock'), $labels[$purchase] ?? '#' . $purchase)) . '</h2>'
+            . '<p>' . esc_html(sprintf(
+                /* translators: 1: number of sets bought, 2: the purchase's total price */
+                __('%1$d Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
+                $count,
+                ListPage::money($total)
+            )) . '</p>'
+            . '<table class="form-table" role="presentation"><tbody>'
+            . '<tr><th scope="row">' . esc_html__('Set-Material', 'taxmod-stock') . '</th><td>' . $this->thingField('head', 'taxmod-stock-set-head', $model > 0 ? $model : null)
+                . ' <span class="description">' . esc_html__('oder neu:', 'taxmod-stock') . '</span> ' . $this->stock->groupChooser('head_group', 0, '', '', true) . ' ' . ListPage::field(InputKind::Line, 'head_name', '', ['placeholder' => __('Name des Sets', 'taxmod-stock')]) . '</td></tr>'
+            . '<tr><th scope="row">' . esc_html__('Lagerort', 'taxmod-stock') . '</th><td>' . $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], true) . '</td></tr>'
+            . '<tr><th scope="row">' . esc_html__('Set-Inhalt (Soll)', 'taxmod-stock') . '</th><td>' . ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept), 'label' => __('Zeilen je Set als Soll-Inhalt des Set-Materials speichern', 'taxmod-stock')]) . '</td></tr>'
+            . '</tbody></table>'
+            . '<table class="wp-list-table widefat striped table-view-list taxmod-stock-set-rows" data-total="' . esc_attr((string) $total) . '"><thead><tr><th scope="col" class="manage-column">' . esc_html__('Material', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('oder neu: Gruppe', 'taxmod-stock')
+            . '</th><th scope="col" class="manage-column">' . esc_html__('Bezeichnung', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">'
+            . esc_html__('€ je Stück', 'taxmod-stock') . '</th></tr></thead><tbody>';
+
+        for ($i = 0; $i < max(self::ROWS, count($prefill) + 3); $i++) {
+            $row   = $prefill[$i] ?? null;
+            $html .= '<tr><td>' . $this->thingField('rows[' . $i . '][thing]', 'taxmod-stock-set-' . $i, $row === null ? null : $row['thing']) . '</td>'
+                . '<td>' . $this->stock->groupChooser('rows[' . $i . '][group]', 0, '', '', true) . '</td>'
+                . '<td>' . ListPage::field(InputKind::Line, 'rows[' . $i . '][name]') . '</td>'
+                . '<td>' . ListPage::field(InputKind::Number, 'rows[' . $i . '][quantity]', $row === null ? '' : ListPage::number($row['quantity']), ['min' => 1]) . '</td>'
+                . '<td class="taxmod-stock-set-each">—</td></tr>';
+        }
+
+        self::setAssets();
+
+        return $html . '</tbody><tfoot><tr><td colspan="3"></td><td class="taxmod-stock-set-pieces"></td><td></td></tr></tfoot></table></form>';
+    }
+
+    /** D-1680: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */
+    private static function setAssets(): void
+    {
+        if (wp_script_is('taxmod-stock-set')) {
+            return;
+        }
+
+        wp_register_script('taxmod-stock-set', false, [], (string) TAXMOD_STOCK_VERSION, true);
+        wp_enqueue_script('taxmod-stock-set');
+        wp_add_inline_script('taxmod-stock-set', '(function(){var t=document.querySelector(".taxmod-stock-set-rows");if(!t){return;}'
+            . 'var total=parseFloat(t.dataset.total)||0;function n(v){return parseFloat(String(v).replace(/[\s  ]/g,"").replace(",","."))||0;}'
+            . 'function f(){var q=[].slice.call(t.querySelectorAll("input[name$=\\"[quantity]\\"]"));var sum=q.reduce(function(a,i){return a+n(i.value);},0);'
+            . 'var each=sum>0?(total/sum).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:4}):"—";'
+            . 'q.forEach(function(i){i.closest("tr").querySelector(".taxmod-stock-set-each").textContent=n(i.value)>0?each:"—";});'
+            . 't.querySelector(".taxmod-stock-set-pieces").textContent=sum>0?sum+" Stück":"";}t.addEventListener("input",f);f();})();');
+    }
+
+    /** D-1680: the set form posted — the head and its rows as one receipt choice. */
+    private function bookSet(int $order, int $purchase, string $today): array
+    {
+        $head  = absint($_POST['head'] ?? 0);
+        $name  = sanitize_text_field(wp_unslash((string) ($_POST['head_name'] ?? '')));
+        $model = (int) ($this->stock->table('purchase')->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
+        $place = absint($_POST['location'] ?? 0);
+        $set   = new SetReceipt($this->splitRows(), ($_POST['write_wanted'] ?? '') === '1');
+
+        $choice = match (true) {
+            $name !== ''                => ReceiptChoice::create(new NewThing(absint($_POST['head_group'] ?? 0), $name)),
+            $head > 0 && $head !== $model => ReceiptChoice::existing($head),
+            default                     => ReceiptChoice::keep(),
+        };
+
+        $result = $this->stock->bookReceipt($order, [$purchase => $choice->at($place > 0 ? $place : null)->asSet($set)], $today, $this->title(__('Wareneingang', 'taxmod-stock'), $today));
+        delete_transient(self::SET_ROWS . get_current_user_id());
+
+        return $result;
+    }
+
+    /** D-1680: «Set ändern» — the set back under «Angekommen», its rows kept for the set form that opens next. */
+    private function reopenSet(int $head): array
+    {
+        $reopened = $this->stock->reopenSet($head);
+        set_transient(self::SET_ROWS . get_current_user_id(), ['purchase' => $reopened['purchase'], 'rows' => $reopened['rows']], HOUR_IN_SECONDS);
+
+        return $reopened;
+    }
+
+    /** D-1680: on a set lot, «Set ändern» — refused by the service once anything of it was used. */
+    private function setChangeForm(int $thing, int $head): string
+    {
+        return $this->formStart('setaendern') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . '<p>' . ListPage::button(__('Set ändern', 'taxmod-stock'), '', false, 'booking', 'setaendern-' . $head)
+            . ' <span class="description">' . esc_html__('Nimmt das Set mit allen Unter-Posten zurück in den Wareneingang, solange nichts davon ausgebucht ist; dort Inhalt ändern und neu einlagern.', 'taxmod-stock') . '</span></p></form>';
+    }
+
     /**
      * His answer 2026-11-09 (Ja to the simpler form): per row the material in the tree chooser with search, quantity, value
      * and note; a new material through «+ Neues Material» in the row, created when the count is booked. The value is per
@@ -4182,7 +4311,7 @@ final class StockPage
                 . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
-            . $actions($store . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
+            . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? $this->newThingDialog($purchase, $formId) : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
                 . (isset($look['takable'][$purchase]) ? ListPage::iconButton('format-image', __('Bild übernehmen', 'taxmod-stock'), name: 'booking', value: 'bilduebernehmen-' . $purchase) : '')) . '</tr>';
     }

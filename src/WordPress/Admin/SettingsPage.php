@@ -237,9 +237,9 @@ final class SettingsPage
                     'hint' => __('Eingebuchte Bestellungen wandern so viele Tage nach «Eingegangen am» unter «Archiviert».', 'taxmod-stock')],
                 ['label' => __('Beendeten Bedarf archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),
                     'hint' => __('Ein Bedarf, der ganz in Bestellungen übergegangen ist, steht unter «Beendet» und so viele Tage nach seiner letzten Bestellung unter «Archiviert».', 'taxmod-stock')],
-                // D-1375, his wish 2026-11-15: «prozentsatz in den einstellungen festlegbar ist default 20%».
-                ['label' => __('Preiswarnung ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% über dem letzten Kauf', 'taxmod-stock'),
-                    'hint' => __('Der Wareneingang warnt, wenn der Stückpreis so viel über dem letzten Kauf desselben Materials liegt.', 'taxmod-stock')],
+                // D-1375, his wish 2026-11-15 «prozentsatz in den einstellungen festlegbar»; his choice 2026-12-03: 50 %, both ways, one setting for all.
+                ['label' => __('Preiswarnung ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% Abweichung vom letzten Kauf', 'taxmod-stock'),
+                    'hint' => __('Der Wareneingang warnt, wenn der Stückpreis so viel über oder unter dem letzten Kauf desselben Materials liegt; einbuchen geht dann erst nach «Preis stimmt».', 'taxmod-stock')],
                 // D-1111: an ordinary place the setting names, never a name in code.
                 ['label' => __('Lagerort für Test', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_test_place', (int) $settings->place),
                     'hint' => __('Der Wareneingang schlägt diesen Ort für Gebrauchtware aus diesen Gruppen vor (nicht für Neuware); leer: der übliche Vorschlag.', 'taxmod-stock')],

@@ -375,19 +375,7 @@ final class StockPage
                 'verbrauchstorno' => $this->stock->cancelConsumption(absint($_POST['transaction'] ?? 0), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name),
                 'inventurstorno' => $this->stock->cancelCount(absint($_POST['transaction'] ?? 0), absint($_POST['line'] ?? 0) ?: null, current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name),
                 'positioneinlagern' => $this->storePosition(absint($_POST['order'] ?? 0), $rowPurchase, $today),
-                'wareneingang' => $multi ? $this->receiptPerOrder(array_keys($this->receiptChoices()), fn (int $order, array $only): array => $this->stock->bookReceipt(
-                    $order,
-                    $this->toArrival(array_intersect_key($this->receiptChoices(), array_flip($only))),
-                    $today,
-                    $this->title(__('Wareneingang', 'taxmod-stock'), $today),
-                    array_intersect_key($this->receiptQuantities(), array_flip($only))
-                )) : $this->stock->bookReceipt(
-                    absint($_POST['order'] ?? 0),
-                    $this->receiptChoices(),
-                    $today,
-                    $this->title(__('Wareneingang', 'taxmod-stock'), $today),
-                    $this->receiptQuantities()
-                ),
+                'wareneingang' => $this->bookReceiptConfirmed($multi, $today),
                 'aufteilen'    => $this->stock->splitPurchase(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $this->splitRows()),
                 'nichteinlagern' => $this->stock->closeWithoutStock(
                     absint($_POST['order'] ?? 0),
@@ -3867,6 +3855,32 @@ final class StockPage
     }
 
     /**
+     * D-1375 changed by his choice 2026-12-03 «der Benutzer muss bestätigen, dass das so korrekt ist»: the warning with its tick.
+     *
+     * @param array<string, mixed>|null $warning
+     */
+    private static function priceConfirm(int $purchase, ?array $warning): string
+    {
+        return $warning === null ? '' : InboundPage::priceWarning($warning)
+            . '<br><label style="white-space:nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label>';
+    }
+
+    /**
+     * D-1375 changed by his choice 2026-12-03: a purchase whose price is warned of is booked only with «Preis stimmt» ticked.
+     *
+     * @param list<int> $purchases
+     */
+    private function requirePriceConfirmed(array $purchases): void
+    {
+        $confirmed = array_map('absint', array_keys(array_filter((array) ($_POST['price_ok'] ?? []))));
+        $open      = array_diff(array_keys((new \TaxmodStock\WordPress\InboundService($this->stock))->priceWarnings($purchases)), $confirmed);
+
+        if ($open !== []) {
+            throw StockError::priceUnconfirmed(array_values($open));
+        }
+    }
+
+    /**
      * @param array<string, array<int, string>> $prices the modeller's words for the prices, per field and purchase
      * @param array<int, array<string, mixed>>  $warned D-1375 warnings per purchase
      */
@@ -4072,7 +4086,8 @@ final class StockPage
             // one table also carries what the purchase list showed — the prices with their warning (D-1375) and «Bild übernehmen» (D-1264).
             'prices'    => $assign ? $this->stock->fieldWords(array_keys($plan), ['purchase_unit_price', 'purchase_total_price']) : [],
             'inbound'   => $inbound,
-            'warned'    => $assign ? $inbound->priceWarnings(array_keys($plan)) : [],
+            // D-1375 changed by his choice 2026-12-03: the warning also stands where a purchase is booked, and booking waits for «Preis stimmt».
+            'warned'    => $inbound->priceWarnings(array_keys($plan)),
             'takable'   => $assign ? $this->takablePictures(array_keys($plan), $plan) : [],
             // D-1440: where «Einlagern» of a row without a place puts it.
             'arrival'   => $this->stock->receiptInbound(),
@@ -4106,7 +4121,8 @@ final class StockPage
             . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span style="float:left;margin:0 8px 4px 0">' . $look['thumbs'][$purchase] . '</span>')
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
             . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'])
-                : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')) . '</td>';
+                : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
+                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null) : '')) . '</td>';
 
         if ($lock !== null) {
             // Concept R3: a lot purchase is told apart first; its parts are then received like any purchase.
@@ -5733,12 +5749,37 @@ final class StockPage
         return $arrival === 0 ? $choices : array_map(static fn (ReceiptChoice $c): ReceiptChoice => $c->location === null ? $c->at($arrival) : $c, $choices);
     }
 
+    /**
+     * «Einbuchen» of the ticked purchases — across orders on «Wareneingang» ($multi, D-1440) — once their prices are confirmed.
+     *
+     * @return array<string, mixed>
+     */
+    private function bookReceiptConfirmed(bool $multi, string $today): array
+    {
+        $this->requirePriceConfirmed(array_keys($this->receiptChoices()));
+
+        return $multi ? $this->receiptPerOrder(array_keys($this->receiptChoices()), fn (int $order, array $only): array => $this->stock->bookReceipt(
+            $order,
+            $this->toArrival(array_intersect_key($this->receiptChoices(), array_flip($only))),
+            $today,
+            $this->title(__('Wareneingang', 'taxmod-stock'), $today),
+            array_intersect_key($this->receiptQuantities(), array_flip($only))
+        )) : $this->stock->bookReceipt(
+            absint($_POST['order'] ?? 0),
+            $this->receiptChoices(),
+            $today,
+            $this->title(__('Wareneingang', 'taxmod-stock'), $today),
+            $this->receiptQuantities()
+        );
+    }
+
     /** D-1440: «Einlagern» of one row — its material, quantity and place, without a place «Lagerort Wareneingang». */
     private function storePosition(int $order, int $purchase, string $today): array
     {
         $_POST['purchases'] = [(string) $purchase];
         $choice = $this->receiptChoices()[$purchase] ?? throw StockError::purchaseWithoutThing($purchase);
         $choice = $this->toArrival([$purchase => $choice])[$purchase];
+        $this->requirePriceConfirmed([$purchase]);
 
         if ($choice->location === null) {
             throw StockError::notConfigured(__('Lagerort Wareneingang', 'taxmod-stock'));

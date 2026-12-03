@@ -245,6 +245,16 @@ final class StockError extends \RuntimeException
         return new self('lot_has_value', (string) $lot);
     }
 
+    /**
+     * D-1375 changed 2026-12-03: purchases whose unit price strays from the last purchase and were not confirmed.
+     *
+     * @param list<int> $purchases
+     */
+    public static function priceUnconfirmed(array $purchases): self
+    {
+        return new self('price_unconfirmed', implode(', ', array_map(static fn (int $id): string => '#' . $id, $purchases)));
+    }
+
     public static function nothingToBook(): self
     {
         return new self('nothing_to_book', '');

@@ -880,7 +880,7 @@ final class InboundPage
     }
 
     /**
-     * D-1375: the warning beside a unit price — how far above the last purchase, and a link to that one.
+     * D-1375: the warning beside a unit price — how far above or below the last purchase, and a link to that one.
      *
      * @param array{previous: int, previous_unit: float, unit: float, percent: float, previous_order: ?int}|null $warning
      */
@@ -891,15 +891,16 @@ final class InboundPage
         }
 
         $order   = $warning['previous_order'];
-        $text    = sprintf(
+        $share   = ListPage::number(round(abs($warning['percent'])), 0);
+        $before  = ListPage::money($warning['previous_unit'], 'EUR');
+        $text    = $warning['percent'] < 0
+            /* translators: 1: percent below, 2: the earlier unit price with its currency */
+            ? sprintf(__('%1$s %% unter dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before)
             /* translators: 1: percent above, 2: the earlier unit price with its currency */
-            __('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'),
-            ListPage::number(round($warning['percent']), 0),
-            ListPage::money($warning['previous_unit'], 'EUR')
-        );
+            : sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before);
         $shown   = $order === null ? esc_html($text) : '<a href="' . esc_url(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous']) . '">' . esc_html($text) . '</a>';
 
-        return '<br><span class="taxmod-stock-price-warning" style="color:#b32d2e;white-space:nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
+        return '<br><span class="taxmod-stock-price-warning" style="color:#b32d2e;white-space:nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
     }
 
     private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open): string

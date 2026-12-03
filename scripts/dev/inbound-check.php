@@ -738,7 +738,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *D-1592 (Stefan 29.11.): «Zurückstellen» und «Rückgängig» je Position heben die Bytes auf 5194; die Decke steigt auf 5200, die Abfragen bleiben.*
 // *D-1593 (Live-Check 43): «Zurück zu Versendet» ausgeschrieben, 5206 Bytes; die Decke steigt auf 5210.*
 // *D-1681 (Stefan 03.12.): der Zeilen-Knopf «Als Set einlagern» am Wareneingang, 5435 Bytes gemessen (Prüftor); die Decke steigt auf 5440.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5440];
+// *D-1680/D-1684 (Prüftor 03.12.): Lager-Links über Link::to (+18) und «Neues Material» neben dem Material-Feld (+4), 5459 Bytes gemessen; die Decke steigt auf 5460.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5460];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

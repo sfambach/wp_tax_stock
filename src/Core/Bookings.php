@@ -112,7 +112,7 @@ final class Bookings
             $quantity = $count === null || (float) $count <= 0.0 ? '1' : QuantityParts::text((float) $count);
             $price    = $this->priceOf($purchase, $purchases, $money);
 
-            // D-1680: a set comes in as its head and one sub-lot per row of content.
+            // D-1681: a set comes in as its head and one sub-lot per row of content.
             if ($choice->set !== null) {
                 $this->receiveSet($name, $thing, $purchase, $quantity, $price, $choice);
                 continue;
@@ -145,7 +145,7 @@ final class Bookings
     }
 
     /**
-     * D-1680 (D-1381): a set received — the head lot holds the sets bought, worth 0; each row of content becomes a sub-lot «aus Set»
+     * D-1681 (D-1381): a set received — the head lot holds the sets bought, worth 0; each row of content becomes a sub-lot «aus Set»
      * of the head, every piece worth the purchase's total over all pieces (Stefan 03.12. «Anzahl Teile durch Gesamtpreis»). Asked
      * for, the rows per set become the head's «Set-Inhalt», replacing what it held.
      *
@@ -184,7 +184,12 @@ final class Bookings
 
             $wanted['neu' . $index] = [
                 (string) $s->field('set_content_thing')    => $member,
-                (string) $s->field('set_content_quantity') => self::signed((float) $counts[$index] / max(1.0, (float) $quantity)),
+                (string) $s->field('set_content_quantity') => $this->quantities->written(
+                    $s->field('set_content_quantity'),
+                    self::signed((float) $counts[$index] / max(1.0, (float) $quantity)),
+                    ctype_digit($member) ? (int) $member : null,
+                    null
+                ),
             ];
         }
 

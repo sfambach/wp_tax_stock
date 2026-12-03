@@ -112,7 +112,7 @@ final class StockPage
     /** Where {@see self::tools()} puts the search into the bar (D-1462). */
     private const SEARCH_SPOT = '<!--taxmod-stock-search-->';
     private const ROWS      = 6;
-    /** D-1680: the rows of a set taken back with «Set ändern», per user, until the set form books them again. */
+    /** D-1681: the rows of a set taken back with «Set ändern», per user, until the set form books them again. */
     private const SET_ROWS  = 'taxmod_stock_set_rows_';
     /** The place of the row's index in the names of the count's controls, drawn once (CD-7); survives sanitize_key. */
     private const ROW_TOKEN = 'countrowx';
@@ -383,7 +383,7 @@ final class StockPage
                 'wareneingang' => $this->bookReceiptConfirmed($multi, $today),
                 'aufteilen'    => $this->stock->splitPurchase(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $this->splitRows()),
                 'seteinlagern' => $this->bookSet(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), $today),
-                // D-1680: the set goes back to the goods receipt as a whole; its rows wait for the form that opens next.
+                // D-1681: the set goes back to the goods receipt as a whole; its rows wait for the form that opens next.
                 'setaendern'   => $reopened = $this->reopenSet($rowPurchase),
                 'nichteinlagern' => $this->stock->closeWithoutStock(
                     absint($_POST['order'] ?? 0),
@@ -3352,14 +3352,14 @@ final class StockPage
         return $rows;
     }
 
-    /** D-1680: the row's way into the set form — a square of the row's size, the word as tooltip (D-1451). */
+    /** D-1681: the row's way into the set form — a square of the row's size, the word as tooltip (D-1451). */
     private function setLink(int $order, int $purchase, string $back): string
     {
         return ListPage::iconLink('screenoptions', __('Als Set einlagern', 'taxmod-stock'), add_query_arg(array_filter(['page' => self::PAGE, 'tab' => 'wareneingang', 'order' => $order, 'set' => $purchase, 'back' => $back]), admin_url('admin.php'))) . ' ';
     }
 
     /**
-     * D-1680 (D-1381): a purchase received as a set — the set material (the purchase's «Modell», another, or a new one in a
+     * D-1681 (D-1381): a purchase received as a set — the set material (the purchase's «Modell», another, or a new one in a
      * group), its place, and per row a material (or a new one) with its quantity. The rows come from the set material's
      * «Set-Inhalt», or from the set just taken back with «Set ändern». Every piece is worth the total over all pieces.
      */
@@ -3368,7 +3368,7 @@ final class StockPage
         $s       = $this->stock->structure();
         $labels  = $this->stock->labels('purchase');
         $model   = (int) ($this->stock->table('purchase')->first($purchase, $s->field('purchase_model')) ?? 0);
-        $count   = max(1, (int) ($this->stock->table('purchase')->first($purchase, $s->field('purchase_quantity')) ?? 1));
+        $count   = max(1.0, (float) ($this->stock->table('purchase')->first($purchase, $s->field('purchase_quantity')) ?? 1));
         $total   = $this->stock->purchaseTotal($purchase);
         $wanted  = $model > 0 ? $this->stock->setContentOf($model) : [];
         $kept    = get_transient(self::SET_ROWS . get_current_user_id());
@@ -3386,8 +3386,8 @@ final class StockPage
             . '<h2>' . esc_html(sprintf(/* translators: %s: the purchase */ __('Als Set einlagern: %s', 'taxmod-stock'), $labels[$purchase] ?? '#' . $purchase)) . '</h2>'
             . '<p>' . esc_html(sprintf(
                 /* translators: 1: number of sets bought, 2: the purchase's total price */
-                __('%1$d Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
-                $count,
+                __('%1$s Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
+                ListPage::number($count),
                 ListPage::money($total)
             )) . '</p>'
             . '<table class="form-table" role="presentation"><tbody>'
@@ -3414,7 +3414,7 @@ final class StockPage
         return $html . '</tbody><tfoot><tr><td colspan="3"></td><td class="taxmod-stock-set-pieces"></td><td></td></tr></tfoot></table></form>';
     }
 
-    /** D-1680: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */
+    /** D-1681: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */
     private static function setAssets(): void
     {
         if (wp_script_is('taxmod-stock-set')) {
@@ -3431,7 +3431,7 @@ final class StockPage
             . 't.querySelector(".taxmod-stock-set-pieces").textContent=sum>0?sum+" Stück":"";}t.addEventListener("input",f);f();})();');
     }
 
-    /** D-1680: the set form posted — the head and its rows as one receipt choice. */
+    /** D-1681: the set form posted — the head and its rows as one receipt choice. */
     private function bookSet(int $order, int $purchase, string $today): array
     {
         $head  = absint($_POST['head'] ?? 0);
@@ -3452,7 +3452,7 @@ final class StockPage
         return $result;
     }
 
-    /** D-1680: «Set ändern» — the set back under «Angekommen», its rows kept for the set form that opens next. */
+    /** D-1681: «Set ändern» — the set back under «Angekommen», its rows kept for the set form that opens next. */
     private function reopenSet(int $head): array
     {
         $reopened = $this->stock->reopenSet($head);
@@ -3461,7 +3461,7 @@ final class StockPage
         return $reopened;
     }
 
-    /** D-1680: on a set lot, «Set ändern» — refused by the service once anything of it was used. */
+    /** D-1681: on a set lot, «Set ändern» — refused by the service once anything of it was used. */
     private function setChangeForm(int $thing, int $head): string
     {
         return $this->formStart('setaendern') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'

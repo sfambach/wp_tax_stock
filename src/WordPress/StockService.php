@@ -2993,7 +2993,7 @@ final class StockService
         $things = [];
         foreach ($choices as $purchase => $c) {
             $thing             = $c->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : $c->thing;
-            // D-1680: a set is counted in sets, its rows in pieces — no pack converts it.
+            // D-1681: a set is counted in sets, its rows in pieces — no pack converts it.
             $things[$purchase] = $thing !== null && $thing > 0 && $c->set === null ? $thing : null;
         }
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
@@ -3022,7 +3022,7 @@ final class StockService
     }
 
     /**
-     * D-1680: the rows of each set checked like any chosen material, and the set told where its head keeps its «Set-Inhalt» —
+     * D-1681: the rows of each set checked like any chosen material, and the set told where its head keeps its «Set-Inhalt» —
      * the head's Lager record and the parts it holds, one read per head.
      *
      * @param array<int, ReceiptChoice> $choices
@@ -3051,20 +3051,20 @@ final class StockService
         return $choices;
     }
 
-    /** D-1680: what a purchase cost in all — its price per bought unit (landed where known) times the units; 0 without a price. */
+    /** D-1681: what a purchase cost in all — its price per bought unit (landed where known) times the units; 0 without a price. */
     public function purchaseTotal(int $purchase): float
     {
         $s     = $this->structure();
         $rows  = $this->table('purchase');
         $part  = $rows->first($purchase, $s->field('purchase_landed_price')) ?? $rows->first($purchase, $s->field('purchase_unit_price'));
         $price = $part === null ? null : $this->table('money')->first((int) $part, $s->field('money_amount'));
-        $count = (int) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 1);
+        $count = (float) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 1);
 
-        return is_numeric($price) ? (float) $price * max(1, $count) : 0.0;
+        return is_numeric($price) ? (float) $price * ($count > 0.0 ? $count : 1.0) : 0.0;
     }
 
     /**
-     * D-1680, Stefan 03.12. «dann muss es zurück in den Wareneingang … nur möglich, solange da nichts rausgebucht ist»: a set
+     * D-1681, Stefan 03.12. «dann muss es zurück in den Wareneingang … nur möglich, solange da nichts rausgebucht ist»: a set
      * received goes back to the goods receipt as a whole — head and sub-lots — and what it held is handed back as the rows to
      * enter again. Refused, with nothing changed, once any of its lots was used.
      *

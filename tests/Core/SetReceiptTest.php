@@ -13,7 +13,7 @@ use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\Table;
 
-/** D-1680: a purchase received as a set — the head lot, a sub-lot «aus Set» per row, the price shared by piece. */
+/** D-1681: a purchase received as a set — the head lot, a sub-lot «aus Set» per row, the price shared by piece. */
 final class SetReceiptTest extends TestCase
 {
     #[Test]

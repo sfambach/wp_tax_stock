@@ -9,7 +9,7 @@ namespace TaxmodStock\Core;
  * `$writeWanted` keeps the rows as the head's «Set-Inhalt» (per set), replacing `$oldWanted`, the parts it held so far, on
  * `$lagerRecord`, the head's Lager record (null: none yet, created with it).
  *
- * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/NewConcept/90-decision-log.md D-1381, D-1680
+ * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/NewConcept/90-decision-log.md D-1381, D-1681
  */
 final class SetReceipt
 {

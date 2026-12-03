@@ -5,7 +5,7 @@ namespace TaxmodStock\Core;
 /**
  * Which thing a purchase goes in as: its «Modell», another existing thing, or a new one in a group (D-995).
  *
- * `$location` is where its lot goes; null is the default place (D-972). `$set` receives it as a set (D-1381, D-1680).
+ * `$location` is where its lot goes; null is the default place (D-972). `$set` receives it as a set (D-1381, D-1681).
  */
 final class ReceiptChoice
 {

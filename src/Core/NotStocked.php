@@ -86,6 +86,64 @@ final class NotStocked
         ];
     }
 
+    /**
+     * His word 2026-12-03 «pro Position privat nicht einlagern für den ganzen Kauf»: every purchase of the order still open
+     * — neither booked nor closed — closed with one reason, the order's status set once. Nothing open is refused.
+     *
+     * @param array<int, true> $received purchases some lot already names
+     * @return list<array<string, mixed>>
+     */
+    public function closeAll(int $order, string $reason, Table $orders, Table $purchases, array $received): array
+    {
+        $s      = $this->structure;
+        $closed = self::purchases($s, $purchases);
+        $open   = array_values(array_diff(array_map('intval', $orders->all($order, $s->field('order_lines'))), array_keys($received + $closed)));
+
+        if (trim($reason) === '') {
+            throw StockError::notStockedWithoutReason($order);
+        }
+
+        if ($open === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $changes = [];
+
+        foreach ($open as $purchase) {
+            $closed[$purchase] = true;
+            $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_not_stocked') => trim($reason)]];
+        }
+
+        return [...$changes, ...$this->status($order, $orders, $received, $closed)];
+    }
+
+    /**
+     * The way back of {@see closeAll()} (D-1611): every purchase of the order closed without stock is open again, the order's
+     * status set once.
+     *
+     * @param array<int, true> $received purchases some lot already names
+     * @return list<array<string, mixed>>
+     */
+    public function reopenAll(int $order, Table $orders, Table $purchases, array $received): array
+    {
+        $s      = $this->structure;
+        $closed = self::purchases($s, $purchases);
+        $mine   = array_values(array_intersect(array_map('intval', $orders->all($order, $s->field('order_lines'))), array_keys($closed)));
+
+        if ($mine === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $changes = [];
+
+        foreach ($mine as $purchase) {
+            unset($closed[$purchase]);
+            $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_not_stocked') => '']];
+        }
+
+        return [...$changes, ...$this->status($order, $orders, $received, $closed, true)];
+    }
+
     private function inOrder(int $order, int $purchase, Table $orders): void
     {
         if (! in_array((string) $purchase, $orders->all($order, $this->structure->field('order_lines')), true)) {

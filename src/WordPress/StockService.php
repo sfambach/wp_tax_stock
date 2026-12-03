@@ -3113,6 +3113,49 @@ final class StockService
         return $this->modelWrite((new NotStocked($s))->close($order, $purchase, $reason, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
     }
 
+    /**
+     * His word 2026-12-03: every open purchase of these orders closed without stock with one reason — one write for all.
+     *
+     * @param list<int> $orders
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function closeOrdersWithoutStock(array $orders, string $reason): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('purchase_not_stocked')) {
+            throw StockError::notConfigured('fields.purchase_not_stocked');
+        }
+
+        $rule    = new NotStocked($s);
+        $changes = [];
+
+        foreach ($orders as $order) {
+            array_push($changes, ...$rule->closeAll($order, $reason, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
+        }
+
+        return $this->modelWrite($changes);
+    }
+
+    /**
+     * D-1611: the way back — every purchase of these orders closed without stock is open again, one write.
+     *
+     * @param list<int> $orders
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function reopenOrdersForStock(array $orders): array
+    {
+        $s       = $this->structure();
+        $rule    = new NotStocked($s);
+        $changes = [];
+
+        foreach ($orders as $order) {
+            array_push($changes, ...$rule->reopenAll($order, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
+        }
+
+        return $this->modelWrite($changes);
+    }
+
     /** @return array<string, mixed> the modeller's answer */
     public function reopenForStock(int $order, int $purchase): array
     {

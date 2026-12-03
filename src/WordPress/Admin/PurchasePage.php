@@ -384,7 +384,7 @@ final class PurchasePage
             . $this->hidden('reorder', 'neu')
             . '<h2 style="margin-top:0">' . esc_html__('Nachbestellen', 'taxmod-stock') . '</h2>'
             // D-1308: the acts in the toolbar above the form.
-            . ListPage::toolbar([[get_submit_button(__('Hinzufügen', 'taxmod-stock'), 'primary', '', false)], ['<a class="button" href="' . esc_url(self::url(['tab' => 'nachbestellen'])) . '">' . esc_html__('Abbrechen', 'taxmod-stock') . '</a>']]);
+            . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), self::url(['tab' => 'nachbestellen']))]]);
         $rows = [];
 
         foreach ($things as $thing) {
@@ -524,7 +524,7 @@ final class PurchasePage
                 . '<textarea readonly rows="' . esc_attr((string) max(2, count($lines))) . '" style="width:100%;max-width:480px;font-family:monospace">' . esc_textarea($cart) . '</textarea></label></p>'
                 . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('ordered', $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
                 . '<label>' . esc_html__('Bestellnummer des Händlers', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'number', '', ['size' => 30]) . '</label> '
-                . get_submit_button(__('Als bestellt markieren', 'taxmod-stock'), 'primary', '', false) . '</form>';
+                . ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), primary: true) . '</form>';
         }
 
         return $html;
@@ -560,7 +560,7 @@ final class PurchasePage
             . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Angebote für %1$s (%2$d Stück)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($query) . '"> ' . get_submit_button(__('Suchen', 'taxmod-stock'), '', '', false) . '</form>';
+            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($query) . '"> ' . ListPage::button(__('Suchen', 'taxmod-stock')) . '</form>';
 
         foreach ((array) ($answer['errors'] ?? []) as $merchant => $error) {
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
@@ -582,7 +582,7 @@ final class PurchasePage
                 '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('source', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
-                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">' . get_submit_button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), 'small primary', '', false) . '</form>'];
+                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
         return $html . ListPage::grid([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
@@ -601,7 +601,7 @@ final class PurchasePage
             . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
             . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
             . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
-            . get_submit_button(__('Bestellen bei …', 'taxmod-stock'), 'small', '', false) . '</form>';
+            . ListPage::button(__('Bestellen bei …', 'taxmod-stock')) . '</form>';
     }
 
     /** @return list<int> purchases that point at this demand and stand in another order now */

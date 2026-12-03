@@ -230,7 +230,8 @@ $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'masterdata', Cockpit
 $uebersicht = (new CockpitPage())->render();
 $pruefe(str_contains($uebersicht, '>Layout</span>') && str_contains($uebersicht, '>Platzarten</span>') && ! str_contains($uebersicht, '>Grundeinstellungen</span>'), 'the group overview shows only its own items');
 $nav = LogisticsShell::wrap(CockpitPage::PAGE, $uebersicht);
-$pruefe(str_contains($nav, 'taxmod-shell-group is-open"><a href="' . esc_url(add_query_arg(LogisticsShell::VIA_MENU, '1', CockpitPage::overviewUrl('masterdata', 'Lagerstruktur'))) . '" style="padding-left:24px" class="is-current"'), 'D-1134: the group\'s overview opens the group in the navigation, its sub-items shown');
+// G7 (2026-12-03, D-1068): the indent is a CSS variable beside the one class attribute, no longer `padding-left` (PR-9, named).
+$pruefe(str_contains($nav, 'taxmod-shell-group is-open"><a href="' . esc_url(add_query_arg(LogisticsShell::VIA_MENU, '1', CockpitPage::overviewUrl('masterdata', 'Lagerstruktur'))) . '" style="--taxmod-depth:0" class="taxmod-shell-indent is-current"'), 'D-1134: the group\'s overview opens the group in the navigation, its sub-items shown');
 $pruefe(substr_count($uebersicht, 'class="taxmod-tile-figure"') === 2, 'D-1134: Layout and Platzarten show how many there are');
 // D-1258, his word «auf den hauptseiten mit den tiles sollte als erstes die prozess kette stehen also für we und für wa».
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'inbound'];

@@ -1671,7 +1671,8 @@ foreach (array_filter($buch->lotsOf($r['t1']), static fn (int $l): bool => ! $bu
 }
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'bestand'];
 $html = (new StockPage())->render();
-$pruefe($mitKauf === 0 || str_contains($html, '#taxmod-stock-purchase-' . $mitKauf . '" target="_blank"') || str_contains($html, 'taxmod_open_record=' . $mitKauf . '" target="_blank"'),
+// D-1680/D-1682: the new tab is the tab of the purchase's menu area (Wareneingang or Einkauf), named so a second jump reuses it.
+$pruefe($mitKauf === 0 || preg_match('/#taxmod-stock-purchase-' . $mitKauf . '" target="(_blank|taxmod-[a-z-]+)"/', $html) === 1 || str_contains($html, 'taxmod_open_record=' . $mitKauf . '" target="_blank"'),
     'D-1310: the Bestand list links a lot\'s purchase to its order\'s view at the purchase, in a new tab');
 // Stefan 01.12. «warum dann da kein Link zum Wareneingang ist»: a Vorgang links to its origin — the receipt to its order — with the way back.
 $pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress\Admin\InboundPage::PAGE, '~') . '[^"]*order=\\d+[^"]*taxmod_from_label=[^"]*">Wareneingang</a>~', $html),

@@ -44,7 +44,7 @@ final class StockRights
     private const KINDS = [
         Rights::CONFIGURE => ['inventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
         Rights::WRITE_DATA => ['lager', 'verschieben', 'sammelverschieben', 'sammelvarianten', 'uebernehmen', 'kopieren', 'bilduebernehmen', 'quellen'],
-        self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen'],
+        self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'bestellungprivat', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen'],
     ];
 
     /** The right of each page of the stock interface; its menu entry and its navigation item both read it from here. */

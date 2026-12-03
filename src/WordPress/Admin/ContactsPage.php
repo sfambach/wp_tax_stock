@@ -142,7 +142,7 @@ final class ContactsPage
                 . esc_html($name === '' ? '#' . $thing : $name) . '</a></li>';
         }
 
-        return '<p><strong>' . esc_html__('Bezugsquelle für', 'taxmod-stock') . '</strong></p><ul style="margin:0 0 0 1.5em;list-style:disc">' . $items . '</ul>';
+        return '<p><strong>' . esc_html__('Bezugsquelle für', 'taxmod-stock') . '</strong></p><ul class="taxmod-bullets taxmod-flush">' . $items . '</ul>';
     }
 
     /** @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree */
@@ -222,8 +222,8 @@ final class ContactsPage
     /** «+ Neuer Kontakt» in the chosen node: the name (and a person's first name) only. */
     private function newDialog(int $node, string $group): string
     {
-        $body = '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
-            . ($this->stock->hasContactFirstName($node) ? '<label style="display:block;margin-top:8px">' . esc_html__('Vorname', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'first_name', '', ['size' => 40]) . '</label>' : '');
+        $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
+            . ($this->stock->hasContactFirstName($node) ? '<label class="taxmod-block taxmod-space-above">' . esc_html__('Vorname', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'first_name', '', ['size' => 40]) . '</label>' : '');
 
         return $this->formStart($node) . ListPage::dialogAction(
             'taxmod-stock-new-contact',

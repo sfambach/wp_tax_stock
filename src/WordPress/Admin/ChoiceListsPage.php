@@ -205,7 +205,7 @@ final class ChoiceListsPage
             __('+ Wert', 'taxmod-stock'),
             /* translators: %s: list */
             sprintf(__('Neuer Wert in «%s»', 'taxmod-stock'), $name),
-            '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>',
+            '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>',
             'booking',
             'neu',
             __('Anlegen', 'taxmod-stock')
@@ -219,7 +219,7 @@ final class ChoiceListsPage
             __('Umbenennen', 'taxmod-stock'),
             /* translators: %s: value */
             sprintf(__('«%s» umbenennen', 'taxmod-stock'), $name),
-            '<label style="display:block">' . esc_html__('Neuer Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>',
+            '<label class="taxmod-block">' . esc_html__('Neuer Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>',
             'booking',
             'umbenennen',
             __('Umbenennen', 'taxmod-stock'),
@@ -243,7 +243,7 @@ final class ChoiceListsPage
             __('Zusammenführen …', 'taxmod-stock'),
             /* translators: %s: value */
             sprintf(__('«%s» zusammenführen', 'taxmod-stock'), $name),
-            '<label style="display:block">' . esc_html__('in', 'taxmod-stock') . '<br>' . SelectMarkup::of('in', $options, null, false, attributes: ['style' => 'width:100%', 'required' => 'required']) . '</label>'
+            '<label class="taxmod-block">' . esc_html__('in', 'taxmod-stock') . '<br>' . SelectMarkup::of('in', $options, null, false, attributes: ['class' => 'taxmod-full-width', 'required' => 'required']) . '</label>'
                 . '<p class="description">' . esc_html__('Jedes Material, das diesen Wert gewählt hat, wählt danach den anderen; dieser Wert geht in den Papierkorb. Rückgängig machbar.', 'taxmod-stock') . '</p>',
             'booking',
             'zusammenfuehren',
@@ -286,7 +286,7 @@ final class ChoiceListsPage
     /** `$confirm` asks before the form is sent (D-1063), so its button can be the shared one (D-1661). */
     private function formStart(int $list, int $value = 0, string $confirm = ''): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline"' . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"' . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="liste" value="' . esc_attr((string) $list) . '">'
             . ($value > 0 ? '<input type="hidden" name="wert" value="' . esc_attr((string) $value) . '">' : '')

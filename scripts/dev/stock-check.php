@@ -1390,7 +1390,7 @@ if (is_array($opt) && ! $st->hasField('purchase_total_price')) {
     $opt['fields']['purchase_total_price'] = $gesamt;
     update_option('taxmod_stock_structure', $opt);
 }
-$kaufWerte = [(string) $r['label'] => 'Stiftleiste · Packung 50 St', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $r['t1'], (string) $r['k_anz'] => '1',
+$kaufWerte = [(string) $r['label'] => 'Stiftleiste · Packung 50 St', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $r['t1'], (string) $r['k_anz'] => $anzahlWert('1'),
     (string) $r['k_preis'] => ['neu' => ['4234' => '2.2']], (string) $r['k_ein'] => ['neu' => ['4234' => '2.2']], (string) $gesamt => ['neu' => ['4234' => '2.2']]];
 $pack = $apply([['op' => 'create_record', 'ref' => 'k', 'node' => (string) $r['pur']], ['op' => 'set_values', 'record' => '@k', 'values' => $kaufWerte],
     ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']], ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => 'Packung', (string) $r['o_pos'] => ['values' => ['@k']]]]])['refs']

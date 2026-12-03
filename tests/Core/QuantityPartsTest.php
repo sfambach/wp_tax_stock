@@ -74,4 +74,19 @@ final class QuantityPartsTest extends TestCase
 
         self::assertSame([], QuantityParts::plain()->partsIn($table, [self::QUANTITY]));
     }
+
+    #[Test]
+    public function a_held_quantity_is_refilled_and_keeps_its_unit(): void
+    {
+        self::assertSame(['0' => ['4234' => '2.5']], $this->parts()->rewritten(self::QUANTITY, '2.5'));
+        self::assertSame('2.5', QuantityParts::plain()->rewritten(self::QUANTITY, '2.5'));
+        self::assertSame('2.5', $this->parts()->rewritten(11, '2.5'));
+    }
+
+    #[Test]
+    public function the_purchase_and_parts_list_quantities_are_read_by_the_one_reader(): void
+    {
+        self::assertContains('purchase_quantity', QuantityParts::KEYS);
+        self::assertContains('position_count', QuantityParts::KEYS);
+    }
 }

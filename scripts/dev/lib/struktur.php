@@ -181,6 +181,8 @@ if (getenv('TAXMOD_STOCK_QUANTITY') === 'unit') {
 
     $umbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
         ['op' => 'convert_to_unit_value', 'node' => $r['vp'], 'field' => $r['p_menge'], 'target' => $einheiten['refs']['menge'], 'unit' => $einheiten['refs']['stueck']],
+        // D-1667: the Käufe-«Anzahl» into the same element, as live.
+        ['op' => 'convert_to_unit_value', 'node' => $r['pur'], 'field' => $r['k_anz'], 'target' => $einheiten['refs']['menge'], 'unit' => $einheiten['refs']['stueck']],
     ]]);
 
     if (is_wp_error($umbau)) {
@@ -192,6 +194,9 @@ if (getenv('TAXMOD_STOCK_QUANTITY') === 'unit') {
     $r['menge_el']                      = (int) $einheiten['refs']['menge'];
     $struktur['values']['unit_piece']   = $r['stueck'];
 }
+
+// D-1667: a purchase quantity as a check writes it — a number, or a new part in «Stück» once «Anzahl» holds unit values.
+$anzahlWert = static fn (string $zahl): string|array => isset($r['stueck']) ? ['neu' => ['4234' => $zahl, '4236' => (string) $r['stueck']]] : $zahl;
 
 update_option(StockService::OPTION, $struktur);
 // D-1296: the labels are the labels module's — point it at the same label node and fields, else it reads the live ids.

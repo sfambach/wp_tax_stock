@@ -24,7 +24,7 @@ namespace TaxmodStock\Core;
 final class QuantityParts
 {
     /** The fields that hold a quantity the Lager calculates with. */
-    public const KEYS = ['line_quantity', 'set_content_quantity', 'calc_scrap_quantity'];
+    public const KEYS = ['line_quantity', 'set_content_quantity', 'calc_scrap_quantity', 'purchase_quantity', 'position_count'];
 
     /**
      * @param array<int, true>                                                          $amountFields the quantity fields that hold unit values
@@ -77,6 +77,17 @@ final class QuantityParts
         }
 
         return ['neu' => $part];
+    }
+
+    /**
+     * D-1667: what a change writes into a quantity a record already holds — the number itself into a plain field; into a unit-value
+     * field the part the record holds (key «0») gets the new number and keeps its unit and prefix, as a price does (D-964).
+     *
+     * @return string|array<string, array<string, string>>
+     */
+    public function rewritten(int $field, string $number): string|array
+    {
+        return $this->isAmount($field) ? ['0' => [(string) $this->numberField => $number]] : $number;
     }
 
     /**

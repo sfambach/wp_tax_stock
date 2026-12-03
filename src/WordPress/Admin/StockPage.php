@@ -22,6 +22,7 @@ use TaxmodStock\Core\TakeOver;
 use TaxmodStock\Core\InventoryRow;
 use TaxmodStock\Core\LagerInput;
 use TaxmodStock\Core\Pack;
+use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\SourceRow;
 use TaxmodStock\Core\NewThing;
 use TaxmodStock\Core\LocationStock;
@@ -3677,10 +3678,10 @@ final class StockPage
         foreach ($purchases as $id) {
             $label       = (string) $table->first($id, $s->field('label'));
             $description = $s->hasField('description') ? trim((string) $table->first($id, $s->field('description'))) : '';
-            $quantity    = (int) $table->first($id, $s->field('purchase_quantity'));
+            $quantity    = (float) $table->first($id, $s->field('purchase_quantity'));
             $parts       = array_filter([
                 $description === $label ? '' : $description,
-                $quantity > 1 ? sprintf(/* translators: %d: quantity bought */ __('%d Stück', 'taxmod-stock'), $quantity) : '',
+                $quantity > 1 ? sprintf(/* translators: %s: quantity bought */ __('%s Stück', 'taxmod-stock'), QuantityParts::text($quantity)) : '',
             ]);
             $out[$id] = implode(' · ', $parts);
         }
@@ -4307,7 +4308,7 @@ final class StockPage
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
             . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
-            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '1', 'step' => '1'])
+            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
                 . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'

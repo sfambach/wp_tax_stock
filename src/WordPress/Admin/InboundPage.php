@@ -593,7 +593,9 @@ final class InboundPage
             . ($about === '' ? '' : '<p class="description" style="margin-top:0">' . esc_html($about) . '</p>') . '</div></div>'
             // D-1308: the order's acts as the toolbar, top left under its name — unless the purchases come as the one table,
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).
-            . (self::oneTable($stage, $counts['total']) ? '' : ListPage::toolbar([$this->buttons($order, $stage, $counts['booked'], $tab)]))
+            // Earth 2026-12-03 (order 88525): with the one table the whole-order «privat» stands here, drawn with the page and not
+            // only once the positions have loaded.
+            . (self::oneTable($stage, $counts['total']) ? ListPage::toolbar([$this->privateButtons($order, $tab)]) : ListPage::toolbar([$this->buttons($order, $stage, $counts['booked'], $tab)]))
             . '<div style="display:flex;gap:1em;align-items:flex-start;flex-wrap:wrap;margin-bottom:1em">'
             . '<table class="widefat" style="max-width:40em"><tbody>'
             . $fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage)))
@@ -628,7 +630,7 @@ final class InboundPage
         $stage        = $order->stage($stock->structure(), $stock->inboundArchive(current_time('Y-m-d')));
         $this->detail = true;
 
-        return $this->buttons($order, $stage, $this->inbound->purchaseCounts($id)['booked'], $stage->value);
+        return $this->buttons($order, $stage, $this->inbound->purchaseCounts($id)['booked'], $stage->value, false);
     }
 
     private function tabName(string $tab): string
@@ -657,7 +659,21 @@ final class InboundPage
         return implode('<br>', $out);
     }
 
-    private function buttons(InboundOrder $order, InboundStage $stage, int $booked, string $tab): string
+    /**
+     * His word 2026-12-03 «privat nicht einlagern für den ganzen Kauf»: every open purchase of the order closed as «privat» at
+     * once while one is open; the way back stands beside it once one is closed (D-1611).
+     */
+    private function privateButtons(InboundOrder $order, string $tab): string
+    {
+        $statuses = array_values($order->purchases);
+
+        return (array_filter($statuses, static fn (PurchaseStatus $p): bool => $p->isOpen()) !== []
+                ? $this->button($order->id, 'private_order', __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false) : '')
+            . (in_array(PurchaseStatus::NotStocked, $statuses, true)
+                ? $this->button($order->id, 'unprivate_order', __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false) : '');
+    }
+
+    private function buttons(InboundOrder $order, InboundStage $stage, int $booked, string $tab, bool $withPrivate = true): string
     {
         $html = '';
 
@@ -680,15 +696,7 @@ final class InboundPage
 
         // His word 2026-12-03 «bei der Übersicht fehlt der Button … privat nicht einlagern für den ganzen Kauf»: every open purchase
         // of the order closed as «privat» at once, in every stage that still has one; the way back stands beside it (D-1611).
-        $statuses = array_values($order->purchases);
-
-        if (array_filter($statuses, static fn (PurchaseStatus $p): bool => $p->isOpen()) !== []) {
-            $html .= $this->button($order->id, 'private_order', __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false);
-        }
-
-        if (in_array(PurchaseStatus::NotStocked, $statuses, true)) {
-            $html .= $this->button($order->id, 'unprivate_order', __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false);
-        }
+        $html .= $withPrivate ? $this->privateButtons($order, $tab) : '';
 
         // His wish 2026-11-01: «sendungsnummer hinzufügen mit in den kopf auf nehmen … als button der dialog öffnet» (D-1063).
         if (! in_array($stage, [InboundStage::Booked, InboundStage::Archived], true)) {

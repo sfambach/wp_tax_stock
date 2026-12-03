@@ -3520,7 +3520,7 @@ final class StockPage
 
         for ($i = 0; $i < self::ROWS; $i++) {
             $row   = array_map(static fn (string $control): string => str_replace(self::ROW_TOKEN, (string) $i, $control), $controls);
-            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->recordPicker('rows[' . $i . '][thing]', null, '') . ' ' . $this->inventoryNewThing($i) . '</td>'
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->referenceField($this->recordPicker('rows[' . $i . '][thing]', null, ''), $this->inventoryNewThing($i), '', 'rows[' . $i . '][thing]') . '</td>'
                 . '<td>' . $this->consumptionQuantity($row['quantity'], '') . '</td>'
                 . '<td>' . $row['value'] . '</td>'
                 . '<td>' . $row['total'] . '</td>'
@@ -4357,8 +4357,13 @@ final class StockPage
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
         return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
             // His word 2026-12-03 «das plus für neues material sollte auch beim material stehen»: the «+» beside the chooser it fills.
-            . $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true)
-            . ($model === null ? ' ' . $this->newThingDialog($purchase, $formId) : '') . '</td>'
+            // D-1684 (his word 03.12. «funktionsfeld für material … mit anlegen und ansehen»): field · create · view in one line.
+            . $this->referenceField(
+                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true),
+                $model === null ? $this->newThingDialog($purchase, $formId) : '',
+                $model === null ? '' : self::thingUrl($model, 'daten'),
+                'thing[' . $purchase . ']'
+            ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
                 . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
@@ -6148,6 +6153,35 @@ final class StockPage
         ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase);
     }
 
+    /**
+     * D-1684: a material field with its functions — the modeller's reference field when it has one, else the old line (an older
+     * modeller): field, then create. «View» opens the material's data in its menu area (D-1682).
+     */
+    private function referenceField(string $field, string $create, string $viewUrl, string $input): string
+    {
+        if (! method_exists(ListPage::class, 'referenceField')) {
+            return $field . ($create === '' ? '' : ' ' . $create);
+        }
+
+        return ListPage::referenceField($field, '', $create, $viewUrl, '', $input, __('Material ansehen', 'taxmod-stock'));
+    }
+
+    /**
+     * D-1684 V3: «view» once per page for the material fields of the receipt (`thing[…]`) and the inventory (`rows[…]`); the
+     * modeller's script copies it into a field once a material is chosen there, so no row carries it (receipt ceiling D-1310).
+     */
+    private function referenceViews(): string
+    {
+        if (! method_exists(ListPage::class, 'referenceView')) {
+            return '';
+        }
+
+        $template = str_replace('987654321', '%d', self::thingUrl(987654321, 'daten'));
+        $label    = __('Material ansehen', 'taxmod-stock');
+
+        return ListPage::referenceView($template, 'thing[', $label) . ListPage::referenceView($template, 'rows[', $label);
+    }
+
     /** Stefan 2026-11-14 «einfach ein Material wählen»: the material chooser of the stock with what it needs, for another page. */
     public function materialPicker(string $name): string
     {
@@ -6206,6 +6240,7 @@ final class StockPage
             . ' data-take="' . esc_attr__('Übernehmen', 'taxmod-stock') . '"'
             . ' data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet. Bitte erneut versuchen.', 'taxmod-stock') . '"'
             . ' data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"></span>'
+            . ($lots ? '' : $this->referenceViews())
             . self::unitScript($address(self::THING_UNIT));
     }
 

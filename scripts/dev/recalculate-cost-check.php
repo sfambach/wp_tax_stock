@@ -189,7 +189,37 @@ $zwei    = $fertig((int) $k['auftrag3'], 2);
 $antwort = $neu($zwei);
 $pruefe($antwort instanceof WP_Error && $antwort->get_error_code() === 'taxmod_stock_build_ambiguous' && $wert($zwei) === 21.0, 'two consumptions could be the build: WP_Error, the value untouched');
 
-// 6. The filter is registered through the Verbucher.
+// 6. D-1644 S3: the cost of a few lots follows the references and reads only their Vorgänge — the same answer as from the whole books.
+$ganz     = (new ReflectionMethod(StockService::class, 'calculations'))->invoke(new StockService());
+$gezielt  = (new StockService())->costBreakdown([$riser, $zwei]);
+$pruefe($gezielt === [$riser => $ganz['byLot'][$riser] ?? null, $zwei => $ganz['byLot'][$zwei] ?? null] && $gezielt[$riser] !== null,
+    'D-1644 S3: costBreakdown() of chosen lots = the same lots from the whole books');
+
+$voll   = (new StockService())->ledger();
+$teil   = (new StockService())->ledgerOf([$riser, $zwei]);
+$pruefe(array_map(static fn (int $l): array => [$teil->restOf($l), $teil->placesOf($l), $teil->thingOf($l)], [$riser, $zwei])
+    === array_map(static fn (int $l): array => [$voll->restOf($l), $voll->placesOf($l), $voll->thingOf($l)], [$riser, $zwei]),
+    'D-1644 S3: ledgerOf() of chosen lots = the same lots in the whole ledger (rest, places, material)');
+
+// D-1644 S3: what the order page asks of its lots — completions, «veraltet», places — read along the references equals the
+// answer from the whole books (a service that read the books whole falls back to them).
+$ganzerDienst = static function (): StockService {
+    $s = new StockService();
+    foreach (['lot', 'line', 'transaction', 'purchase', 'order'] as $node) {
+        $s->table($node);
+    }
+
+    return $s;
+};
+$wenige = [$riser, $zwei, $ohne];
+$pruefe((new StockService())->completionsOf($wenige) === $ganzerDienst()->completionsOf($wenige) && (new StockService())->completionsOf($wenige) !== [],
+    'D-1644 S3: completionsOf() of chosen lots = the same from the whole books');
+$pruefe((new \TaxmodStock\WordPress\InboundService(new StockService()))->outdatedOf($wenige) === (new \TaxmodStock\WordPress\InboundService($ganzerDienst()))->outdatedOf($wenige),
+    'D-1644 S3: outdatedOf() (prices of the lots taken, last purchases) = the same from the whole books');
+$pruefe((new StockService())->thingsOfLots($wenige) === array_map(static fn (int $l): int => (int) $ganzerDienst()->ledger()->thingOf($l), array_combine($wenige, $wenige)),
+    'D-1644 S3: thingsOfLots() = the material the whole ledger names');
+
+// 7. The filter is registered through the Verbucher.
 $pruefe(has_filter(Plugin::RECALCULATE_COST) !== false, 'the filter taxmod_stock_recalculate_cost is registered');
 
 echo $fehler === 0 ? "recalculate-cost-check: green\n" : "recalculate-cost-check: {$fehler} red\n";

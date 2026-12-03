@@ -15,6 +15,7 @@ use TaxmodStock\Core\PurchaseStatus;
 use TaxmodStock\Core\ReceiptReversal;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Storno;
+use TaxmodStock\Core\Table;
 use TaxmodStock\Core\TestQueue;
 use TaxmodStock\Core\TestResult;
 
@@ -564,9 +565,17 @@ final class InboundService
      */
     public function purchaseFacts(array $materials, array $orderOf): array
     {
+        return $this->factsOf($materials, $this->stock->table('purchase'), $this->stock->table('order'), $orderOf);
+    }
+
+    /**
+     * @param list<int>       $materials
+     * @param array<int, int> $orderOf purchase → order
+     * @return array<int, array{material: int, date: string, unit: float|null}>
+     */
+    private function factsOf(array $materials, Table $purchases, Table $orders, array $orderOf): array
+    {
         $s         = $this->stock->structure();
-        $purchases = $this->stock->table('purchase');
-        $orders    = $this->stock->table('order');
         $wanted    = array_flip($materials);
         $about     = array_values(array_filter($purchases->ids(), static fn (int $id): bool => isset($wanted[(int) ($purchases->first($id, $s->field('purchase_model')) ?? 0)])));
         $parts     = array_combine($about, array_map(static fn (int $id): int => (int) ($purchases->first($id, $s->field('purchase_unit_price')) ?? 0), $about)) ?: [];
@@ -581,6 +590,42 @@ final class InboundService
         }
 
         return $facts;
+    }
+
+    /**
+     * D-1644 S3: {@see purchaseFacts()} for these materials, reading only their purchases and the orders holding them — along
+     * the references, not the whole Käufe and Bestellungen (profiled 02.12. on an order page: 35 073 + 23 925 value rows to
+     * price a handful of lots). The whole books where the modeller cannot follow references or they were read whole already.
+     *
+     * @param list<int> $materials
+     * @return array<int, array{material: int, date: string, unit: float|null}>
+     */
+    public function purchaseFactsOf(array $materials): array
+    {
+        $stock = $this->stock;
+        $s     = $stock->structure();
+        $about = $stock->referringTo($materials, 'purchase_model', 'purchase');
+        $held  = $about === null || $about === [] ? null : $stock->referringTo($about, 'order_lines', 'order');
+
+        if ($about === []) {
+            return [];
+        }
+
+        if ($about === null || $held === null) {
+            return $this->purchaseFacts($materials, $this->orderOfPurchase());
+        }
+
+        $purchases = $stock->recordsOf('purchase', $about);
+        $orders    = $stock->recordsOf('order', $held);
+        $orderOf   = [];
+
+        foreach ($orders->ids() as $order) {
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $orderOf[(int) $purchase] = $order;
+            }
+        }
+
+        return $this->factsOf($materials, $purchases, $orders, $orderOf);
     }
 
     /**
@@ -708,12 +753,12 @@ final class InboundService
             return [];
         }
 
-        $ledger = $this->stock->ledger();
-        $made   = max(1, count((array) ($completion['records']['lots'] ?? [])));
-        $build  = [];
+        $thingOf = $this->stock->thingsOfLots(array_column((array) $completion['taken'], 'lot'));
+        $made    = max(1, count((array) ($completion['records']['lots'] ?? [])));
+        $build   = [];
 
         foreach ((array) $completion['taken'] as $row) {
-            $thing         = $ledger->thingOf((int) $row['lot']) ?? 0;
+            $thing         = $thingOf[(int) $row['lot']] ?? 0;
             $build[$thing] = ($build[$thing] ?? 0.0) - (float) $row['quantity'] / $made;
         }
 
@@ -734,11 +779,11 @@ final class InboundService
             return [];
         }
 
-        $ledger = $this->stock->ledger();
+        $thingOf  = $this->stock->thingsOfLots(array_column((array) $completion['refills']['taken'], 'lot'));
         $firstLot = [];
 
         foreach ((array) $completion['refills']['taken'] as $row) {
-            $firstLot[$ledger->thingOf((int) $row['lot']) ?? 0] ??= (int) $row['lot'];
+            $firstLot[$thingOf[(int) $row['lot']] ?? 0] ??= (int) $row['lot'];
         }
 
         $parts = [];
@@ -771,20 +816,12 @@ final class InboundService
      */
     private function lotPricing(array $lots): array
     {
-        $stock  = $this->stock;
-        $s      = $stock->structure();
-        $ledger = $stock->ledger();
-        $lots   = array_values(array_unique($lots));
-        $table  = $stock->table('lot');
-        $thingOf = [];
-
-        foreach ($lots as $lot) {
-            $thing = $ledger->thingOf($lot);
-
-            if ($thing !== null) {
-                $thingOf[$lot] = $thing;
-            }
-        }
+        $stock   = $this->stock;
+        $s       = $stock->structure();
+        $lots    = array_values(array_unique($lots));
+        // D-1644 S3: only these lots and the purchases they came from, not the whole books.
+        $table   = $stock->recordsOf('lot', $lots);
+        $thingOf = $stock->thingsOfLots($lots);
 
         // The consumed lot's own value per piece; else the price of the purchase it came from.
         $valueOf    = $s->hasField('lot_value') ? array_filter(array_combine($lots, array_map(static fn (int $lot): int => (int) $table->first($lot, $s->field('lot_value')), $lots)) ?: []) : [];
@@ -792,7 +829,7 @@ final class InboundService
         // Stefan 01.12. «trotz preis errechnet er es bei prod nicht»: the lot's own purchase is read directly, landed price first as at
         // receipt — not through the purchases of the lot's material, which miss a purchase whose «Modell» names another record.
         $paidOf     = [];
-        $purchases  = $this->stock->table('purchase');
+        $purchases  = $stock->recordsOf('purchase', array_values(array_unique($purchaseOf)));
 
         foreach (array_unique($purchaseOf) as $purchase) {
             $part = $purchases->first($purchase, $s->field('purchase_landed_price')) ?? $purchases->first($purchase, $s->field('purchase_unit_price'));
@@ -803,7 +840,7 @@ final class InboundService
         }
 
         $euro       = $this->inEuro([...array_values($valueOf), ...array_values($paidOf)]);
-        $facts      = $thingOf === [] ? [] : $this->purchaseFacts(array_values(array_unique($thingOf)), $this->orderOfPurchase());
+        $facts      = $thingOf === [] ? [] : $this->purchaseFactsOf(array_values(array_unique($thingOf)));
         $lotPrice   = [];
 
         foreach ($lots as $lot) {

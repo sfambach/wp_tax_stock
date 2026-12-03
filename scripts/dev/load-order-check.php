@@ -13,6 +13,8 @@ $hooks = [];
 function add_action(string $hook, callable $callback, int $priority = 10, int $args = 1): bool { global $hooks; $hooks[$hook][$priority][] = $callback; return true; }
 function add_filter(string $hook, callable $callback, int $priority = 10, int $args = 1): bool { return add_action($hook, $callback, $priority, $args); }
 function esc_html__(string $text, string $domain = 'default'): string { return $text; }
+function esc_html(string $text): string { return $text; }
+function __(string $text, string $domain = 'default'): string { return $text; }
 
 $root = dirname(__DIR__, 2);
 require $root . '/vendor/autoload.php';
@@ -58,13 +60,51 @@ $check('plugins_loaded without the modeller', static function (): void {
     }
 });
 
+// U3 (W1-07): one constant names the oldest modeller this release stands on — the gate asks it and the notice names it, so a
+// raised gate can never leave the notice naming an older version (Fertigung said 0.2.261 while it asked 0.2.320).
+$minimum = null;
+$check('one constant MIN_MODELLER names the oldest modeller', static function () use ($root, &$minimum): void {
+    $hits = array_filter(explode("\n", (string) shell_exec('grep -rhoE "const MIN_MODELLER *= *\'[0-9.]+\'" ' . escapeshellarg($root . '/src'))));
+    if (count($hits) !== 1 || ! preg_match("/'([0-9.]+)'/", reset($hits), $m)) {
+        throw new RuntimeException(count($hits) . ' declarations of MIN_MODELLER');
+    }
+    $minimum = $m[1];
+});
+$check('no written-out comparison with the modeller version asks more than MIN_MODELLER', static function () use ($root, &$minimum): void {
+    $hits = array_filter(explode("\n", (string) shell_exec('grep -rnE "Plugin::VERSION, *\'[0-9.]+\'" ' . escapeshellarg($root . '/src') . ' ' . escapeshellarg($root) . '/*.php')));
+    $over = array_filter($hits, static fn (string $hit): bool => preg_match("/Plugin::VERSION, *'([0-9.]+)'/", $hit, $m) === 1 && version_compare($m[1], $minimum ?? '0', '>='));
+    if ($over !== []) {
+        throw new RuntimeException(implode("\n", $over));
+    }
+});
+$check('no text names the modeller version as a written-out number', static function () use ($root): void {
+    $hits = trim((string) shell_exec('grep -rnE "Taxonomy Modeller (ab|from) [0-9]|Modeller [0-9.]+ or later" ' . escapeshellarg($root . '/src') . ' ' . escapeshellarg($root) . '/*.php'));
+    if ($hits !== '') {
+        throw new RuntimeException($hits);
+    }
+});
+$check('without the modeller the notice names MIN_MODELLER', static function () use (&$minimum): void {
+    global $hooks;
+    $run = $hooks['admin_notices'] ?? [];
+    ksort($run);
+    ob_start();
+    foreach ($run as $callbacks) {
+        foreach ($callbacks as $callback) {
+            $callback();
+        }
+    }
+    $notice = (string) ob_get_clean();
+    if ($minimum === null || ! str_contains($notice, $minimum)) {
+        throw new RuntimeException('notice «' . strip_tags($notice) . '» does not name ' . ($minimum ?? '?'));
+    }
+});
+
 // R1 (D-1501): the core reads every typed number with the modeller's DecimalText::typed, which came with 0.2.303. The gate in
 // Plugin::boot must not let an older modeller through, or the first quantity ends in «Class not found».
-$check('the modeller gate asks at least 0.2.303 while the code reads numbers with DecimalText::typed', static function () use ($root): void {
+$check('the modeller gate asks at least 0.2.303 while the code reads numbers with DecimalText::typed', static function () use ($root, &$minimum): void {
     $uses = (string) shell_exec('grep -rl "DecimalText::typed" ' . escapeshellarg($root . '/src'));
-    preg_match("/Plugin::VERSION, '([0-9.]+)', '<'\)/", (string) file_get_contents($root . '/src/WordPress/Plugin.php'), $gate);
-    if (trim($uses) !== '' && version_compare($gate[1] ?? '0', '0.2.303', '<')) {
-        throw new RuntimeException('gate ' . ($gate[1] ?? '?') . ' < 0.2.303');
+    if (trim($uses) !== '' && version_compare($minimum ?? '0', '0.2.303', '<')) {
+        throw new RuntimeException('gate ' . ($minimum ?? '?') . ' < 0.2.303');
     }
 });
 

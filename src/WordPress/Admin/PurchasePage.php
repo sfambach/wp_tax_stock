@@ -301,7 +301,7 @@ final class PurchasePage
 
     /**
      * The things under their minimum, counting what is already wanted or ordered. D-1088: «Nachbestellen» counts the
-     * available stock — stock less what is reserved — not the stock.
+     * available stock — stock less what is reserved and, since W1-07, what is blocked (D-1342) — not the stock.
      *
      * @return array<int, array{name: string, stock: float, minimum: float, open: float, proposed: int}>
      */
@@ -312,7 +312,7 @@ final class PurchasePage
         $ledger = $this->stock->ledger();
         $things = $this->stock->things();
         $open   = $this->stock->purchasing()->openQuantities($orders, $purchases);
-        $held   = $this->stock->reservedByThing();
+        $held   = $this->stock->unavailableByThing();
         $out    = [];
 
         foreach ($lager->ids() as $record) {
@@ -370,7 +370,7 @@ final class PurchasePage
         $ledger  = $this->stock->ledger();
         $lager   = $this->stock->table('lager');
         $open    = $this->stock->purchasing()->openQuantities($orders, $purchases);
-        $held    = $this->stock->reservedByThing();
+        $held    = $this->stock->unavailableByThing();
         $units   = $this->stock->unitWords($things);
         $choices = [];
 

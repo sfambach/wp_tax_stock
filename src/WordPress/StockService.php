@@ -44,6 +44,7 @@ use TaxmodStock\Core\GroupStock;
 use TaxmodStock\Core\TitlePicture;
 use TaxmodStock\Core\FitLevel;
 use TaxmodStock\Core\PlaceFit;
+use TaxmodStock\Core\BlockedStock;
 use TaxmodStock\Core\PlaceFunctions;
 use TaxmodStock\Core\PlaceTypes;
 use TaxmodStock\Core\ProjectBill;
@@ -4335,6 +4336,40 @@ final class StockService
 
         // D-1528 (W6): what is provided on a Warenausgang place belongs to a sale — not available any more.
         foreach ($this->placeFunctions()->providedByThing($ledger->stockByPlace(), $ledger->thingOf(...)) as $thing => $quantity) {
+            $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1342 (W1-07): what of each thing lies in blocked lots and is not already reserved or provided — «Verfügbar» takes it
+     * off as well. Without things, every thing; the lots are read in one run either way (CD-7).
+     *
+     * @param list<int>|null $things
+     * @return array<int, float> thing → quantity
+     */
+    public function blockedByThing(?array $things = null): array
+    {
+        $ledger   = $this->ledger();
+        $byPlace  = $ledger->stockByPlace();
+        $lots     = $things === null ? array_keys($byPlace) : array_values(array_filter(array_merge([], ...array_map($ledger->lotsOf(...), $things)), static fn (int $lot): bool => isset($byPlace[$lot])));
+        $outbound = array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
+        $reserved = $this->reservedPlaces();
+
+        return BlockedStock::byThing($byPlace, $this->blockedLots(array_map('intval', $lots)), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
+    }
+
+    /**
+     * What of each thing is not available (W1-07: «Verfügbar = physisch − reserviert − gesperrt»): reserved, provided and blocked.
+     *
+     * @return array<int, float> thing → quantity
+     */
+    public function unavailableByThing(): array
+    {
+        $out = $this->reservedByThing();
+
+        foreach ($this->blockedByThing() as $thing => $quantity) {
             $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
         }
 

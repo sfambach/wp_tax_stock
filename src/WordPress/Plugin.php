@@ -146,6 +146,12 @@ final class Plugin
     /** «Aus Bestand zuweisen»: the materials with free stock below a group, for the Fertigung's chooser. */
     public const THINGS_IN_STOCK = 'taxmod_stock_things_in_stock';
 
+    /**
+     * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
+     * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
+     */
+    public const MIN_MODELLER = '0.2.320';
+
     public static function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins»: WordPress matches that header against the folder name, and the
@@ -172,9 +178,10 @@ final class Plugin
         // rather than failing on a page.*
         // Asked by version, not by loading the classes: method_exists() compiled the 43 KB list page on every page view (D-1187).
         // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238. D-1610: the host options of the node page since 0.2.265. D-1644: the one door of the request with its write count (ModelDoor::shared, ::writes) since 0.2.298. R1 (D-1501): every typed number through DecimalText::typed since 0.2.303. R12 (D-1661): every button through ListPage::button/iconButton since 0.2.304. D-1666: the record view (taxmod_record_view) and Screen::record since 0.2.314. D-1675: the Logistik head and the material record page since 0.2.320.
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.320', '<')) {
+        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab 0.2.320.', 'taxmod-stock') . '</p></div>';
+                /* translators: %s: the oldest Taxonomy Modeller version this module runs on */
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-stock'), self::MIN_MODELLER)) . '</p></div>';
             });
 
             return false;

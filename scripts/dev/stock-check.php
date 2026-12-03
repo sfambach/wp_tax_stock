@@ -488,7 +488,7 @@ $pruefe(str_contains($html, StockPage::ASKS_STOCK . '=1') && str_contains($html,
 // D-1581, Live-Check 29 2026-11-22: «MCEBlaster» found once from «Bestand» stayed the list — a single hit there opens its stock.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'filter' => 'instock', StockPage::ASKS_STOCK => '1', 's' => 'LM2930T'];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'nav-tab-active">Bestand') && str_contains($html, 'Zur Liste'), 'D-1581: a single hit of a search from «Bestand» opens its stock, whatever «Einzeltreffer öffnen» says');
+$pruefe(preg_match('/taxmod-record-view is-active"[^>]*>Bestand</', $html) === 1 && str_contains($html, 'Zur Liste'), 'D-1581: a single hit of a search from «Bestand» opens its stock, whatever «Einzeltreffer öffnen» says');
 try {
     (new StockService())->moveThings([$r['lm']], $von, '2026-11-02', 'nichts');
     $pruefe(false, 'a bulk Umbuchung with nothing left to move is refused');
@@ -496,12 +496,19 @@ try {
     $pruefe(true, 'a bulk Umbuchung with nothing left to move is refused');
 }
 
-// D-997 · one thing opened: the head fixed, the views as tabs.
+// D-997 · one thing opened as the modeller's record page (D-1675 (2)): the head «Material – Name», the views as tabs.
 foreach (['daten' => 'Taxonomy Modeller', 'einkauf' => 'LM2930T-5.0 ×5', 'lager' => 'Mindestbestand', 'bestand' => 'Umbuchen', 'verkauf' => 'später'] as $view => $erwartet) {
     $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => $view];
     $html = (new StockPage())->render();
-    $pruefe(str_contains($html, '>Material – LM2930T-5.0</h2>') && str_contains($html, 'nav-tab-active') && str_contains($html, $erwartet) && ! str_contains($html, 'notice-error'), "the thing's tab «{$view}» shows its head «Material – …» (D-1526) and «{$erwartet}»");
+    $pruefe(str_contains($html, '>Material – LM2930T-5.0</span>') && str_contains($html, 'taxmod-record-view is-active') && str_contains($html, $erwartet) && ! str_contains($html, 'notice-error'), "the thing's tab «{$view}» shows its head «Material – …» (D-1526) and «{$erwartet}»");
 }
+
+// D-1675 (2), D-1676 (1): summary · bar · key figures · tabs · open view in the first card, the lots as a list card of their own below.
+$_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'bestand'];
+$html  = (new StockPage())->render();
+$reihe = array_map(static fn (string $teil): int|false => strpos($html, $teil), ['class="taxmod-stock-head"', 'class="taxmod-record-bar"', 'class="taxmod-tile', 'class="taxmod-record-views"', '>Bestände (']);
+$pruefe(! in_array(false, $reihe, true) && $reihe === array_values(array_unique($reihe)) && $reihe === (static function (array $r): array { sort($r); return $r; })($reihe)
+    && ! str_contains($html, 'style="display:flex;gap:16px'), 'D-1675 (2): a material reads summary · bar · tiles · tabs, its lots «Bestände (n)» below as a card of their own');
 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'daten'];
 $html = (new StockPage())->render();
@@ -579,7 +586,7 @@ $pruefe(str_contains($html, 'Material in andere Gruppe …') && str_contains($ht
 $pruefe(str_contains($html, 'id="taxmod-stock-row-' . $bc . '"'), 'D-1470: each material row is an anchor');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $bc, 'view' => 'daten'];
 $zurueck = (new StockPage())->render();
-$pruefe((bool) preg_match('/class="button taxmod-icon-button taxmod-back" href="[^"]*tab=gruppenbestand(&#038;|&amp;|&)group=' . $r['teile'] . '[^"]*#taxmod-stock-row-' . $bc . '"/', $zurueck), 'D-1470: back from a material opened in «Gruppenbestand» leads to that group, at its row');
+$pruefe((bool) preg_match('/class="button taxmod-button" href="[^"]*tab=gruppenbestand(&#038;|&amp;|&)group=' . $r['teile'] . '[^"]*#taxmod-stock-row-' . $bc . '"/', $zurueck), 'D-1470: back from a material opened in «Gruppenbestand» leads to that group, at its row');
 $pruefe(str_contains(LogisticsShell::wrap(StockPage::PAGE, '<p>x</p>', '<p>side</p>'), 'id="taxmod-shell-side" data-taxmod-morph'), 'D-1470: the side column is redrawn with the page after an act (data-taxmod-morph)');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 // D-1259, his word «wir müssen einstellungen auch an der material gruppe ermöglichen»: the group's Lager view sets its properties.
@@ -632,7 +639,7 @@ $_GET = ['page' => StockPage::PAGE, 'tab' => 'material'];
 $html = (new StockPage())->render();
 // D-1462 (Modeller 0.2.152): the foot repeats the head only below rows — a search prompt or an empty list has none (PR-9: the
 // check follows the current target state).
-$fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'Taxonomy Modeller › Lager' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
+$fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">Lager<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
 $pruefe($fehlt === [], 'the material list is the shared list page with search and sortable columns, without the tabs of «Bestand» (D-1243)' . ($fehlt === [] ? '' : ' — wrong: ' . implode(', ', $fehlt)));
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 's' => 'LM2930'];
 $html = (new StockPage())->render();

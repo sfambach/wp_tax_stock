@@ -391,8 +391,7 @@ final class LogisticsShell
             }
 
             if (count($path) <= $depth) {
-                $html .= '<li><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', self::url($item))) . '" style="padding-left:' . (24 + 12 * $depth) . 'px"'
-                    . ($item['key'] === $current ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($item['label']) . '</a></li>';
+                $html .= '<li><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', self::url($item))) . '"' . self::indented($depth, $item['key'] === $current) . '>' . esc_html($item['label']) . '</a></li>';
                 continue;
             }
 
@@ -418,8 +417,7 @@ final class LogisticsShell
             // D-1128: a group opens its own overview, like an area.
             $target    = $head !== null ? self::url($head) : ($area === '' ? self::url($members[0]) : CockpitPage::overviewUrl($area, $groupPath));
             $here      = $head !== null ? $head['key'] === $current : $openGroup === $groupPath;
-            $html .= '<li class="taxmod-shell-group' . ($open ? ' is-open' : '') . '"><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', $target)) . '" style="padding-left:' . (24 + 12 * $depth) . 'px"'
-                . ($here ? ' class="is-current" aria-current="page"' : '') . '>'
+            $html .= '<li class="taxmod-shell-group' . ($open ? ' is-open' : '') . '"><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', $target)) . '"' . self::indented($depth, $here) . '>'
                 . esc_html($head !== null ? (string) $head['label'] : $group) . '</a>' . ($members === [] ? '' : self::items($members, $depth + 1, $current, $area, $openGroup)) . '</li>';
         }
 
@@ -440,6 +438,12 @@ final class LogisticsShell
     public static function url(array $item): string
     {
         return add_query_arg(array_filter(['page' => $item['page'], 'tab' => $item['tab'], 'module' => $item['module'] ?? '']), admin_url('admin.php'));
+    }
+
+    /** A menu entry's depth goes in as a CSS variable; how far that indents is said in admin.css (G7). */
+    private static function indented(int $depth, bool $current): string
+    {
+        return ' style="--taxmod-depth:' . $depth . '" class="taxmod-shell-indent' . ($current ? ' is-current" aria-current="page"' : '"');
     }
 
     private static function style(): string

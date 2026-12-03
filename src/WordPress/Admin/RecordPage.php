@@ -54,15 +54,14 @@ final class RecordPage
     {
         $record = absint(wp_unslash((string) ($_GET[\Taxmod\WordPress\Admin\NodesScreen::openRecordArgument()] ?? '0')));
         $title  = __('Datensatz', 'taxmod-stock');
+        $word   = '';
 
-        if ($record <= 0) {
-            return ListPage::page($title, [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('Kein Datensatz gewählt.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
-        }
-
-        try {
-            $word = $this->stock->recordLabels([$record])[$record] ?? '';
-        } catch (StockError) {
-            $word = '';
+        if ($record > 0) {
+            try {
+                $word = $this->stock->recordLabels([$record])[$record] ?? '';
+            } catch (StockError) {
+                $word = '';
+            }
         }
 
         $back = wp_get_referer();
@@ -70,13 +69,17 @@ final class RecordPage
         // D-1665: the page type «Satz» — head «← Datensatz – Name», the bar, the details, the folded sections.
         $page = static fn (string $details, string $bar = '', array $sections = []): string => Screen::record($title, [
             'kind'      => $title,
-            'name'      => ($word === '' ? '#' . $record : $word) . ' · #' . $record,
+            'name'      => $record <= 0 ? '' : ($word === '' ? '#' . $record : $word) . ' · #' . $record,
             'back'      => $back,
             'backLabel' => __('Zurück', 'taxmod-stock'),
             'bar'       => $bar,
             'details'   => $details,
             'sections'  => $sections,
         ], (string) TAXMOD_STOCK_VERSION, 'Taxmod Stock');
+
+        if ($record <= 0) {
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Kein Datensatz gewählt.', 'taxmod-stock') . '</p></div>');
+        }
 
         if (isset($_GET[self::EDIT]) && current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
             // D-1025: changing the record is the record editor's, with its right and its own bar — no second way to write.

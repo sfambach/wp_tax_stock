@@ -26,5 +26,7 @@ final class Pages
     public const FIELD_CATALOGUE = 'taxmod-lager-feldkatalog';
     /** D-1574: Stammdaten › Materialgruppen, the modeller's node page scoped to a material branch. */
     public const MATERIAL_GROUPS = 'taxmod-lager-materialgruppen';
+    /** D-1666: any record the eye opens that no page here keeps, read-only, no menu entry. */
+    public const RECORD = 'taxmod-lager-datensatz';
     public const MODULE   = 'taxmod-lager-modul';
 }

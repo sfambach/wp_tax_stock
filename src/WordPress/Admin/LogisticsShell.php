@@ -478,6 +478,8 @@ final class LogisticsShell
             . '.taxmod-shell-back{margin:0 0 6px}.taxmod-shell-back a{text-decoration:none;font-weight:600}'
             // The narrower column leaves fixed layout too little room for a header without a width.
             . '.taxmod-shell-main .wp-list-table{table-layout:auto}'
+            // e2e 04.12.: a table whose heads carry widths keeps its fixed layout, or «auto» ignores them and the last column leaves the card.
+            . '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'
             . self::sideStyle()
             . '@media (max-width:782px){.taxmod-shell{grid-template-columns:1fr}.taxmod-shell-column{position:static}.taxmod-shell.has-side .taxmod-shell-column{height:auto}.taxmod-shell-side .taxmod-chooser-tree{max-height:50vh}}'
             . '</style>';

@@ -391,13 +391,14 @@ final class PurchasePage
             $choices[(string) $demand] = (string) $orders->first($demand, $s->field('label')) . ' (#' . $demand . ')';
         }
 
+        // D-1377: «Abbrechen» goes back in this tab, as «Hinzufügen» does — never into the tab of the page it came from.
         $return = StockPage::returnUrl((string) ($_GET['return'] ?? ''));
         $html   = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
             . $this->hidden('reorder', 'neu')
             . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
             . '<h2 class="taxmod-flush-top">' . esc_html__('Nachbestellen', 'taxmod-stock') . '</h2>'
             // D-1308: the acts in the toolbar above the form.
-            . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return)]]);
+            . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
         $rows = [];
 
         foreach ($things as $thing) {

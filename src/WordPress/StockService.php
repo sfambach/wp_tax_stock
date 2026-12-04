@@ -172,7 +172,7 @@ final class StockService
     /** @var array{0: string, 1: Ledger}|null the book with the tables it was built from; see {@see self::ledger()} */
     private ?array $ledger = null;
 
-    /** @var array{0: Table, 1: array<int, true>}|null the lots table and the purchases its lots name ({@see self::receivedPurchases()}) */
+    /** @var array{0: Table, 1: array<int, true>, 2: Table}|null the lots table, the purchases its lots name, the lines table ({@see self::receivedPurchases()}) */
     private ?array $received = null;
 
     private ?ReservedPlaces $reservedPlaces = null;
@@ -2196,15 +2196,44 @@ final class StockService
         return (new ReceiptPlan($s))->of($order, $this->table('order'), $this->table('purchase'), $this->receivedPurchases(), NotStocked::purchases($s, $this->table('purchase')));
     }
 
-    /** @return array<int, true> purchases some lot already names (D-956) */
+    /**
+     * W1-01 (D-1036 instead of D-1009): the Stornos of goods receipts as {@see \TaxmodStock\Core\ReceiptReversal::reverseFree()}
+     * planned them — per order one Vorgang «Wareneingang» cancelling its receipt lines, then the order's new status. One
+     * {@see Bookings} for all, so the references of several orders stay apart.
+     *
+     * @param array<int, array{rows: list<array{lot: int, place: int|null, quantity: string, reverses: int}>, status: array<string, mixed>}> $plans order → plan
+     * @return list<array<string, mixed>>
+     */
+    public function receiptStornos(array $plans, string $now, string $who): array
+    {
+        $bookings = $this->bookings($now);
+        $changes  = [];
+
+        foreach ($plans as $order => $plan) {
+            if ($plan['rows'] !== []) {
+                // Who stands in the name, when in the Vorgang's date: «Beschreibung» need not be a field of the Vorgänge
+                // (source-pack-check keeps it on the lots, where the pack mark of D-1646 is read).
+                /* translators: 1: record id of the order, 2: who took it back */
+                $title   = sprintf(__('Storno Wareneingang #%1$s (%2$s)', 'taxmod-stock'), $order, $who);
+                $changes = [...$changes, ...$bookings->cancelReceipt($plan['rows'], (int) $order, $title, '')];
+            }
+
+            $changes[] = $plan['status'];
+        }
+
+        return $changes;
+    }
+
+    /** @return array<int, true> purchases some lot already names (D-956) and no Storno took back (W1-01) */
     public function receivedPurchases(): array
     {
-        $lots = $this->table('lot');
+        $lots  = $this->table('lot');
+        $lines = $this->table('line');
 
         // Measured 2026-11-18 on «Eingebucht»: asked once per order row, and each time every lot was walked — 38 % of the page.
-        // Held for the table it was read from; a write brings a new table and with it a new answer.
-        if ($this->received === null || $this->received[0] !== $lots) {
-            $this->received = [$lots, Ledger::receivedPurchases($this->structure(), $lots)];
+        // Held for the tables it was read from; a write brings new tables and with them a new answer.
+        if ($this->received === null || $this->received[0] !== $lots || $this->received[2] !== $lines) {
+            $this->received = [$lots, Ledger::receivedPurchases($this->structure(), $lots, $lines), $lines];
         }
 
         return $this->received[1];

@@ -119,9 +119,11 @@ $preis   = static function (int $kauf) use ($r): float {
 $posten  = static function (int $kauf) use ($r, $m): array {
     $s    = new StockService();
     $lots = $s->table('lot');
+    // W1-01: a lot whose receipt a Storno took back stays in the book at 0, but is no lot of the purchase any more.
+    $back = (new TaxmodStock\Core\Storno($s->structure()))->takenBackLots($s->table('line'));
     $out  = [];
     foreach ($lots->ids() as $lot) {
-        if ((int) $lots->first($lot, $r['l_kauf']) === $kauf) {
+        if ((int) $lots->first($lot, $r['l_kauf']) === $kauf && ! isset($back[$lot])) {
             $out[$lot] = (string) ($lots->first($lot, $m['l_bem']) ?? '');
         }
     }

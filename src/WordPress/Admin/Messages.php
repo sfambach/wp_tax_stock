@@ -96,6 +96,12 @@ final class Messages
             /* translators: %s: record id of the lot */
             /* translators: %s: record id of the lot */
             'lot_booked_since_count'    => sprintf(__('Bestandsposten #%s hat seit der Inventur weitere Buchungen (Verbrauch, Umbuchung, Reservierung) — erst diese stornieren.', 'taxmod-stock'), $error->detail),
+            'follow_up_bookings'        => sprintf(
+                /* translators: 1: record id of the lot, 2: record ids of the Vorgänge, in the order to cancel them */
+                __('Bestandsposten #%1$s hat Folgebuchungen — erst diese stornieren, in dieser Reihenfolge: %2$s.', 'taxmod-stock'),
+                $error->followUps()['lot'],
+                implode(' → ', array_map(static fn (int $deal): string => '#' . $deal, $error->followUps()['deals']))
+            ),
             'lot_already_used'          => sprintf(__('Bestandsposten #%s wurde seit dem Wareneingang verbraucht oder gezählt — der Wareneingang bleibt.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the thing */
             'not_enough_for_build'      => sprintf(__('Material #%s liegt nicht in der benötigten Menge im Gebinde — nichts gebucht.', 'taxmod-stock'), $error->detail),

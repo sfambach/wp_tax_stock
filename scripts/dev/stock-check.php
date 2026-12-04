@@ -141,12 +141,13 @@ $eingaenge = static function () use ($r): int {
 };
 $einmal = [(new StockService())->ledger()->stockOf($r['lm']), $eingaenge()];
 $zurueck = (new TaxmodStock\WordPress\InboundService())->fetchBack($r['best'], [$r['kaufB']], '2026-10-21');
-$pruefe($zurueck['done'] === [$r['kaufB']] && (new StockService())->ledger()->stockOf($r['lm']) === 0.0 && $eingaenge() === $einmal[1] - 1,
-    'D-1638: «Zurück in Wareneingang» takes the booked lot and its receipt out in the same act');
+// W1-01: the receipt is taken back by a Storno Vorgang of the order — one more Vorgang, the stock at 0, nothing removed.
+$pruefe($zurueck['done'] === [$r['kaufB']] && (new StockService())->ledger()->stockOf($r['lm']) === 0.0 && $eingaenge() === $einmal[1] + 1,
+    'D-1638, W1-01: «Zurück in Wareneingang» takes the booked stock out with a Storno in the same act');
 (new StockService())->bookReceipt($r['best'], [$r['kaufB'] => ReceiptChoice::keep()], '2026-10-21', 'WE');
-$pruefe([(new StockService())->ledger()->stockOf($r['lm']), $eingaenge()] === $einmal, 'D-1638: booked again, the stock is the same as after the first booking — nothing twice (' . $einmal[0] . ')');
+$pruefe([(new StockService())->ledger()->stockOf($r['lm']), $eingaenge()] === [$einmal[0], $einmal[1] + 2], 'D-1638: booked again, the stock is the same as after the first booking — nothing twice (' . $einmal[0] . ')');
 $s   = new StockService();
-$lot = $s->ledger()->lotsOf($r['lm'])[0] ?? 0;
+$lot = array_values(array_filter($s->ledger()->lotsOf($r['lm']), static fn (int $l): bool => $s->ledger()->restOf($l) > 0.0))[0] ?? 0;
 
 // D-995 · goods receipt: C keeps its Modell, D has none and the user chooses.
 $s    = new StockService();
@@ -714,6 +715,12 @@ $kachel = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
 $_GET  = [];
 $pruefe(str_contains($kachel, '<span class="taxmod-tile-label">Layout</span><span class="taxmod-tile-figure">' . count((new StockService())->places()) . '</span>') && str_contains($kachel, '<span class="taxmod-tile-line">Zuletzt angelegt:</span><span class="taxmod-tile-line">Lager › __Schrank › __Schublade 2 › __Kiste</span><span class="taxmod-tile-line">Lager › __Schrank › __Schublade 2</span>'), 'the Layout tile counts the places and names the newest first');
 
+// D-1692: the cockpit carries «Langsame Seiten (7 Tage)» from the modeller's days' counts (left out against an older modeller).
+$_GET    = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE];
+$cockpit = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
+$_GET    = [];
+$pruefe(! method_exists(\Taxmod\WordPress\Admin\PageTimesLog::class, 'slowPages') || str_contains($cockpit, '<span class="taxmod-tile-label">Langsame Seiten (7 Tage)</span>'), 'D-1692: the cockpit shows the tile of slow pages');
+
 // D-1167, his word «eine Zeitraumübersicht … Umschalter über den Zeitraum … Tage vor- und zurückwählen»: the day of the
 // receipts above shows them, against the day before, with a chart and the list of what happened.
 $_GET     = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE, 'span' => 'day', 'day' => '2026-10-21'];
@@ -1269,7 +1276,8 @@ try {
     (new StockService())->cancelCount($inventur, null, '2026-11-07 10:01:00', 'Stefan');
     $pruefe(false, 'D-1213: a lot consumed since the count keeps it');
 } catch (StockError $e) {
-    $pruefe($e->reason === 'lot_booked_since_count' && $e->detail === (string) $posten1, 'D-1213: a lot consumed since the count keeps it, the lot is named');
+    // W1-01: the refusal names the lot and the Folgebuchungen in the order to cancel them.
+    $pruefe($e->reason === 'follow_up_bookings' && $e->followUps()['lot'] === $posten1 && count($e->followUps()['deals']) === 1, 'D-1213, W1-01: a lot consumed since the count keeps it, the lot and the consumption are named');
 }
 
 // D-1158: without sizes on the kinds of place nothing is said — the warning never stands in the way of a move.
@@ -1444,9 +1452,12 @@ $s->moveLots([$dLot], $dOrt, $dOrt === $r['platz'] ? $r['lager'] : $r['platz'], 
 $zeilen = static fn (StockService $x): array => array_values(array_filter($x->table('line')->ids(), static fn (int $l): bool => in_array((int) $x->table('line')->first($l, $r['p_lot']), $zwei, true)));
 $vorher = $zeilen(new StockService());
 $x      = new StockService();
-$x->write((new ReceiptReversal($x->structureWithKinds()))->reverse($r['best2'], $x->table('order'), $x->table('lot'), $x->table('line'), $x->table('transaction')));
+$plan   = (new ReceiptReversal($x->structureWithKinds()))->reverseFree($r['best2'], $x->table('order'), $x->table('lot'), $x->table('line'), $x->table('transaction'));
+$x->write($x->receiptStornos([$r['best2'] => $plan], '2026-11-05 12:00:00', 'check'));
 $nach   = new StockService();
-$pruefe(count($vorher) === 8 && $zeilen($nach) === [] && array_filter($zwei, static fn (int $l): bool => $nach->table('lot')->has($l)) === [], 'a receipt whose lot was only moved goes back, its Umbuchung lines with it');
+// W1-01: the Storno takes each lot out where it lies now; the Umbuchung and the lots stay, at zero.
+$pruefe(count($vorher) === 8 && count($zeilen($nach)) === 8 + count($plan['rows']) && count($plan['rows']) >= 2 && array_filter($zwei, static fn (int $l): bool => ! $nach->table('lot')->has($l) || abs($nach->ledger()->restOf($l)) > 1e-9) === [],
+    'a receipt whose lot was only moved goes back as a Storno where the lot lies now, its Umbuchung stays (W1-01)');
 // D-1301 «Box leer räumen»: a box of its own gets one part picked in; emptying it moves the part back to where it was picked.
 $rueckBox  = (new StockService())->copyPlace($schrank, '__Rückgabebox', false);
 $rueckFrei = apply_filters(TaxmodStock\WordPress\Plugin::PLACES_OF, null, ['things' => [$bc, $r['t1'], $r['t2']], 'except' => $rueckBox]);

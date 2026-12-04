@@ -1161,6 +1161,18 @@ $bedarfsListe = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET = [];
 $pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr><td class="check-column"></td><th class="taxmod-column-width"'),
     'Stefan 04.12.: a demand opens in the tab «Bedarf», its positions in a table of fixed columns');
+$pruefe(str_contains($bedarfsSeite, 'name="quantity[') && str_contains($bedarfsSeite, 'name="op" value="quantities"') && str_contains($bedarfsSeite, 'title="Mengen speichern"')
+    && ! str_contains($bedarfsSeite, 'name="op" value="quantity"') && ! str_contains($bedarfsSeite, '>Bestellen bei …</button>')
+    && (bool) preg_match('~<span class="taxmod-stock-row-actions taxmod-row-actions">(?:(?!</span></td>).)*title="Bestellen bei …"(?:(?!</span></td>).)*title="Position entfernen"~s', $bedarfsSeite),
+    'Stefan 04.12. 11:24 «speichern immer noch an der position ? doppelte löschbutton ?»: one «Speichern» in the bar (D-1308, D-1671); «Bestellen bei …» and «Entfernen» stand with the row\'s acts (D-1668)');
+if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) {
+    (new StockService())->setPositionQuantities($einBedarf, [(int) $mengeZeile[1] => '3']);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $einBedarf];
+    $nachher = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+}
+
+$pruefe(isset($nachher) && (bool) preg_match('~name="quantity\[' . ($mengeZeile[1] ?? 'x') . '\]"[^>]*value="3"~', $nachher), 'Stefan 04.12.: «Speichern» in the bar writes the quantities of the positions');
 
 // D-1320 ergänzt, his words 2026-11-15 «den bedarf auf beendet setzen und nach nem monat geht er nach archiviert, in beiden
 // könnte man ihn kopieren als neuen bedarf»: a demand passed on to suppliers stands under «Beendet» or «Archiviert», never

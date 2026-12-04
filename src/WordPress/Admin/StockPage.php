@@ -4392,11 +4392,12 @@ final class StockPage
     private function receiptHead(bool $withOrder = false, bool $booked = false): string
     {
         // D-1448, his word 2026-11-18 17:57: «Material ist ja jetzt relativ breit … könnte ja auch ruhig umbrechen» — the purchase gets the room.
-        $buy  = $withOrder ? '30%' : '34%';
+        // Sichtprüfung 04.12.: 30 % left «Lagerort» too little in a card of 816 px; the purchase text wraps instead.
+        $buy  = $withOrder ? '24%' : '28%';
         $wide = $withOrder ? '18%' : '22%';
 
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
-            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:14%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
+            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:12%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
             . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Kauf', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
             . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».

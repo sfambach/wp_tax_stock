@@ -306,16 +306,34 @@ $von = (new StockService())->ledger()->homeOf($lot);
 $ledger = (new StockService())->ledger();
 $pruefe($ledger->restAt($lot, $r['platz']) === 1.0 && (new StockService())->table('lot')->first($lot, $r['l_lo']) !== (string) $r['platz'], '«Umbuchen» moves one piece to the chosen place as a Vorgang, the lot keeps its own place');
 
-// D-1414 · «Umbuchen, Quelle danach leer»: the rest left at the source goes out as a Vorgang «Inventur» in the same act,
-// and one undo takes both back.
+// D-1414 · «Umbuchen, Quelle danach leer»: the rest left at the source goes out as a Vorgang «Inventur» in the same act.
+// D-1701 (changed with the undo guard): the way back is Storno, latest first — an undo of the booking is refused.
+$vorgaengeSeit = static fn (int $seit): array => array_values(array_filter((new StockService())->table('transaction')->ids(), static fn (int $v): bool => $v > $seit));
+// D-1701: Storno of every Vorgang since, latest first, each by its kind.
+$stornoSeit = static function (int $seit) use ($vorgaengeSeit, $r): void {
+    foreach (array_reverse($vorgaengeSeit($seit)) as $vorgang) {
+        $art = (int) (new StockService())->table('transaction')->first($vorgang, (new StockService())->structure()->field('transaction_kind'));
+        match (true) {
+            $art === (int) $r['k_in']                              => (new StockService())->cancelCount($vorgang, null, '2026-12-04 10:00:00', 'check'),
+            in_array($art, [(int) $r['k_um'], (int) $r['k_ul']], true) => (new StockService())->cancelTransferDeal($vorgang, '2026-12-04 10:00:00', 'check'),
+            $art === (int) $r['k_res']                             => (new StockService())->cancelReservation($vorgang, null, '2026-12-04 10:00:00', 'check'),
+            default                                                => (new StockService())->cancelConsumption($vorgang, '2026-12-04 10:00:00', 'check'),
+        };
+    }
+};
+$undoAbgelehnt = static fn (mixed $antwort): bool => is_wp_error($antwort) && str_contains($antwort->get_error_message(), 'Storno');
+$undo = static fn (int $act): mixed => wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => $act]]]);
+$letzterVorgang = max([0, ...(new StockService())->table('transaction')->ids()]);
 $vorher = (new StockService())->ledger()->restAt($lot, $von);
 $leer   = $vorher > 1.0 ? (new StockService())->moveLot($lot, $von, $r['platz'], '1', '2026-11-16', 'Umbuchung, Quelle leer', true) : [];
 $nach   = (new StockService())->ledger();
-$zurueck = isset($leer['act']) ? $apply([['op' => 'undo_act', 'act' => $leer['act']]]) : [];
+$zurueck = isset($leer['act']) ? $undo((int) $leer['act']) : [];
+$stornoSeit($letzterVorgang);
 $wieder = (new StockService())->ledger();
 $pruefe($vorher > 1.0 && $nach->restAt($lot, $von) === 0.0 && $nach->restAt($lot, $r['platz']) === 2.0
-    && ! is_wp_error($zurueck) && $wieder->restAt($lot, $von) === $vorher && $wieder->restAt($lot, $r['platz']) === 1.0,
-    'D-1414: «Quelle danach leer» books the rest at the source out by inventory in the same act; one undo takes both back');
+    && $undoAbgelehnt($zurueck)
+    && $wieder->restAt($lot, $von) === $vorher && $wieder->restAt($lot, $r['platz']) === 1.0,
+    'D-1414: «Quelle danach leer» books the rest at the source out by inventory in the same act; undo refused, Storno takes both back (D-1701)');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
 $html = (new StockPage())->render();
 // Changed with D-1414's successor (his word 2026-11-18 08:08 «eher … so eine Checkbox»): a checkbox, off by default, naming the quantity.
@@ -324,13 +342,15 @@ $pruefe(str_contains($html, '<input type="checkbox" name="source_empty" value="1
 $pruefe(str_contains($html, 'taxmod-stock-bookout-') && str_contains($html, 'value="verbrauch"') && str_contains($html, 'Ausbuchen: ') && str_contains($html, 'Umbuchen: '), 'D-1436: «Ausbuchen» and «Umbuchen» are dialogs whose titles name verb and subject');
 
 // D-1438 · «Platz leer?» (his word 2026-11-18 08:18): «leer» is the moved material at that place, all its lots there; «Noch dort»
-// books that much back in at the old place as «Inventur», with the Umbuchung in one act, and one undo takes both back.
+// books that much back in at the old place as «Inventur», with the Umbuchung in one act. D-1701: undo refused, Storno takes both back.
 $amPlatz = (new StockService())->restOfThingAt($lot, $r['platz']);
+$letzterVorgang = max([0, ...(new StockService())->table('transaction')->ids()]);
 $noch    = $amPlatz > 0.0 ? (new StockService())->moveLot($lot, $r['platz'], $von, DecimalText::stored($amPlatz), '2026-11-18', 'Umbuchung, noch dort', false, '2') : [];
 $nach    = (new StockService())->ledger();
-$zurueck = isset($noch['act']) ? $apply([['op' => 'undo_act', 'act' => $noch['act']]]) : [];
-$pruefe($amPlatz > 0.0 && $nach->restAt($lot, $r['platz']) === 2.0 && ! is_wp_error($zurueck) && (new StockService())->restOfThingAt($lot, $r['platz']) === $amPlatz,
-    'D-1438: «Noch dort» books the quantity back in at the old place in the same act as the Umbuchung; one undo takes both back');
+$zurueck = isset($noch['act']) ? $undo((int) $noch['act']) : [];
+$stornoSeit($letzterVorgang);
+$pruefe($amPlatz > 0.0 && $nach->restAt($lot, $r['platz']) === 2.0 && $undoAbgelehnt($zurueck) && (new StockService())->restOfThingAt($lot, $r['platz']) === $amPlatz,
+    'D-1438: «Noch dort» books the quantity back in at the old place in the same act as the Umbuchung; undo refused, Storno takes both back (D-1701)');
 set_transient('taxmod_stock_empty_question_' . get_current_user_id(), ['thing' => $r['t1'], 'lot' => $lot, 'lots' => '', 'from' => $r['platz'], 'location' => $von,
     'quantity' => '1', 'return_tab' => '', 'return_ort' => 0], HOUR_IN_SECONDS);
 $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
@@ -383,16 +403,21 @@ $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contai
     'Stefan 02.12.: «Bestand» ticks lot:place:thing into one bulk bar (Umbuchen, Standard-Lagerort, Ausbuchen, Reservieren); no lone «Reservieren» above');
 [$hakLot, $hakOrt] = $angehakt ? [(int) $wert[1], (int) $wert[2]] : [0, 0];
 $amPlatz = (new StockService())->ledger()->restAt($hakLot, $hakOrt);
+$letzterVorgang = max([0, ...(new StockService())->table('transaction')->ids()]);
 $aus     = $amPlatz > 0.0 ? (new StockService())->bookOutLots([[$hakLot, $hakOrt]], Purpose::production(), '2026-12-02', 'Verbrauch, angehakt') : [];
 $nachAus = (new StockService())->ledger()->restAt($hakLot, $hakOrt);
-$zurueck = isset($aus['act']) ? $apply([['op' => 'undo_act', 'act' => $aus['act']]]) : [];
-$pruefe($amPlatz > 0.0 && $nachAus === 0.0 && ! is_wp_error($zurueck) && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
-    'Stefan 02.12.: «Ausbuchen …» takes each ticked lot whole from its place in one act; one undo brings it back');
+$zurueck = isset($aus['act']) ? $undo((int) $aus['act']) : [];
+$stornoSeit($letzterVorgang);
+$pruefe($amPlatz > 0.0 && $nachAus === 0.0 && $undoAbgelehnt($zurueck)
+    && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
+    'Stefan 02.12.: «Ausbuchen …» takes each ticked lot whole from its place in one act; undo refused, Storno brings it back (D-1701)');
+$letzterVorgang = max([0, ...(new StockService())->table('transaction')->ids()]);
 $res      = $amPlatz > 0.0 ? (new StockService())->reserveLots($r['t2'], '', [[$hakLot, $hakOrt]], '2026-12-02', 'Reservierung, angehakt') : [];
 $gehalten = (new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0;
-$zurueck  = isset($res['act']) ? $apply([['op' => 'undo_act', 'act' => $res['act']]]) : [];
-$pruefe($gehalten === $amPlatz && ! is_wp_error($zurueck) && ((new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0) === 0.0 && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
-    'Stefan 02.12.: «Reservieren …» holds what lies at the ticked place for the Bezug, stock unchanged; one undo frees it');
+$zurueck  = isset($res['act']) ? $undo((int) $res['act']) : [];
+$stornoSeit($letzterVorgang);
+$pruefe($gehalten === $amPlatz && $undoAbgelehnt($zurueck) && ((new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0) === 0.0 && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
+    'Stefan 02.12.: «Reservieren …» holds what lies at the ticked place for the Bezug, stock unchanged; undo refused, Storno frees it (D-1701)');
 
 // Prüftor 02.12. (D-1611, CD-7): the bulk Vorgang is cancelled whole by its one «Stornieren»; 20 ticked lots cost the reads of one.
 $zwanzig = (new StockService())->bookInventory(array_map(static fn (int $i): InventoryRow => new InventoryRow($r['t1'], null, 'Massen-Probe ' . $i, '1', null, ''), range(1, 20)), '2026-12-02', 'Massen-Probe');
@@ -1456,7 +1481,8 @@ $plan   = (new ReceiptReversal($x->structureWithKinds()))->reverseFree($r['best2
 $x->write($x->receiptStornos([$r['best2'] => $plan], '2026-11-05 12:00:00', 'check'));
 $nach   = new StockService();
 // W1-01: the Storno takes each lot out where it lies now; the Umbuchung and the lots stay, at zero.
-$pruefe(count($vorher) === 8 && count($zeilen($nach)) === 8 + count($plan['rows']) && count($plan['rows']) >= 2 && array_filter($zwei, static fn (int $l): bool => ! $nach->table('lot')->has($l) || abs($nach->ledger()->restOf($l)) > 1e-9) === [],
+// D-1701: earlier steps take their bookings back by Storno, so the lines before are counted, not fixed at 8.
+$pruefe(count($vorher) >= 8 && count($zeilen($nach)) === count($vorher) + count($plan['rows']) && count($plan['rows']) >= 2 && array_filter($zwei, static fn (int $l): bool => ! $nach->table('lot')->has($l) || abs($nach->ledger()->restOf($l)) > 1e-9) === [],
     'a receipt whose lot was only moved goes back as a Storno where the lot lies now, its Umbuchung stays (W1-01)');
 // D-1301 «Box leer räumen»: a box of its own gets one part picked in; emptying it moves the part back to where it was picked.
 $rueckBox  = (new StockService())->copyPlace($schrank, '__Rückgabebox', false);

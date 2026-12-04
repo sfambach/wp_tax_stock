@@ -102,6 +102,11 @@ final class Messages
                 $error->followUps()['lot'],
                 implode(' → ', array_map(static fn (int $deal): string => '#' . $deal, $error->followUps()['deals']))
             ),
+            'booking_is_not_undone'     => sprintf(
+                /* translators: %s: record ids of the Vorgänge */
+                __('Diese Änderung ist eine Buchung (Vorgang %s) — Rückweg ist Storno, nicht Rückgängig.', 'taxmod-stock'),
+                implode(', ', array_map(static fn (string $deal): string => '#' . $deal, array_filter(explode(',', $error->detail))))
+            ),
             'lot_already_used'          => sprintf(__('Bestandsposten #%s wurde seit dem Wareneingang verbraucht oder gezählt — der Wareneingang bleibt.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the thing */
             'not_enough_for_build'      => sprintf(__('Material #%s liegt nicht in der benötigten Menge im Gebinde — nichts gebucht.', 'taxmod-stock'), $error->detail),

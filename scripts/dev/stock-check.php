@@ -1174,6 +1174,14 @@ if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) 
 
 $pruefe(isset($nachher) && (bool) preg_match('~name="quantity\[' . ($mengeZeile[1] ?? 'x') . '\]"[^>]*value="3"~', $nachher), 'Stefan 04.12.: «Speichern» in the bar writes the quantities of the positions');
 
+// D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
+$zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'neu', 'things' => (string) ($mengeZeile[1] ?? '1'), 'return' => rawurlencode($zurueckZu)];
+$nachbestellen = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET = [];
+$pruefe(str_contains($nachbestellen, 'name="return" value="' . esc_attr(rawurlencode($zurueckZu)) . '"') && str_contains($nachbestellen, 'href="' . esc_url($zurueckZu) . '"'),
+    'D-1377: the reorder dialog sends back where «Nachbestellen» was pressed, «Abbrechen» goes there');
+
 // D-1320 ergänzt, his words 2026-11-15 «den bedarf auf beendet setzen und nach nem monat geht er nach archiviert, in beiden
 // könnte man ihn kopieren als neuen bedarf»: a demand passed on to suppliers stands under «Beendet» or «Archiviert», never
 // under «Bedarf», with «Als neuen Bedarf kopieren»; reckoned, never stored.

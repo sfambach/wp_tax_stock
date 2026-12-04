@@ -1952,7 +1952,8 @@ final class StockService
      */
     public function consistency(string $since): array
     {
-        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction')))->findings($since);
+        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
+            $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
     }
 
     /**

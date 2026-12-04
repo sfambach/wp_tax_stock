@@ -61,7 +61,7 @@ final class ConsistencyPage
     {
         ConsistencyWatch::catchUp();
         $last = ConsistencyWatch::last();
-        $html = Notice::take(StockPage::NOTICE) . ListPage::messages();
+        $html = Notice::take(StockPage::NOTICE);
         $head = isset($last['at'])
             ? sprintf(/* translators: 1: when, 2: since which day doubles are compared */ __('Zuletzt geprüft: %1$s (Doppelbuchungen ab %2$s).', 'taxmod-stock'), ListPage::date((int) $last['at'], true), ListPage::date((string) ($last['since'] ?? '')))
             : __('Noch nicht geprüft. Die Prüfung läuft jede Nacht und nach jedem Update.', 'taxmod-stock');
@@ -131,14 +131,16 @@ final class ConsistencyPage
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';
-            $body .= '<tr><td>' . $pick . '</td><td>' . esc_html(self::kindNames()[$kind] ?? $kind) . '</td><td>' . $what . '</td><td>'
+            // Live 04.12.: the list block draws the tick column and «Aktionen» itself (Table::list); a row brings its tick as the
+            // row head and its actions as the last cell, the columns name only what lies between.
+            $body .= '<tr><th scope="row" class="check-column">' . $pick . '</th><td>' . esc_html(self::kindNames()[$kind] ?? $kind) . '</td><td class="taxmod-normal-wrap">' . $what . '</td><td>'
                 . ($material > 0 ? '<a href="' . esc_url(StockPage::thingUrl($material, 'bestand')) . '">' . esc_html(sprintf(/* translators: %d: record id */ __('Material #%d', 'taxmod-stock'), $material)) . '</a>' : '')
-                . '</td><td>' . $actions . '</td></tr>';
+                . '</td><td class="taxmod-right taxmod-nowrap">' . $actions . '</td></tr>';
         }
 
         $html = '<p>' . implode(' · ', $counts) . '</p>'
             . ListPage::listBar(sprintf(/* translators: %d: findings */ _n('%d Befund', '%d Befunde', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
-            . ListPage::table([['', '2em'], [__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '10em'], [__('Aktion', 'taxmod-stock'), '12em']], $body, '', $page['complete']);
+            . ListPage::table([[__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '9em']], $body, '', $page['complete'], '10em');
 
         // D-1611: what one row does, ticked rows do in one Vorgang.
         $bulk = $any ? '<p>' . ListPage::dialogAction('taxmod-stock-findings-bulk', __('Ausgewählte korrigieren …', 'taxmod-stock'), __('Korrektur für die ausgewählten Befunde buchen', 'taxmod-stock'),

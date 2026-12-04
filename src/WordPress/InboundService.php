@@ -958,6 +958,26 @@ final class InboundService
     }
 
     /**
+     * D-1692 (Einkauf ≤ 1 s): order → the day it was ordered and the day it arrived, straight from the order's own fields — what
+     * {@see orders()} carries as `orderedOn` and `receivedOn`, without the stages, tracking and the book behind them. Measured
+     * 04.12. live: «Einkauf › Bedarf» built every order's goods receipt (≈ 1.9 s, 140 MB) for these two dates.
+     *
+     * @return array<int, array{ordered: string, received: string}>
+     */
+    public function orderDates(): array
+    {
+        $table  = $this->stock->table('order');
+        $fields = $this->fields();
+        $out    = [];
+
+        foreach ($table->ids() as $id) {
+            $out[$id] = ['ordered' => (string) ($table->first($id, $fields['ordered_at']) ?? ''), 'received' => (string) ($table->first($id, $fields['received_at']) ?? '')];
+        }
+
+        return $out;
+    }
+
+    /**
      * The order fields from the modeller's import targets.
      *
      * @return array<string, int> role → relation id

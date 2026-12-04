@@ -1110,6 +1110,30 @@ $s     = new StockService();
 $offenR = $s->reservations()->forSubject($r['t2']);
 $pruefe($offenR !== null && count($s->table('transaction')->all($offenR, $r['v_pos'])) === 2 && ($s->reservations()->reservedByThing()[$bc] ?? 0.0) === 3.0, 'one reservation per subject, holding both positions');
 
+// D-1692 (Einkauf ≤ 1 s, live 04.12. «Bedarf» 1.9 s / 140 MB): a tab other than «Mindestbestand unterschritten» reads no node of
+// the book whole — the dates come from the orders' own fields, the count below minimum is kept until a record changes — and
+// the bar shows the same count as the list itself.
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'nachbestellen'];
+$unterMin = preg_match('/Mindestbestand unterschritten\D*(\d+)/', (new TaxmodStock\WordPress\Admin\PurchasePage())->render(), $mu) === 1 ? (int) $mu[1] : -1;
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
+(new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$buchGanz  = [];
+$einkaufHorcher = static function (string $q) use (&$buchGanz): string {
+    $book = array_map(static fn (string $k): int => (new StockService())->structure()->node($k), ['transaction', 'line', 'lot']);
+
+    if (preg_match('/SELECT id FROM \S*taxmod_node_records WHERE node_id = (\d+) AND relation_id = 0 ORDER BY id ASC/', $q, $m) === 1 && in_array((int) $m[1], $book, true)) {
+        $buchGanz[] = (int) $m[1];
+    }
+
+    return $q;
+};
+add_filter('query', $einkaufHorcher);
+$bedarfWarm = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+remove_filter('query', $einkaufHorcher);
+$_GET = [];
+$pruefe($buchGanz === [] && $unterMin >= 0 && preg_match('/Mindestbestand unterschritten\D*' . $unterMin . '\b/', $bedarfWarm) === 1,
+    'D-1692: «Bedarf» reads no node of the book whole and its bar counts the materials below minimum as the list does' . ($buchGanz === [] ? '' : ' (read whole: ' . implode(',', array_unique($buchGanz)) . ')'));
+
 // D-1320, his word 2026-11-14 «von bedarf muss man doch auf bestellen und nicht auf nochmal bestellen»: a demand offers «Bestellen»,
 // never «Nochmal bestellen»; the copy stays for what was ordered.
 $_GET  = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];

@@ -221,9 +221,9 @@ final class CockpitPage
             /* translators: 1: page, 2: median ms, 3: target ms, 4: calls */
             __('%1$s: %2$s ms (Ziel %3$s) · %4$s×', 'taxmod-stock'),
             $page['page'],
-            number_format_i18n($page['median_ms']),
-            number_format_i18n($page['target_ms']),
-            number_format_i18n($page['calls'])
+            ListPage::number($page['median_ms'], 0),
+            ListPage::number($page['target_ms'], 0),
+            ListPage::number($page['calls'], 0)
         ), array_slice($slow, 0, self::SLOW_LINES));
 
         return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);

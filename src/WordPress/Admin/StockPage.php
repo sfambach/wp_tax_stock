@@ -102,6 +102,15 @@ final class StockPage
     public const ASKS_STOCK = 'bestand';
     /** The address word of «Auch leere Posten zeigen» in a material's «Bestand» — without it, empty lots stay out. */
     private const SHOWS_EMPTY = 'leere';
+
+    /** A22 (D-1148): the versions the tab «Lager» read, sent back with its save. */
+    private const VERSIONS = 'taxmod_record_versions';
+
+    /** A22: the key of the input a conflict kept, in the address and in «Meine Eingabe trotzdem speichern». */
+    private const CONFLICT = 'taxmod_stock_conflict';
+
+    /** The fields of the tab «Lager» a conflict keeps for an hour. */
+    private const LAGER_FIELDS = ['locations', 'location', 'minimum', 'single', 'use', 'unit', 'prefix'];
     private const LOT_FILTER_FORM = 'taxmod-stock-lot-filter';
     /** D-1438: the Umbuchung held back by the question «Platz leer?», per user, until the page draws it. */
     private const EMPTY_QUESTION = 'taxmod_stock_empty_question_';
@@ -270,6 +279,11 @@ final class StockPage
         if (! current_user_can($kind === 'inventur' && isset($_POST[self::COUNT_PREFIX]) ? StockRights::ofHeadCount() : StockRights::ofKind($kind))) {
             Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
         }
+
+        // D-1693 (2): the Storno of many reservations at once is a mass change as well.
+        if ($kind === 'reservierungensammelstorno' && ! StockRights::mayCancelMany()) {
+            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+        }
         // D-1440: the one table of «Angekommen» holds the purchases of several orders; each row names its own.
         $multi       = ($_POST['multi'] ?? '') === '1';
 
@@ -332,7 +346,7 @@ final class StockPage
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
-                'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
+                'lager'        => $this->saveLagerTab($thing),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'postenheim'     => $this->stock->moveLotsHome(self::lotsAt(), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
@@ -594,6 +608,15 @@ final class StockPage
                 'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default        => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
             };
+        } catch (\Taxmod\Core\Exception\ConcurrentChange $conflict) {
+            // A busy lock of a booking is not this form's conflict.
+            if ($kind !== 'lager') {
+                throw $conflict;
+            }
+
+            // A22 (D-1148): somebody saved the Lager record since this form was drawn — nothing written, the input kept for the dialog.
+            $failed = true;
+            $back   = ['material', ['thing' => $thing, 'view' => 'lager', self::CONFLICT => $this->keepLagerInput()]];
         } catch (StockError $e) {
             $failed = true;
             Notice::remember('error', Messages::of($e));
@@ -1844,7 +1867,11 @@ final class StockPage
         $lager  = $this->stock->table('lager');
         $value  = static fn (string $key): string => $record === null || ! $s->hasField($key) ? '' : (string) $lager->first($record, $s->field($key));
         // D-1308: «Speichern» in the toolbar above the form.
-        $html   = $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+        // A22, D-089: who else has this Lager record open — advisory only.
+        $html   = $this->lagerConflict($thing) . ($record !== null && method_exists(\Taxmod\WordPress\ModelDoor::class, 'presence') ? \Taxmod\WordPress\ModelDoor::presence($record) : '')
+            . $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            // A22 (D-1148): what the form read, so a save over somebody else's is refused instead of overwriting it.
+            . '<input type="hidden" name="' . esc_attr(self::VERSIONS) . '" value="' . esc_attr($this->stock->stampOf($record === null ? [] : [$record])) . '">'
             . ListPage::toolbar([[self::saveButton()]])
             . '<table class="form-table" role="presentation"><tbody>';
 
@@ -2410,7 +2437,7 @@ final class StockPage
      * D-1202: «Etiketten drucken …» for the ticked materials — a label of «Materialetiketten», a printer its roll allows, and
      * how many each; every label reads its material's own fields when it prints (D-1160).
      *
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: bool, 3: string}>
      */
     private function materialLabelsAsk(string $formId = self::BULK_FORM, string $per = ''): array
     {
@@ -2463,7 +2490,7 @@ final class StockPage
             'button taxmod-dialog-open',
             '',
             __('Abbrechen', 'taxmod-stock')
-        ) . '</div>']];
+        ) . '</div>', false, \Taxmod\WordPress\Rights::VIEW]];
     }
 
     /**
@@ -2787,6 +2814,11 @@ final class StockPage
 
     private function reservationStornoDialog(int $deal, ?int $line, string $what): string
     {
+        // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
+        if (! current_user_can(StockRights::CANCEL)) {
+            return '';
+        }
+
         $body = '<input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
             . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung gibt die Menge wieder frei; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
@@ -2891,7 +2923,7 @@ final class StockPage
         }
 
         // D-1127: the row's «Stornieren» for every ticked reservation; a reserved place is freed only by moving its goods out.
-        $storno = ['taxmod-stock-reservations-storno' => [__('Stornieren …', 'taxmod-stock'), '<div class="alignleft actions">'
+        $storno = ! StockRights::mayCancelMany() ? [] : ['taxmod-stock-reservations-storno' => [__('Stornieren …', 'taxmod-stock'), '<div class="alignleft actions">'
             . ListPage::dialogAction('taxmod-stock-reservations-storno', __('Stornieren …', 'taxmod-stock'), __('Ausgewählte Reservierungen stornieren', 'taxmod-stock'),
                 '<p class="description taxmod-flush-top">' . esc_html__('Je angehakter Reservierung eine Gegenbuchung, die ihre Mengen wieder freigibt; reservierte Orte bleiben, wie sie sind.', 'taxmod-stock') . '</p>',
                 'booking', 'reservierungensammelstorno', __('Stornieren', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
@@ -2994,6 +3026,11 @@ final class StockPage
      */
     private function stornoDialog(int $thing, int $deal, string $what, string $booking = 'storno', ?int $line = null, array $chain = [], bool $blocks = false): string
     {
+        // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
+        if (! current_user_can(StockRights::CANCEL)) {
+            return '';
+        }
+
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
             . '<p class="taxmod-flush">' . esc_html($what) . '</p>'
@@ -3826,7 +3863,7 @@ final class StockPage
         $body    = self::actForm([
             ['label' => __('Gruppe', 'taxmod-stock'), 'control' => $chooser],
             ['label' => __('Bezeichnung', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'rows[' . $row . '][name]', '', ['size' => 40]),
-                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock')],
+                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock') . SimilarHint::element('material', 'rows[' . $row . '][name]')],
             ...(($maker = $this->manufacturerControl('countfields_' . $row, 'rows[' . $row . '][group]')) === '' ? [] : [['label' => __('Hersteller', 'taxmod-stock'), 'control' => $maker]]),
         ]);
 
@@ -4487,11 +4524,12 @@ final class StockPage
     private function receiptHead(bool $withOrder = false, bool $booked = false): string
     {
         // D-1448, his word 2026-11-18 17:57: «Material ist ja jetzt relativ breit … könnte ja auch ruhig umbrechen» — the purchase gets the room.
-        $buy  = $withOrder ? '30%' : '34%';
+        // Sichtprüfung 04.12.: 30 % left «Lagerort» too little in a card of 816 px; the purchase text wraps instead.
+        $buy  = $withOrder ? '24%' : '28%';
         $wide = $withOrder ? '18%' : '22%';
 
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
-            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:14%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
+            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:12%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
             . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Kauf', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
             . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».
@@ -5192,7 +5230,7 @@ final class StockPage
      * come first and the one the print rules choose for the places' kinds is chosen; the count shows the rules' number (INF-137).
      *
      * @param list<int> $children
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: bool, 3: string}>
      */
     private function childLabelDialog(array $children, LocationTree $tree): array
     {
@@ -5252,7 +5290,7 @@ final class StockPage
             'button taxmod-dialog-open',
             '',
             __('Abbrechen', 'taxmod-stock')
-        ) . '</div>']];
+        ) . '</div>', false, \Taxmod\WordPress\Rights::VIEW]];
     }
 
     /** «Verschieben nach …» for the ticked Unterorte: the target in a list of every place outside this one's branch. */
@@ -6394,6 +6432,84 @@ final class StockPage
         return $out;
     }
 
+    /**
+     * The versions the tab «Lager» sent back — none when «Meine Eingabe trotzdem speichern» brings the kept input: the person
+     * has seen the conflict.
+     */
+    /** @return array<string, mixed> the modeller's answer */
+    private function saveLagerTab(int $thing): array
+    {
+        // *The stamp first: «trotzdem speichern» puts the kept input in place before it is read.*
+        $stamp = $this->lagerStamp();
+
+        return $this->stock->saveLager($thing, $this->lagerInput(), $stamp);
+    }
+
+    private function lagerStamp(): string
+    {
+        if ($this->takeKeptLagerInput()) {
+            return '';
+        }
+
+        return sanitize_text_field(wp_unslash((string) ($_POST[self::VERSIONS] ?? '')));
+    }
+
+    /** A22: the refused input of the tab «Lager», kept per person for an hour; the key goes into the address. */
+    private function keepLagerInput(): string
+    {
+        $key  = strtolower(wp_generate_password(12, false));
+        $kept = array_intersect_key(wp_unslash($_POST), array_flip(self::LAGER_FIELDS));
+
+        set_transient(self::CONFLICT . '_' . get_current_user_id() . '_' . $key, $kept, HOUR_IN_SECONDS);
+
+        return $key;
+    }
+
+    /** «Meine Eingabe trotzdem speichern»: the kept input takes the place of the posted one, once. False: none was asked for. */
+    private function takeKeptLagerInput(): bool
+    {
+        $key = sanitize_key(wp_unslash((string) ($_POST[self::CONFLICT] ?? '')));
+
+        if ($key === '') {
+            return false;
+        }
+
+        $name = self::CONFLICT . '_' . get_current_user_id() . '_' . $key;
+        $kept = get_transient($name);
+
+        if (! is_array($kept)) {
+            throw StockError::fromModel(__('Die gemerkte Eingabe ist nicht mehr da — bitte neu eingeben.', 'taxmod-stock'));
+        }
+
+        delete_transient($name);
+
+        foreach (self::LAGER_FIELDS as $field) {
+            unset($_POST[$field]);
+
+            if (array_key_exists($field, $kept)) {
+                $_POST[$field] = wp_slash($kept[$field]);
+            }
+        }
+
+        return true;
+    }
+
+    /** The modeller's one conflict dialog over the tab «Lager», with the way to save the kept input anyway (D-1148, A22). */
+    private function lagerConflict(int $thing): string
+    {
+        $key = sanitize_key(wp_unslash((string) ($_GET[self::CONFLICT] ?? '')));
+
+        if ($key === '' || ! method_exists(\Taxmod\WordPress\ModelDoor::class, 'conflictDialog') || ! is_array(get_transient(self::CONFLICT . '_' . get_current_user_id() . '_' . $key))) {
+            return '';
+        }
+
+        $anyway = $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . '<input type="hidden" name="' . esc_attr(self::CONFLICT) . '" value="' . esc_attr($key) . '">'
+            . self::saveButton(__('Meine Eingabe trotzdem speichern', 'taxmod-stock')) . '</form>';
+
+        return \Taxmod\WordPress\ModelDoor::conflictDialog($anyway);
+    }
+
     private function lagerInput(): LagerInput
     {
         $minimum = sanitize_text_field(wp_unslash((string) ($_POST['minimum'] ?? '')));
@@ -6748,6 +6864,10 @@ final class StockPage
             'hint' => __('Das Material heißt wie der Kauf; Lagerort und Bezugsquelle kommen aus der Bestellung.', 'taxmod-stock')]],
             // D-1255: the manufacturer goes into the new material, through the modeller's own control.
             $maker === '' ? [] : [['label' => __('Hersteller', 'taxmod-stock'), 'control' => $maker]]));
+        // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens.
+        $purchases = $this->stock->table('purchase');
+        $s         = $this->stock->structure();
+        $field    .= SimilarHint::element('material', '', (string) ($purchases->first($purchase, $s->field('label')) ?? ''), $s->hasField('purchase_number') ? (string) ($purchases->first($purchase, $s->field('purchase_number')) ?? '') : '');
 
         return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('Neues Material', 'taxmod-stock'), __('Neues Material anlegen', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Anlegen', 'taxmod-stock'), '', self::icon('ICON_NEW')) . ' ';
     }

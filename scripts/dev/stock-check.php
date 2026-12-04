@@ -740,6 +740,12 @@ $kachel = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
 $_GET  = [];
 $pruefe(str_contains($kachel, '<span class="taxmod-tile-label">Layout</span><span class="taxmod-tile-figure">' . count((new StockService())->places()) . '</span>') && str_contains($kachel, '<span class="taxmod-tile-line">Zuletzt angelegt:</span><span class="taxmod-tile-line">Lager › __Schrank › __Schublade 2 › __Kiste</span><span class="taxmod-tile-line">Lager › __Schrank › __Schublade 2</span>'), 'the Layout tile counts the places and names the newest first');
 
+// D-1692: the cockpit carries «Langsame Seiten (7 Tage)» from the modeller's days' counts (left out against an older modeller).
+$_GET    = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE];
+$cockpit = (new TaxmodStock\WordPress\Admin\CockpitPage())->render();
+$_GET    = [];
+$pruefe(! method_exists(\Taxmod\WordPress\Admin\PageTimesLog::class, 'slowPages') || str_contains($cockpit, '<span class="taxmod-tile-label">Langsame Seiten (7 Tage)</span>'), 'D-1692: the cockpit shows the tile of slow pages');
+
 // D-1167, his word «eine Zeitraumübersicht … Umschalter über den Zeitraum … Tage vor- und zurückwählen»: the day of the
 // receipts above shows them, against the day before, with a chart and the list of what happened.
 $_GET     = ['page' => TaxmodStock\WordPress\Admin\CockpitPage::PAGE, 'span' => 'day', 'day' => '2026-10-21'];

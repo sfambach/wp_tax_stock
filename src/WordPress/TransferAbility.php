@@ -27,6 +27,7 @@ final class TransferAbility
                 'properties' => [
                     'note' => ['type' => 'string', 'minLength' => 1],
                     'date' => ['type' => 'string', 'description' => 'YYYY-MM-DD, default today'],
+                    'request_key' => ['type' => 'string', 'description' => 'Optional, 8–128 of A-Z a-z 0-9 . : _ -. A repeat with the same key books nothing and answers the first answer.'],
                     'rows' => ['type' => 'array', 'minItems' => 1, 'items' => [
                         'type'       => 'object',
                         'properties' => [
@@ -42,10 +43,10 @@ final class TransferAbility
                 'required'             => ['note', 'rows'],
                 'additionalProperties' => false,
             ],
-            'execute_callback'    => fn (mixed $input = null): array|\WP_Error => Plugin::booking(fn (): array|\WP_Error => $this->book(is_array($input) ? $input : [])),
+            'execute_callback'    => fn (mixed $input = null): mixed => Plugin::once(self::NAME, $input, fn (): mixed => Plugin::booking(fn (): array|\WP_Error => $this->book(is_array($input) ? $input : []))),
             // The same right as book-correction and a booking in the Lager's screens.
             'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
-            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 

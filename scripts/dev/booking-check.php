@@ -43,5 +43,14 @@ foreach (glob($root . '/src/WordPress/*Ability.php') ?: [] as $file) {
     }
 }
 
+// D-1692 (booking ≤ 500 ms): inside the lock the booking reads the model through the read memory — without it one «Umbuchen»
+// read single nodes 349 times (Earth, 03.12.).
+if (str_contains($plugin, "ModelDoor::serially('stock', static fn (): mixed => \\Taxmod\\WordPress\\ModelDoor::remembering(\$work))")) {
+    echo "  OK   the lock runs the booking with the read memory (D-1692)\n";
+} else {
+    echo "  FAIL the lock runs the booking without the read memory (D-1692)\n";
+    $failed++;
+}
+
 echo $failed === 0 ? "booking-check: green\n" : "booking-check: {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

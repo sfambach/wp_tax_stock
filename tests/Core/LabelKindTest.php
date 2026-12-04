@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\LabelKind;
 
 /**
- * The stock's label letters, moved here from the modeller (D-1632): one letter each, the code as the label prints it.
+ * The stock's kind letters, moved here from the modeller (D-1632): one letter each, the code as label, screen and scan read it.
  */
 final class LabelKindTest extends TestCase
 {
@@ -18,6 +18,7 @@ final class LabelKindTest extends TestCase
         foreach (LabelKind::cases() as $kind) {
             self::assertMatchesRegularExpression('/^[A-Z]-53221$/', $kind->code(53221));
         }
-        self::assertSame(['O', 'M', 'E', 'K', 'P'], array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()));
+        // W2-14 (Nummernkreise): order and purchase carry their letter too, shown and scanned, not printed.
+        self::assertSame(['O', 'M', 'E', 'K', 'P', 'W', 'B'], array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()));
     }
 }

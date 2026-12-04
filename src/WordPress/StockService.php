@@ -5559,7 +5559,7 @@ final class StockService
     }
 
     /** @return array<string, mixed> the modeller's answer */
-    public function saveLager(int $thing, LagerInput $input): array
+    public function saveLager(int $thing, LagerInput $input, string $stamp = ''): array
     {
         $this->checkThings([$thing]);
 
@@ -5585,7 +5585,24 @@ final class StockService
             throw StockError::notAUnit((int) ($input->unit ?? $input->prefix));
         }
 
-        return $this->modelWrite((new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input));
+        $changes = (new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input);
+
+        // A22 (D-1148): a record somebody saved since the form read it refuses the save — ConcurrentChange, nothing written.
+        if ($stamp !== '' && method_exists(ModelDoor::class, 'writeExpecting')) {
+            return $this->modelAsk(fn (): array => ModelDoor::shared()->writeExpecting($changes, $stamp));
+        }
+
+        return $this->modelWrite($changes);
+    }
+
+    /**
+     * The versions of these records for a form (D-1148, A22); empty under a modeller that cannot check them yet.
+     *
+     * @param list<int> $records
+     */
+    public function stampOf(array $records): string
+    {
+        return method_exists(ModelDoor::class, 'stamp') ? ModelDoor::stamp($records) : '';
     }
 
     /**

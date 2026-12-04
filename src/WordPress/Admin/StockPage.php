@@ -101,6 +101,15 @@ final class StockPage
     public const ASKS_STOCK = 'bestand';
     /** The address word of «Auch leere Posten zeigen» in a material's «Bestand» — without it, empty lots stay out. */
     private const SHOWS_EMPTY = 'leere';
+
+    /** A22 (D-1148): the versions the tab «Lager» read, sent back with its save. */
+    private const VERSIONS = 'taxmod_record_versions';
+
+    /** A22: the key of the input a conflict kept, in the address and in «Meine Eingabe trotzdem speichern». */
+    private const CONFLICT = 'taxmod_stock_conflict';
+
+    /** The fields of the tab «Lager» a conflict keeps for an hour. */
+    private const LAGER_FIELDS = ['locations', 'location', 'minimum', 'single', 'use', 'unit', 'prefix'];
     private const LOT_FILTER_FORM = 'taxmod-stock-lot-filter';
     /** D-1438: the Umbuchung held back by the question «Platz leer?», per user, until the page draws it. */
     private const EMPTY_QUESTION = 'taxmod_stock_empty_question_';
@@ -331,7 +340,7 @@ final class StockPage
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Inventur', 'taxmod-stock'), $today)),
-                'lager'        => $this->stock->saveLager($thing, $this->lagerInput()),
+                'lager'        => $this->saveLagerTab($thing),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'postenheim'     => $this->stock->moveLotsHome(self::lotsAt(), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
@@ -591,6 +600,15 @@ final class StockPage
                 'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 default        => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
             };
+        } catch (\Taxmod\Core\Exception\ConcurrentChange $conflict) {
+            // A busy lock of a booking is not this form's conflict.
+            if ($kind !== 'lager') {
+                throw $conflict;
+            }
+
+            // A22 (D-1148): somebody saved the Lager record since this form was drawn — nothing written, the input kept for the dialog.
+            $failed = true;
+            $back   = ['material', ['thing' => $thing, 'view' => 'lager', self::CONFLICT => $this->keepLagerInput()]];
         } catch (StockError $e) {
             $failed = true;
             Notice::remember('error', Messages::of($e));
@@ -1841,7 +1859,11 @@ final class StockPage
         $lager  = $this->stock->table('lager');
         $value  = static fn (string $key): string => $record === null || ! $s->hasField($key) ? '' : (string) $lager->first($record, $s->field($key));
         // D-1308: «Speichern» in the toolbar above the form.
-        $html   = $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+        // A22, D-089: who else has this Lager record open — advisory only.
+        $html   = $this->lagerConflict($thing) . ($record !== null && method_exists(\Taxmod\WordPress\ModelDoor::class, 'presence') ? \Taxmod\WordPress\ModelDoor::presence($record) : '')
+            . $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            // A22 (D-1148): what the form read, so a save over somebody else's is refused instead of overwriting it.
+            . '<input type="hidden" name="' . esc_attr(self::VERSIONS) . '" value="' . esc_attr($this->stock->stampOf($record === null ? [] : [$record])) . '">'
             . ListPage::toolbar([[self::saveButton()]])
             . '<table class="form-table" role="presentation"><tbody>';
 
@@ -6245,6 +6267,84 @@ final class StockPage
         }
 
         return $out;
+    }
+
+    /**
+     * The versions the tab «Lager» sent back — none when «Meine Eingabe trotzdem speichern» brings the kept input: the person
+     * has seen the conflict.
+     */
+    /** @return array<string, mixed> the modeller's answer */
+    private function saveLagerTab(int $thing): array
+    {
+        // *The stamp first: «trotzdem speichern» puts the kept input in place before it is read.*
+        $stamp = $this->lagerStamp();
+
+        return $this->stock->saveLager($thing, $this->lagerInput(), $stamp);
+    }
+
+    private function lagerStamp(): string
+    {
+        if ($this->takeKeptLagerInput()) {
+            return '';
+        }
+
+        return sanitize_text_field(wp_unslash((string) ($_POST[self::VERSIONS] ?? '')));
+    }
+
+    /** A22: the refused input of the tab «Lager», kept per person for an hour; the key goes into the address. */
+    private function keepLagerInput(): string
+    {
+        $key  = strtolower(wp_generate_password(12, false));
+        $kept = array_intersect_key(wp_unslash($_POST), array_flip(self::LAGER_FIELDS));
+
+        set_transient(self::CONFLICT . '_' . get_current_user_id() . '_' . $key, $kept, HOUR_IN_SECONDS);
+
+        return $key;
+    }
+
+    /** «Meine Eingabe trotzdem speichern»: the kept input takes the place of the posted one, once. False: none was asked for. */
+    private function takeKeptLagerInput(): bool
+    {
+        $key = sanitize_key(wp_unslash((string) ($_POST[self::CONFLICT] ?? '')));
+
+        if ($key === '') {
+            return false;
+        }
+
+        $name = self::CONFLICT . '_' . get_current_user_id() . '_' . $key;
+        $kept = get_transient($name);
+
+        if (! is_array($kept)) {
+            throw StockError::fromModel(__('Die gemerkte Eingabe ist nicht mehr da — bitte neu eingeben.', 'taxmod-stock'));
+        }
+
+        delete_transient($name);
+
+        foreach (self::LAGER_FIELDS as $field) {
+            unset($_POST[$field]);
+
+            if (array_key_exists($field, $kept)) {
+                $_POST[$field] = wp_slash($kept[$field]);
+            }
+        }
+
+        return true;
+    }
+
+    /** The modeller's one conflict dialog over the tab «Lager», with the way to save the kept input anyway (D-1148, A22). */
+    private function lagerConflict(int $thing): string
+    {
+        $key = sanitize_key(wp_unslash((string) ($_GET[self::CONFLICT] ?? '')));
+
+        if ($key === '' || ! method_exists(\Taxmod\WordPress\ModelDoor::class, 'conflictDialog') || ! is_array(get_transient(self::CONFLICT . '_' . get_current_user_id() . '_' . $key))) {
+            return '';
+        }
+
+        $anyway = $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . '<input type="hidden" name="' . esc_attr(self::CONFLICT) . '" value="' . esc_attr($key) . '">'
+            . self::saveButton(__('Meine Eingabe trotzdem speichern', 'taxmod-stock')) . '</form>';
+
+        return \Taxmod\WordPress\ModelDoor::conflictDialog($anyway);
     }
 
     private function lagerInput(): LagerInput

@@ -1608,7 +1608,26 @@ final class Plugin
         // *An answer another callback gave already is handed on by the filter itself, without waiting for the lock.*
         return static fn (mixed $previous, mixed $args = null): mixed => $previous !== null
             ? $filter($previous, $args)
-            : self::booking(static fn (): mixed => $filter($previous, $args));
+            : self::once(current_filter(), $args, static fn (): mixed => self::booking(static fn (): mixed => $filter($previous, $args)));
+    }
+
+    /**
+     * A booking asked for with `request_key` books once (A23): a repeat with the same key — a retry after a broken connection,
+     * a second click — gets the first answer from the modeller's key store ({@see \Taxmod\WordPress\ModelDoor::once()}) and
+     * books nothing. Without a key, or under a modeller that has no key store yet, it books as before.
+     *
+     * @param mixed $args the call's arguments; `mixed`: a filter hands in whatever its caller passed
+     * @param callable(): mixed $work
+     */
+    public static function once(string $scope, mixed $args, callable $work): mixed
+    {
+        $key = is_array($args) && is_string($args['request_key'] ?? null) ? trim($args['request_key']) : '';
+
+        if ($key === '' || ! method_exists(\Taxmod\WordPress\ModelDoor::class, 'once')) {
+            return $work();
+        }
+
+        return \Taxmod\WordPress\ModelDoor::once($scope, $key, $work);
     }
 
     /**

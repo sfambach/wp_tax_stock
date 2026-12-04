@@ -1625,7 +1625,9 @@ final class Plugin
         ++self::$lockDepth;
 
         try {
-            return \Taxmod\WordPress\ModelDoor::serially('stock', $work);
+            // D-1692 (booking ≤ 500 ms): what a booking reads of the model before and after its write is asked once — measured
+            // 03.12. on Earth, one «Umbuchen» read single nodes 349 times outside any memory. Any write still makes it forget.
+            return \Taxmod\WordPress\ModelDoor::serially('stock', static fn (): mixed => \Taxmod\WordPress\ModelDoor::remembering($work));
         } finally {
             --self::$lockDepth;
         }

@@ -104,6 +104,28 @@ final class ConsistencyWatch
         return isset($last['counts']) && ! isset($last['error']) ? (int) array_sum($last['counts']) : null;
     }
 
+    /**
+     * e2e 0.64.305: an update put in without a request that runs cron (WP-CLI, a host without cron) left the tile at «Noch nicht
+     * geprüft». The first page that shows the answer checks itself when the kept one belongs to other versions — once: a
+     * second view while it runs, or after it failed, waits for cron rather than checking again.
+     */
+    public static function catchUp(): void
+    {
+        if (! self::isStale() || get_transient(self::RUNNING) !== false) {
+            return;
+        }
+
+        set_transient(self::RUNNING, 1, 10 * MINUTE_IN_SECONDS);
+
+        try {
+            self::run();
+        } finally {
+            delete_transient(self::RUNNING);
+        }
+    }
+
+    private const RUNNING = 'taxmod_stock_consistency_running';
+
     /** Whether the stock, the modeller or the modeller's schema changed since the last run, or none ran yet. */
     private static function isStale(): bool
     {

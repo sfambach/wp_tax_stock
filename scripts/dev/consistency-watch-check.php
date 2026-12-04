@@ -26,6 +26,9 @@ function wp_schedule_event(int $at, string $recurrence, string $hook): bool { $G
 function wp_schedule_single_event(int $at, string $hook): bool { $GLOBALS['scheduled'][$hook] = [$at, 'once']; return true; }
 function get_option(string $name, mixed $default = false): mixed { return $GLOBALS['options'][$name] ?? $default; }
 function update_option(string $name, mixed $value, bool $autoload = true): bool { $GLOBALS['options'][$name] = $value; return true; }
+function get_transient(string $name): mixed { return $GLOBALS['options']['_t_' . $name] ?? false; }
+function set_transient(string $name, mixed $value, int $expires = 0): bool { $GLOBALS['options']['_t_' . $name] = $value; return true; }
+function delete_transient(string $name): bool { unset($GLOBALS['options']['_t_' . $name]); return true; }
 function wp_timezone(): DateTimeZone { return new DateTimeZone('Europe/Berlin'); }
 
 $root = dirname(__DIR__, 2);
@@ -75,6 +78,21 @@ $GLOBALS['options']['taxmod_schema_version'] = '61';
 $init();
 $check('a new schema asks for one run soon', isset($GLOBALS['scheduled'][ConsistencyWatch::HOOK_ONCE]));
 
+$check('an update caught up while another view checks runs nothing twice', (static function (): bool {
+    set_transient('taxmod_stock_consistency_running', 1);
+    $before = $GLOBALS['options'][ConsistencyWatch::OPTION];
+    ConsistencyWatch::catchUp();
+    delete_transient('taxmod_stock_consistency_running');
+
+    return $GLOBALS['options'][ConsistencyWatch::OPTION] === $before;
+})());
+$GLOBALS['options']['taxmod_schema_version'] = '60';
+$check('a kept answer of the same versions is not checked again on view', (static function (): bool {
+    ConsistencyWatch::catchUp();
+
+    return get_transient('taxmod_stock_consistency_running') === false;
+})());
+
 $GLOBALS['options'][ConsistencyWatch::OPTION] += ['error' => 'x'];
 $check('a failed run has no total', ConsistencyWatch::total() === null);
 
@@ -89,6 +107,9 @@ $check('the findings list has its admin-post handler', str_contains($plugin, "'a
 $check('the cockpit draws the tile «Konsistenz» from the kept answer', str_contains($cockpit, '$this->consistencyTile()') && ! str_contains($cockpit, '->consistency('));
 $check('the findings list never checks in its page view', ! str_contains(substr($page, 0, (int) strpos($page, 'public function handle()')), 'ConsistencyWatch::run('));
 $check('the handler asks capability, then nonce, then the booking right', strpos($handle, 'Rights::VIEW') < strpos($handle, 'Acts::nonce') && strpos($handle, 'Acts::nonce') < strpos($handle, 'StockRights::BOOK'));
+$check('an update without cron is caught up by the first view (e2e 0.64.305)', str_contains($cockpit, 'ConsistencyWatch::catchUp();') && str_contains($page, 'ConsistencyWatch::catchUp();'));
+$check('a refused booking is said, not passed for success (e2e 0.64.305)', substr_count($handle, '$this->refusedBy(') === 2 && str_contains($page, "Notice::remember('error', Messages::of(\$e))"));
+$check('an Umbuchung that does not add up offers no Storno', str_contains(substr($page, (int) strpos($page, 'private function unbalancedRow'), 1200), "\$thing, '', ''];"));
 $check('corrections and Stornos run serially', substr_count($handle, 'Plugin::serially(') === 2);
 $check('every kind has a name in the list', preg_match_all("/^\\s+'(" . implode('|', Consistency::KINDS) . ")'\\s+=> __\\(/m", $page) === count(Consistency::KINDS));
 $check('the ability names every kind', array_filter(Consistency::KINDS, static fn (string $k): bool => ! str_contains($ability, $k)) === []);

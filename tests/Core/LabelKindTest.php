@@ -18,7 +18,7 @@ final class LabelKindTest extends TestCase
         foreach (LabelKind::cases() as $kind) {
             self::assertMatchesRegularExpression('/^[A-Z]-53221$/', $kind->code(53221));
         }
-        // W2-14 (Nummernkreise): order and purchase carry their letter too, shown and scanned, not printed.
+        // D-1703 (Nummernkreise): order and purchase carry their letter too, shown and scanned, not printed.
         self::assertSame(['O', 'M', 'E', 'K', 'P', 'W', 'B'], array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()));
     }
 }

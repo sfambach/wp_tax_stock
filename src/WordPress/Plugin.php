@@ -527,7 +527,7 @@ final class Plugin
             'M'      => [__('Material im Lager öffnen', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
             // D-1223: a lot label opens the stock of its material, where the lot stands with its places.
             'P'      => self::lotLink($record),
-            // W2-14: an order opens its own view in the Wareneingang, a purchase that view at its row.
+            // D-1703: an order opens its own view in the Wareneingang, a purchase that view at its row.
             'W'      => [__('Wareneingang öffnen', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
             'B'      => self::purchaseLink($record),
             default  => [],

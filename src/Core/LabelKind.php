@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * The letter in front of the id of a stock object — on its label, on the screen and in the scan (D-1032, D-1223, W2-14). Moved
+ * The letter in front of the id of a stock object — on its label, on the screen and in the scan (D-1032, D-1223, D-1703). Moved
  * here from the modeller (D-1632); the module registers the letters through the filter `taxmod_label_kinds`, and this enum is
  * the one place that names them in this module.
  *
@@ -17,9 +17,9 @@ enum LabelKind: string
     case Box = 'K';
     /** D-1223: a stock lot — one batch of one material. */
     case Lot = 'P';
-    /** W2-14: an order in the goods receipt (Wareneingang) — the number shown and scanned, no label is printed for it. */
+    /** D-1703: an order in the goods receipt (Wareneingang) — the number shown and scanned, no label is printed for it. */
     case Order = 'W';
-    /** W2-14: a purchase, one line of an order. */
+    /** D-1703: a purchase, one line of an order. */
     case Purchase = 'B';
 
     public function code(int $id): string

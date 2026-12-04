@@ -269,6 +269,11 @@ final class StockPage
         if (! current_user_can($kind === 'inventur' && isset($_POST[self::COUNT_PREFIX]) ? StockRights::ofHeadCount() : StockRights::ofKind($kind))) {
             Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
         }
+
+        // D-1693 (2): the Storno of many reservations at once is a mass change as well.
+        if ($kind === 'reservierungensammelstorno' && ! StockRights::mayCancelMany()) {
+            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+        }
         // D-1440: the one table of «Angekommen» holds the purchases of several orders; each row names its own.
         $multi       = ($_POST['multi'] ?? '') === '1';
 
@@ -2407,7 +2412,7 @@ final class StockPage
      * D-1202: «Etiketten drucken …» for the ticked materials — a label of «Materialetiketten», a printer its roll allows, and
      * how many each; every label reads its material's own fields when it prints (D-1160).
      *
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: bool, 3: string}>
      */
     private function materialLabelsAsk(string $formId = self::BULK_FORM, string $per = ''): array
     {
@@ -2460,7 +2465,7 @@ final class StockPage
             'button taxmod-dialog-open',
             '',
             __('Abbrechen', 'taxmod-stock')
-        ) . '</div>']];
+        ) . '</div>', false, \Taxmod\WordPress\Rights::VIEW]];
     }
 
     /**
@@ -2710,6 +2715,11 @@ final class StockPage
 
     private function reservationStornoDialog(int $deal, ?int $line, string $what): string
     {
+        // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
+        if (! current_user_can(StockRights::CANCEL)) {
+            return '';
+        }
+
         $body = '<input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
             . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung gibt die Menge wieder frei; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
@@ -2814,7 +2824,7 @@ final class StockPage
         }
 
         // D-1127: the row's «Stornieren» for every ticked reservation; a reserved place is freed only by moving its goods out.
-        $storno = ['taxmod-stock-reservations-storno' => [__('Stornieren …', 'taxmod-stock'), '<div class="alignleft actions">'
+        $storno = ! StockRights::mayCancelMany() ? [] : ['taxmod-stock-reservations-storno' => [__('Stornieren …', 'taxmod-stock'), '<div class="alignleft actions">'
             . ListPage::dialogAction('taxmod-stock-reservations-storno', __('Stornieren …', 'taxmod-stock'), __('Ausgewählte Reservierungen stornieren', 'taxmod-stock'),
                 '<p class="description taxmod-flush-top">' . esc_html__('Je angehakter Reservierung eine Gegenbuchung, die ihre Mengen wieder freigibt; reservierte Orte bleiben, wie sie sind.', 'taxmod-stock') . '</p>',
                 'booking', 'reservierungensammelstorno', __('Stornieren', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
@@ -2912,6 +2922,11 @@ final class StockPage
     /** D-1036: «Stornieren» of a Vorgang, asked in the shared dialog; the Storno names who and when. */
     private function stornoDialog(int $thing, int $deal, string $what, string $booking = 'storno', ?int $line = null): string
     {
+        // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
+        if (! current_user_can(StockRights::CANCEL)) {
+            return '';
+        }
+
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
             . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung hebt den Vorgang auf; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
@@ -5046,7 +5061,7 @@ final class StockPage
      * come first and the one the print rules choose for the places' kinds is chosen; the count shows the rules' number (INF-137).
      *
      * @param list<int> $children
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: bool, 3: string}>
      */
     private function childLabelDialog(array $children, LocationTree $tree): array
     {
@@ -5106,7 +5121,7 @@ final class StockPage
             'button taxmod-dialog-open',
             '',
             __('Abbrechen', 'taxmod-stock')
-        ) . '</div>']];
+        ) . '</div>', false, \Taxmod\WordPress\Rights::VIEW]];
     }
 
     /** «Verschieben nach …» for the ticked Unterorte: the target in a list of every place outside this one's branch. */

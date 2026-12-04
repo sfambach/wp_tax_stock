@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\BookingUndo;
 use TaxmodStock\Core\Table;
 
-/** W1-02: an undo never removes a booking — it names the Folgebuchungen, or points to Storno. */
+/** D-1701: an undo never removes a booking — it names the Folgebuchungen, or points to Storno. */
 final class BookingUndoTest extends TestCase
 {
     private function tables(): array

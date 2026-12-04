@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 
 /**
- * W1-02 against a real database: an undo never removes a booking (Idealbild «nie Löschen», D-1036). Counted in, then consumed:
+ * D-1701 against a real database: an undo never removes a booking (Idealbild «nie Löschen», D-1036). Counted in, then consumed:
  * undoing the count is refused and names the consumption to cancel first; undoing the consumption is refused and points to
  * Storno; the stock stays as booked. An act that is no booking is still taken back.
  *

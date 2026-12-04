@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * Whether an undo would take a booking away (W1-02, Idealbild «nie Löschen», D-1036): an act that created Vorgänge or their
+ * Whether an undo would take a booking away (D-1701, Idealbild «nie Löschen», D-1036): an act that created Vorgänge or their
  * lines is a booking, and a booking goes back by Storno — a counter-booking — never by removing its rows.
  *
  * ```mermaid

@@ -504,7 +504,7 @@ final class StockService
     }
 
     /**
-     * W1-02: the reason an undo removing these records is refused, or null when none of them is a booking.
+     * D-1701: the reason an undo removing these records is refused, or null when none of them is a booking.
      *
      * @param list<int> $removed
      */

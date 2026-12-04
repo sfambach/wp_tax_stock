@@ -306,7 +306,7 @@ final class StockError extends \RuntimeException
     }
 
     /**
-     * W1-02: an undo would remove a booking — it goes back by Storno instead.
+     * D-1701: an undo would remove a booking — it goes back by Storno instead.
      *
      * @param list<int> $deals the Vorgänge the undo would remove
      */

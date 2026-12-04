@@ -660,15 +660,9 @@ if ($kind === 'composition') {
 }
 
 // W1-01 (D-1036 instead of D-1009): «Zurück» is a Storno — the receipt and its line stay, a counter line names it, nothing is removed.
-// This structure keeps «Beschreibung» on the purchases only; the Storno would write who and when into it on its Vorgang.
-$mitBeschreibung = get_option(StockService::OPTION);
-$ohne            = $mitBeschreibung;
-unset($ohne['fields']['description']);
-update_option(StockService::OPTION, $ohne);
 $vorStorno = new StockService();
 $lot8      = (int) $vorStorno->table('line')->first($r['pos8'], $r['p_lot']);
 (new InboundService())->unbook($r['o8']);
-update_option(StockService::OPTION, $mitBeschreibung);
 $nach      = new StockService();
 $gegen     = array_values(array_filter($nach->table('line')->ids(), static fn (int $l): bool => (int) $nach->table('line')->first($l, $r['p_storno']) === $r['pos8']));
 $pruefe($nach->table('line')->has($r['pos8']) && $nach->table('transaction')->has($r['vg8']) && $nach->table('lot')->has($lot8), 'W1-01: the receipt, its line and the lot stay — nothing is removed');

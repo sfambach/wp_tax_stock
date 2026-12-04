@@ -440,7 +440,7 @@ final class InboundPage
                 $this->placesCell($lot, $places),
                 esc_html($to > 0 ? ($places[$to] ?? $tree->pathOf($to)) : '—'),
                 esc_html(ListPage::number($ledger->restOf($lot))),
-            ], $to <= 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            ], $to <= 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
                 . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="store">'
                 . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
                 . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
@@ -484,7 +484,7 @@ final class InboundPage
         }
 
         return $html . StockPage::actForm([
-            ...($list === '' ? [] : [['label' => __('Prüfschritte', 'taxmod-stock'), 'control' => '<ol style="margin:0 0 0 1.5em">' . $list . '</ol>']]),
+            ...($list === '' ? [] : [['label' => __('Prüfschritte', 'taxmod-stock'), 'control' => '<ol class="taxmod-check-steps">' . $list . '</ol>']]),
             ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => $radios],
             ['label' => __('Begründung', 'taxmod-stock'), 'for' => 'taxmod-stock-test-reason-' . $lot, 'control' => ListPage::field(InputKind::LongText, 'reason', '', ['id' => 'taxmod-stock-test-reason-' . $lot, 'rows' => 2, 'columns' => 60]),
                 'hint' => __('Bei «Teilweise OK» und «Wartung nötig» Pflicht, z. B. «Kondensatoren tauschen».', 'taxmod-stock')],
@@ -524,7 +524,7 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . ($late ? ' <span style="color:#b32d2e;font-weight:600">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -571,7 +571,7 @@ final class InboundPage
         ]);
 
         return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
-            . ($late ? ' <span style="color:#b32d2e;font-weight:600">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
+            . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');
     }
@@ -584,20 +584,20 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($this->inbound->stock()->structure(), $today, $this->inbound->stock()->inboundArchive($today));
         $orderLink = $this->inbound->orderLink($order->id);
-        $fact   = static fn (string $name, string $value): string => $value === '' ? '' : '<tr><th scope="row" style="width:10em">' . esc_html($name) . '</th><td>' . $value . '</td></tr>';
+        $fact   = static fn (string $name, string $value): string => $value === '' ? '' : '<tr><th scope="row" class="taxmod-width-10em">' . esc_html($name) . '</th><td>' . $value . '</td></tr>';
 
         // His mark 2026-11-09: no empty line between the arrows and the way back — the arrows keep their own margin.
-        return '<p style="margin-top:0"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Zurück zu «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
-            . '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1em;flex-wrap:wrap">'
-            . '<div><h2 style="margin:.2em 0">' . esc_html($label) . ($late ? ' <span style="color:#b32d2e;font-size:.8em">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '') . '</h2>'
-            . ($about === '' ? '' : '<p class="description" style="margin-top:0">' . esc_html($about) . '</p>') . '</div></div>'
+        return '<p class="taxmod-flush-top"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Zurück zu «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
+            . '<div class="taxmod-order-head">'
+            . '<div><h2 class="taxmod-order-title">' . esc_html($label) . ($late ? ' <span class="taxmod-error taxmod-smaller">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '') . '</h2>'
+            . ($about === '' ? '' : '<p class="description taxmod-flush-top">' . esc_html($about) . '</p>') . '</div></div>'
             // D-1308: the order's acts as the toolbar, top left under its name — unless the purchases come as the one table,
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).
             // Earth 2026-12-03 (order 88525): with the one table the whole-order «privat» stands here, drawn with the page and not
             // only once the positions have loaded.
             . (self::oneTable($stage, $counts['total']) ? ListPage::toolbar([$this->privateButtons($order, $tab)]) : ListPage::toolbar([$this->buttons($order, $stage, $counts['booked'], $tab)]))
-            . '<div style="display:flex;gap:1em;align-items:flex-start;flex-wrap:wrap;margin-bottom:1em">'
-            . '<table class="widefat" style="max-width:40em"><tbody>'
+            . '<div class="taxmod-order-overview">'
+            . '<table class="widefat taxmod-max-40em"><tbody>'
             . $fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage)))
             . $fact(__('Bestellt am', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10))))
             // D-1249: the order at its platform, from the firm's template — built here, never stored.
@@ -713,7 +713,7 @@ final class InboundPage
     private function trackingButton(int $order, string $tab): string
     {
         $field = StockPage::actForm([['label' => __('Sendungsnummer', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'number', '', ['size' => 40])]]);
-        $form  = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        $form  = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay()
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false);
@@ -723,7 +723,7 @@ final class InboundPage
 
     private function button(int $order, string $op, string $label, string $tab, bool $primary, string $confirm = ''): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline"'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"'
             . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="' . esc_attr($op) . '">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay()
@@ -801,7 +801,7 @@ final class InboundPage
                 }
             }
 
-            $cells['material'] = ($shown === '' ? '' : '<span class="taxmod-stock-material-pictures" style="float:left;margin:0 8px 4px 0">' . $shown . '</span>') . $cells['material'];
+            $cells['material'] = ($shown === '' ? '' : '<span class="taxmod-stock-material-pictures taxmod-pictures-beside">' . $shown . '</span>') . $cells['material'];
 
             return $cells;
         };
@@ -830,7 +830,7 @@ final class InboundPage
             $out .= '<a href="' . esc_url(StockPage::thingUrl($thing, 'daten')) . '" title="' . esc_attr($name) . '" aria-label="' . esc_attr($name) . '">' . $img . '</a>';
         }
 
-        return $out === '' ? '' : '<div class="taxmod-stock-material-pictures" style="display:flex;gap:.5em;flex-wrap:wrap">' . $out . '</div>';
+        return $out === '' ? '' : '<div class="taxmod-stock-material-pictures taxmod-pictures-row">' . $out . '</div>';
     }
 
     /**
@@ -926,7 +926,7 @@ final class InboundPage
             : sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before);
         $shown   = $order === null ? esc_html($text) : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
 
-        return '<br><span class="taxmod-stock-price-warning" style="color:#b32d2e;white-space:nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
+        return '<br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
     }
 
     private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open): string
@@ -1010,13 +1010,13 @@ final class InboundPage
             // His wish 2026-11-09: once booked, the purchase is named by its number only; where it went stands in its own columns.
             $went  = $done ? $this->whereItWent($purchase) : null;
             // D-1310: a link to one purchase jumps to its row.
-            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td style="white-space:normal">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
+            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td class="taxmod-normal-wrap">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
                 . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . '</td>'
                 . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
-                . '<td style="text-align:right">' . esc_html($count > 0.0 ? (string) (0 + $count) : '—') . '</td>'
-                . '<td style="text-align:right">' . esc_html($words['purchase_unit_price'][$purchase] ?? $shown($each)) . self::priceWarning($warned[$purchase] ?? null) . '</td>'
-                . '<td style="text-align:right">' . esc_html($words['purchase_total_price'][$purchase] ?? $shown($total)) . '</td>'
-                . '<td style="text-align:right;white-space:nowrap">' . $button . '</td></tr>';
+                . '<td class="taxmod-right">' . esc_html($count > 0.0 ? (string) (0 + $count) : '—') . '</td>'
+                . '<td class="taxmod-right">' . esc_html($words['purchase_unit_price'][$purchase] ?? $shown($each)) . self::priceWarning($warned[$purchase] ?? null) . '</td>'
+                . '<td class="taxmod-right">' . esc_html($words['purchase_total_price'][$purchase] ?? $shown($total)) . '</td>'
+                . '<td class="taxmod-right taxmod-nowrap">' . $button . '</td></tr>';
         }
 
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
@@ -1027,7 +1027,7 @@ final class InboundPage
         );
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
         // it keeps the choice and books nothing. His word 2026-11-16 «eine bitte nur mit beiden funktionen»: then it is the one table.
-        $html = '<h4 style="margin-bottom:.3em">' . esc_html__('Käufe', 'taxmod-stock') . '</h4>'
+        $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Käufe', 'taxmod-stock') . '</h4>'
             . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : ListPage::table($columns, $rows));
 
         $html .= $this->events($order);
@@ -1035,7 +1035,7 @@ final class InboundPage
         if (! in_array($stage, [InboundStage::Booked, InboundStage::Archived], true)) {
             // D-1009: every step can be taken back — a number added by mistake comes off here.
             foreach ($order->tracking as $number) {
-                $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:0 0 .3em">'
+                $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-flush taxmod-space-below-0-3em">'
                     . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="untrack">'
                     . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay()
                     . '<input type="hidden" name="number" value="' . esc_attr($number) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
@@ -1063,7 +1063,7 @@ final class InboundPage
 
     private function purchaseButton(int $order, int $purchase, string $op, string $label, string $tab, string $confirm = ''): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline"'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"'
             . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="' . esc_attr($op) . '">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
@@ -1084,7 +1084,7 @@ final class InboundPage
                 continue;
             }
 
-            $html .= '<h4 style="margin-bottom:.3em">' . esc_html((string) ($answer['carrier'] ?? '')) . ' <code>' . esc_html($number) . '</code></h4><ul style="margin-top:0">';
+            $html .= '<h4 class="taxmod-space-below-0-3em">' . esc_html((string) ($answer['carrier'] ?? '')) . ' <code>' . esc_html($number) . '</code></h4><ul class="taxmod-flush-top">';
 
             foreach ($events as $event) {
                 $html .= '<li>' . esc_html(trim(substr((string) ($event['at'] ?? ''), 0, 16) . ' · ' . (string) ($event['description'] ?? $event['status'] ?? '')

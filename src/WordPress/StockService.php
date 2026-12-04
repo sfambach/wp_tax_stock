@@ -1953,7 +1953,8 @@ final class StockService
      */
     public function consistency(string $since): array
     {
-        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction')))->findings($since);
+        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
+            $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
     }
 
     /**
@@ -5112,6 +5113,59 @@ final class StockService
         return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), [$field => true]);
     }
 
+    /**
+     * D-1695: the materials or contacts that look like the one about to be made — the modeller's one rule (taxmod/similar-records),
+     * the stock only naming its fields: a material by its name and every field pointing at the data element «Teilenummer», a
+     * contact by its name.
+     *
+     * @return list<array{record: int, node: int, title: string, reason: string, score: float}>
+     */
+    public function similarRecords(string $kind, string $name, string $number = '', int $limit = 8): array
+    {
+        $s       = $this->structure();
+        $contact = $kind === 'contact';
+        $root    = $contact ? $this->contactRoot() : ($s->hasNode('material_root') ? $s->node('material_root') : ($this->modelFields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0));
+        $named   = $contact ? ($s->hasField('firm_name') ? $s->field('firm_name') : 0) : $s->field('label');
+        $ids     = $contact ? [] : $this->partNumberFields();
+        $values  = array_filter([$named => trim($name)] + ($ids === [] ? [] : [$ids[0] => trim($number)]), static fn (string $v): bool => $v !== '');
+
+        if ($root === 0 || $named === 0 || $values === []) {
+            return [];
+        }
+
+        $answer = apply_filters('taxmod_similar_records', [], $root, $values, $ids, [$named], ['limit' => $limit]);
+
+        if ($answer instanceof \WP_Error) {
+            throw StockError::fromModel($answer->get_error_message());
+        }
+
+        return array_values(array_map(static fn (array $m): array => [
+            'record' => (int) ($m['record'] ?? 0), 'node' => (int) ($m['node'] ?? 0), 'title' => (string) ($m['title'] ?? ''),
+            'reason' => (string) ($m['reason'] ?? ''), 'score' => (float) ($m['score'] ?? 0),
+        ], array_filter((array) $answer, 'is_array')));
+    }
+
+    /** @var list<int>|null the fields pointing at «Teilenummer», read once a request */
+    private ?array $partNumberFields = null;
+
+    /**
+     * Every field pointing at the data element «Teilenummer», in one ask of the modeller's field list (CD-7).
+     *
+     * @return list<int>
+     */
+    private function partNumberFields(): array
+    {
+        if ($this->partNumberFields !== null) {
+            return $this->partNumberFields;
+        }
+
+        $s       = $this->structure();
+        $ability = $s->hasNode('part_number') && function_exists('wp_get_ability') ? wp_get_ability('taxmod/fields') : null;
+        $answer  = $ability === null ? [] : $ability->execute(['target' => $s->node('part_number'), 'limit' => 1000]);
+
+        return $this->partNumberFields = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
+    }
+
     /** D-1184: the root of the contact branch — its own node, or the firms' node on a structure that does not name it. */
     public function contactRoot(): int
     {
@@ -5594,7 +5648,7 @@ final class StockService
     }
 
     /** @return array<string, mixed> the modeller's answer */
-    public function saveLager(int $thing, LagerInput $input): array
+    public function saveLager(int $thing, LagerInput $input, string $stamp = ''): array
     {
         $this->checkThings([$thing]);
 
@@ -5620,7 +5674,24 @@ final class StockService
             throw StockError::notAUnit((int) ($input->unit ?? $input->prefix));
         }
 
-        return $this->modelWrite((new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input));
+        $changes = (new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input);
+
+        // A22 (D-1148): a record somebody saved since the form read it refuses the save — ConcurrentChange, nothing written.
+        if ($stamp !== '' && method_exists(ModelDoor::class, 'writeExpecting')) {
+            return $this->modelAsk(fn (): array => ModelDoor::shared()->writeExpecting($changes, $stamp));
+        }
+
+        return $this->modelWrite($changes);
+    }
+
+    /**
+     * The versions of these records for a form (D-1148, A22); empty under a modeller that cannot check them yet.
+     *
+     * @param list<int> $records
+     */
+    public function stampOf(array $records): string
+    {
+        return method_exists(ModelDoor::class, 'stamp') ? ModelDoor::stamp($records) : '';
     }
 
     /**

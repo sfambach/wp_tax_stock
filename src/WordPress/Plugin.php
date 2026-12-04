@@ -150,7 +150,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '0.2.320';
+    public const MIN_MODELLER = '0.2.327';
 
     public static function boot(): void
     {
@@ -177,7 +177,7 @@ final class Plugin
         // *The one door into the model and the shared confirm dialog (D-1186) came with the modeller 0.1.175; the Ausbuchen form needs the narrowed choosers of 0.2.64 (D-1298), every form the toolbar of 0.2.67 (D-1308), the view dialog of 0.2.68 and its script of 0.2.69 (D-1309; the 0.2.69 release still says 0.2.68 in its header, so the gate asks 0.2.68); ListPage::grid of 0.2.120 (D-1409); ListPage::number of 0.2.130 (D-1423); ModelDoor::remembering of 0.2.132 (D-1186, G5); DialogNumber at the edge of 0.2.133 (D-1431); number columns, the complete answer and the searched texts of a row of 0.2.146 (D-1462); listBar, iconButton, date, dateCell, money of 0.2.172 (D-1500); an older one is named
         // rather than failing on a page.*
         // Asked by version, not by loading the classes: method_exists() compiled the 43 KB list page on every page view (D-1187).
-        // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238. D-1610: the host options of the node page since 0.2.265. D-1644: the one door of the request with its write count (ModelDoor::shared, ::writes) since 0.2.298. R1 (D-1501): every typed number through DecimalText::typed since 0.2.303. R12 (D-1661): every button through ListPage::button/iconButton since 0.2.304. D-1666: the record view (taxmod_record_view) and Screen::record since 0.2.314. D-1675: the Logistik head and the material record page since 0.2.320.
+        // D-1501/D-1504: the fields go through ListPage::field; Tick and Choice came with the modeller 0.2.175. D-1546: the test rules' node chooses under several roots since 0.2.200; D-1558: the one rules page since 0.2.206. D-1585: the rights table, full screen and the taxmod user since 0.2.238. D-1610: the host options of the node page since 0.2.265. D-1644: the one door of the request with its write count (ModelDoor::shared, ::writes) since 0.2.298. R1 (D-1501): every typed number through DecimalText::typed since 0.2.303. R12 (D-1661): every button through ListPage::button/iconButton since 0.2.304. D-1666: the record view (taxmod_record_view) and Screen::record since 0.2.314. D-1675: the Logistik head and the material record page since 0.2.320. D-1695: the similar records before a record is made (filter taxmod_similar_records) since 0.2.327.
         if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
                 /* translators: %s: the oldest Taxonomy Modeller version this module runs on */
@@ -215,6 +215,8 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
+        // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
+        ConsistencyWatch::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
         // Only where a setting is saved (options.php) or read over REST: naming the options compiled the 100 KB stock service on every page view (D-1187).
@@ -255,6 +257,10 @@ final class Plugin
             add_action('admin_post_' . ContactsPage::ACTION, static fn () => Acts::run(static fn () => (new ContactsPage())->handle()));
             // D-1474: Stammdaten › Auswahllisten.
             add_action('admin_post_' . ChoiceListsPage::ACTION, static fn () => Acts::run(static fn () => (new ChoiceListsPage())->handle()));
+            // D-1695: the materials or contacts that look like the one about to be made.
+            add_action('admin_post_' . \TaxmodStock\WordPress\Admin\SimilarHint::ACTION, static fn () => Acts::json(static fn () => (new \TaxmodStock\WordPress\Admin\SimilarHint())->answer()));
+            // W1-06: Korrektur, Storno and «Jetzt prüfen» from the findings of the check of the bookings.
+            add_action('admin_post_' . \TaxmodStock\WordPress\Admin\ConsistencyPage::ACTION, static fn () => Acts::run(static fn () => (new \TaxmodStock\WordPress\Admin\ConsistencyPage())->handle()));
             add_action('admin_post_' . SettingsPage::ACTION, static fn () => Acts::run(static fn () => (new SettingsPage())->handle()));
             add_action('admin_post_' . SettingsPage::USER_ACTION, static fn () => Acts::run(static fn () => (new SettingsPage())->handleUser()));
         }
@@ -1615,7 +1621,26 @@ final class Plugin
         // *An answer another callback gave already is handed on by the filter itself, without waiting for the lock.*
         return static fn (mixed $previous, mixed $args = null): mixed => $previous !== null
             ? $filter($previous, $args)
-            : self::booking(static fn (): mixed => $filter($previous, $args));
+            : self::once(current_filter(), $args, static fn (): mixed => self::booking(static fn (): mixed => $filter($previous, $args)));
+    }
+
+    /**
+     * A booking asked for with `request_key` books once (A23): a repeat with the same key — a retry after a broken connection,
+     * a second click — gets the first answer from the modeller's key store ({@see \Taxmod\WordPress\ModelDoor::once()}) and
+     * books nothing. Without a key, or under a modeller that has no key store yet, it books as before.
+     *
+     * @param mixed $args the call's arguments; `mixed`: a filter hands in whatever its caller passed
+     * @param callable(): mixed $work
+     */
+    public static function once(string $scope, mixed $args, callable $work): mixed
+    {
+        $key = is_array($args) && is_string($args['request_key'] ?? null) ? trim($args['request_key']) : '';
+
+        if ($key === '' || ! method_exists(\Taxmod\WordPress\ModelDoor::class, 'once')) {
+            return $work();
+        }
+
+        return \Taxmod\WordPress\ModelDoor::once($scope, $key, $work);
     }
 
     /**

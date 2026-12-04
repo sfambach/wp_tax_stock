@@ -569,7 +569,8 @@ $pruefe(str_contains($settings->render(), 'value="' . $r['ortTest'] . '" selecte
 // open on the page and «OK» did nothing (the outer label hands every click to the dialog switch). Outside a dialog it is a dialog.
 $einstellungen = $quelle('WordPress/Admin/SettingsPage.php');
 $pruefe(preg_match('#<(?:p|label)>\' \. esc_html__\(\'[^\']*\', \'taxmod-stock\'\) \. \' \' \. \$stock->placeChooser#', $einstellungen) === 0 && substr_count($einstellungen, '$stock->placeChooser(') >= 4, 'Grundeinstellungen: no place chooser inside a <p> or a <label>');
-$pruefe(! str_contains($stockPage, "'<label>' . esc_html__('liegt in'") && ! str_contains($stockPage, "'<label style=\"display:block\">' . esc_html__('Nach'"), 'Lagerstruktur: «liegt in» and «Nach» are no <label> around a chooser');
+// G7 (2026-12-03, D-1068): the block label is a class now, no longer style="display:block" (PR-9, named).
+$pruefe(! str_contains($stockPage, "'<label>' . esc_html__('liegt in'") && ! str_contains($stockPage, "'<label class=\"taxmod-block\">' . esc_html__('Nach'"), 'Lagerstruktur: «liegt in» and «Nach» are no <label> around a chooser');
 
 $stock = new StockService();
 $pruefe($stock->receiptLocations($plan) === [$r['kaufT'] => $r['ortTest'], $r['kaufU'] => $r['ortRegal']], 'the used purchase of the tested group is proposed for the test place, the other keeps its proposal');

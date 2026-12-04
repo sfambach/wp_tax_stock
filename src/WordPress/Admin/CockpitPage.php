@@ -35,6 +35,11 @@ final class CockpitPage
 
     public function render(): string
     {
+        // W1-06: the findings of the last check of the bookings open behind the tile «Konsistenz».
+        if (isset($_GET[ConsistencyPage::VIEW])) {
+            return (new ConsistencyPage())->render();
+        }
+
         $area  = sanitize_key((string) ($_GET[self::AREA] ?? ''));
         $group = sanitize_text_field(wp_unslash((string) ($_GET[self::GROUP] ?? '')));
         $found = $area === '' || $area === 'cockpit' ? null : self::areaOf($area);
@@ -186,7 +191,7 @@ final class CockpitPage
         return $counts;
     }
 
-    /** @return list<array{0: string, 1: int|null, 2: string}> */
+    /** @return list<array{0: string, 1: int|null, 2: string, 3?: list<string>, 4?: bool}> */
     private function dueTiles(): array
     {
         $counts = $this->stageCounts();
@@ -200,13 +205,34 @@ final class CockpitPage
             $tiles[] = [__('Test', 'taxmod-stock'), $counts['test'], InboundPage::url(['tab' => 'test'])];
         }
 
-        return $tiles;
+        return [...$tiles, $this->consistencyTile()];
+    }
+
+    /**
+     * W1-06 (Idealbild P0 «Datenqualität»): the findings of the last check of the bookings, red while there are any; read from
+     * the kept answer, never checked in the page view.
+     *
+     * @return array{0: string, 1: int|null, 2: string, 3: list<string>, 4: bool}
+     */
+    private function consistencyTile(): array
+    {
+        \TaxmodStock\WordPress\ConsistencyWatch::catchUp();
+        $last  = \TaxmodStock\WordPress\ConsistencyWatch::last();
+        $total = \TaxmodStock\WordPress\ConsistencyWatch::total();
+        $line  = match (true) {
+            isset($last['error']) => __('Prüfung fehlgeschlagen', 'taxmod-stock'),
+            $total === null       => __('Noch nicht geprüft', 'taxmod-stock'),
+            $total === 0          => sprintf(/* translators: %s: when */ __('Alles stimmig · geprüft %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
+            default               => sprintf(/* translators: %s: when */ __('Geprüft %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
+        };
+
+        return [__('Konsistenz', 'taxmod-stock'), $total, ConsistencyPage::url(), [$line], $total !== 0];
     }
 
     /**
      * The modeller's shared tiles (D-1149): a count of 0 is the shrunk empty tile, the last created stand as lines.
      *
-     * @param list<array{0: string, 1: int|null, 2: string, 3?: list<string>}> $tiles label, count (null: none), address, last created
+     * @param list<array{0: string, 1: int|null, 2: string, 3?: list<string>, 4?: bool}> $tiles label, count (null: none), address, last created or (with 4) own lines, red
      */
     private function tiles(array $tiles): string
     {
@@ -215,7 +241,9 @@ final class CockpitPage
         foreach ($tiles as $tile) {
             [$label, $count, $url] = $tile;
             $latest                = $tile[3] ?? [];
-            $shared[]              = Tiles::counted($label, $count, $url, $latest === [] ? [] : [__('Zuletzt angelegt:', 'taxmod-stock'), ...$latest]);
+            $shared[]              = isset($tile[4])
+                ? Tiles::counted($label, $count, $url, $latest, $tile[4])
+                : Tiles::counted($label, $count, $url, $latest === [] ? [] : [__('Zuletzt angelegt:', 'taxmod-stock'), ...$latest]);
         }
 
         return Tiles::grid($shared);

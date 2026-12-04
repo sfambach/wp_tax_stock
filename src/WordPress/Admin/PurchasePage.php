@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Tiles;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
@@ -111,7 +112,7 @@ final class PurchasePage
                 'quantities' => $this->stock->setPositionQuantities($order, array_map(static fn ($q): string => sanitize_text_field(wp_unslash((string) $q)), (array) ($_POST['quantity'] ?? []))),
                 'remove'    => $this->stock->removePosition($order, $purchase),
                 'ordered'   => $this->stock->markOrdered($order, $text('number')),
-                'back'      => $this->stock->orderBackToDraft($order, (string) (($this->inbound->orders()[$order] ?? null)?->receivedOn ?? '')),
+                'back'      => $this->stock->orderBackToDraft($order, $this->inbound->orderDates()[$order]['received'] ?? ''),
                 'discard'   => $this->stock->discardOrder($order),
                 'private'   => $this->stock->closeOrdersWithoutStock([$order], __('privat', 'taxmod-stock')),
                 'unprivate' => $this->stock->reopenOrdersForStock([$order]),
@@ -240,7 +241,9 @@ final class PurchasePage
 
         $brackets = $p->brackets($purchases);
         $into     = $p->passedInto($orders, $purchases);
-        $placed   = array_filter(array_map(static fn ($o): string => (string) $o->orderedOn, $this->inbound->orders()));
+        // D-1692: the two dates from the orders' own fields, not every order's goods receipt.
+        $dates    = $this->inbound->orderDates();
+        $placed   = array_filter(array_map(static fn (array $d): string => $d['ordered'], $dates));
         $days     = $this->stock->demandArchiveDays();
         $today    = current_time('Y-m-d');
 
@@ -249,7 +252,7 @@ final class PurchasePage
                 ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
                 $p->isDemand($id, $orders)                                                           => 'bedarf',
                 $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
-                $p->isOrdered($id, $orders) && ($this->inbound->orders()[$id]->receivedOn ?? '') === '' => 'bestellt',
+                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === ''                 => 'bestellt',
                 $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
                 default                                                                              => null,
             };
@@ -259,7 +262,8 @@ final class PurchasePage
             }
         }
 
-        $reorder = $this->reorderRows($orders, $purchases);
+        // D-1692: the list below minimum reads the whole book; only its own tabs draw it, the others count from the kept figure.
+        $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu'], true) ? $this->reorderRows($orders, $purchases) : null;
         // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
         // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
         $bar     = ListPage::steps([
@@ -269,7 +273,7 @@ final class PurchasePage
             ['beendet', __('Beendet', 'taxmod-stock'), count($groups['beendet'])],
             ['archiviert', __('Archiviert', 'taxmod-stock'), count($groups['archiviert'])],
         ], match ($tab) { 'neu' => 'nachbestellen', 'angebote' => 'bedarf', default => $tab }, static fn (string $slug): string => self::url(['tab' => $slug]),
-            [['nachbestellen', __('Mindestbestand unterschritten', 'taxmod-stock'), count($reorder)], ['verworfen', __('Verworfen', 'taxmod-stock'), count($groups['verworfen'])]]);
+            [['nachbestellen', __('Mindestbestand unterschritten', 'taxmod-stock'), $this->reorderCount($reorder, $orders, $purchases)], ['verworfen', __('Verworfen', 'taxmod-stock'), count($groups['verworfen'])]]);
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);
@@ -306,6 +310,19 @@ final class PurchasePage
             // D-1500: the one bar over every list.
             . ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true)
             . ListPage::table($columns, $rows);
+    }
+
+    /**
+     * D-1692: how many materials are under their minimum — counted where the list is drawn, else kept by the modeller until a record
+     * changes (D-1198), so the other tabs of Einkauf do not read the whole book for one figure in the bar.
+     *
+     * @param array<int, array<string, mixed>>|null $rows the list where it was drawn
+     */
+    private function reorderCount(?array $rows, Table $orders, Table $purchases): int
+    {
+        $count = fn (): array => ['below' => count($rows ?? $this->reorderRows($orders, $purchases))];
+
+        return (int) ($rows === null ? Tiles::cachedCounts(Tiles::MODEL, 'stock.purchase.below.' . current_time('Y-m-d'), $count)['below'] : $count()['below']);
     }
 
     /**

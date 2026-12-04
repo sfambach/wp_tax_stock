@@ -255,32 +255,6 @@ final class CockpitPage
         return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
     }
 
-    /** How many slow pages the tile names. */
-    private const SLOW_LINES = 5;
-
-    /**
-     * D-1692: «Langsame Seiten (7 Tage)» — the pages whose median of the last seven days breaks its target: page, median, target,
-     * calls. The modeller judges them from its page times; against an older modeller the tile is left out.
-     */
-    private function slowPagesTile(): string
-    {
-        if (! method_exists(\Taxmod\WordPress\Admin\PageTimesLog::class, 'slowPages')) {
-            return '';
-        }
-
-        $slow  = \Taxmod\WordPress\Admin\PageTimesLog::slowPages();
-        $lines = array_map(static fn (array $page): string => sprintf(
-            /* translators: 1: page, 2: median ms, 3: target ms, 4: calls */
-            __('%1$s: %2$s ms (Ziel %3$s) · %4$s×', 'taxmod-stock'),
-            $page['page'],
-            ListPage::number($page['median_ms'], 0),
-            ListPage::number($page['target_ms'], 0),
-            ListPage::number($page['calls'], 0)
-        ), array_slice($slow, 0, self::SLOW_LINES));
-
-        return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
-    }
-
     /**
      * The modeller's shared tiles (D-1149): a count of 0 is the shrunk empty tile, the last created stand as lines.
      *

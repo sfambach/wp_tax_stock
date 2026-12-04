@@ -124,11 +124,11 @@ final class PurchasePage
             $back = match ($op) {
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
-                'source'  => ['bedarf' => $order],
+                'source'  => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unsource', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
-                'move'    => ['bedarf' => $order],
-                'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['bedarf' => $order],
+                'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
+                'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 default   => $back,
             };
         } catch (StockError $e) {
@@ -139,7 +139,7 @@ final class PurchasePage
             }
 
             if ($op === 'move' || ($op === 'add' && $tab !== 'bestellen')) {
-                $back = ['bedarf' => $order];
+                $back = ['tab' => 'bedarf', 'bedarf' => $order];
             }
         }
 
@@ -422,7 +422,7 @@ final class PurchasePage
         $buttons  = $this->rowButtons($tab, $order);
 
         return ListPage::row(self::BULK_FORM, (string) $order, [
-            '<a href="' . esc_url(self::url(in_array($tab, ['bedarf', 'beendet', 'archiviert'], true) ? ['bedarf' => $order] : ['tab' => $tab, 'order' => $order])) . '"><strong>' . esc_html($label === '' ? '#' . $order : $label) . '</strong></a> <span class="description">#' . esc_html((string) $order) . ($number === '' ? '' : ' · ' . esc_html($number)) . '</span>',
+            '<a href="' . esc_url(self::url(in_array($tab, ['bedarf', 'beendet', 'archiviert'], true) ? ['tab' => $tab, 'bedarf' => $order] : ['tab' => $tab, 'order' => $order])) . '"><strong>' . esc_html($label === '' ? '#' . $order : $label) . '</strong></a> <span class="description">#' . esc_html((string) $order) . ($number === '' ? '' : ' · ' . esc_html($number)) . '</span>',
             esc_html($merchant === '' ? '—' : $merchant),
             esc_html($count),
         ], $buttons, '', false);
@@ -460,7 +460,7 @@ final class PurchasePage
     {
         $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), $tab, true, row: true)
             : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Nochmal bestellen', 'taxmod-stock'), $tab, false, row: true)
-            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['bedarf' => $order])) . ' ' : ''));
+            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order])) . ' ' : ''));
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
         return $again . $this->privateButtons($tab, $order) . match ($tab) {
@@ -506,8 +506,9 @@ final class PurchasePage
         $edit = in_array($tab, ['bedarf', 'bestellen'], true);
         // C5: on the demand's own page each position carries a tick for «Verschieben nach …», in that form.
         $tick = static fn (int $line): string => $pick === '' ? '' : '<td>' . ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]) . '</td>';
-        $html = '<table class="widefat striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th>' . esc_html__('Position', 'taxmod-stock') . '</th><th>' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th>'
-            . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th></th></tr></thead><tbody>';
+        // Stefan 04.12. (Bild, 0.64.319): fixed widths, or the source form pushed «Bezugsquelle» past the card.
+        $html = '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th class="taxmod-column-width" style="--taxmod-column-width:22%">' . esc_html__('Position', 'taxmod-stock') . '</th><th class="taxmod-column-width" style="--taxmod-column-width:11%">' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th class="taxmod-width-11em">'
+            . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th class="taxmod-width-4em"></th></tr></thead><tbody>';
 
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));

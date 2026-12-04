@@ -1155,6 +1155,13 @@ $_GET = [];
 $pruefe(preg_match('/<form[^>]*>(?:(?!<\/form>).)*name="op" value="add"(?:(?!<\/form>).)*Position hinzufügen(?:(?!<\/form>).)*name="thing"(?:(?!<\/form>).)*name="quantity"/s', $bedarfsSeite) === 1,
     'D-1320: a demand\'s page offers «Position hinzufügen»: material chooser and quantity inside the form that sends them');
 
+// Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns.
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
+$bedarfsListe = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET = [];
+$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr><td class="check-column"></td><th class="taxmod-column-width"'),
+    'Stefan 04.12.: a demand opens in the tab «Bedarf», its positions in a table of fixed columns');
+
 // D-1320 ergänzt, his words 2026-11-15 «den bedarf auf beendet setzen und nach nem monat geht er nach archiviert, in beiden
 // könnte man ihn kopieren als neuen bedarf»: a demand passed on to suppliers stands under «Beendet» or «Archiviert», never
 // under «Bedarf», with «Als neuen Bedarf kopieren»; reckoned, never stored.

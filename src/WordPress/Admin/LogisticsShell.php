@@ -465,7 +465,7 @@ final class LogisticsShell
             . '.taxmod-shell-head,.taxmod-shell-main>h2:first-child{display:flex;align-items:center;min-height:var(--taxmod-head-height,44px);box-sizing:border-box;margin:0 0 12px;padding:4px 12px;background:#fff;border:1px solid #c3c4c7;font-weight:600;font-size:14px}'
             . '.taxmod-shell-main>h2:first-child{font-size:1.3em}'
             // Stefan 04.12. «links die Überschrift über dem Menü genauso groß wie die Überschrift über den Seiten»: the box is drawn like
-            // the page head's card of the modeller (D-1675), same height, frame, corners and type.
+            // the page head's card of the modeller (D-1675), same height, frame, corners and type (D-1702).
             . '.taxmod-shell-head{border-color:#e2e4e7;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);font-size:16px}'
             . '.taxmod-shell-nav ul{margin:0;list-style:none}.taxmod-shell-nav li{margin:0}'
             . '.taxmod-shell-nav a{display:block;padding:5px 12px;text-decoration:none;border-left:3px solid transparent}'

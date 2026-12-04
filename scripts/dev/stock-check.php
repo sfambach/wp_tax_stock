@@ -505,7 +505,7 @@ foreach (['daten' => 'Taxonomy Modeller', 'einkauf' => 'LM2930T-5.0 ×5', 'lager
     $pruefe(str_contains($html, '>Material – LM2930T-5.0</span>') && str_contains($html, 'taxmod-record-view is-active') && str_contains($html, $erwartet) && ! str_contains($html, 'notice-error'), "the thing's tab «{$view}» shows its head «Material – …» (D-1526) and «{$erwartet}»");
 }
 
-// D-1675 (2), D-1676 (1): summary · bar · key figures · tabs · open view in the first card; the lots stand inside the tab «Bestand»
+// D-1675 (2), D-1676 (1): summary · bar · key figures · tabs · open view in the first card; the lots stand inside the tab «Bestand» (D-1702)
 // (Stefan 04.12. «beim Bestand hätte ich erwartet, dass das in der Tab ist und nicht drunter»).
 $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'bestand'];
 $html  = (new StockPage())->render();

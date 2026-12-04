@@ -503,6 +503,31 @@ final class StockService
         return isset($mine['veto']) ? $mine : ['trash' => [...($answer['trash'] ?? []), ...($mine['trash'] ?? [])]];
     }
 
+    /**
+     * D-1701: the reason an undo removing these records is refused, or null when none of them is a booking.
+     *
+     * @param list<int> $removed
+     */
+    public function undoVeto(array $removed): ?string
+    {
+        if ($removed === []) {
+            return null;
+        }
+
+        try {
+            $refusal = (new \TaxmodStock\Core\BookingUndo($this->structure(), $this->table('transaction'), $this->table('line')))->refusal($removed);
+        } catch (\TaxmodStock\Core\StockError $error) {
+            // A Lager not set up yet has no bookings to protect; the modeller's own reference guard still holds.
+            if ($error->reason === 'not_configured') {
+                return null;
+            }
+
+            throw $error;
+        }
+
+        return $refusal === null ? null : Admin\Messages::of($refusal);
+    }
+
     public function table(string $node): Table
     {
         return $this->tableOf($this->structure()->node($node));

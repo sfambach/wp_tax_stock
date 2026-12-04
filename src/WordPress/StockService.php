@@ -502,6 +502,18 @@ final class StockService
         return isset($mine['veto']) ? $mine : ['trash' => [...($answer['trash'] ?? []), ...($mine['trash'] ?? [])]];
     }
 
+    /**
+     * W1-02: the reason an undo removing these records is refused, or null when none of them is a booking.
+     *
+     * @param list<int> $removed
+     */
+    public function undoVeto(array $removed): ?string
+    {
+        $refusal = $removed === [] ? null : (new \TaxmodStock\Core\BookingUndo($this->structure(), $this->table('transaction'), $this->table('line')))->refusal($removed);
+
+        return $refusal === null ? null : Admin\Messages::of($refusal);
+    }
+
     public function table(string $node): Table
     {
         return $this->tableOf($this->structure()->node($node));

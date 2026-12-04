@@ -201,6 +201,12 @@ final class Plugin
         } else {
             add_filter('taxmod_merge_record', static fn (mixed $answer, int $from, int $into): array => (new StockService())->mergeAnswer(is_array($answer) ? $answer : [], $from, $into), 10, 3);
         }
+        // W1-02: an undo that would remove a booking is refused — a booking goes back by Storno (D-1036).
+        if (defined(\Taxmod\WordPress\Plugin::class . '::UNDO_VETO_FILTER')) {
+            add_filter(\Taxmod\WordPress\Plugin::UNDO_VETO_FILTER, static fn (mixed $answer, int $act, array $removed): mixed => is_string($answer) && $answer !== ''
+                ? $answer
+                : (new StockService())->undoVeto(array_map('intval', $removed)), 10, 3);
+        }
         // D-1209: the stock for a reader over MCP, in the modeller's category (registered by the modeller beforehand).
         add_action('wp_abilities_api_init', static fn () => (new StockAbility())->register());
         // D-1558, INF-137: the open proposals of the old ways as one data job, read only.

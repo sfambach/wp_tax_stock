@@ -305,6 +305,16 @@ final class StockError extends \RuntimeException
         return new self('follow_up_bookings', $lot . ':' . implode(',', $deals));
     }
 
+    /**
+     * W1-02: an undo would remove a booking — it goes back by Storno instead.
+     *
+     * @param list<int> $deals the Vorgänge the undo would remove
+     */
+    public static function bookingIsNotUndone(array $deals): self
+    {
+        return new self('booking_is_not_undone', implode(',', $deals));
+    }
+
     /** @return array{lot: int, deals: list<int>} the detail of {@see self::followUpBookings()} */
     public function followUps(): array
     {

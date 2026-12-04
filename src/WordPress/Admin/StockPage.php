@@ -4486,7 +4486,8 @@ final class StockPage
                 $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true),
                 // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
                 $this->newThingDialog($purchase, $formId),
-                $model === null ? '' : self::thingUrl($model, 'daten'),
+                // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
+                '',
                 'thing[' . $purchase . ']'
             ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.

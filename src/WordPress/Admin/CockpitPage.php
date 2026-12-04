@@ -51,7 +51,7 @@ final class CockpitPage
             // *The cockpit adds the key figures chosen on any node of the model (D-1149); an overview keeps to its items.*
             // D-1241: the period (D-1167) stands below what is due, on the same page; it is no longer an item of its own.
             $html .= $found === null
-                ? $this->tiles($this->dueTiles()) . Tiles::metricsGrid()
+                ? $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
                     . '<h2 id="' . esc_attr(PeriodPage::ANCHOR) . '" class="taxmod-tiles-heading">' . esc_html__('Zeitraum', 'taxmod-stock') . '</h2>'
                     . (new PeriodPage($this->inbound->stock()))->render()
                 : $this->processBar($found['key'], $group) . $this->tiles($this->overviewTiles($found, $group))
@@ -227,6 +227,32 @@ final class CockpitPage
         };
 
         return [__('Konsistenz', 'taxmod-stock'), $total, ConsistencyPage::url(), [$line], $total !== 0];
+    }
+
+    /** How many slow pages the tile names. */
+    private const SLOW_LINES = 5;
+
+    /**
+     * D-1692: «Langsame Seiten (7 Tage)» — the pages whose median of the last seven days breaks its target: page, median, target,
+     * calls. The modeller judges them from its page times; against an older modeller the tile is left out.
+     */
+    private function slowPagesTile(): string
+    {
+        if (! method_exists(\Taxmod\WordPress\Admin\PageTimesLog::class, 'slowPages')) {
+            return '';
+        }
+
+        $slow  = \Taxmod\WordPress\Admin\PageTimesLog::slowPages();
+        $lines = array_map(static fn (array $page): string => sprintf(
+            /* translators: 1: page, 2: median ms, 3: target ms, 4: calls */
+            __('%1$s: %2$s ms (Ziel %3$s) · %4$s×', 'taxmod-stock'),
+            $page['page'],
+            ListPage::number($page['median_ms'], 0),
+            ListPage::number($page['target_ms'], 0),
+            ListPage::number($page['calls'], 0)
+        ), array_slice($slow, 0, self::SLOW_LINES));
+
+        return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
     }
 
     /**

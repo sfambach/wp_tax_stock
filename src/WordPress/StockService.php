@@ -9277,6 +9277,29 @@ final class StockService
         return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order'), $this->table('purchase')));
     }
 
+    /**
+     * D-1308/D-1671: the quantities of a draft's positions from the one «Speichern» of its page, in one write; a quantity
+     * left as the page showed it is not written again.
+     *
+     * @param array<int|string, string> $quantities purchase → quantity as typed
+     * @return array<string, mixed>
+     */
+    public function setPositionQuantities(int $order, array $quantities): array
+    {
+        $orders    = $this->table('order');
+        $purchases = $this->table('purchase');
+        $field     = $this->structure()->field('purchase_quantity');
+        $changes   = [];
+
+        foreach ($quantities as $purchase => $quantity) {
+            if (trim($quantity) !== trim((string) ($purchases->first((int) $purchase, $field) ?? '1'))) {
+                array_push($changes, ...$this->purchasing()->setQuantity($order, (int) $purchase, $quantity, $orders, $purchases));
+            }
+        }
+
+        return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
+    }
+
     /** @return array<string, mixed> */
     public function removePosition(int $order, int $purchase): array
     {

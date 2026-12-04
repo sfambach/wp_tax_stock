@@ -106,6 +106,8 @@ final class PurchasePage
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 'quantity'  => $this->stock->setPositionQuantity($order, $purchase, $text('quantity')),
+                // D-1308/D-1671: one «Speichern» in the bar for every quantity of the page.
+                'quantities' => $this->stock->setPositionQuantities($order, array_map(static fn ($q): string => sanitize_text_field(wp_unslash((string) $q)), (array) ($_POST['quantity'] ?? []))),
                 'remove'    => $this->stock->removePosition($order, $purchase),
                 'ordered'   => $this->stock->markOrdered($order, $text('number')),
                 'back'      => $this->stock->orderBackToDraft($order, (string) (($this->inbound->orders()[$order] ?? null)?->receivedOn ?? '')),
@@ -124,7 +126,7 @@ final class PurchasePage
             $back = match ($op) {
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
-                'source'  => ['tab' => 'bedarf', 'bedarf' => $order],
+                'source', 'quantities' => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'unsource', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
@@ -191,7 +193,7 @@ final class PurchasePage
         return ListPage::recordHead(__('Bedarf', 'taxmod-stock'), $label === '' ? '#' . $demand : $label, self::url(['tab' => 'bedarf']), __('Zum Bedarf', 'taxmod-stock')) . $passed
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>'
-            . ListPage::toolbar([[...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', true)] : []), $this->addDialog($demand, 'bedarf'), $move, $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]])
+            . ListPage::toolbar([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', true)] : []), $this->addDialog($demand, 'bedarf'), $move, $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]])
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $purchases), $orders, $purchases, $form);
     }
 
@@ -491,7 +493,7 @@ final class PurchasePage
         $lines = array_map('intval', $orders->all($order, $s->field('order_lines')));
 
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
-            . ListPage::toolbar([[...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
+            . ListPage::toolbar([[...($tab === 'bestellen' && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
             . $this->details($tab, $order, $lines, [], $orders, $purchases);
     }
 
@@ -506,20 +508,26 @@ final class PurchasePage
         $edit = in_array($tab, ['bedarf', 'bestellen'], true);
         // C5: on the demand's own page each position carries a tick for «Verschieben nach …», in that form.
         $tick = static fn (int $line): string => $pick === '' ? '' : '<td>' . ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]) . '</td>';
-        // Stefan 04.12. (Bild, 0.64.319): fixed widths, or the source form pushed «Bezugsquelle» past the card.
-        $html = '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th class="taxmod-column-width" style="--taxmod-column-width:22%">' . esc_html__('Position', 'taxmod-stock') . '</th><th class="taxmod-column-width" style="--taxmod-column-width:11%">' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th class="taxmod-width-11em">'
-            . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th class="taxmod-width-4em"></th></tr></thead><tbody>';
+        $quantities = self::quantitiesForm($order);
+        // Stefan 04.12. (Bild, 0.64.319): fixed widths, or the source form pushed «Bezugsquelle» past the card. 11:24 «speichern immer
+        // noch an der position ? doppelte löschbutton ?»: one «Speichern» in the bar (D-1308, D-1671), the row's acts in its last column (D-1668).
+        $html = ($edit && $lines !== [] ? '<form method="post" id="' . esc_attr($quantities) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('quantities', $tab)
+                . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>' : '')
+            . '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th class="taxmod-column-width" style="--taxmod-column-width:20%">' . esc_html__('Position', 'taxmod-stock') . '</th><th class="taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th class="taxmod-width-8em">'
+            . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th class="taxmod-width-10em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr></thead><tbody>';
 
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
+            $acts   = ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen bei …', 'taxmod-stock'), '', 'submit', '1', self::sourceFormId($line), primary: true) : '')
+                . ($tab === 'bedarf' && has_filter(self::OFFERS) ? ListPage::iconButton('search', __('Angebote', 'taxmod-stock'), self::url(['tab' => 'angebote', 'order' => $order, 'purchase' => $line])) : '')
+                . ($tab === 'bestellen' && (int) $purchases->first($line, $s->field('purchase_demand')) > 0 ? $this->button('unsource', $order, $line, __('Zurück in Bedarf', 'taxmod-stock'), $tab, false, row: true) : '')
+                . ($edit ? $this->button('remove', $order, $line, __('Position entfernen', 'taxmod-stock'), $tab, false, __('Position entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock'), true) : '');
             $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span></td><td>' . esc_html($number === '' ? '—' : $number) . '</td>'
-                . '<td>' . ($edit ? $this->quantityForm($order, $line, (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), $tab) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
-                . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td><td class="taxmod-right taxmod-nowrap">'
-                . ($tab === 'bedarf' && has_filter(self::OFFERS) ? ListPage::iconButton('search', __('Angebote', 'taxmod-stock'), self::url(['tab' => 'angebote', 'order' => $order, 'purchase' => $line])) . ' ' : '')
-                . ($tab === 'bestellen' && (int) $purchases->first($line, $s->field('purchase_demand')) > 0 ? $this->button('unsource', $order, $line, __('Zurück in Bedarf', 'taxmod-stock'), $tab, false, row: true) : '')
-                . ($edit ? $this->button('remove', $order, $line, __('Entfernen', 'taxmod-stock'), $tab, false, __('Position entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock'), true) : '') . '</td></tr>';
+                . '<td>' . ($edit ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
+                . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td>'
+                . '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span></td></tr>';
         }
 
         foreach ($sourced as $line) {
@@ -545,12 +553,20 @@ final class PurchasePage
         return $html;
     }
 
-    private function quantityForm(int $order, int $purchase, string $quantity, string $tab): string
+    private static function quantitiesForm(int $order): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-nowrap">' . $this->hidden('quantity', $tab)
-            . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . ListPage::field(InputKind::Number, 'quantity', $quantity, ['min' => '0', 'step' => 'any']) . ' '
-            . StockPage::saveButton(__('Menge speichern', 'taxmod-stock')) . '</form>';
+        return 'taxmod-stock-quantities-' . $order;
+    }
+
+    private static function sourceFormId(int $purchase): string
+    {
+        return 'taxmod-stock-source-' . $purchase;
+    }
+
+    /** D-1308/D-1671: «Speichern» first in the bar, for the quantities of all positions. */
+    private function saveQuantities(int $order): string
+    {
+        return \Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('submit', '1', __('Speichern', 'taxmod-stock'), __('Mengen speichern', 'taxmod-stock'), true, self::quantitiesForm($order)));
     }
 
     /**
@@ -611,13 +627,13 @@ final class PurchasePage
     {
         $sources = $thing > 0 ? $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) : [];
         $first   = $sources[0] ?? null;
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+        // Its act «Bestellen bei …» stands with the row's other acts (D-1668) and sends this form by its id.
+        return '<form method="post" id="' . esc_attr(self::sourceFormId($purchase)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . FirmChoice::field('firm', $this->stock->firmTree(), $first?->firm)
             . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
             . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
-            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
-            . ListPage::button(__('Bestellen bei …', 'taxmod-stock')) . '</form>';
+            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')]) . '</form>';
     }
 
     /** @return list<int> purchases that point at this demand and stand in another order now */

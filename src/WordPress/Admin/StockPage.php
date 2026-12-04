@@ -1994,7 +1994,7 @@ final class StockPage
 
     /**
      * The key figures of one material above its views (D-1675 (2), D-1672 (1)): the modeller's shared tiles (D-1149) — nothing
-     * reserved is the shrunk tile, a stock below its minimum the red one. The value counts each lot's rest in the site's
+     * reserved or blocked is the shrunk tile, a stock below its minimum the red one. «Verfügbar» = Menge − reserviert − gesperrt (W1-07). The value counts each lot's rest in the site's
      * currency (D-1500).
      *
      * @return list<Tile>
@@ -2008,6 +2008,7 @@ final class StockPage
         $min    = $record === null ? null : $this->stock->table('lager')->first($record, $s->field('lager_min'));
         $stock  = $ledger->stockOf($thing);
         $held   = $this->stock->reservedByThing()[$thing] ?? 0.0;
+        $locked = $this->stock->blockedByThing([$thing])[$thing] ?? 0.0;
         $mine   = $ledger->lotsOf($thing);
         $values = array_combine($mine, array_map(static fn (int $lot): mixed => $lots->first($lot, $s->field('lot_value')), $mine));
         $inEuro = (new \TaxmodStock\WordPress\InboundService($this->stock))->inEuro(array_map('intval', array_filter($values)));
@@ -2023,7 +2024,9 @@ final class StockPage
         return [
             $tile(__('Menge', 'taxmod-stock'), ListPage::number($stock)),
             $tile(__('Reserviert', 'taxmod-stock'), ListPage::number($held), $held > 0.0 ? TileTone::Normal : TileTone::Empty),
-            $tile(__('Verfügbar', 'taxmod-stock'), ListPage::number($stock - $held)),
+            // W1-07 (D-1342): blocked lots wait for their test — not available until it frees them.
+            $tile(__('Gesperrt', 'taxmod-stock'), ListPage::number($locked), $locked > 0.0 ? TileTone::Normal : TileTone::Empty),
+            $tile(__('Verfügbar', 'taxmod-stock'), ListPage::number($stock - $held - $locked)),
             $tile(__('Wert', 'taxmod-stock'), ListPage::money($worth)),
             $tile(__('Mindestbestand', 'taxmod-stock'), $min === null ? '—' : $min . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ];

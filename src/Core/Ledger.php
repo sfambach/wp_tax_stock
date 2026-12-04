@@ -38,6 +38,9 @@ final class Ledger
     /** @var array<int, int> lot id → the place it came in, 0 when it names none */
     private array $homeOf = [];
 
+    /** @var array<int, true> lots a Storno took back whole ({@see Storno::takenBackLots()}) */
+    private array $takenBack = [];
+
     /** @var array<int, array<int, float>> lot id → place id → quantity there */
     private array $at = [];
 
@@ -52,11 +55,22 @@ final class Ledger
             $this->at[$lot]         = [];
         }
 
-        $skip  = $transactions === null ? [] : self::reservationLines($structure, $transactions);
-        $place = $structure->hasField('line_location') ? $structure->field('line_location') : null;
+        $skip     = $transactions === null ? [] : self::reservationLines($structure, $transactions);
+        $place    = $structure->hasField('line_location') ? $structure->field('line_location') : null;
+        $reverses = $structure->hasField('line_reverses') ? $structure->field('line_reverses') : null;
+        $first    = [];
+        $named    = [];
 
         foreach ($lines->ids() as $line) {
             $lot = (int) $lines->first($line, $structure->field('line_lot'));
+
+            if (isset($this->rest[$lot]) && (! isset($first[$lot]) || $line < $first[$lot])) {
+                $first[$lot] = $line;
+            }
+
+            if ($reverses !== null && (int) $lines->first($line, $reverses) > 0) {
+                $named[(int) $lines->first($line, $reverses)] = true;
+            }
 
             // A line on a lot that no longer exists counts nowhere rather than inventing a lot.
             if (! isset($this->rest[$lot]) || isset($skip[$line])) {
@@ -69,6 +83,9 @@ final class Ledger
             $this->rest[$lot] += $quantity;
             $this->at[$lot][$where] = ($this->at[$lot][$where] ?? 0.0) + $quantity;
         }
+
+        // W1-01: a lot whose first line a Storno cancels was taken back whole; it stays in the book, not in the lists.
+        $this->takenBack = array_fill_keys(array_keys(array_filter($first, static fn (int $line): bool => isset($named[$line]))), true);
     }
 
     /**
@@ -183,7 +200,7 @@ final class Ledger
     }
 
     /**
-     * Every thing with its lots, oldest first — sorted once for the whole book.
+     * Every thing with its lots, oldest first — sorted once for the whole book. A lot taken back by a Storno is left out.
      *
      * Review 2026-11-17 (Befund 1): the material list asked this per row and each call filtered every lot; 3400 materials
      * and 3000 lots took 1357 ms. The book does not change after it is built, so one pass serves every row.
@@ -200,7 +217,9 @@ final class Ledger
             $this->lotsByThing = [];
 
             foreach ($lots as $lot) {
-                $this->lotsByThing[$this->thingOf[$lot]][] = $lot;
+                if (! isset($this->takenBack[$lot])) {
+                    $this->lotsByThing[$this->thingOf[$lot]][] = $lot;
+                }
             }
         }
 
@@ -236,15 +255,21 @@ final class Ledger
     }
 
     /**
-     * The purchases received already: those some lot names as its origin.
+     * The purchases received already: those some lot names as its origin. With the lines, a lot whose receipt a Storno took
+     * back ({@see Storno::takenBackLots()}) no longer counts — its purchase stands under «Angekommen» again.
      *
      * @return array<int, true>
      */
-    public static function receivedPurchases(Structure $structure, Table $lots): array
+    public static function receivedPurchases(Structure $structure, Table $lots, ?Table $lines = null): array
     {
         $received = [];
+        $back     = $lines === null ? [] : (new Storno($structure))->takenBackLots($lines);
 
         foreach ($lots->ids() as $lot) {
+            if (isset($back[$lot])) {
+                continue;
+            }
+
             $purchase = (int) $lots->first($lot, $structure->field('lot_purchase'));
 
             if ($purchase > 0) {

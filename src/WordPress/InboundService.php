@@ -337,7 +337,7 @@ final class InboundService
     }
 
     /**
-     * D-1009: «Eingebucht» → «Angekommen», the receipt goes back out of stock.
+     * «Eingebucht» → «Angekommen», the receipt goes back out of stock as a Storno (W1-01, D-1036 instead of D-1009).
      *
      * @return array<string, mixed>
      */
@@ -349,11 +349,13 @@ final class InboundService
         $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'));
 
         if ($plan['skipped'] !== []) {
-            throw StockError::lotAlreadyUsed((int) array_values($plan['skipped'])[0]);
+            $lot = (int) array_values($plan['skipped'])[0];
+
+            throw ($plan['blocking'][$lot] ?? []) === [] ? StockError::lotAlreadyUsed($lot) : StockError::followUpBookings($lot, $plan['blocking'][$lot]);
         }
 
         // D-1646: a purchase counted in pieces at the receipt counts its packs again.
-        return $stock->write([...$plan['changes'], ...$stock->packsBack($plan['done'])]);
+        return $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->packsBack($plan['done'])]);
     }
 
     /**
@@ -368,7 +370,7 @@ final class InboundService
         $stock = $this->stock;
         $this->pick([$id]);
         $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $only);
-        $stock->write([...$plan['changes'], ...$stock->packsBack($plan['done'])]);
+        $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->packsBack($plan['done'])]);
 
         return ['done' => $plan['done'], 'skipped' => $plan['skipped']];
     }
@@ -401,6 +403,7 @@ final class InboundService
         $tables   = [$stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction')];
         $arrived  = $this->arrivedOn();
         $changes  = [];
+        $plans    = [];
         $out      = ['done' => [], 'skipped' => []];
         $refusal  = null;
 
@@ -409,7 +412,7 @@ final class InboundService
             $purchases = $purchases === [] ? array_keys($order->purchases) : array_values(array_intersect($purchases, array_keys($order->purchases)));
             $booked    = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null) === PurchaseStatus::Booked));
             $open      = array_values(array_filter($purchases, static fn (int $p): bool => ($order->purchases[$p] ?? null)?->isOpen() === true));
-            $plan      = ['changes' => [], 'skipped' => [], 'done' => []];
+            $plan      = ['rows' => [], 'status' => [], 'skipped' => [], 'done' => [], 'blocking' => []];
 
             try {
                 if ($booked !== []) {
@@ -428,7 +431,11 @@ final class InboundService
 
             // Back from a later stage the purchase was under «Angekommen» anyway; a history order needs the purchase's own date.
             $dates   = $this->isHistory($order) ? $this->changes()->purchasesFetched($order, $done, $arrived, $today) : [];
-            $changes = [...$changes, ...$plan['changes'], ...$stock->packsBack($plan['done']), ...$dates];
+            if ($plan['status'] !== []) {
+                $plans[(int) $id] = $plan;
+            }
+
+            $changes = [...$changes, ...$stock->packsBack($plan['done']), ...$dates];
             $out     = ['done' => [...$out['done'], ...$done], 'skipped' => $out['skipped'] + $plan['skipped']];
         }
 
@@ -436,7 +443,8 @@ final class InboundService
             throw $refusal ?? StockError::nothingToUnbook();
         }
 
-        $stock->write($changes);
+        // The Stornos first: the packs and dates read nothing they write.
+        $stock->write([...$stock->receiptStornos($plans, ...$this->stamp()), ...$changes]);
         $this->orders = null;
         $this->lotsOfPurchase = null;
 
@@ -871,18 +879,25 @@ final class InboundService
         return $out;
     }
 
-    /** @return list<int> the lots booked from a purchase — where its goods went */
+    /** @return array{0: string, 1: string} when and who, as every Storno names them (D-1036) */
+    private function stamp(): array
+    {
+        return [current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name];
+    }
+
+    /** @return list<int> the lots booked from a purchase — where its goods went; a lot whose receipt a Storno took back is not (W1-01) */
     public function lotsOf(int $purchase): array
     {
         if ($this->lotsOfPurchase === null) {
             $s     = $this->stock->structure();
             $table = $this->stock->table('lot');
+            $back  = (new Storno($s))->takenBackLots($this->stock->table('line'));
             $this->lotsOfPurchase = [];
 
             foreach ($table->ids() as $lot) {
                 $from = (int) $table->first($lot, $s->field('lot_purchase'));
 
-                if ($from > 0) {
+                if ($from > 0 && ! isset($back[$lot])) {
                     $this->lotsOfPurchase[$from][] = $lot;
                 }
             }

@@ -57,8 +57,9 @@ final class CountStornoTest extends TestCase
             (new Storno($s))->countRows(90, 81, $this->deals([92 => [202, [91]]]), $lines);
             self::fail('lot 60 was consumed since');
         } catch (StockError $e) {
-            self::assertSame('lot_booked_since_count', $e->reason);
-            self::assertSame('60', $e->detail);
+            // W1-01: the refusal names the Folgebuchung that keeps the count, in the order to cancel.
+            self::assertSame('follow_up_bookings', $e->reason);
+            self::assertSame(['lot' => 60, 'deals' => [92]], $e->followUps());
         }
 
         // The other position is free; once the consumption is cancelled, lot 60 is free too.

@@ -839,12 +839,25 @@ final class Bookings
     }
 
     /**
-     * A Storno Vorgang of `$kind`: per row one line naming the line it cancels (D-1036).
+     * W1-01 (D-1036 instead of D-1009): a goods receipt taken back — a Vorgang «Wareneingang» of the same order whose lines
+     * take out what each receipt line put in, naming the line they cancel. The lots stay, at zero.
      *
      * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows
      * @return list<array<string, mixed>>
      */
-    private function reversal(array $rows, string $title, string $note, string $kind): array
+    public function cancelReceipt(array $rows, int $order, string $title, string $note): array
+    {
+        return $this->reversal($rows, $title, $note, 'kind_receipt', [(string) $this->structure->field('transaction_order') => (string) $order]);
+    }
+
+    /**
+     * A Storno Vorgang of `$kind`: per row one line naming the line it cancels (D-1036).
+     *
+     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows
+     * @param array<string, string> $head further values of the Vorgang
+     * @return list<array<string, mixed>>
+     */
+    private function reversal(array $rows, string $title, string $note, string $kind, array $head = []): array
     {
         $s = $this->structure;
 
@@ -862,7 +875,7 @@ final class Bookings
             $this->line($title, (string) $row['lot'], $row['quantity'], null, $row['place'], $row['reverses']);
         }
 
-        $extra = $note !== '' && $s->hasField('description') ? [(string) $s->field('description') => $note] : [];
+        $extra = $head + ($note !== '' && $s->hasField('description') ? [(string) $s->field('description') => $note] : []);
 
         return $this->finish($title, $kind, $extra);
     }

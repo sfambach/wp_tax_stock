@@ -295,6 +295,24 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1009: a lot that was consumed or counted since the receipt keeps the receipt where it is. */
+    /**
+     * Idealbild P0 «Storno nur ohne Folgebuchung»: the lot carries later bookings; they are named in the order to cancel them.
+     *
+     * @param list<int> $deals the Folgebuchungen, latest first
+     */
+    public static function followUpBookings(int $lot, array $deals): self
+    {
+        return new self('follow_up_bookings', $lot . ':' . implode(',', $deals));
+    }
+
+    /** @return array{lot: int, deals: list<int>} the detail of {@see self::followUpBookings()} */
+    public function followUps(): array
+    {
+        [$lot, $deals] = array_pad(explode(':', $this->detail, 2), 2, '');
+
+        return ['lot' => (int) $lot, 'deals' => array_values(array_filter(array_map('intval', explode(',', $deals))))];
+    }
+
     public static function lotAlreadyUsed(int $lot): self
     {
         return new self('lot_already_used', (string) $lot);

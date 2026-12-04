@@ -1514,7 +1514,7 @@ final class StockPage
 
         self::headStyle();
         $summary = '<div class="taxmod-stock-head">'
-            . ($media > 0 ? (string) wp_get_attachment_image($media, [96, 96], false, ['class' => 'taxmod-stock-head-image']) : '<div class="taxmod-stock-head-image"></div>')
+            . ($media > 0 ? (string) wp_get_attachment_image($media, [64, 64], false, ['class' => 'taxmod-stock-head-image']) : '<div class="taxmod-stock-head-image"></div>')
             . '<div><p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id of the thing */ __('Nr. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node) . '</p>'
             . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing) . '</div></div>';
 
@@ -1574,7 +1574,7 @@ final class StockPage
         wp_register_style('taxmod-stock-head', false, [], (string) TAXMOD_STOCK_VERSION);
         wp_enqueue_style('taxmod-stock-head');
         wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start}.taxmod-stock-head p{margin:0}'
-            . '.taxmod-stock-head-image{flex:none;width:96px;height:96px;object-fit:cover;border-radius:4px;background:#f0f0f1}'
+            . '.taxmod-stock-head-image{flex:none;width:64px;height:64px;object-fit:cover;border-radius:4px;background:#f0f0f1}'
             . '.taxmod-stock-head .taxmod-stock-head-line{color:#50575e}.taxmod-stock-head .taxmod-stock-chips{margin-top:6px}');
     }
 
@@ -1976,19 +1976,21 @@ final class StockPage
 
         $shown = count(array_filter($ledger->lotsOf($thing), static fn (int $lot): bool => $showAll || ! in_array($lot, $empties, true)));
 
+        // Stefan 04.12.: «beim Bestand hätte ich erwartet, dass das in der Tab ist und nicht drunter» — the lots stand inside the tab,
+        // with the head «Was (n)» of every list (D-1526), between the notes on top and the set and cost sections below.
         return [
             'details'  => $this->reservedOf($thing, $ledger, $flags)
                 . $this->misplacedNotice(array_values(array_intersect($ledger->misplaced(), $ledger->lotsOf($thing))))
-                . $this->setSection($thing, $ledger->lotsOf($thing))
-                . $this->costSection($ledger->lotsOf($thing)),
-            // D-1526: the head «Was (n)» of every list.
-            'sections' => [['title' => sprintf('%s (%d)', __('Bestände', 'taxmod-stock'), $shown), 'html' => $this->splitLabels()
+                . ListPage::listHead(__('Bestände', 'taxmod-stock'), $shown) . $this->splitLabels()
                 // D-1462: one bar — the bulk choice and the filter of empty lots in the same row.
                 . ($rows === '' ? $this->emptyLotsFilter($thing, count($empties), $showAll) : $this->lotsBar($thing, $this->emptyLotsFilter($thing, count($empties), $showAll, true), $ticks))
                 . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
                     [__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], [__('Wert je Stück', 'taxmod-stock'), '8em'],
                     [__('Kauf', 'taxmod-stock'), '7em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
-                ], $rows))]],
+                ], $rows))
+                . $this->setSection($thing, $ledger->lotsOf($thing))
+                . $this->costSection($ledger->lotsOf($thing)),
+            'sections' => [],
         ];
     }
 

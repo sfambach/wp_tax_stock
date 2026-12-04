@@ -530,12 +530,13 @@ foreach (['daten' => 'Taxonomy Modeller', 'einkauf' => 'LM2930T-5.0 ×5', 'lager
     $pruefe(str_contains($html, '>Material – LM2930T-5.0</span>') && str_contains($html, 'taxmod-record-view is-active') && str_contains($html, $erwartet) && ! str_contains($html, 'notice-error'), "the thing's tab «{$view}» shows its head «Material – …» (D-1526) and «{$erwartet}»");
 }
 
-// D-1675 (2), D-1676 (1): summary · bar · key figures · tabs · open view in the first card, the lots as a list card of their own below.
+// D-1675 (2), D-1676 (1): summary · bar · key figures · tabs · open view in the first card; the lots stand inside the tab «Bestand» (D-1702)
+// (Stefan 04.12. «beim Bestand hätte ich erwartet, dass das in der Tab ist und nicht drunter»).
 $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'bestand'];
 $html  = (new StockPage())->render();
-$reihe = array_map(static fn (string $teil): int|false => strpos($html, $teil), ['class="taxmod-stock-head"', 'class="taxmod-record-bar"', 'class="taxmod-tile', 'class="taxmod-record-views"', '>Bestände (']);
+$reihe = array_map(static fn (string $teil): int|false => strpos($html, $teil), ['class="taxmod-stock-head"', 'class="taxmod-record-bar"', 'class="taxmod-tile', 'class="taxmod-record-views"', 'class="taxmod-record-panel"', '>Bestände (']);
 $pruefe(! in_array(false, $reihe, true) && $reihe === array_values(array_unique($reihe)) && $reihe === (static function (array $r): array { sort($r); return $r; })($reihe)
-    && ! str_contains($html, 'style="display:flex;gap:16px'), 'D-1675 (2): a material reads summary · bar · tiles · tabs, its lots «Bestände (n)» below as a card of their own');
+    && ! str_contains($html, 'style="display:flex;gap:16px'), 'D-1675 (2): a material reads summary · bar · tiles · tabs, its lots «Bestände (n)» inside the tab «Bestand»');
 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'daten'];
 $html = (new StockPage())->render();

@@ -1475,7 +1475,8 @@ $plan   = (new ReceiptReversal($x->structureWithKinds()))->reverseFree($r['best2
 $x->write($x->receiptStornos([$r['best2'] => $plan], '2026-11-05 12:00:00', 'check'));
 $nach   = new StockService();
 // W1-01: the Storno takes each lot out where it lies now; the Umbuchung and the lots stay, at zero.
-$pruefe(count($vorher) === 8 && count($zeilen($nach)) === 8 + count($plan['rows']) && count($plan['rows']) >= 2 && array_filter($zwei, static fn (int $l): bool => ! $nach->table('lot')->has($l) || abs($nach->ledger()->restOf($l)) > 1e-9) === [],
+// W1-02: earlier steps take their bookings back by Storno, so the lines before are counted, not fixed at 8.
+$pruefe(count($vorher) >= 8 && count($zeilen($nach)) === count($vorher) + count($plan['rows']) && count($plan['rows']) >= 2 && array_filter($zwei, static fn (int $l): bool => ! $nach->table('lot')->has($l) || abs($nach->ledger()->restOf($l)) > 1e-9) === [],
     'a receipt whose lot was only moved goes back as a Storno where the lot lies now, its Umbuchung stays (W1-01)');
 // D-1301 «Box leer räumen»: a box of its own gets one part picked in; emptying it moves the part back to where it was picked.
 $rueckBox  = (new StockService())->copyPlace($schrank, '__Rückgabebox', false);

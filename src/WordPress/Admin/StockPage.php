@@ -36,6 +36,7 @@ use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\StockList;
 use TaxmodStock\Core\Purpose;
+use TaxmodStock\Core\FollowUpBookings;
 use TaxmodStock\Core\Storno;
 use TaxmodStock\Core\Table;
 use TaxmodStock\Core\Ledger;
@@ -408,6 +409,8 @@ final class StockPage
                     static fn (mixed $row): int => str_starts_with((string) $row, 'r') ? absint(substr((string) $row, 1)) : 0,
                     (array) ($_POST['selected'] ?? [])
                 )))),
+                // W1-01 (D-1611 Rückweg als Mehrfachaktion): the ticked Vorgänge, latest first, as one booking.
+                'sammelstorno' => $this->cancelMany(self::stornoPicks()),
                 'storno'       => $this->stock->cancelTransfer(absint($_POST['transaction'] ?? 0), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name),
                 'verbrauchstorno' => $this->stock->cancelConsumption(absint($_POST['transaction'] ?? 0), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name),
                 'inventurstorno' => $this->stock->cancelCount(absint($_POST['transaction'] ?? 0), absint($_POST['line'] ?? 0) ?: null, current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name),
@@ -524,7 +527,7 @@ final class StockPage
                 'postenheim'     => __('Umgebucht: jeder gewählte Posten liegt jetzt ganz an seinem Standard-Lagerort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenausbuchen' => __('Ausgebucht: die gewählten Posten haben das Lager verlassen, als ein Vorgang «Verbrauch». «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock'),
                 'postenreservieren' => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt. «Stornieren» unter «Reservierungen» gibt ihn wieder frei.', 'taxmod-stock'),
-                'storno', 'reservierungstorno', 'reservierungensammelstorno', 'verbrauchstorno', 'inventurstorno' => __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'),
+                'storno', 'reservierungstorno', 'reservierungensammelstorno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno' => __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'),
                 'reservieren'    => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt.', 'taxmod-stock'),
                 'ort'            => __('Lagerort angelegt.', 'taxmod-stock'),
                 'platzart'       => __('Platzart angelegt; die weiteren Felder stehen jetzt zum Ausfüllen da.', 'taxmod-stock'),
@@ -588,7 +591,7 @@ final class StockPage
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
-                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
+                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => absint($_POST['material'] ?? 0), 'view' => 'bestand']],
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
@@ -627,7 +630,7 @@ final class StockPage
                 'seteinlagern'      => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'set' => absint($_POST['purchase'] ?? 0)]],
                 'setaendern'        => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
-                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'zerlegen', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
+                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
                 'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
@@ -2735,6 +2738,80 @@ final class StockPage
         return $result;
     }
 
+    /**
+     * W1-01 «Mehrfach-Storno» (D-1611: every step's way back also as a bulk act): the ticked Vorgänge on a material's Bestand,
+     * each by its own Storno, latest first — a Folgebuchung before what it builds on — and all of it one booking: one refused,
+     * none stands (D-1605).
+     *
+     * @param list<array{deal: int, line: int|null, kind: string}> $picks
+     * @return array<string, mixed>
+     */
+    private function cancelMany(array $picks): array
+    {
+        if ($picks === []) {
+            throw StockError::nothingToBook();
+        }
+
+        usort($picks, static fn (array $a, array $b): int => [$b['deal'], $b['line'] ?? 0] <=> [$a['deal'], $a['line'] ?? 0]);
+        $now = current_time('Y-m-d H:i:s');
+        $who = wp_get_current_user()->display_name;
+
+        $refused = null;
+        $answer  = \TaxmodStock\WordPress\Plugin::booking(function () use ($picks, $now, $who, &$refused): array|\WP_Error {
+            $result = [];
+
+            try {
+                foreach ($picks as $pick) {
+                    // Each Storno reads the book as the one before it left it: a service holds the tables it read.
+                    $book   = new StockService();
+                    $result = match ($pick['kind']) {
+                        'storno'          => $book->cancelTransfer($pick['deal'], $now, $who),
+                        'verbrauchstorno' => $book->cancelConsumption($pick['deal'], $now, $who),
+                        'inventurstorno'  => $book->cancelCount($pick['deal'], $pick['line'], $now, $who),
+                    };
+                }
+            } catch (StockError $e) {
+                // A refusal after a first Storno takes that one back too (D-1605); the page names why.
+                $refused = $e;
+
+                return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+            }
+
+            return $result;
+        });
+
+        if ($refused instanceof StockError) {
+            throw $refused;
+        }
+
+        if ($answer instanceof \WP_Error) {
+            Acts::deny($answer->get_error_message());
+        }
+
+        return $answer;
+    }
+
+    /**
+     * The ticks of «Vorgänge stornieren …», each `deal:line:kind`; a kind other than the three Stornos of the Bestand is dropped.
+     *
+     * @return list<array{deal: int, line: int|null, kind: string}>
+     */
+    private static function stornoPicks(): array
+    {
+        $out = [];
+
+        foreach ((array) ($_POST['stornos'] ?? []) as $pick) {
+            $parts = explode(':', sanitize_text_field(wp_unslash((string) $pick)));
+            $kind  = sanitize_key($parts[2] ?? '');
+
+            if (count($parts) === 3 && absint($parts[0]) > 0 && in_array($kind, ['storno', 'verbrauchstorno', 'inventurstorno'], true)) {
+                $out[$parts[0] . ':' . $parts[1] . ':' . $kind] = ['deal' => absint($parts[0]), 'line' => absint($parts[1]) ?: null, 'kind' => $kind];
+            }
+        }
+
+        return array_values($out);
+    }
+
     private function reservationStornoDialog(int $deal, ?int $line, string $what): string
     {
         // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
@@ -2941,8 +3018,13 @@ final class StockPage
                 $body === '' ? $this->noItems(5) : $body);
     }
 
-    /** D-1036: «Stornieren» of a Vorgang, asked in the shared dialog; the Storno names who and when. */
-    private function stornoDialog(int $thing, int $deal, string $what, string $booking = 'storno', ?int $line = null): string
+    /**
+     * D-1036: «Stornieren» of a Vorgang, asked in the shared dialog; the Storno names who and when. Idealbild P0: with
+     * Folgebuchungen the dialog lists them in the order to cancel them, each linked; `$blocks` says the Storno waits for them.
+     *
+     * @param list<\TaxmodStock\Core\FollowUp> $chain
+     */
+    private function stornoDialog(int $thing, int $deal, string $what, string $booking = 'storno', ?int $line = null, array $chain = [], bool $blocks = false): string
     {
         // D-1693 (1), D-1586: without the right to cancel the button is not drawn.
         if (! current_user_can(StockRights::CANCEL)) {
@@ -2951,12 +3033,53 @@ final class StockPage
 
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
-            . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung hebt den Vorgang auf; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
+            . '<p class="taxmod-flush">' . esc_html($what) . '</p>'
+            . ($chain === [] ? '<p class="description">' . esc_html__('Eine Gegenbuchung hebt den Vorgang auf; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>' : $this->followUpList($chain, $blocks));
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-storno-' . $deal . '-' . ($line ?? 0), __('Stornieren', 'taxmod-stock'), $line === null ? __('Vorgang stornieren', 'taxmod-stock') : __('Position stornieren', 'taxmod-stock'), $body, 'booking', $booking, __('Stornieren', 'taxmod-stock'))
             . '</form>';
+    }
+
+    /**
+     * Idealbild P0 «Das System zeigt den Abhängigkeitsbaum»: the Folgebuchungen, latest first — the order to cancel them —
+     * each linked to where it came from, else to the Bestand of its material (D-1682: the link says when it leaves the area).
+     *
+     * @param list<\TaxmodStock\Core\FollowUp> $chain
+     */
+    private function followUpList(array $chain, bool $blocks): string
+    {
+        $s       = $this->stock->structureWithKinds();
+        $deals   = $this->stock->table('transaction');
+        $origins = $this->origins($deals, array_map(static fn (\TaxmodStock\Core\FollowUp $f): int => $f->deal, $chain));
+        $ledger  = $this->stock->ledger();
+        $items   = '';
+
+        foreach ($chain as $follow) {
+            $thing = (int) ($ledger->thingOf($follow->lots[0] ?? 0) ?? 0);
+            $url   = $origins[$follow->deal] ?? ($thing > 0 ? self::thingUrl($thing, 'bestand') : '');
+            /* translators: 1: date, 2: name of the Vorgang, 3: its record id */
+            $label = sprintf(__('%1$s · %2$s #%3$s', 'taxmod-stock'), substr($follow->date, 0, 10), $follow->title === '' ? $this->kindName($s, $follow->kind) : $follow->title, $follow->deal);
+            $items .= '<li>' . ($url === '' ? esc_html($label) : \Taxmod\WordPress\Admin\Link::to($url, $label)) . '</li>';
+        }
+
+        return '<p class="taxmod-flush">' . ($blocks
+                ? esc_html__('Auf diesem Bestand setzen Folgebuchungen auf. Erst diese stornieren, in dieser Reihenfolge:', 'taxmod-stock')
+                : esc_html__('Folgebuchungen auf diesem Posten (der Storno geht, solange die Menge am Ort noch liegt):', 'taxmod-stock')) . '</p>'
+            . '<ol class="taxmod-flush">' . $items . '</ol>';
+    }
+
+    /** The word for a kind of Vorgang, for a Folgebuchung without a name of its own. */
+    private function kindName(\TaxmodStock\Core\Structure $s, int $kind): string
+    {
+        return match (true) {
+            $kind === $s->value('kind_receipt')                                  => __('Wareneingang', 'taxmod-stock'),
+            $kind === $s->value('kind_count')                                    => __('Inventur', 'taxmod-stock'),
+            $s->hasValue('kind_transfer') && $kind === $s->value('kind_transfer') => __('Umbuchung', 'taxmod-stock'),
+            in_array($kind, $s->consumptionKinds(), true)                        => __('Verbrauch', 'taxmod-stock'),
+            default                                                              => __('Vorgang', 'taxmod-stock'),
+        };
     }
 
     /**
@@ -3004,6 +3127,7 @@ final class StockPage
         }
 
         $origins = $this->origins($deals, array_keys($shown));
+        $follow  = new FollowUpBookings($s, $deals, $lines);
 
         foreach ($lines->ids() as $line) {
             $lot = (int) $lines->first($line, $s->field('line_lot'));
@@ -3019,11 +3143,19 @@ final class StockPage
             $consumed = $deal !== null && in_array($kind, $s->consumptionKinds(), true) && $s->hasField('line_reverses');
             $counted  = $deal !== null && $kind === $s->value('kind_count') && $s->hasField('line_reverses');
             // One Storno per Umbuchung or consumption, at its first line on this lot; a count only for this lot's position.
+            // Idealbild P0: a count that put stock in waits for its Folgebuchungen; an Umbuchung names them as a hint.
+            $chain    = $counted || ($transfer && ! isset($offered[$deal])) ? $follow->ofDeal($deal, $counted ? $line : null) : [];
             $storno   = match (true) {
-                $counted                                         => ' ' . $this->stornoDialog($thing, $deal, sprintf(/* translators: 1: the Inventur, 2: record id of the lot */ __('%1$s · Posten #%2$s', 'taxmod-stock'), (string) $deals->first($deal, $s->field('label')), $lot), 'inventurstorno', $line),
-                ($transfer || $consumed) && ! isset($offered[$deal]) => ' ' . $this->stornoDialog($thing, $deal, (string) $deals->first($deal, $s->field('label')), $transfer ? 'storno' : 'verbrauchstorno'),
+                $counted                                         => ' ' . $this->stornoDialog($thing, $deal, sprintf(/* translators: 1: the Inventur, 2: record id of the lot */ __('%1$s · Posten #%2$s', 'taxmod-stock'), (string) $deals->first($deal, $s->field('label')), $lot), 'inventurstorno', $line, $chain, true),
+                ($transfer || $consumed) && ! isset($offered[$deal]) => ' ' . $this->stornoDialog($thing, $deal, (string) $deals->first($deal, $s->field('label')), $transfer ? 'storno' : 'verbrauchstorno', null, $chain),
                 default                                          => '',
             };
+
+            // W1-01: each Vorgang offering its Storno can also be ticked for «Vorgänge stornieren …» of the Bestand's bulk bar.
+            if ($storno !== '') {
+                $booking = $counted ? 'inventurstorno' : ($transfer ? 'storno' : 'verbrauchstorno');
+                $storno  = ' ' . ListPage::field(InputKind::Tick, 'stornos[]', $deal . ':' . ($counted ? $line : 0) . ':' . $booking, ['form' => self::LOT_FORM, 'label' => __('Zum Stornieren auswählen', 'taxmod-stock')]) . $storno;
+            }
 
             if ($transfer || $consumed) {
                 $offered[$deal] = true;
@@ -4968,7 +5100,7 @@ final class StockPage
     {
         $text = $count > 0 ? sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count) : '';
         $bar  = str_replace('name="action" id="' . self::LOT_FORM . '-action"', 'name="bulk" id="' . self::LOT_FORM . '-action"', self::bulkBar(self::LOT_FORM, $text, $beside,
-            $this->lotActions(self::LOT_FORM) + $this->lotsBookOutAsk() + $this->lotsReserveAsk() + $this->materialChangeAsk(self::LOT_FORM)));
+            $this->lotActions(self::LOT_FORM) + $this->lotsBookOutAsk() + $this->lotsReserveAsk() + $this->materialChangeAsk(self::LOT_FORM) + $this->stornosAsk()));
         // Live-Check 88 (02.12.): the dialogs' fields belong to this form; a required one in a closed dialog stopped every choice
         // of the bar in the browser — the handler checks what is missing and names it.
         $bar = str_replace('<form method="post" id="' . self::LOT_FORM . '"', '<form novalidate method="post" id="' . self::LOT_FORM . '"', $bar);
@@ -4977,6 +5109,20 @@ final class StockPage
 
         return $end === false ? $bar : substr_replace($bar, '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="return_tab" value="bestand"></form>', $end, strlen('</form>'));
+    }
+
+    /**
+     * W1-01 «Vorgänge stornieren …»: the Vorgänge ticked under «Vorgänge» of the lots, each by its own Storno, latest first.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function stornosAsk(): array
+    {
+        $form = self::LOT_FORM;
+        $body = '<p>' . esc_html__('Storniert jeden angehakten Vorgang mit einer Gegenbuchung, den zuletzt gebuchten zuerst; beide bleiben im Protokoll. Setzt auf einem Bestand noch eine Folgebuchung auf, die nicht mit angehakt ist, bucht nichts und nennt sie.', 'taxmod-stock') . '</p>';
+
+        return [$form . '-storno' => [__('Vorgänge stornieren …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-storno', __('Vorgänge stornieren …', 'taxmod-stock'), __('Ausgewählte Vorgänge stornieren', 'taxmod-stock'),
+            $body, 'booking', 'sammelstorno', __('Stornieren', 'taxmod-stock'), $form) . '</div>']];
     }
 
     /**

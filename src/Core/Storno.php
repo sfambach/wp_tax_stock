@@ -47,6 +47,29 @@ final class Storno
     }
 
     /**
+     * The lots a Storno took back whole: the line that brought the lot in — its first — is cancelled (W1-01, D-1036 instead
+     * of D-1009). Such a lot stays in the book at zero, but it no longer stands for a receipt.
+     *
+     * @return array<int, true>
+     */
+    public function takenBackLots(Table $lines): array
+    {
+        $s      = $this->structure;
+        $paired = $this->pairedLines($lines);
+        $first  = [];
+
+        foreach ($lines->ids() as $line) {
+            $lot = (int) $lines->first($line, $s->field('line_lot'));
+
+            if ($lot > 0 && (! isset($first[$lot]) || $line < $first[$lot])) {
+                $first[$lot] = $line;
+            }
+        }
+
+        return array_fill_keys(array_keys(array_filter($first, static fn (int $line): bool => isset($paired[$line]))), true);
+    }
+
+    /**
      * The rows of the Storno of an Umbuchung: every pair «− old place, + new place» goes back. Only whole: a pair half
      * cancelled would change the lot's quantity.
      *
@@ -195,7 +218,10 @@ final class Storno
             }
 
             if ($out && isset($later[$lot])) {
-                throw StockError::lotBookedSinceCount($lot);
+                // Idealbild P0: the refusal names the Folgebuchungen, in the order to cancel them.
+                $chain = FollowUpBookings::deals((new FollowUpBookings($s, $transactions, $lines))->ofLines([$id], [$deal]));
+
+                throw $chain === [] ? StockError::lotBookedSinceCount($lot) : StockError::followUpBookings($lot, $chain);
             }
 
             $rows[] = ['lot' => $lot, 'place' => $place > 0 ? $place : null, 'quantity' => ($out ? '-' : '') . $abs, 'reverses' => $id];

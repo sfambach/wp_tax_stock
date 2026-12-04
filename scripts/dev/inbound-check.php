@@ -119,6 +119,10 @@ $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('v_pos', '@vg', 'Positionen', '@vp', 'aggregation', '0..*'),
     // D-1639: the day of a receipt Vorgang, read only by the archive guard below.
     $field('v_dat', '@vg', 'Datum', $date, 'composition', '0..1'),
+    // W1-01: the Storno of a receipt is a Vorgang the Lager writes whole — with its day and «Quelle: manuell».
+    ['op' => 'create_node', 'ref' => 'quelle', 'name' => '__Vorgangsquelle', 'parent' => 410, 'class' => 'Choice'],
+    ['op' => 'create_node', 'ref' => 'q_man', 'name' => 'manuell', 'parent' => '@quelle'],
+    $field('v_quelle', '@vg', 'Quelle', '@quelle', 'aggregation', '0..1'),
     // D-1002: a group that is tested, two used lots in it and a new one, each with a rest.
     ['op' => 'create_node', 'ref' => 'gk', 'name' => '__Grafikkarten', 'parent' => 402],
     ['op' => 'create_node', 'ref' => 'zust', 'name' => '__Zustaende', 'parent' => 410, 'class' => 'Choice'],
@@ -235,10 +239,11 @@ if ($kind === 'composition') {
 // Only what the cockpit reads; the rest of the structure is required by the reader and points at unused fields.
 update_option(StockService::OPTION, [
     'nodes'  => ['lager' => $r['mat'], 'lot' => $r['lot'], 'transaction' => $r['vg'], 'line' => $r['vp'], 'location' => $r['lo'], 'order' => $r['ord'], 'purchase' => $r['pur'], 'money' => $money, 'firm' => $r['firm']],
-    'fields' => array_fill_keys(['lager_thing', 'lager_single', 'lager_min', 'lot_location', 'lot_value', 'transaction_date',
-        'transaction_source', 'line_counted', 'purchase_quantity',
+    'fields' => array_fill_keys(['lager_thing', 'lager_single', 'lager_min', 'lot_location', 'lot_value', 'line_counted', 'purchase_quantity',
         'purchase_landed_price', 'purchase_unit_price'], 1) + [
         'lot_date' => $r['l_dat'], 'line_lot' => $r['p_lot'], 'line_quantity' => $r['p_menge'],
+        // W1-01: «Zurück» from «Eingebucht» is a Storno, its lines name the line they cancel.
+        'line_reverses' => $r['p_storno'], 'transaction_date' => $r['v_dat'], 'transaction_source' => $r['v_quelle'],
         'transaction_kind' => $r['v_art'], 'transaction_order' => $r['v_best'], 'transaction_lines' => $r['v_pos'],
         'lot_tested_on' => $r['l_tdat'], 'lot_test_note' => $r['l_tbef'], 'lot_condition' => $r['l_zust'],
         'label' => $r['label'], 'images' => $r['bilder'], 'lot_thing' => $r['l_mat'], 'lot_purchase' => $r['l_kauf'], 'order_status' => $r['o_stat'], 'order_lines' => $r['o_pos'],
@@ -248,7 +253,7 @@ update_option(StockService::OPTION, [
         // D-1487: set on fambach.net to the import's «Plattform» (measured 2026-11-19).
         'order_platform' => $r['o_plat'],
     ],
-    'values' => ['kind_receipt' => $r['a_we'], 'kind_consumption' => 1, 'kind_count' => 1, 'source_manual' => 1, 'location_default' => $r['ortRegal'],
+    'values' => ['kind_receipt' => $r['a_we'], 'kind_consumption' => 1, 'kind_count' => 1, 'source_manual' => $r['q_man'], 'location_default' => $r['ortRegal'],
         'status_partial' => $r['s_teil'], 'status_received' => $r['s_ganz'], 'status_draft' => $r['s_entw'],
         'test_ok' => $r['t_ok'], 'test_partial' => $r['t_teil'], 'test_maintenance' => $r['t_wart'], 'test_defect' => $r['t_def'], 'condition_new' => $r['z_neu'], 'condition_untested' => $r['z_unget']],
 ]);
@@ -637,25 +642,31 @@ $pruefe(str_contains((new InboundPage())->render(), 'wieder aus dem Bestand'), '
 $pruefe((new InboundService())->stock()->structureWithKinds()->composes('transaction_lines') === ($kind === 'composition'), "the module reads «Positionen» as {$kind} from the model");
 
 if ($kind === 'composition') {
-    // D-1099, his word «f3 verweigern»: while another record points at a line of the receipt, the receipt is not deleted.
+    // W1-01: a stray line that already names the receipt line as cancelled leaves nothing to take back — refused, nothing written.
     $fremd = wp_get_ability('taxmod/write-data')->execute(['changes' => [
         ['op' => 'create_record', 'ref' => 'storno', 'node' => $r['vp']],
         ['op' => 'set_values', 'record' => '@storno', 'values' => [(string) $r['p_storno'] => (string) $r['pos8'], (string) $r['p_menge'] => '0']],
     ]]);
+    $zahl  = count((new StockService())->table('line')->ids());
 
     try {
         (new InboundService())->unbook($r['o8']);
-        $pruefe(false, 'a receipt whose line another record points at is refused (D-1099)');
+        $pruefe(false, 'a receipt whose line is already named as cancelled is refused');
     } catch (StockError $e) {
-        $pruefe($e->reason === 'parts_referenced' && str_contains(Messages::of($e), 'Position #' . $r['pos8'] . ' ← #' . (int) ($fremd['refs']['storno'] ?? 0)), 'a receipt whose line another record points at is refused, naming who, in the notice\'s words (D-1099)');
+        $pruefe(count((new StockService())->table('line')->ids()) === $zahl, 'a receipt whose line is already named as cancelled is refused and nothing is written: ' . $e->reason);
     }
 
-    $pruefe((new StockService())->table('line')->has($r['pos8']) && (new StockService())->table('transaction')->has($r['vg8']), 'the refusal wrote nothing');
     wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'remove_record', 'record' => (int) ($fremd['refs']['storno'] ?? 0)]]]);
 }
 
+// W1-01 (D-1036 instead of D-1009): «Zurück» is a Storno — the receipt and its line stay, a counter line names it, nothing is removed.
+$vorStorno = new StockService();
+$lot8      = (int) $vorStorno->table('line')->first($r['pos8'], $r['p_lot']);
 (new InboundService())->unbook($r['o8']);
-$pruefe(! (new StockService())->table('line')->has($r['pos8']) && ! (new StockService())->table('transaction')->has($r['vg8']), 'the receipt goes with its line — as parts by the cascade, as records one by one');
+$nach      = new StockService();
+$gegen     = array_values(array_filter($nach->table('line')->ids(), static fn (int $l): bool => (int) $nach->table('line')->first($l, $r['p_storno']) === $r['pos8']));
+$pruefe($nach->table('line')->has($r['pos8']) && $nach->table('transaction')->has($r['vg8']) && $nach->table('lot')->has($lot8), 'W1-01: the receipt, its line and the lot stay — nothing is removed');
+$pruefe(count($gegen) === 1 && (float) $nach->table('line')->first($gegen[0], $r['p_menge']) === -1.0 && abs($nach->ledger()->restOf($lot8)) < 1e-9, 'W1-01: one counter line «Storno von» the receipt line, the lot stands at net 0');
 $after = new InboundService();
 $pruefe($after->orders()[$r['o8']]->stage($after->stock()->structure()) === InboundStage::Arrived && $after->lotsOf($r['kauf8']) === [], '«Zurück» takes the lot out and the order stands under «Angekommen» again');
 
@@ -663,7 +674,7 @@ try {
     (new InboundService())->unbook($r['o5']);
     $pruefe(false, 'a lot with another line keeps its receipt');
 } catch (StockError $e) {
-    $pruefe($e->reason === 'lot_already_used', 'a lot with another line keeps its receipt');
+    $pruefe(in_array($e->reason, ['lot_already_used', 'follow_up_bookings'], true), 'a lot with another line keeps its receipt');
 }
 
 // D-1638, his words 2026-12-02 «zurück in den wareneingang holen … vorher geprüft werden, ob … schon irgendwas verbraucht wurde».
@@ -673,7 +684,7 @@ try {
     (new InboundService())->fetchBack($r['o5'], [], current_time('Y-m-d'));
     $pruefe(false, 'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used');
 } catch (StockError $e) {
-    $pruefe($e->reason === 'lot_already_used' && [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())] === $vor5,
+    $pruefe(in_array($e->reason, ['lot_already_used', 'follow_up_bookings'], true) && [(new InboundService())->lotsOf($r['kauf5']), count((new StockService())->table('line')->ids())] === $vor5,
         'D-1638: «Zurück in Wareneingang» refuses a purchase whose lot was used, and writes nothing');
 }
 

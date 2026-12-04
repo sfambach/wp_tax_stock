@@ -73,7 +73,7 @@ final class StockPage
     private array $host = [];
 
     /** The codes «print-label» may ask this page for (D-1235, D-1238): material, lot, place, box. */
-    public const LABEL_PREFIXES = ['M', 'P', 'O', 'K'];
+    public const LABEL_PREFIXES = [LabelKind::Material->value, LabelKind::Lot->value, LabelKind::Place->value, LabelKind::Box->value];
 
     public const PAGE       = Pages::STOCK;
     public const ACTION     = 'taxmod_stock_book';
@@ -1397,7 +1397,7 @@ final class StockPage
         foreach ($lots as $lot) {
             $purchase = (int) $table->first($lot, $s->field('lot_purchase'));
             $number   = isset($orderOf[$purchase]) ? trim((string) $orders->first($orderOf[$purchase], $s->field('order_number'))) : '';
-            $out[$lot] = $number !== '' ? $number : 'P-' . $lot;
+            $out[$lot] = $number !== '' ? $number : LabelKind::Lot->code($lot);
         }
 
         return $out;
@@ -1425,7 +1425,7 @@ final class StockPage
         if ($thing <= 0) {
             return null;
         }
-        $more   = ['record' => $thing] + ($lot > 0 ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Charge: %s', 'taxmod-stock'), $this->charges([$lot])[$lot] ?? 'P-' . $lot)]] : []);
+        $more   = ['record' => $thing] + ($lot > 0 ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Charge: %s', 'taxmod-stock'), $this->charges([$lot])[$lot] ?? LabelKind::Lot->code($lot))]] : []);
         $dialog = $templates->dialog($template, $more);
         if ($printer > 0) {
             $one = $dialog['printers'][$printer] ?? null;
@@ -2121,7 +2121,7 @@ final class StockPage
             $rows[] = ['<strong>' . esc_html__('Summe je Platine', 'taxmod-stock') . '</strong>', '', '', '', '', '<strong>' . $euro($b['total']) . '</strong>'];
 
             $scrap = array_map(static fn (array $piece): string => esc_html(ListPage::number($piece['quantity'])) . ' × ' . $name($piece['thing']), $b['scrap']);
-            $lotsShown = implode(', ', array_map(static fn (int $lot): string => 'P-' . $lot, $deal['lots']));
+            $lotsShown = implode(', ', array_map(static fn (int $lot): string => LabelKind::Lot->code($lot), $deal['lots']));
             /* translators: 1: the order's record, 2: date, 3: the lots */
             $title = sprintf(__('Kalkulation Auftrag #%1$d vom %2$s (%3$s)', 'taxmod-stock'), $b['order'], ListPage::date(substr((string) $b['date'], 0, 10)), $lotsShown);
 
@@ -2192,8 +2192,8 @@ final class StockPage
             }
 
             $title = $head > 0
-                /* translators: %d: the set lot */
-                ? sprintf(__('Inhalt von Set-Posten P-%d', 'taxmod-stock'), $head)
+                /* translators: %s: the set lot's code (P-123) */
+                ? sprintf(__('Inhalt von Set-Posten %s', 'taxmod-stock'), LabelKind::Lot->code($head))
                 : __('Set-Inhalt (Soll)', 'taxmod-stock');
             $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . ListPage::table([
                 [__('Material', 'taxmod-stock'), ''], [__('Posten und Ort', 'taxmod-stock'), ''], [__('Ist', 'taxmod-stock'), '6em'], [__('Soll', 'taxmod-stock'), '6em'], [__('Stand', 'taxmod-stock'), '8em'],
@@ -2563,7 +2563,7 @@ final class StockPage
 
         foreach ($items as [$thing, $lot]) {
             $asLot  = $lot > 0;
-            $dialog = $templates->dialog($chosen, ['record' => $thing] + ($asLot ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Charge: %s', 'taxmod-stock'), $charges[$lot] ?? 'P-' . $lot)]] : []));
+            $dialog = $templates->dialog($chosen, ['record' => $thing] + ($asLot ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Charge: %s', 'taxmod-stock'), $charges[$lot] ?? LabelKind::Lot->code($lot))]] : []));
             if ($printer > 0) {
                 $dialog['printer'] = array_diff_key($printers[$printer], ['allows' => 1, 'roll_name' => 1]);
             }
@@ -3434,7 +3434,7 @@ final class StockPage
         $items  = '';
 
         foreach ($buttons as $lot => $button) {
-            $items .= '<li>' . esc_html('P-' . $lot . ' · ' . ($names[(int) ($ledger->thingOf($lot) ?? 0)] ?? '')) . ' ' . $button . '</li>';
+            $items .= '<li>' . esc_html(LabelKind::Lot->code($lot) . ' · ' . ($names[(int) ($ledger->thingOf($lot) ?? 0)] ?? '')) . ' ' . $button . '</li>';
         }
 
         return '<div class="taxmod-stock-split-labels-new"><h3>' . esc_html__('Etiketten für die neuen Posten', 'taxmod-stock') . '</h3><ul>' . $items . '</ul></div>';

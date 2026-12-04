@@ -509,7 +509,20 @@ final class StockService
      */
     public function undoVeto(array $removed): ?string
     {
-        $refusal = $removed === [] ? null : (new \TaxmodStock\Core\BookingUndo($this->structure(), $this->table('transaction'), $this->table('line')))->refusal($removed);
+        if ($removed === []) {
+            return null;
+        }
+
+        try {
+            $refusal = (new \TaxmodStock\Core\BookingUndo($this->structure(), $this->table('transaction'), $this->table('line')))->refusal($removed);
+        } catch (\TaxmodStock\Core\StockError $error) {
+            // A Lager not set up yet has no bookings to protect; the modeller's own reference guard still holds.
+            if ($error->reason === 'not_configured') {
+                return null;
+            }
+
+            throw $error;
+        }
 
         return $refusal === null ? null : Admin\Messages::of($refusal);
     }

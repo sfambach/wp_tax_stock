@@ -107,6 +107,26 @@ $pruefe($units === [$einheiten['refs']['st'] . '/0' => 2, $einheiten['refs']['l'
 $s = new StockService();
 $pruefe($s->ledger()->stockOf($fluss) === 300.0, 'a booking after the act writes a part: 300 ml left');
 
+// Live 04.12. (book-transfer/book-correction refused, «already holds part … write it with part key "0"»): a new line's quantity part
+// already holds the default unit of the unit value (D-541); the booking writes into that part instead of a second one.
+[, $einheitFeld] = $door->unitValueFields();
+$vorgabe = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_record', 'ref' => 'vg', 'node' => $door->targetOf($r['p_menge']), 'record_type' => 'default',
+    'values' => [(string) $einheitFeld => (string) $einheiten['refs']['st']]]]]);
+$fehlerText = '';
+
+try {
+    (new StockService())->bookConsumption($fluss, null, '50', Purpose::none(), '2026-12-02', 'Verbrauch');
+} catch (\Throwable $e) {
+    $fehlerText = $e->getMessage();
+}
+
+$s = new StockService();
+$pruefe(! is_wp_error($vorgabe) && $fehlerText === '' && $s->ledger()->stockOf($fluss) === 250.0,
+    'Live 04.12.: with a default unit on the unit value a booking still writes its line — 250 ml left' . (is_wp_error($vorgabe) ? ' (default: ' . $vorgabe->get_error_message() . ')' : '') . ($fehlerText === '' ? '' : ' (' . $fehlerText . ')'));
+if (! is_wp_error($vorgabe)) {
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'delete_record', 'record' => (int) ($vorgabe['refs']['vg'] ?? 0)]]]);
+}
+
 $_GET = ['page' => 'taxmod-stock'];
 $controls = $s->countControls('zaehl', null, $fluss);
 $pruefe(str_contains($controls['quantity'], 'value="' . $einheiten['refs']['l'] . '" selected') || str_contains($controls['quantity'], "value='" . $einheiten['refs']['l'] . "' selected"), 'the inventory dialog preselects the material\'s unit');

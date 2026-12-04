@@ -1307,7 +1307,7 @@ final class StockService
         $field = $s->field('line_quantity');
         $part  = $this->quantityParts()->written($field, '', $thing);
 
-        return is_array($part) ? [$field => ['neu' => array_filter($part['neu'], static fn (string $value): bool => $value !== '')]] : [];
+        return is_array($part) ? [$field => ['neu' => array_filter((array) reset($part), static fn (string $value): bool => $value !== '')]] : [];
     }
 
     /**

@@ -59,7 +59,7 @@ final class PurchasingTest extends TestCase
         self::assertSame(['0' => ['4234' => '5.5']], $raised[0]['values'][(string) $field], 'D-1667: 3 + 2,5 — not cut to a whole number, unit kept');
 
         $added = $buy->reorder([4999 => ['label' => 'Kabel', 'quantity' => '1.5']], self::DEMAND, '', $this->orders(), $this->purchases());
-        self::assertSame(['neu' => ['4234' => '1.5', '4236' => '4062']], $added[1]['values'][(string) $field]);
+        self::assertSame(['0' => ['4234' => '1.5', '4236' => '4062', '4235' => '']], $added[1]['values'][(string) $field]);
 
         $set = $buy->setQuantity(self::DEMAND, 70, '0,5', $this->orders(), $this->purchases());
         self::assertSame(['0' => ['4234' => '0.5']], $set[0]['values'][(string) $field]);

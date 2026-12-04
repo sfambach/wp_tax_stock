@@ -21,6 +21,7 @@ $red     = 0;
 foreach ([
     'the receipt\'s «Neues Material» asks'                       => str_contains($stock, "SimilarHint::element('material', '', "),
     'the count\'s «+ Neues Material» asks as the name is typed' => str_contains($stock, "SimilarHint::element('material', 'rows[' . \$row . '][name]')"),
+    'no hint markup goes into an escaped hint (e2e 20261204-072647-s3)' => preg_match("/'hint'\\s*=>[^\\n]*SimilarHint::element/", $stock) !== 1,
     '«+ Neuer Kontakt» asks as the name is typed'               => str_contains($read('src/WordPress/Admin/ContactsPage.php'), "SimilarHint::element('contact', 'name')"),
     'the answer has its admin-post handler'                     => str_contains($plugin, "'admin_post_' . \\TaxmodStock\\WordPress\\Admin\\SimilarHint::ACTION"),
     'the answer asks the right before the nonce'                => strpos($answer, 'Rights::VIEW') < strpos($answer, 'Acts::ajaxNonce'),

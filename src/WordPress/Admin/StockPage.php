@@ -3865,8 +3865,9 @@ final class StockPage
         $chooser = $this->stock->groupChooser('rows[' . $row . '][group]', 0, '', '', true);
         $body    = self::actForm([
             ['label' => __('Gruppe', 'taxmod-stock'), 'control' => $chooser],
-            ['label' => __('Bezeichnung', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'rows[' . $row . '][name]', '', ['size' => 40]),
-                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock') . SimilarHint::element('material', 'rows[' . $row . '][name]')],
+            // e2e 20261204-072647-s3: the hint is escaped text, the similar list is markup — it goes with the control.
+            ['label' => __('Bezeichnung', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'rows[' . $row . '][name]', '', ['size' => 40]) . SimilarHint::element('material', 'rows[' . $row . '][name]'),
+                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock')],
             ...(($maker = $this->manufacturerControl('countfields_' . $row, 'rows[' . $row . '][group]')) === '' ? [] : [['label' => __('Hersteller', 'taxmod-stock'), 'control' => $maker]]),
         ]);
 

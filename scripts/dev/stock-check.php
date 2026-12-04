@@ -1181,6 +1181,8 @@ $nachbestellen = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET = [];
 $pruefe(str_contains($nachbestellen, 'name="return" value="' . esc_attr(rawurlencode($zurueckZu)) . '"') && str_contains($nachbestellen, 'href="' . esc_url($zurueckZu) . '"'),
     'D-1377: the reorder dialog sends back where «Nachbestellen» was pressed, «Abbrechen» goes there');
+$pruefe((bool) preg_match('~<a class="button taxmod-button" href="' . preg_quote(esc_url($zurueckZu), '~') . '" target="_self">Abbrechen</a>~', $nachbestellen),
+    'D-1377 (Prüftor 04.12.): «Abbrechen» of the reorder dialog stays in this tab — no other tab, no ↗');
 
 // D-1320 ergänzt, his words 2026-11-15 «den bedarf auf beendet setzen und nach nem monat geht er nach archiviert, in beiden
 // könnte man ihn kopieren als neuen bedarf»: a demand passed on to suppliers stands under «Beendet» or «Archiviert», never

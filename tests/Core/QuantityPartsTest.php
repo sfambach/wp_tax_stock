@@ -35,15 +35,15 @@ final class QuantityPartsTest extends TestCase
     #[Test]
     public function a_unit_value_field_takes_a_part_with_the_material_unit_and_prefix(): void
     {
-        self::assertSame(['neu' => ['4234' => '500', '4236' => (string) self::LITER, '4235' => (string) self::MILLI]], $this->parts()->written(self::QUANTITY, '500', 7));
-        self::assertSame(['neu' => ['4234' => '500', '4236' => (string) self::LITER, '4235' => (string) self::MILLI]], $this->parts()->written(self::QUANTITY, '500', null, 70));
+        self::assertSame(['0' => ['4234' => '500', '4236' => (string) self::LITER, '4235' => (string) self::MILLI]], $this->parts()->written(self::QUANTITY, '500', 7));
+        self::assertSame(['0' => ['4234' => '500', '4236' => (string) self::LITER, '4235' => (string) self::MILLI]], $this->parts()->written(self::QUANTITY, '500', null, 70));
     }
 
     #[Test]
     public function a_material_without_lager_unit_counts_in_pieces(): void
     {
-        self::assertSame(['neu' => ['4234' => '-3', '4236' => (string) self::PIECE]], $this->parts()->written(self::QUANTITY, '-3', 8));
-        self::assertSame(['neu' => ['4234' => '2', '4236' => (string) self::PIECE]], $this->parts()->written(self::QUANTITY, '2', null));
+        self::assertSame(['0' => ['4234' => '-3', '4236' => (string) self::PIECE, '4235' => '']], $this->parts()->written(self::QUANTITY, '-3', 8));
+        self::assertSame(['0' => ['4234' => '2', '4236' => (string) self::PIECE, '4235' => '']], $this->parts()->written(self::QUANTITY, '2', null));
     }
 
     #[Test]

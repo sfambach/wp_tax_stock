@@ -54,7 +54,7 @@ final class QuantityParts
     }
 
     /**
-     * What a booking writes into a quantity field: the number itself into a plain field, a new part into a unit-value field —
+     * What a booking writes into a quantity field: the number itself into a plain field, the field's one part into a unit-value field —
      * the same number with the material's Lager unit and prefix, «Stück» where the material names none (Stefan 02.12.).
      *
      * @return string|array<string, array<string, string>>
@@ -72,11 +72,14 @@ final class QuantityParts
         $unit = $thing === null ? ['unit' => 0, 'prefix' => 0] : ($this->unitOfThing)($thing);
         $part = [(string) $this->numberField => $number, (string) $this->unitField => (string) ($unit['unit'] > 0 ? $unit['unit'] : $this->piece)];
 
-        if ($unit['unit'] > 0 && $unit['prefix'] > 0 && $this->prefixField > 0) {
-            $part[(string) $this->prefixField] = (string) $unit['prefix'];
+        // A default prefix of the unit value is cleared where the material names none, so the number is read as written.
+        if ($this->prefixField > 0) {
+            $part[(string) $this->prefixField] = $unit['unit'] > 0 && $unit['prefix'] > 0 ? (string) $unit['prefix'] : '';
         }
 
-        return ['neu' => $part];
+        // Live 04.12.: a new record already holds its one quantity part, filled with the unit value's default (D-541) — «0» writes
+        // into that part, and into a new one where none is held; a named key is refused beside a held part with values.
+        return ['0' => $part];
     }
 
     /**

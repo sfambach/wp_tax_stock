@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 /**
  * The stock checks its own rights (D-1585 step 3, D-1586): each kind of booking, tab and page asks one right, «Wareneingang»
- * follows from purchasing or booking stock, and the navigation shows a person only what it may open. The rights «Lager
+ * follows from purchasing or booking stock, a Storno asks «Lager stornieren» (D-1693), and the navigation shows a person only what it may open. The rights «Lager
  * buchen» and «Einkauf» and their roles are the stock's own (D-1632).
  *
  *     php scripts/dev/rights-check.php [path/to/wordpress]
@@ -49,8 +49,21 @@ $pruefe(! user_can($reader, StockRights::INBOUND) && ! user_can($maker, StockRig
 $pruefe(isset(Rights::all()[StockRights::INBOUND]), 'the stock names its right through taxmod_rights');
 $pruefe(isset(Rights::all()[StockRights::BOOK], Rights::all()[StockRights::PURCHASE]), 'D-1632: «Lager buchen» and «Einkauf» are the stock\'s rights, named through taxmod_rights');
 $roles = StockRights::roles([]);
-$pruefe($roles['taxmod_stock']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::BOOK] && $roles['taxmod_purchase']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::PURCHASE], 'D-1632: the stock adds the roles Lager and Einkauf with the rights of D-1585');
+$pruefe($roles['taxmod_stock']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::BOOK, StockRights::CANCEL] && $roles['taxmod_purchase']['rights'] === [Rights::VIEW, Rights::WRITE_DATA, StockRights::PURCHASE], 'D-1632: the stock adds the roles Lager and Einkauf with the rights of D-1585');
 $pruefe(user_can($stock, StockRights::BOOK) && ! user_can($stock, StockRights::PURCHASE) && user_can($purchase, StockRights::PURCHASE) && ! user_can($purchase, StockRights::BOOK), 'D-1632: the Lager role books, the Einkauf role buys — not the other way round');
+
+// D-1693 (1): cancelling is a right of its own; the Lager role keeps it, the Storno of many needs mass change too.
+$cancelKinds = ['storno', 'verbrauchstorno', 'inventurstorno', 'reservierungstorno', 'reservierungensammelstorno'];
+$pruefe(array_filter($cancelKinds, static fn (string $kind): bool => StockRights::ofKind($kind) !== StockRights::CANCEL) === [], 'D-1693: every Storno kind asks taxmod_stock_cancel');
+$pruefe(StockRights::ofKind('wareneingangzurueck') !== StockRights::CANCEL && StockRights::ofKind('umbuchen') !== StockRights::CANCEL, 'D-1693: a step back and a booking are no Storno');
+$pruefe(isset(Rights::all()[StockRights::CANCEL], Rights::all()[StockRights::BULK]), 'D-1693: the stock names «Lager stornieren» and, for an older modeller, mass change through taxmod_rights');
+$pruefe(user_can($stock, StockRights::CANCEL) && ! user_can($purchase, StockRights::CANCEL) && ! user_can($reader, StockRights::CANCEL), 'D-1693: the Lager role cancels, Einkauf and reading do not');
+wp_set_current_user($stock);
+$pruefe(! StockRights::mayCancelMany(), 'D-1693: the Lager role alone may not cancel many reservations at once');
+(new WP_User($stock))->add_role('taxmod_mass_change');
+$pruefe(user_can($stock, StockRights::BULK) === (get_role('taxmod_mass_change') !== null), 'D-1693: with the special role «mass change» stacked (where the modeller ships it)');
+wp_set_current_user((int) (get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID'])[0] ?? 1));
+$pruefe(StockRights::mayCancelMany(), 'D-1693: the administrator cancels many');
 
 // D-1615, Prüftor 01.12.: whoever may book a build's scrap may take it and its replacement back; reading alone may not.
 $code = static function (int $who, string $filter): string {

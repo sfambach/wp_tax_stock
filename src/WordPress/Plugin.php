@@ -309,7 +309,7 @@ final class Plugin
         add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE]);
         // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
         // wahrscheinlich keinen Sinn» — no move and no reordering there. Every other host keeps its page until he looks at it.
-        // Stefan 04.12. on Stammdaten › Materialgruppen: «den Baum … auf der vollen Breite des Bildschirms, und wie bei der Tabelle, wenn du
+        // D-1704, Stefan 04.12. on Stammdaten › Materialgruppen: «den Baum … auf der vollen Breite des Bildschirms, und wie bei der Tabelle, wenn du
         // draufklickst, kriegst du dann die Detailansicht» — the big tree there too, every tree act kept.
         add_filter('taxmod_node_screen_options', static fn (mixed $options, string $host = ''): array => match ($host) {
             Pages::FIELD_CATALOGUE => ['acts' => ['add', 'rename', 'duplicate', 'trash', 'hide'], 'big_tree' => true, 'data_tab' => true],

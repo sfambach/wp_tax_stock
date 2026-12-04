@@ -2234,9 +2234,11 @@ final class StockService
 
         foreach ($plans as $order => $plan) {
             if ($plan['rows'] !== []) {
-                /* translators: %s: record id of the order */
-                $title   = sprintf(__('Storno Wareneingang #%s', 'taxmod-stock'), $order);
-                $changes = [...$changes, ...$bookings->cancelReceipt($plan['rows'], (int) $order, $title, $who . ', ' . $now)];
+                // Who stands in the name, when in the Vorgang's date: «Beschreibung» need not be a field of the Vorgänge
+                // (source-pack-check keeps it on the lots, where the pack mark of D-1646 is read).
+                /* translators: 1: record id of the order, 2: who took it back */
+                $title   = sprintf(__('Storno Wareneingang #%1$s (%2$s)', 'taxmod-stock'), $order, $who);
+                $changes = [...$changes, ...$bookings->cancelReceipt($plan['rows'], (int) $order, $title, '')];
             }
 
             $changes[] = $plan['status'];

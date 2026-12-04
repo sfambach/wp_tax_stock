@@ -484,7 +484,7 @@ final class InboundPage
         }
 
         return $html . StockPage::actForm([
-            ...($list === '' ? [] : [['label' => __('Prüfschritte', 'taxmod-stock'), 'control' => '<ol class="taxmod-step-list">' . $list . '</ol>']]),
+            ...($list === '' ? [] : [['label' => __('Prüfschritte', 'taxmod-stock'), 'control' => '<ol class="taxmod-check-steps">' . $list . '</ol>']]),
             ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => $radios],
             ['label' => __('Begründung', 'taxmod-stock'), 'for' => 'taxmod-stock-test-reason-' . $lot, 'control' => ListPage::field(InputKind::LongText, 'reason', '', ['id' => 'taxmod-stock-test-reason-' . $lot, 'rows' => 2, 'columns' => 60]),
                 'hint' => __('Bei «Teilweise OK» und «Wartung nötig» Pflicht, z. B. «Kondensatoren tauschen».', 'taxmod-stock')],

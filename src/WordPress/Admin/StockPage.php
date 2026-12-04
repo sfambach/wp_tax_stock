@@ -1523,7 +1523,7 @@ final class StockPage
         // D-1329 (his wish 2026-11-13): the list's search in the bar, to go on to the next material without going back.
         // D-1668 (3): no highlighted main button, so «Nachbestellen» is drawn like the others.
         $bar = Bar::buttons([
-            [$edit, ListPage::button(__('Nachbestellen', 'taxmod-stock'), PurchasePage::reorderUrl($thing), icon: 'plus-alt2'), $this->countDialog($thing),
+            [$edit, ListPage::button(__('Nachbestellen', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
                 $this->copyDialog($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label)],
             [ListPage::searchBox('taxmod-stock-thing-search', '', __('Nächstes Material suchen …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Suchen', 'taxmod-stock'))],
         ]);
@@ -5939,7 +5939,7 @@ final class StockPage
     }
 
     /** The page being drawn; details drawn later come by admin-ajax, so there it is the page that asked for them. '' unknown. */
-    private static function here(): string
+    public static function here(): string
     {
         return esc_url_raw(wp_doing_ajax() ? (string) wp_get_referer()
             : (is_ssl() ? 'https://' : 'http://') . sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))) . wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')));
@@ -6104,7 +6104,7 @@ final class StockPage
         return $url !== '' && ($query['page'] ?? '') === Pages::MATERIAL_GROUPS ? $url : '';
     }
 
-    private static function returnUrl(string $raw): string
+    public static function returnUrl(string $raw): string
     {
         $url = esc_url_raw(rawurldecode(wp_unslash($raw)));
 

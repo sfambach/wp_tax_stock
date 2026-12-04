@@ -94,7 +94,8 @@ final class PurchasePage
         // The bulk action of «Nachbestellen» only chooses: the dialog asks for quantities and the demand.
         if ($op === 'pick') {
             $things = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
-            wp_safe_redirect($things === [] ? self::url(['tab' => 'nachbestellen']) : self::reorderUrl(...$things));
+            // D-1377: after «Hinzufügen» back to the list the materials were chosen in.
+            wp_safe_redirect($things === [] ? self::url(['tab' => 'nachbestellen']) : add_query_arg('return', rawurlencode(self::url(['tab' => 'nachbestellen'])), self::reorderUrl(...$things)));
             exit;
         }
 
@@ -123,6 +124,12 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» goes back where it was pressed.
+            if ($op === 'reorder' && ($return = StockPage::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
+                wp_safe_redirect($return);
+                exit;
+            }
+
             $back = match ($op) {
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
@@ -137,7 +144,7 @@ final class PurchasePage
             Notice::remember('error', Messages::of($e));
 
             if ($op === 'reorder') {
-                $back = ['tab' => 'neu', 'things' => implode(',', array_keys($this->quantities()))];
+                $back = ['tab' => 'neu', 'things' => implode(',', array_keys($this->quantities())), 'return' => rawurlencode(StockPage::returnUrl((string) ($_POST['return'] ?? '')))];
             }
 
             if ($op === 'move' || ($op === 'add' && $tab !== 'bestellen')) {
@@ -384,11 +391,13 @@ final class PurchasePage
             $choices[(string) $demand] = (string) $orders->first($demand, $s->field('label')) . ' (#' . $demand . ')';
         }
 
-        $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
+        $return = StockPage::returnUrl((string) ($_GET['return'] ?? ''));
+        $html   = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
             . $this->hidden('reorder', 'neu')
+            . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
             . '<h2 class="taxmod-flush-top">' . esc_html__('Nachbestellen', 'taxmod-stock') . '</h2>'
             // D-1308: the acts in the toolbar above the form.
-            . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), self::url(['tab' => 'nachbestellen']))]]);
+            . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return)]]);
         $rows = [];
 
         foreach ($things as $thing) {

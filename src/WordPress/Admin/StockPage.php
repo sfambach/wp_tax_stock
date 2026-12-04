@@ -837,7 +837,7 @@ final class StockPage
                     'image' => ($thumbs[$id] ?? '') === '' ? '' : '<a href="' . $link . '">' . $thumbs[$id] . '</a>',
                     'nr'    => '<a id="taxmod-stock-row-' . esc_attr((string) $id) . '" href="' . $link . '">' . esc_html($text) . '</a>',
                     'name'  => '<strong><a href="' . $link . '">' . esc_html($text === '' ? '—' : $text) . '</a></strong>',
-                    'stock' => '<span' . ($row['low'] ? ' style="color:#b32d2e;font-weight:600"' : '') . '>' . esc_html($text) . '</span>',
+                    'stock' => '<span' . ($row['low'] ? ' class="taxmod-error taxmod-semibold"' : '') . '>' . esc_html($text) . '</span>',
                     // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe».
                     'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php')), $text) : esc_html($text === '' ? '—' : $text),
                     'places' => ($row['placeIds'] ?? []) === [] ? esc_html($text === '' ? '—' : $text) : implode('; ', array_map(
@@ -1233,7 +1233,7 @@ final class StockPage
                 . '</li>';
         }
 
-        return $html === '' ? '—' : '<ul style="margin:0">' . $html . '</ul>';
+        return $html === '' ? '—' : '<ul class="taxmod-flush">' . $html . '</ul>';
     }
 
     /**
@@ -1822,7 +1822,7 @@ final class StockPage
             $history = $prices[$i] ?? [];
             $html   .= '<tr><td>' . ($line['part'] === null ? '' : '<input type="hidden" name="quelle[' . $i . '][part]" value="' . esc_attr((string) $line['part']) . '">') . $cell($line, 'source_firm') . '</td>'
                 . '<td>' . $cell($line, 'source_number') . ($link === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Beim Händler öffnen', 'taxmod-stock'), $link))) . '</td>'
-                . ($s->hasField('source_content') ? '<td style="white-space:nowrap">' . $content($line) . '</td>' : '')
+                . ($s->hasField('source_content') ? '<td class="taxmod-nowrap">' . $content($line) . '</td>' : '')
                 . '<td>' . esc_html($history === [] ? '—' : $price($history[0])) . '</td>'
                 . '<td>' . (count($history) < 2 ? '' : '<details><summary>' . esc_html(sprintf(/* translators: %d: earlier purchases */ _n('%d früherer Kauf', '%d frühere Käufe', count($history) - 1, 'taxmod-stock'), count($history) - 1)) . '</summary>'
                     . implode('<br>', array_map(static fn (array $p): string => esc_html($price($p)), array_slice($history, 1))) . '</details>') . '</td>'
@@ -1852,7 +1852,7 @@ final class StockPage
             $html  .= '<tr><th>' . esc_html__('Standard-Lagerorte', 'taxmod-stock') . '</th><td>';
 
             foreach ([...$places, 0] as $i => $place) {
-                $html .= '<div style="margin-bottom:4px">' . $this->stock->placeChooser('locations[' . $i . ']', $place) . '</div>';
+                $html .= '<div class="taxmod-space-below-4px">' . $this->stock->placeChooser('locations[' . $i . ']', $place) . '</div>';
             }
 
             $html .= '<p class="description">' . esc_html__('Der erste ist der Vorschlag im Wareneingang und beim Einbuchen; leer lassen entfernt einen.', 'taxmod-stock') . '</p></td></tr>';
@@ -1934,7 +1934,7 @@ final class StockPage
                         : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
                             : PurchasePage::url(['kauf' => (string) (int) $purchase]), '#' . (string) $purchase)) : '') . '</td>'
                     . '<td>' . ($first ? ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) : '') . '</td>'
-                    . '<td style="text-align:right;white-space:nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
+                    . '<td class="taxmod-right taxmod-nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)
                     . $this->splitDialog($thing, $lot, $place, $quantity)
                     . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') : '') . '</td></tr>';
@@ -2302,7 +2302,7 @@ final class StockPage
                     'hint' => __('Nur ankreuzen, wenn am alten Ort wirklich nichts mehr liegt. Ein Undo nimmt Umbuchung und Inventur zusammen zurück.', 'taxmod-stock')],
             ]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ($returnPlace > 0 ? $this->returnFields('lagerorte', $returnPlace) : '')
             . ($toList ? '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">' : '')
@@ -2329,7 +2329,7 @@ final class StockPage
                     $from
                 )]]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-transfer-all-' . $thing, __('Umbuchen', 'taxmod-stock'), preg_replace('/ \(P-0\)$/', '', $this->dialogTitle(__('Umbuchen', 'taxmod-stock'), $thing, 0)), $body, 'booking', 'sammelumbuchen', __('Umbuchen', 'taxmod-stock'), '', self::icon('ICON_TRANSFER'))
             . '</form>';
@@ -2364,7 +2364,7 @@ final class StockPage
             return [];
         }
 
-        $body = '<p class="description" style="margin-top:0">' . esc_html__('Ein neues Material übernimmt, was die angehakten gemeinsam haben; sie werden seine Varianten und behalten Nummer, Bestand, Etiketten und ihre Felder «Je Variante» (Farbe, mit/ohne Pins …). Weicht ein anderes Feld ab, wird nichts zusammengefasst und das Feld genannt. Rückgängig machbar.', 'taxmod-stock') . '</p>'
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('Ein neues Material übernimmt, was die angehakten gemeinsam haben; sie werden seine Varianten und behalten Nummer, Bestand, Etiketten und ihre Felder «Je Variante» (Farbe, mit/ohne Pins …). Weicht ein anderes Feld ab, wird nichts zusammengefasst und das Feld genannt. Rückgängig machbar.', 'taxmod-stock') . '</p>'
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return ['taxmod-stock-bulk-variants' => [__('Als Varianten zusammenfassen …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variants', __('Als Varianten zusammenfassen …', 'taxmod-stock'), __('Als Varianten zusammenfassen', 'taxmod-stock'), $body, 'booking', 'sammelvarianten', __('Zusammenfassen', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
@@ -2383,7 +2383,7 @@ final class StockPage
             return '';
         }
 
-        $body = '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
+        $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
             . '<input type="hidden" name="group" value="' . esc_attr((string) $parent) . '">';
 
         return $this->formStart('gruppeanlegen') . ListPage::dialogAction('taxmod-stock-new-group', __('+ Neue Untergruppe', 'taxmod-stock'), __('Neue Untergruppe', 'taxmod-stock'), $body, 'booking', 'gruppeanlegen', __('Anlegen', 'taxmod-stock')) . '</form>';
@@ -2439,12 +2439,12 @@ final class StockPage
         }
 
         $service = PrintService::isSetUp();
-        $field   = static fn (string $title, string $control): string => '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html($title) . '</span>' . $control . '</label>';
+        $field   = static fn (string $title, string $control): string => '<label class="taxmod-stacked"><span class="taxmod-stacked-name">' . esc_html($title) . '</span>' . $control . '</label>';
         $label   = SelectMarkup::of('label_choice', $labels, $first > 0 ? (string) $first : null, false, $formId);
         $body    = $field(__('Etikett', 'taxmod-stock'), $label)
             . ($service ? $field(__('Drucker', 'taxmod-stock'), SelectMarkup::of('label_printer', $printers, formId: $formId, nothingWord: __('Wie beim Etikett hinterlegt', 'taxmod-stock'))) : '')
             . $field(__('Anzahl je Material', 'taxmod-stock'), self::copiesInput($formId, __('leer: wie beim Etikett', 'taxmod-stock')))
-            . '<span class="description" style="display:block">' . esc_html($per !== '' ? $per : __('Ein Etikett je angehaktem Material, beschriftet mit seinen eigenen Feldern.', 'taxmod-stock'))
+            . '<span class="description taxmod-block">' . esc_html($per !== '' ? $per : __('Ein Etikett je angehaktem Material, beschriftet mit seinen eigenen Feldern.', 'taxmod-stock'))
             . ($service ? '' : ' ' . esc_html__('Kein Druckdienst eingerichtet: die Etiketten öffnen sich als PDF.', 'taxmod-stock')) . '</span>';
         $foot    = ($service ? ListPage::button(__('Drucken', 'taxmod-stock'), '', true, 'booking', 'materialetiketten-service', $formId) : '')
             . ListPage::button(__('Als PDF öffnen', 'taxmod-stock'), '', ! $service, 'booking', 'materialetiketten-pdf', $formId, ['formtarget' => '_blank']);
@@ -2455,7 +2455,7 @@ final class StockPage
             $dialog,
             esc_html__('Etiketten drucken …', 'taxmod-stock'),
             esc_html__('Etiketten drucken', 'taxmod-stock'),
-            '<span class="taxmod-dialog-body" style="display:block;padding:.75em 1em;white-space:normal;text-align:left">' . $body . '</span>',
+            '<span class="taxmod-dialog-body taxmod-dialog-body-text">' . $body . '</span>',
             $foot,
             'button taxmod-dialog-open',
             '',
@@ -2614,7 +2614,7 @@ final class StockPage
         }
 
         // Stefan 2026-12-02 «Warum ist denn da oben ein Reservieren-Button?»: reserving is an act on ticked lots, in the bulk bar.
-        return $items === [] ? '' : '<ul style="margin:0 0 12px">' . implode('', $items) . '</ul>';
+        return $items === [] ? '' : '<ul class="taxmod-flush taxmod-space-below-12px">' . implode('', $items) . '</ul>';
     }
 
     private function reservationUrl(string $anchor): string
@@ -2625,7 +2625,7 @@ final class StockPage
     /** A form around one shared dialog, posting to the page's one handler (CD-5 there). */
     private function dialogForm(string $dialog): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . $dialog . '</form>';
     }
@@ -2661,13 +2661,13 @@ final class StockPage
         $id   = 'taxmod-stock-reserve-' . $thing . '-' . $subject . '-' . $back;
         $body = '<input type="hidden" name="back" value="' . esc_attr($back) . '">'
             . ($subject > 0 ? '<input type="hidden" name="subject" value="' . esc_attr((string) $subject) . '">'
-                : '<label style="display:block">' . esc_html__('Bezug', 'taxmod-stock') . '<br>' . SelectMarkup::of('subject', $choices, attributes: ['style' => 'width:100%', 'required' => 'required'], nothingWord: '—') . '</label>')
+                : '<label class="taxmod-block">' . esc_html__('Bezug', 'taxmod-stock') . '<br>' . SelectMarkup::of('subject', $choices, attributes: ['class' => 'taxmod-full-width', 'required' => 'required'], nothingWord: '—') . '</label>')
             . ($thing > 0 ? '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
-                : '<span style="display:block;margin-top:.5em">' . esc_html__('Material', 'taxmod-stock') . '<br>' . $this->thingField('thing', $id . '-thing', null) . '</span>')
-            . '<label style="display:block;margin-top:.5em">' . esc_html__('Menge', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', $thing > 0 ? ($this->stock->unitWords([$thing])[$thing] ?? '') : '', '', ['required' => 'required']) . '</label>'
-            . ($thing > 0 ? '<label style="display:block;margin-top:.5em">' . esc_html__('Bestandsposten', 'taxmod-stock') . '<br>' . SelectMarkup::of('lot', $lotChoice, attributes: ['style' => 'width:100%'], nothingWord: __('— kein bestimmter Posten —', 'taxmod-stock')) . '</label>'
-                : '<label style="display:block;margin-top:.5em">' . esc_html__('Bestandsposten (Nr., optional)', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Number, 'lot', '', ['min' => 1]) . '</label>')
-            . ($this->stock->structure()->hasField('transaction_deadline') ? '<label style="display:block;margin-top:.5em">' . esc_html__('Frist (optional)', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Moment, 'deadline', '', ['note' => 'date']) . '</label>' : '')
+                : '<span class="taxmod-block taxmod-space-above-half">' . esc_html__('Material', 'taxmod-stock') . '<br>' . $this->thingField('thing', $id . '-thing', null) . '</span>')
+            . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Menge', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', $thing > 0 ? ($this->stock->unitWords([$thing])[$thing] ?? '') : '', '', ['required' => 'required']) . '</label>'
+            . ($thing > 0 ? '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Bestandsposten', 'taxmod-stock') . '<br>' . SelectMarkup::of('lot', $lotChoice, attributes: ['class' => 'taxmod-full-width'], nothingWord: __('— kein bestimmter Posten —', 'taxmod-stock')) . '</label>'
+                : '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Bestandsposten (Nr., optional)', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Number, 'lot', '', ['min' => 1]) . '</label>')
+            . ($this->stock->structure()->hasField('transaction_deadline') ? '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Frist (optional)', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Moment, 'deadline', '', ['note' => 'date']) . '</label>' : '')
             . '<p class="description">' . esc_html__('Senkt den verfügbaren Bestand, nicht den Bestand. Hat der Bezug schon eine offene Reservierung, kommt die Position dorthin.', 'taxmod-stock') . '</p>';
 
         return $this->dialogForm(ListPage::dialogAction($id, $subject > 0 ? __('Position hinzufügen', 'taxmod-stock') : __('Reservieren', 'taxmod-stock'), $this->reserveTitle($thing), $body, 'booking', 'reservieren', __('Reservieren', 'taxmod-stock')));
@@ -2712,7 +2712,7 @@ final class StockPage
     {
         $body = '<input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
-            . '<p style="margin:0">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung gibt die Menge wieder frei; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
+            . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung gibt die Menge wieder frei; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
 
         return $this->dialogForm(ListPage::dialogAction(
             'taxmod-stock-rstorno-' . $deal . '-' . ($line ?? 0),
@@ -2763,7 +2763,7 @@ final class StockPage
                 'r' . $deal,
                 [esc_html($head['label']), esc_html($subject), ListPage::dateCell($head['date']), $head['deadline'] === '' ? '—' : ListPage::dateCell($head['deadline']), esc_html((string) count($head['positions']))],
                 $this->reserveFormDialog(0, 'reservierungen', $head['subject']) . ' ' . $this->reservationStornoDialog($deal, null, $head['label'] . ' · ' . $subject),
-                '<ul style="margin:0">' . $lines . '</ul>'
+                '<ul class="taxmod-flush">' . $lines . '</ul>'
             ));
         }
 
@@ -2799,7 +2799,7 @@ final class StockPage
                 }
 
                 if ($split !== '') {
-                    $lines .= '<li style="list-style:none"><ul style="margin:0 0 0 1.5em">' . $split
+                    $lines .= '<li class="taxmod-unbulleted"><ul class="taxmod-flush taxmod-indent-1-5em">' . $split
                         . '<li>' . esc_html(ListPage::number(max(0.0, $here))) . ' → ' . esc_html(sprintf(/* translators: %s: the project of the box */ __('frei für %s', 'taxmod-stock'), $project)) . '</li></ul></li>';
                 }
             }
@@ -2809,14 +2809,14 @@ final class StockPage
                 'o' . $holder,
                 [esc_html(sprintf(/* translators: %s: the reserved place, by its path */ __('Ort %s', 'taxmod-stock'), $tree->pathOf($holder))), esc_html($project), '', '—', esc_html((string) count($lots))],
                 '<span class="description">' . esc_html__('nur lesbar, aus dem Ort gerechnet', 'taxmod-stock') . '</span>',
-                $lines === '' ? '<p class="description">' . esc_html__('Dort liegt nichts.', 'taxmod-stock') . '</p>' : '<ul style="margin:0">' . $lines . '</ul>'
+                $lines === '' ? '<p class="description">' . esc_html__('Dort liegt nichts.', 'taxmod-stock') . '</p>' : '<ul class="taxmod-flush">' . $lines . '</ul>'
             ));
         }
 
         // D-1127: the row's «Stornieren» for every ticked reservation; a reserved place is freed only by moving its goods out.
         $storno = ['taxmod-stock-reservations-storno' => [__('Stornieren …', 'taxmod-stock'), '<div class="alignleft actions">'
             . ListPage::dialogAction('taxmod-stock-reservations-storno', __('Stornieren …', 'taxmod-stock'), __('Ausgewählte Reservierungen stornieren', 'taxmod-stock'),
-                '<p class="description" style="margin-top:0">' . esc_html__('Je angehakter Reservierung eine Gegenbuchung, die ihre Mengen wieder freigibt; reservierte Orte bleiben, wie sie sind.', 'taxmod-stock') . '</p>',
+                '<p class="description taxmod-flush-top">' . esc_html__('Je angehakter Reservierung eine Gegenbuchung, die ihre Mengen wieder freigibt; reservierte Orte bleiben, wie sie sind.', 'taxmod-stock') . '</p>',
                 'booking', 'reservierungensammelstorno', __('Stornieren', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
         $count  = sprintf(/* translators: %d: number of reservations */ _n('%d Reservierung', '%d Reservierungen', count($open), 'taxmod-stock'), count($open));
         $bar    = str_replace(
@@ -2873,9 +2873,9 @@ final class StockPage
 
             foreach ($rows as $row) {
                 $lines .= '<tr><td>' . \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $name($row['thing'])) . '</td>'
-                    . '<td style="text-align:right">' . esc_html(ListPage::number($row['needed'])) . '</td><td style="text-align:right">' . esc_html(ListPage::number($row['present'])) . '</td>'
-                    . '<td style="text-align:right">' . ($row['missing'] > 0.0 ? '<strong>' . esc_html(ListPage::number($row['missing'])) . '</strong>' : '') . '</td>'
-                    . '<td style="text-align:right">' . ($row['surplus'] > 0.0 ? esc_html(ListPage::number($row['surplus'])) : '') . '</td></tr>';
+                    . '<td class="taxmod-right">' . esc_html(ListPage::number($row['needed'])) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['present'])) . '</td>'
+                    . '<td class="taxmod-right">' . ($row['missing'] > 0.0 ? '<strong>' . esc_html(ListPage::number($row['missing'])) . '</strong>' : '') . '</td>'
+                    . '<td class="taxmod-right">' . ($row['surplus'] > 0.0 ? esc_html(ListPage::number($row['surplus'])) : '') . '</td></tr>';
             }
 
             $revisions = $bill === null || $bill->revisions === [] ? '' : '<p class="description">' . esc_html(sprintf(
@@ -2885,9 +2885,9 @@ final class StockPage
             )) . '</p>';
             $details = $bill === null || $bill->needed === []
                 ? '<p class="description">' . esc_html__('Das Projekt hat keine Stückliste (Platine › Revision › Positionen).', 'taxmod-stock') . '</p>'
-                : $revisions . '<table class="widefat striped" style="max-width:720px"><thead><tr><th>' . esc_html__('Teil', 'taxmod-stock') . '</th><th style="text-align:right">' . esc_html__('Soll', 'taxmod-stock')
-                    . '</th><th style="text-align:right">' . esc_html__('Im Gebinde', 'taxmod-stock') . '</th><th style="text-align:right">' . esc_html__('Fehlt', 'taxmod-stock')
-                    . '</th><th style="text-align:right">' . esc_html__('Zu viel', 'taxmod-stock') . '</th></tr></thead><tbody>' . $lines . '</tbody></table>';
+                : $revisions . '<table class="widefat striped taxmod-max-720px"><thead><tr><th>' . esc_html__('Teil', 'taxmod-stock') . '</th><th class="taxmod-right">' . esc_html__('Soll', 'taxmod-stock')
+                    . '</th><th class="taxmod-right">' . esc_html__('Im Gebinde', 'taxmod-stock') . '</th><th class="taxmod-right">' . esc_html__('Fehlt', 'taxmod-stock')
+                    . '</th><th class="taxmod-right">' . esc_html__('Zu viel', 'taxmod-stock') . '</th></tr></thead><tbody>' . $lines . '</tbody></table>';
             $state   = $bill === null || $bill->needed === [] ? __('keine Stückliste', 'taxmod-stock') : ($missing === 0 ? __('vollständig', 'taxmod-stock') : sprintf(
                 /* translators: %d: number of parts that are short */
                 _n('%d Teil fehlt', '%d Teile fehlen', $missing, 'taxmod-stock'),
@@ -2914,9 +2914,9 @@ final class StockPage
     {
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
-            . '<p style="margin:0">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung hebt den Vorgang auf; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
+            . '<p class="taxmod-flush">' . esc_html($what) . '</p><p class="description">' . esc_html__('Eine Gegenbuchung hebt den Vorgang auf; beide bleiben stehen und werden in den Listen ausgeblendet.', 'taxmod-stock') . '</p>';
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-storno-' . $deal . '-' . ($line ?? 0), __('Stornieren', 'taxmod-stock'), $line === null ? __('Vorgang stornieren', 'taxmod-stock') : __('Position stornieren', 'taxmod-stock'), $body, 'booking', $booking, __('Stornieren', 'taxmod-stock'))
             . '</form>';
@@ -3001,7 +3001,7 @@ final class StockPage
                 . ' · ' . esc_html((string) $lines->first($line, $s->field('line_quantity'))) . $storno . '</li>';
         }
 
-        return array_map(static fn (string $html): string => '<ul style="margin:4px 0 0">' . $html . '</ul>', $out);
+        return array_map(static fn (string $html): string => '<ul class="taxmod-flush taxmod-space-above-4px">' . $html . '</ul>', $out);
     }
 
     /**
@@ -3149,7 +3149,7 @@ final class StockPage
             . ($returnPlace > 0 ? $this->returnFields('lagerorte', $returnPlace) : '')
             . self::actForm([$this->materialChangeRow($switch . '-form', '')]);
 
-        return '<form id="' . esc_attr($switch . '-form') . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form id="' . esc_attr($switch . '-form') . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction($switch, __('Falsches Material', 'taxmod-stock'), $this->dialogTitle(__('Falsches Material', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'materialwechsel', __('Material ändern', 'taxmod-stock'), '', 'tag')
             . '</form>';
@@ -3231,7 +3231,7 @@ final class StockPage
             . $drawing . self::actForm($rows);
         self::splitAssets();
 
-        return ' <form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return ' <form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             // ⚠️ *INFERRED: the modeller has no scissors icon; «image-crop» stands for cutting until it names one.*
             . ListPage::dialogAction($switch, __('Zerlegen', 'taxmod-stock'), $this->dialogTitle(__('Zerlegen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'zerlegen', __('Jetzt zerlegen', 'taxmod-stock'), '', 'image-crop', true)
@@ -3359,7 +3359,7 @@ final class StockPage
             . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode(self::returnUrl(rawurlencode(self::here())))) . '">')
             . self::actForm($rows) . self::consumptionReasonList();
 
-        return '<form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form id="' . esc_attr($form) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction($switch, __('Ausbuchen', 'taxmod-stock'), $this->dialogTitle(__('Ausbuchen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'verbrauch', __('Ausbuchen', 'taxmod-stock'), '', self::icon('ICON_BOOK_OUT'))
             . '</form>';
@@ -3738,7 +3738,7 @@ final class StockPage
             ['label' => __('Hinweis', 'taxmod-stock'), 'control' => $controls['note']],
         ]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" novalidate>'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline" novalidate>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-count-' . $thing, __('Inventur buchen', 'taxmod-stock'), sprintf('%s: %s', __('Inventur buchen', 'taxmod-stock'), (string) ($this->stock->recordLabels([$thing])[$thing] ?? '#' . $thing)), $body, 'booking', 'inventur', __('Inventur buchen', 'taxmod-stock'))
@@ -3767,7 +3767,7 @@ final class StockPage
             . self::actForm([['label' => __('Wert je Stück', 'taxmod-stock'), 'control' => $control, 'hint' => $hint . ' ' . __('Rückgängig mit Undo.', 'taxmod-stock')]]);
         $icon    = self::icon('ICON_MONEY');
 
-        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" novalidate>'
+        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline" novalidate>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('€ Wert übernehmen', 'taxmod-stock') : __('Wert aus Mittelwert übernehmen', 'taxmod-stock'),
                 $this->dialogTitle(__('Wert übernehmen', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Übernehmen', 'taxmod-stock'), '', $icon)
@@ -3799,7 +3799,7 @@ final class StockPage
         $body = '<p>' . esc_html__('Die Kopie bekommt alle Daten und die Lagersicht dieses Materials und öffnet sich gleich zum Bearbeiten.', 'taxmod-stock') . '</p>'
             . '<p class="description">' . esc_html__('Nicht mitkopiert: Bestand, Reservierungen und die Bestellnummern der Bezugsquellen.', 'taxmod-stock') . '</p>';
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
@@ -3811,10 +3811,10 @@ final class StockPage
     private function moveDialog(int $thing, int $node): string
     {
         $chooser = $this->stock->groupChooser('group', $node);
-        $field   = '<span style="display:block">' . esc_html__('Neue Gruppe', 'taxmod-stock') . '<br>' . $chooser . '</span>'
+        $field   = '<span class="taxmod-block">' . esc_html__('Neue Gruppe', 'taxmod-stock') . '<br>' . $chooser . '</span>'
             . '<p class="description">' . esc_html__('Felder, die die neue Gruppe zusätzlich hat, kommen leer dazu. Gingen dabei Werte verloren, wird nicht verschoben.', 'taxmod-stock') . '</p>';
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
@@ -4172,7 +4172,7 @@ final class StockPage
     private static function priceConfirm(int $purchase, ?array $warning): string
     {
         return $warning === null ? '' : InboundPage::priceWarning($warning)
-            . '<br><label style="white-space:nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label>';
+            . '<br><label class="taxmod-nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label>';
     }
 
     /**
@@ -4339,7 +4339,7 @@ final class StockPage
         // The bar's buttons stand before the form, so a hidden «booking» after them would win: the form takes it from its submitter.
         return str_replace(['<form ', '<input type="hidden" name="booking" value="' . esc_attr($first) . '">'], ['<form id="' . esc_attr($formId) . '"' . ($assign ? ' class="taxmod-stock-assign"' : '') . ' ', ''], $this->formStart($first))
             // ⚠️ *Enter in a reason field must book, not close the first row: the browser presses the first submit button.*
-            . '<button type="submit" name="booking" value="' . esc_attr($first) . '" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px"></button>'; // G20: unsichtbarer Standardknopf für Enter, Lager
+            . '<button type="submit" name="booking" value="' . esc_attr($first) . '" tabindex="-1" aria-hidden="true" class="taxmod-default-submit"></button>'; // G20: unsichtbarer Standardknopf für Enter, Lager
     }
 
     /** The receipt's explanation, once per page (his finding 2026-11-18: it stood again under every order). */
@@ -4360,14 +4360,14 @@ final class StockPage
         $wide = $withOrder ? '18%' : '22%';
 
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
-            . ($withOrder ? '<th scope="col" class="manage-column" style="width:12%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
-            . '<th scope="col" class="manage-column" style="width:' . $buy . '">' . esc_html__('Kauf', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material" style="width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
-            . '</th><th scope="col" class="manage-column" style="width:6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
+            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:12%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
+            . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Kauf', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
+            . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».
-            . ($booked ? '<th scope="col" class="manage-column" style="width:8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th>'
+            . ($booked ? '<th scope="col" class="manage-column taxmod-width-8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th>'
                 // Two squares side by side (print, undo); D-1668 allows up to four in a row.
-                . '<th scope="col" class="manage-column" style="width:6em;text-align:right">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>'
-                : '<th scope="col" class="manage-column" style="width:10em;text-align:right">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>');
+                . '<th scope="col" class="manage-column taxmod-width-6em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>'
+                : '<th scope="col" class="manage-column taxmod-width-10em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>');
     }
 
     /**
@@ -4424,14 +4424,14 @@ final class StockPage
         // His finding 2026-11-18 17:35 «machen wir jetzt button gößen bingo»: one size, one per line, right-aligned.
         // D-1451, his word 17:57 «Icons … für Einlagern, Material, nicht einlagern … 3 Quadrate»: equal squares in one line, the word as tooltip.
         // His finding 18:24 «wieder unterschiedliche Größen»: framed squares of one size, the modeller's row-act container (D-1451).
-        $actions  = static fn (string $buttons): string => '<td><span class="taxmod-stock-row-actions taxmod-row-actions" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px">' . $buttons . '</span></td>';
+        $actions  = static fn (string $buttons): string => '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $buttons . '</span></td>';
         // The row's choosers name their form, so they can share their tree with the other rows ({@see StockService::sharedTrees()}).
         $formId   = self::receiptFormId($multi ? 0 : $order);
         $html     = '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"' . ($multi ? ' data-order="' . esc_attr((string) $order) . '"' : '') . '><th scope="row" class="check-column"><input type="checkbox" name="purchases[]" value="' . esc_attr((string) $purchase) . '"'
             . ($lock === null && $model !== null && ! $assign && ! $multi && ($pick === [] || in_array($purchase, $pick, true)) ? ' checked' : '') . ($lock === null || ($lock === 'received' && ($look['booked_stage'] ?? false)) ? '' : ' disabled') . '>'
             . ($multi ? '<input type="hidden" name="order_of[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) $order) . '">' : '') . '</th>'
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
-            . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span style="float:left;margin:0 8px 4px 0">' . $look['thumbs'][$purchase] . '</span>')
+            . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
             . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
@@ -4583,10 +4583,10 @@ final class StockPage
         return $this->formStart('lagerstruktur')
             // Enter in the name field creates the place: the first submit button of a form is its default, and the rows'
             // buttons (Umhängen, the flag's dialog) come before the one of «Neuer Lagerort».
-            . '<button type="submit" name="booking" value="ort" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px"></button>' // G20: unsichtbarer Standardknopf für Enter, Lager
+            . '<button type="submit" name="booking" value="ort" tabindex="-1" aria-hidden="true" class="taxmod-default-submit"></button>' // G20: unsichtbarer Standardknopf für Enter, Lager
             . '<p>' . esc_html__('Orte sind ein Baum: Lager → Bereich → Platz. Kisten und Kartons sind bewegliche Orte; «Umhängen» stellt sie samt Inhalt um.', 'taxmod-stock') . '</p>'
             . $table
-            . '<h2>' . esc_html__('Neuer Lagerort', 'taxmod-stock') . '</h2><div style="margin:1em 0">'
+            . '<h2>' . esc_html__('Neuer Lagerort', 'taxmod-stock') . '</h2><div class="taxmod-space-y-1em">'
             . '<label>' . esc_html__('Name', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 20]) . '</label> '
             . '<span>' . esc_html__('liegt in', 'taxmod-stock') . ' ' . $this->stock->placeChooser('new_parent') . ' <span class="description">' . esc_html__('leer: oberste Ebene', 'taxmod-stock') . '</span></span> '
             . '<label>' . ListPage::field(InputKind::Tick, 'movable', '1') . ' ' . esc_html__('beweglich (Kiste, Karton)', 'taxmod-stock') . '</label> '
@@ -4758,7 +4758,7 @@ final class StockPage
         $table = '';
 
         foreach ($facts as [$name, $value]) {
-            $table .= '<tr><th scope="row" style="width:14em">' . esc_html($name) . '</th><td>' . esc_html($value) . '</td></tr>';
+            $table .= '<tr><th scope="row" class="taxmod-width-14em">' . esc_html($name) . '</th><td>' . esc_html($value) . '</td></tr>';
         }
 
         // D-1308: the place's acts are the editor's toolbar after «Speichern», grouped by what they do.
@@ -4774,7 +4774,7 @@ final class StockPage
         $form = (string) apply_filters('taxmod_record_editor', '', $place, $back, $groups);
         $html = $this->placeHead($place, $tree, 'lagerstruktur')
             . ($form === '' ? ListPage::toolbar([[self::editorMissing()], ...$groups])
-                . '<table class="widefat striped" style="max-width:40em">' . $table . '</table>' : $form)
+                . '<table class="widefat striped taxmod-max-40em">' . $table . '</table>' : $form)
             . $this->childList($place, $tree, $rows);
 
         if ($tree->isMovable($place) && $this->stock->relocates()) {
@@ -4901,7 +4901,7 @@ final class StockPage
             self::bulkBar(self::CHILD_FORM, $count, '', $this->childLabelDialog($children, $tree) + $this->childMoveDialog($place))
         );
 
-        return '<h3 style="margin-top:1.5em">' . esc_html__('Unterorte', 'taxmod-stock') . '</h3>' . $bar
+        return '<h3 class="taxmod-space-above-1-5em">' . esc_html__('Unterorte', 'taxmod-stock') . '</h3>' . $bar
             . ListPage::table([[__('Bezeichnung', 'taxmod-stock')], [__('Platzart', 'taxmod-stock'), '12em'], [__('Beweglich', 'taxmod-stock'), '7em'],
                 [__('Unterorte', 'taxmod-stock'), '7em'], [__('Posten', 'taxmod-stock'), '6em']], $body);
     }
@@ -5037,7 +5037,7 @@ final class StockPage
     {
         [$prefix, $id, $title, $subtitle] = $this->placeLabel($child, $tree);
 
-        return '<p class="description" style="margin:.5em 0 0">' . esc_html__('Etikett', 'taxmod-stock') . ': '
+        return '<p class="description taxmod-detail-line">' . esc_html__('Etikett', 'taxmod-stock') . ': '
             . esc_html($prefix . '-' . $id . ' · ' . $title . ($subtitle === '' ? '' : ' · ' . $subtitle)) . '</p>';
     }
 
@@ -5088,12 +5088,12 @@ final class StockPage
         $same = count($copies) === 1 ? (int) array_key_first($copies) : null;
 
         $service = PrintService::isSetUp();
-        $body    = '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html__('Format', 'taxmod-stock') . '</span>'
+        $body    = '<label class="taxmod-stacked"><span class="taxmod-stacked-name">' . esc_html__('Format', 'taxmod-stock') . '</span>'
             . SelectMarkup::of('format', $options, $chosen > 0 ? 'vorlage-' . $chosen : (isset($options['holder62']) ? 'holder62' : null), false, self::CHILD_FORM) . '</label>'
             // D-1152: empty means each place's own number — 2 for a box, 1 otherwise; a number holds for every ticked place.
-            . '<label style="display:block;margin-bottom:.5em"><span style="display:block;font-weight:600">' . esc_html__('Anzahl je Ort', 'taxmod-stock') . '</span>'
+            . '<label class="taxmod-stacked"><span class="taxmod-stacked-name">' . esc_html__('Anzahl je Ort', 'taxmod-stock') . '</span>'
             . self::copiesInput(self::CHILD_FORM, $same === null ? __('leer: je Ort die Anzahl seiner Druckregel', 'taxmod-stock') : __('wie in der Druckregel', 'taxmod-stock'), $same) . '</label>'
-            . '<span class="description" style="display:block">' . esc_html__('Ein Etikett je angehaktem Ort, beschriftet wie sein eigenes.', 'taxmod-stock')
+            . '<span class="description taxmod-block">' . esc_html__('Ein Etikett je angehaktem Ort, beschriftet wie sein eigenes.', 'taxmod-stock')
             . ($service ? '' : ' ' . esc_html__('Kein Druckdienst eingerichtet: die Etiketten öffnen sich als PDF.', 'taxmod-stock')) . '</span>';
         $foot    = ($service ? ListPage::button(__('Drucken', 'taxmod-stock'), '', true, 'booking', 'etiketten-service', self::CHILD_FORM) : '')
             . ListPage::button(__('Als PDF öffnen', 'taxmod-stock'), '', ! $service, 'booking', 'etiketten-pdf', self::CHILD_FORM, ['formtarget' => '_blank']);
@@ -5102,7 +5102,7 @@ final class StockPage
             'taxmod-stock-children-labels',
             esc_html__('Etiketten drucken …', 'taxmod-stock'),
             esc_html__('Etiketten drucken', 'taxmod-stock'),
-            '<span class="taxmod-dialog-body" style="display:block;padding:.75em 1em;white-space:normal;text-align:left">' . $body . '</span>',
+            '<span class="taxmod-dialog-body taxmod-dialog-body-text">' . $body . '</span>',
             $foot,
             'button taxmod-dialog-open',
             '',
@@ -5208,18 +5208,18 @@ final class StockPage
             $link  = esc_url(add_query_arg('typ', $type, $list));
             $body .= '<tr><th scope="row" class="check-column"></th>'
                 . ($images ? '<td>' . (($thumbs[$type] ?? '') === '' ? '' : '<a href="' . $link . '">' . $thumbs[$type] . '</a>') . '</td>' : '')
-                . '<td' . ($depth > 0 ? ' style="padding-left:' . esc_attr((string) (8 + 20 * $depth)) . 'px"' : '') . '>' . ($depth > 0 ? '└ ' : '') . '<a href="' . $link . '"><strong>' . esc_html($name) . '</strong></a></td>'
+                . '<td' . ($depth > 0 ? ' class="taxmod-depth-indent" style="--taxmod-depth:' . esc_attr((string) $depth) . '"' : '') . '>' . ($depth > 0 ? '└ ' : '') . '<a href="' . $link . '"><strong>' . esc_html($name) . '</strong></a></td>'
                 . '<td>' . esc_html($types->isMovable($type) ? __('ja', 'taxmod-stock') : __('nein', 'taxmod-stock')) . '</td>'
                 . '<td>' . esc_html($parts === '' ? '—' : $parts) . '</td>'
                 . '<td>' . esc_html((string) ($used[$type] ?? 0)) . '</td>'
-                . '<td style="text-align:right;white-space:nowrap">' . $this->copyTypeDialog($type, $name) . ' ' . ListPage::button(__('Bearbeiten', 'taxmod-stock'), add_query_arg('typ', $type, $list)) . '</td></tr>';
+                . '<td class="taxmod-right taxmod-nowrap">' . $this->copyTypeDialog($type, $name) . ' ' . ListPage::button(__('Bearbeiten', 'taxmod-stock'), add_query_arg('typ', $type, $list)) . '</td></tr>';
         }
 
         $dialog = $this->formStart('platzart') . ListPage::dialogAction(
                 'taxmod-stock-new-place-type',
                 __('+ Neue Platzart', 'taxmod-stock'),
                 __('Neue Platzart', 'taxmod-stock'),
-                '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>',
+                '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>',
                 'booking',
                 'platzart',
                 __('Anlegen', 'taxmod-stock')
@@ -5232,7 +5232,7 @@ final class StockPage
     /** D-1130: «Kopieren» of a kind of place — its name proposed with «(Kopie)», in the shared dialog. */
     private function copyTypeDialog(int $type, string $name): string
     {
-        $body = '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>'
+        $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>'
             . ListPage::field(InputKind::Line, 'name', sprintf(/* translators: %s: the name of the original kind of place */ __('%s (Kopie)', 'taxmod-stock'), $name), ['required' => true, 'size' => 40]) . '</label>'
             . '<p class="description">' . esc_html__('Die Kopie trägt alle Felder und Teile dieser Platzart. Plätze dieser Art bleiben bei der alten.', 'taxmod-stock') . '</p>';
 
@@ -5290,7 +5290,7 @@ final class StockPage
         foreach ($rows as [$where, $lot, $quantity]) {
             $thing = (int) $lots->first($lot, $s->field('lot_thing'));
             $inner = $where === $place ? '' : implode(' › ', array_slice(explode(' › ', $tree->pathOf($where)), $depth));
-            $body .= '<tr draggable="true" data-taxmod-stock-lot="' . esc_attr(implode(':', [$lot, $where, $this->plain($quantity), $thing])) . '" data-taxmod-stock-unit="' . esc_attr($rowUnits[$thing] ?? '') . '" style="cursor:grab">'
+            $body .= '<tr draggable="true" data-taxmod-stock-lot="' . esc_attr(implode(':', [$lot, $where, $this->plain($quantity), $thing])) . '" data-taxmod-stock-unit="' . esc_attr($rowUnits[$thing] ?? '') . '" class="taxmod-grab">'
                 . '<th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $where . ':' . $thing, ['form' => self::PLACE_FORM, 'label' => __('Auswählen', 'taxmod-stock')]) . '</th>'
                 // His question 2026-11-08: «müsste dann nicht eigentlich der Bestand angezeigt werden, anstatt das Material?» —
                 // the row is a lot, so the lot stands first and leads to its own line in the material's Bestand.
@@ -5299,7 +5299,7 @@ final class StockPage
                 . '<td>' . esc_html($inner) . $this->reservedMark($where, $flags) . '</td>'
                 . '<td>' . esc_html(ListPage::number($quantity)) . '</td>'
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'
-                . '<td style="text-align:right;white-space:nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place, preset: $homes[$thing] ?? 0)
+                . '<td class="taxmod-right taxmod-nowrap">' . $this->transferDialog($thing, $lot, $where, $quantity, $places, $place, preset: $homes[$thing] ?? 0)
                 . ' ' . $this->bookOutDialog($thing, $lot, $where, $quantity)
                 . $this->splitDialog($thing, $lot, $where, $quantity)
                 . ' ' . $this->materialChangeDialog($thing, $lot, $place)
@@ -5350,12 +5350,12 @@ final class StockPage
         $projects = $this->stock->projects();
         $types    = $this->stock->placeTypes()->names();
         $body     = '<input type="hidden" name="new_parent" value="' . esc_attr((string) $parent) . '">'
-            . '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
+            . '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
             // D-1123: a kind decides whether the place moves and brings its parts along (Alex: nine drawers).
-            . ($types === [] ? '' : '<div style="margin-top:.5em">' . esc_html__('Platzart', 'taxmod-stock') . '<br>' . $this->recordChoice('place_type', 'location_type') . '</div>')
-            . '<label style="display:block;margin-top:.5em">' . ListPage::field(InputKind::Tick, 'movable', '1') . ' ' . esc_html($types === [] ? __('beweglich (Kiste, Karton)', 'taxmod-stock') : __('beweglich (Kiste, Karton) — ohne Platzart', 'taxmod-stock')) . '</label>'
-            . ($s->hasField('location_reserved') ? '<label style="display:block">' . ListPage::field(InputKind::Tick, 'reserved', '1') . ' ' . esc_html__('reserviert für Produktion', 'taxmod-stock') . '</label>' : '')
-            . ($projects === [] ? '' : '<div style="margin-top:.5em">' . esc_html__('Projekt', 'taxmod-stock') . '<br>' . $this->recordChoice('project', 'project') . '</div>');
+            . ($types === [] ? '' : '<div class="taxmod-space-above-half">' . esc_html__('Platzart', 'taxmod-stock') . '<br>' . $this->recordChoice('place_type', 'location_type') . '</div>')
+            . '<label class="taxmod-block taxmod-space-above-half">' . ListPage::field(InputKind::Tick, 'movable', '1') . ' ' . esc_html($types === [] ? __('beweglich (Kiste, Karton)', 'taxmod-stock') : __('beweglich (Kiste, Karton) — ohne Platzart', 'taxmod-stock')) . '</label>'
+            . ($s->hasField('location_reserved') ? '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'reserved', '1') . ' ' . esc_html__('reserviert für Produktion', 'taxmod-stock') . '</label>' : '')
+            . ($projects === [] ? '' : '<div class="taxmod-space-above-half">' . esc_html__('Projekt', 'taxmod-stock') . '<br>' . $this->recordChoice('project', 'project') . '</div>');
 
         return $this->formStart('ort') . $this->returnFields($tab, $parent)
             . ListPage::dialogAction(
@@ -5427,7 +5427,7 @@ final class StockPage
             count($plan['lager']) + count($plan['groups']) > 0 ? sprintf(__('%1$d Materialien und Gruppen nennen danach %2$s als Standard-Lagerort.', 'taxmod-stock'), count($plan['lager']) + count($plan['groups']), $to) : '',
         ]);
 
-        return $moves === [] ? '<p>' . esc_html__('Der Ort ist leer.', 'taxmod-stock') . '</p>' : '<ul style="list-style:disc;margin-left:1.5em">' . implode('', array_map(static fn (string $m): string => '<li>' . esc_html($m) . '</li>', $moves)) . '</ul>';
+        return $moves === [] ? '<p>' . esc_html__('Der Ort ist leer.', 'taxmod-stock') . '</p>' : '<ul class="taxmod-bullets">' . implode('', array_map(static fn (string $m): string => '<li>' . esc_html($m) . '</li>', $moves)) . '</ul>';
     }
 
     /** D-1342: the red ⊘ of a blocked lot, its reason as tooltip. */
@@ -5435,7 +5435,7 @@ final class StockPage
     {
         $why = __('Gesperrt: muss noch getestet werden', 'taxmod-stock');
 
-        return ' <span class="taxmod-stock-blocked" style="color:#d63638;font-weight:700" title="' . esc_attr($why) . '" aria-label="' . esc_attr($why) . '">⊘</span>';
+        return ' <span class="taxmod-stock-blocked taxmod-alert taxmod-bold" title="' . esc_attr($why) . '" aria-label="' . esc_attr($why) . '">⊘</span>';
     }
 
     /** His report 2026-11-09 «speichern knopf … immer noch text nicht icon»: the modeller's one save button, the diskette, the word its tooltip. */
@@ -5492,7 +5492,7 @@ final class StockPage
             $options[$type] = sprintf(_n('%1$s (%2$d Unterplatz)', '%1$s (%2$d Unterplätze)', $count, 'taxmod-stock'), $name, $count);
         }
 
-        $body = '<label style="display:block">' . esc_html__('Neue Platzart', 'taxmod-stock') . '<br>' . SelectMarkup::of('place_type', $options, null, true, '', ['required' => 'required', 'style' => 'width:100%'], true, __('— wählen —', 'taxmod-stock'), [$now]) . '</label>';
+        $body = '<label class="taxmod-block">' . esc_html__('Neue Platzart', 'taxmod-stock') . '<br>' . SelectMarkup::of('place_type', $options, null, true, '', ['required' => 'required', 'class' => 'taxmod-full-width'], true, __('— wählen —', 'taxmod-stock'), [$now]) . '</label>';
 
         if ($plan['ways'] === []) {
             $body .= '<p class="description">' . esc_html__('Der Platz hat keine Unterplätze; die neue Art bringt ihre mit.', 'taxmod-stock') . '</p>';
@@ -5522,8 +5522,8 @@ final class StockPage
     private function copyPlaceDialog(int $place, LocationTree $tree, int $inside): string
     {
         $name = sprintf(/* translators: %s: the name of the original place */ __('%s (Kopie)', 'taxmod-stock'), $tree->titleOf($place));
-        $body = '<label style="display:block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>'
-            . ($inside > 0 ? '<label style="display:block;margin-top:.5em">' . ListPage::field(InputKind::Tick, 'below', '1') . ' '
+        $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>'
+            . ($inside > 0 ? '<label class="taxmod-block taxmod-space-above-half">' . ListPage::field(InputKind::Tick, 'below', '1') . ' '
                 . esc_html(sprintf(/* translators: %d: number of places inside */ _n('Unterort mitkopieren (%d)', 'Unterorte mitkopieren (%d)', $inside, 'taxmod-stock'), $inside)) . '</label>' : '')
             . '<p class="description">' . esc_html__('Die Kopie steht neben dem Original, mit denselben Feldern ohne Kurzzeichen. Was dort liegt, wird nicht kopiert.', 'taxmod-stock') . '</p>';
 
@@ -5565,7 +5565,7 @@ final class StockPage
             'inline'       => true,
         ]);
         $body = ListPage::field(InputKind::Choice, $name, (string) $parent, ['choices' => ['0' => __('— oberste Ebene —', 'taxmod-stock')], 'lines' => true])
-            . '<div style="max-height:50vh;overflow:auto">' . $choice . '</div>'
+            . '<div class="taxmod-scroll-50vh">' . $choice . '</div>'
             . '<p class="description">' . esc_html($tree->isMovable($place) && $this->stock->relocates()
                 ? __('Alles, was darin liegt, zieht mit; der Umzug wird als Vorgang «Umlagerung» festgehalten.', 'taxmod-stock')
                 : __('Alles, was darin liegt, zieht mit.', 'taxmod-stock')) . '</p>';
@@ -5593,10 +5593,10 @@ final class StockPage
         }
 
         $hangBody = '<input type="hidden" class="taxmod-stock-drop-parent" value="0">'
-            . '<p style="margin:0" class="taxmod-stock-drop-text"></p>'
+            . '<p class="taxmod-stock-drop-text taxmod-flush"></p>'
             . '<p class="description taxmod-stock-drop-box" hidden>' . esc_html__('Der Umzug wird als Vorgang «Umlagerung» festgehalten.', 'taxmod-stock') . '</p>';
         $lotBody  = '<input type="hidden" name="thing" value=""><input type="hidden" name="lot" value=""><input type="hidden" name="from" value=""><input type="hidden" name="location" value="">'
-            . '<p style="margin-top:0" class="taxmod-stock-drop-text"></p>'
+            . '<p class="taxmod-stock-drop-text taxmod-flush-top"></p>'
             . self::actForm([['label' => __('Menge', 'taxmod-stock'), 'control' => ListPage::quantity('quantity', ''),
                 'hint' => __('Bucht die Menge vom bisherigen Ort ab und am neuen zu, als Vorgang «Umbuchung».', 'taxmod-stock')]]);
 
@@ -5648,7 +5648,7 @@ final class StockPage
             return '';
         }
 
-        return ' <span class="taxmod-stock-reserved" style="background:#fcf0e3;color:#8a4b00;border-radius:3px;padding:0 6px">'
+        return ' <span class="taxmod-stock-reserved taxmod-reserved-badge">'
             . esc_html($holder === $place ? __('reserviert für Produktion', 'taxmod-stock') : __('reserviert', 'taxmod-stock')) . '</span>';
     }
 
@@ -5674,7 +5674,7 @@ final class StockPage
             'taxmod-stock-reserve-' . $place,
             $flagged ? __('Kennzeichen entfernen', 'taxmod-stock') : __('Für Produktion reservieren', 'taxmod-stock'),
             $flagged ? __('Reservierung des Ortes aufheben', 'taxmod-stock') : __('Reserviert für Produktion', 'taxmod-stock'),
-            '<p style="margin:0">' . esc_html($text) . '</p>',
+            '<p class="taxmod-flush">' . esc_html($text) . '</p>',
             'booking',
             ($flagged ? 'freigeben-' : 'reservieren-') . $place,
             $flagged ? __('Entfernen', 'taxmod-stock') : __('Reservieren', 'taxmod-stock')
@@ -5870,7 +5870,7 @@ final class StockPage
                 _n('%d Material passt; was angehakt bleibt, kommt in diese Gruppe — auch auf den Seiten, die nicht angesehen wurden.', '%d Materialien passen; was angehakt bleibt, kommt in diese Gruppe — auch auf den Seiten, die nicht angesehen wurden.', count($matched), 'taxmod-stock'),
                 count($matched)
             )) . '</p>'
-            . '<table class="wp-list-table widefat fixed striped"><thead><tr><td class="manage-column check-column"></td><th style="width:5em">' . esc_html__('Nr.', 'taxmod-stock') . '</th><th>' . esc_html__('Material', 'taxmod-stock') . '</th></tr></thead><tbody>' . $body . '</tbody></table>'
+            . '<table class="wp-list-table widefat fixed striped"><thead><tr><td class="manage-column check-column"></td><th class="taxmod-width-5em">' . esc_html__('Nr.', 'taxmod-stock') . '</th><th>' . esc_html__('Material', 'taxmod-stock') . '</th></tr></thead><tbody>' . $body . '</tbody></table>'
             . $nav . '<p>' . ListPage::button(__('Übernehmen', 'taxmod-stock'), '', true, 'booking', 'uebernehmen', attributes: ['formmethod' => 'post', 'formaction' => $act]) . '</p></form>';
     }
 
@@ -6411,7 +6411,7 @@ final class StockPage
 
         return '<input type="hidden" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="' . esc_attr((string) ($value ?? '')) . '">'
             . '<input type="search" class="taxmod-stock-thing-search" data-for="' . esc_attr($id) . '" list="' . esc_attr($id . '-hits') . '" value="' . esc_attr($shown) . '" placeholder="'
-            . esc_attr__('Material suchen …', 'taxmod-stock') . '" style="width:18em"><datalist id="' . esc_attr($id . '-hits') . '"></datalist>';
+            . esc_attr__('Material suchen …', 'taxmod-stock') . '" class="taxmod-width-18em"><datalist id="' . esc_attr($id . '-hits') . '"></datalist>';
     }
 
     /**
@@ -6551,9 +6551,7 @@ final class StockPage
      */
     private function materialLink(int $purchase, int $thing, string $text, string $class = ''): string
     {
-        $look = ' style="cursor:pointer;color:#2271b1;text-decoration:underline"';
-
-        return '<label class="' . esc_attr(trim($class . ' taxmod-stock-material-link')) . '" for="' . esc_attr('taxmod-stock-material-' . $purchase) . '"' . $look . '>' . esc_html(trim($text) === '' ? '#' . $thing : $text) . '</label>';
+        return '<label class="' . esc_attr(trim($class . ' taxmod-stock-material-link taxmod-label-link')) . '" for="' . esc_attr('taxmod-stock-material-' . $purchase) . '">' . esc_html(trim($text) === '' ? '#' . $thing : $text) . '</label>';
     }
 
     /** D-1058: the reason field and the «Nicht einlagern» button of one purchase. */

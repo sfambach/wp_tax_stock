@@ -3694,7 +3694,7 @@ final class StockPage
         $body    = self::actForm([
             ['label' => __('Gruppe', 'taxmod-stock'), 'control' => $chooser],
             ['label' => __('Bezeichnung', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'rows[' . $row . '][name]', '', ['size' => 40]),
-                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock')],
+                'hint' => __('Angelegt wird mit «Inventur buchen».', 'taxmod-stock') . SimilarHint::element('material', 'rows[' . $row . '][name]')],
             ...(($maker = $this->manufacturerControl('countfields_' . $row, 'rows[' . $row . '][group]')) === '' ? [] : [['label' => __('Hersteller', 'taxmod-stock'), 'control' => $maker]]),
         ]);
 
@@ -6602,6 +6602,10 @@ final class StockPage
             'hint' => __('Das Material heißt wie der Kauf; Lagerort und Bezugsquelle kommen aus der Bestellung.', 'taxmod-stock')]],
             // D-1255: the manufacturer goes into the new material, through the modeller's own control.
             $maker === '' ? [] : [['label' => __('Hersteller', 'taxmod-stock'), 'control' => $maker]]));
+        // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens.
+        $purchases = $this->stock->table('purchase');
+        $s         = $this->stock->structure();
+        $field    .= SimilarHint::element('material', '', (string) ($purchases->first($purchase, $s->field('label')) ?? ''), $s->hasField('purchase_number') ? (string) ($purchases->first($purchase, $s->field('purchase_number')) ?? '') : '');
 
         return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('Neues Material', 'taxmod-stock'), __('Neues Material anlegen', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Anlegen', 'taxmod-stock'), '', self::icon('ICON_NEW')) . ' ';
     }

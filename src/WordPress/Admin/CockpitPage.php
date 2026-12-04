@@ -216,6 +216,7 @@ final class CockpitPage
      */
     private function consistencyTile(): array
     {
+        \TaxmodStock\WordPress\ConsistencyWatch::catchUp();
         $last  = \TaxmodStock\WordPress\ConsistencyWatch::last();
         $total = \TaxmodStock\WordPress\ConsistencyWatch::total();
         $line  = match (true) {

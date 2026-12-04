@@ -59,8 +59,9 @@ final class ConsistencyPage
 
     public function render(): string
     {
+        ConsistencyWatch::catchUp();
         $last = ConsistencyWatch::last();
-        $html = Notice::take(StockPage::NOTICE);
+        $html = Notice::take(StockPage::NOTICE) . ListPage::messages();
         $head = isset($last['at'])
             ? sprintf(/* translators: 1: when, 2: since which day doubles are compared */ __('Zuletzt geprüft: %1$s (Doppelbuchungen ab %2$s).', 'taxmod-stock'), ListPage::date((int) $last['at'], true), ListPage::date((string) ($last['since'] ?? '')))
             : __('Noch nicht geprüft. Die Prüfung läuft jede Nacht und nach jedem Update.', 'taxmod-stock');
@@ -188,7 +189,9 @@ final class ConsistencyPage
         $what = sprintf(/* translators: 1: link to the Vorgang, 2: day, 3: link to the lot, 4: what is left */ __('Umbuchung %1$s vom %2$s, Posten %3$s: Summe %4$s', 'taxmod-stock'),
             self::record($deal), esc_html(ListPage::date((string) $row['date'])), self::record((int) $row['lot']), esc_html(ListPage::number((float) $row['sum'])));
 
-        return [$what, $thing, $this->storno($deal, $deals, $s), ''];
+        // e2e 0.64.305: an Umbuchung whose «−» and «+» do not meet has no Storno — it takes back pairs only (Storno::transferRows),
+        // so a button here could only be refused. It is put right by a Korrektur on the material's Bestand.
+        return [$what . ' · ' . esc_html__('nicht als Ganzes stornierbar, im Bestand des Materials korrigieren', 'taxmod-stock'), $thing, '', ''];
     }
 
     /**
@@ -286,7 +289,10 @@ final class ConsistencyPage
                 Acts::deny(__('Dieser Vorgang lässt sich hier nicht stornieren.', 'taxmod-stock'));
             }
 
-            Plugin::serially(fn () => $kind === 'transfer' ? $this->stock->cancelTransfer($deal, $now, $who) : $this->stock->cancelConsumption($deal, $now, $who));
+            if (! $this->refusedBy(fn () => Plugin::serially(fn () => $kind === 'transfer' ? $this->stock->cancelTransfer($deal, $now, $who) : $this->stock->cancelConsumption($deal, $now, $who)))) {
+                return;
+            }
+
             ConsistencyWatch::soon();
             Notice::remember('success', __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'));
 
@@ -310,8 +316,34 @@ final class ConsistencyPage
             $rows[]        = ['lot' => $lot, 'place' => $place, 'quantity' => $quantities[$key] ?? ''];
         }
 
-        Plugin::serially(fn () => $this->stock->bookCorrection($rows, __('Konsistenzprüfung: Korrektur', 'taxmod-stock'), $today));
+        if (! $this->refusedBy(fn () => Plugin::serially(fn () => $this->stock->bookCorrection($rows, __('Konsistenzprüfung: Korrektur', 'taxmod-stock'), $today)))) {
+            return;
+        }
+
         ConsistencyWatch::soon();
         Notice::remember('success', __('Korrektur gebucht. Die Befunde werden im nächsten Lauf neu geprüft.', 'taxmod-stock'));
+    }
+
+    /**
+     * Runs a booking; a refusal is said on the page instead of passing for success (e2e 0.64.305: «Storno ohne Wirkung, kein
+     * Hinweis»).
+     *
+     * @return bool whether it was booked
+     */
+    private function refusedBy(callable $booking): bool
+    {
+        try {
+            $booking();
+        } catch (\TaxmodStock\Core\StockError $e) {
+            Notice::remember('error', Messages::of($e));
+
+            return false;
+        } catch (\InvalidArgumentException | \RuntimeException $e) {
+            Notice::remember('error', $e->getMessage());
+
+            return false;
+        }
+
+        return true;
     }
 }

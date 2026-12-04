@@ -223,6 +223,8 @@ final class ContactsPage
     private function newDialog(int $node, string $group): string
     {
         $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
+            // D-1695: the contacts that look like the one being typed.
+            . SimilarHint::element('contact', 'name')
             . ($this->stock->hasContactFirstName($node) ? '<label class="taxmod-block taxmod-space-above">' . esc_html__('Vorname', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'first_name', '', ['size' => 40]) . '</label>' : '');
 
         return $this->formStart($node) . ListPage::dialogAction(

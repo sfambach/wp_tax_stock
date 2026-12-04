@@ -28,6 +28,8 @@ final class Structure
 
     /** Nodes the module uses when they are there: the choices of «Verwendung». */
     private const OPTIONAL_NODES = ['lager_use', 'source', 'firm', 'base_units', 'prefixes', 'project', 'sale',
+        // D-1695: the data element «Teilenummer»; every field of a material pointing at it identifies the material.
+        'part_number',
         // D-1123: the kinds of place and the parts a kind brings along.
         'location_type', 'location_type_part',
         // D-1381: the lines of a set's wanted content.

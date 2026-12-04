@@ -28,7 +28,7 @@ foreach ([
     'the part-number fields are read in one ask'                => substr_count($service, "wp_get_ability('taxmod/fields')") === 1,
     'material links go to the Logistik module'                  => str_contains($answer, "StockPage::thingUrl(\$h['record'], 'bestand')") && ! str_contains($answer, "'page' => 'taxmod'"),
     'the hint writes nothing'                                   => ! str_contains($answer, 'modelWrite') && ! str_contains($answer, 'serially'),
-    'the gate asks the modeller of D-1695'                      => str_contains($plugin, "Plugin::VERSION, '0.2.327', '<'"),
+    'the gate asks the modeller of D-1695'                      => str_contains($plugin, "MIN_MODELLER = '0.2.327'") && str_contains($plugin, 'Plugin::VERSION, self::MIN_MODELLER, \'<\')'),
 ] as $what => $green) {
     echo ($green ? '  OK   ' : '  FAIL ') . $what . "\n";
     $red += $green ? 0 : 1;

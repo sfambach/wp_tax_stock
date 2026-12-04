@@ -94,39 +94,50 @@ final class ConsistencyPage
         $deals  = $this->stock->table('transaction');
         $places = $this->stock->places();
         $thing  = static fn (int $lot): int => $lots->has($lot) ? (int) $lots->first($lot, $s->field('lot_thing')) : 0;
-        $html   = '';
-        $any    = false;
+        $all    = [];
+        $counts = [];
 
+        // D-1545: one list, every kind a column of it, drawn page by page.
         foreach (Consistency::KINDS as $kind) {
-            $rows  = (array) ($last['rows'][$kind] ?? []);
             $count = (int) ($last['counts'][$kind] ?? 0);
 
             if ($count === 0) {
                 continue;
             }
 
-            $body = '';
+            $kept     = (array) ($last['rows'][$kind] ?? []);
+            $counts[] = esc_html(self::kindNames()[$kind]) . ': ' . esc_html(ListPage::count($count))
+                . ($count > count($kept) ? ' ' . esc_html(sprintf(/* translators: %d: rows not kept */ __('(%d nicht gezeigt)', 'taxmod-stock'), $count - count($kept))) : '');
 
-            foreach ($rows as $row) {
-                $row = (array) $row;
-                [$what, $material, $actions, $pick] = match ($kind) {
-                    'negative'          => $this->negativeRow($row, $thing((int) $row['lot']), $places),
-                    'unbalanced'        => $this->unbalancedRow($row, $thing((int) $row['lot']), $deals, $s),
-                    'doubles'           => $this->doublesRow($row, $deals, $s),
-                    'orphans'           => [sprintf(/* translators: %s: link to the line */ __('Position %s', 'taxmod-stock'), self::record((int) $row['line'])) . ' · ' . esc_html($row['reason'] === 'no_lot' ? __('ihr Posten fehlt', 'taxmod-stock') : __('gehört zu keinem Vorgang', 'taxmod-stock')), 0, '', ''],
-                    'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Kauf %1$s: %2$s eingegangen, %3$s gekauft · Posten %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
-                    'import_and_stored' => $this->importRow($row, $places),
-                    'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Käufe %1$s am %2$s, je %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
-                    default             => ['', 0, '', ''],
-                };
-                $any  = $any || $pick !== '';
-                $body .= '<tr><td>' . $pick . '</td><td>' . $what . '</td><td>' . ($material > 0 ? '<a href="' . esc_url(StockPage::thingUrl($material, 'bestand')) . '">' . esc_html(sprintf(/* translators: %d: record id */ __('Material #%d', 'taxmod-stock'), $material)) . '</a>' : '') . '</td><td>' . $actions . '</td></tr>';
+            foreach ($kept as $row) {
+                $all[] = [$kind, (array) $row];
             }
-
-            $more  = $count > count($rows) ? '<p class="description">' . esc_html(sprintf(/* translators: %d: rows not shown */ __('%d weitere nicht gezeigt.', 'taxmod-stock'), $count - count($rows))) . '</p>' : '';
-            $html .= '<h2>' . esc_html(self::kindNames()[$kind]) . ' (' . esc_html(ListPage::count($count)) . ')</h2>'
-                . ListPage::table([['', '2em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '10em'], [__('Aktion', 'taxmod-stock'), '12em']], $body) . $more;
         }
+
+        $page = ListPage::paged('stock-findings', $all, static fn (array $query): string => add_query_arg($query, self::url()));
+        $body = '';
+        $any  = false;
+
+        foreach ($page['rows'] as [$kind, $row]) {
+            [$what, $material, $actions, $pick] = match ($kind) {
+                'negative'          => $this->negativeRow($row, $thing((int) $row['lot']), $places),
+                'unbalanced'        => $this->unbalancedRow($row, $thing((int) $row['lot']), $deals, $s),
+                'doubles'           => $this->doublesRow($row, $deals, $s),
+                'orphans'           => [sprintf(/* translators: %s: link to the line */ __('Position %s', 'taxmod-stock'), self::record((int) $row['line'])) . ' · ' . esc_html($row['reason'] === 'no_lot' ? __('ihr Posten fehlt', 'taxmod-stock') : __('gehört zu keinem Vorgang', 'taxmod-stock')), 0, '', ''],
+                'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Kauf %1$s: %2$s eingegangen, %3$s gekauft · Posten %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
+                'import_and_stored' => $this->importRow($row, $places),
+                'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Käufe %1$s am %2$s, je %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
+                default             => ['', 0, '', ''],
+            };
+            $any   = $any || $pick !== '';
+            $body .= '<tr><td>' . $pick . '</td><td>' . esc_html(self::kindNames()[$kind] ?? $kind) . '</td><td>' . $what . '</td><td>'
+                . ($material > 0 ? '<a href="' . esc_url(StockPage::thingUrl($material, 'bestand')) . '">' . esc_html(sprintf(/* translators: %d: record id */ __('Material #%d', 'taxmod-stock'), $material)) . '</a>' : '')
+                . '</td><td>' . $actions . '</td></tr>';
+        }
+
+        $html = '<p>' . implode(' · ', $counts) . '</p>'
+            . ListPage::listBar(sprintf(/* translators: %d: findings */ _n('%d Befund', '%d Befunde', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
+            . ListPage::table([['', '2em'], [__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '10em'], [__('Aktion', 'taxmod-stock'), '12em']], $body, '', $page['complete']);
 
         // D-1611: what one row does, ticked rows do in one Vorgang.
         $bulk = $any ? '<p>' . ListPage::dialogAction('taxmod-stock-findings-bulk', __('Ausgewählte korrigieren …', 'taxmod-stock'), __('Korrektur für die ausgewählten Befunde buchen', 'taxmod-stock'),
@@ -232,7 +243,7 @@ final class ConsistencyPage
 
     private static function pick(int $lot, int $place): string
     {
-        return '<input type="checkbox" name="pick[]" value="' . esc_attr($lot . '-' . $place) . '" aria-label="' . esc_attr__('Für die Sammelkorrektur auswählen', 'taxmod-stock') . '">';
+        return ListPage::field(\Taxmod\Core\Description\InputKind::Tick, 'pick[]', $lot . '-' . $place, ['label' => __('Für die Sammelkorrektur auswählen', 'taxmod-stock')]);
     }
 
     private static function record(int $id): string

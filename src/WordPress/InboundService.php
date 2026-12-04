@@ -958,11 +958,6 @@ final class InboundService
     }
 
     /**
-     * The order fields from the modeller's import targets.
-     *
-     * @return array<string, int> role → relation id
-     */
-    /**
      * D-1692 (Einkauf ≤ 1 s): order → the day it was ordered and the day it arrived, straight from the order's own fields — what
      * {@see orders()} carries as `orderedOn` and `receivedOn`, without the stages, tracking and the book behind them. Measured
      * 04.12. live: «Einkauf › Bedarf» built every order's goods receipt (≈ 1.9 s, 140 MB) for these two dates.
@@ -982,6 +977,11 @@ final class InboundService
         return $out;
     }
 
+    /**
+     * The order fields from the modeller's import targets.
+     *
+     * @return array<string, int> role → relation id
+     */
     private function fields(): array
     {
         // Once per request: the modeller reads its import targets from the database on every call, and each order asks.

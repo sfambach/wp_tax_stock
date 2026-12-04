@@ -515,6 +515,8 @@ final class Plugin
             LabelKind::Material->value => __('Material', 'taxmod-stock'),
             LabelKind::Copy->value     => __('Exemplar', 'taxmod-stock'),
             LabelKind::Lot->value      => __('Posten', 'taxmod-stock'),
+            LabelKind::Order->value    => __('Wareneingang', 'taxmod-stock'),
+            LabelKind::Purchase->value => __('Kauf', 'taxmod-stock'),
         ];
     }
 
@@ -525,6 +527,9 @@ final class Plugin
             'M'      => [__('Material im Lager öffnen', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
             // D-1223: a lot label opens the stock of its material, where the lot stands with its places.
             'P'      => self::lotLink($record),
+            // D-1703: an order opens its own view in the Wareneingang, a purchase that view at its row.
+            'W'      => [__('Wareneingang öffnen', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
+            'B'      => self::purchaseLink($record),
             default  => [],
         };
     }
@@ -552,6 +557,19 @@ final class Plugin
         self::$reading = null;
 
         return new StockService();
+    }
+
+    /** @return array<string, string> */
+    private static function purchaseLink(int $purchase): array
+    {
+        try {
+            $order = (new InboundService())->orderOfPurchase()[$purchase] ?? null;
+        } catch (StockError) {
+            // A stock not set up yet has no purchase to open; the scan still shows the record.
+            return [];
+        }
+
+        return $order === null ? [] : [__('Kauf im Wareneingang öffnen', 'taxmod-stock') => InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $purchase];
     }
 
     /** @return array<string, string> */

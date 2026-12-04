@@ -208,6 +208,8 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
+        // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
+        ConsistencyWatch::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
         // Only where a setting is saved (options.php) or read over REST: naming the options compiled the 100 KB stock service on every page view (D-1187).
@@ -248,6 +250,8 @@ final class Plugin
             add_action('admin_post_' . ContactsPage::ACTION, static fn () => Acts::run(static fn () => (new ContactsPage())->handle()));
             // D-1474: Stammdaten › Auswahllisten.
             add_action('admin_post_' . ChoiceListsPage::ACTION, static fn () => Acts::run(static fn () => (new ChoiceListsPage())->handle()));
+            // W1-06: Korrektur, Storno and «Jetzt prüfen» from the findings of the check of the bookings.
+            add_action('admin_post_' . \TaxmodStock\WordPress\Admin\ConsistencyPage::ACTION, static fn () => Acts::run(static fn () => (new \TaxmodStock\WordPress\Admin\ConsistencyPage())->handle()));
             add_action('admin_post_' . SettingsPage::ACTION, static fn () => Acts::run(static fn () => (new SettingsPage())->handle()));
             add_action('admin_post_' . SettingsPage::USER_ACTION, static fn () => Acts::run(static fn () => (new SettingsPage())->handleUser()));
         }

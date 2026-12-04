@@ -21,7 +21,8 @@ final class ConsistencyTest extends TestCase
             [10 => $this->line(50, '5'), 11 => $this->line(50, '-2', 60), 12 => $this->line(50, '2', 71)],
         );
 
-        self::assertSame(['negative' => [], 'unbalanced' => [], 'doubles' => [], 'orphans' => []], $found);
+        self::assertSame(['negative' => [], 'unbalanced' => [], 'doubles' => [], 'orphans' => [], 'overbooked' => [], 'import_and_stored' => [], 'same_purchase' => []], $found);
+        self::assertSame(Consistency::KINDS, array_keys($found));
     }
 
     #[Test]
@@ -106,6 +107,85 @@ final class ConsistencyTest extends TestCase
         $lines[15] = $this->line(50, '-9');
 
         self::assertSame([1, 3, 5, 6], $this->check($deals, $lines)['doubles'][0]['deals'], '4 takes, 2 back: a double');
+    }
+
+    // W1-06: the three patterns of the double-booking review of 02.12. Fixture ids: lot_purchase 106, order_lines 120,
+    // purchase_quantity 121; order_date 900 added; place 60 a storage place, 80 a Wareneingang place.
+
+    #[Test]
+    public function a_purchase_that_came_in_more_often_than_bought_is_overbooked(): void
+    {
+        $lots  = new Table([50 => $this->lot(7, 60, 500), 51 => $this->lot(7, 80, 500), 52 => $this->lot(8, 60, 501)]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10, 11]), 2 => $this->deal(203, '2026-11-05', [12]), 3 => $this->deal(201, '2026-11-01', [13])];
+        $lines = [10 => $this->line(50, '10'), 11 => $this->line(51, '10'), 12 => $this->line(52, '3'), 13 => $this->line(50, '-4')];
+
+        $found = $this->withPurchases($lots, $deals, $lines, [500 => $this->purchase('10'), 501 => $this->purchase('4')]);
+
+        self::assertSame([['purchase' => 500, 'thing' => 7, 'bought' => 10.0, 'received' => 20.0, 'lots' => [50, 51]]], $found['overbooked'], '4 pieces bought and 3 counted in is not over');
+    }
+
+    #[Test]
+    public function a_cancelled_receipt_does_not_count_as_intake(): void
+    {
+        $lots  = new Table([50 => $this->lot(7, 60, 500)]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10, 11]), 2 => $this->deal(201, '2026-11-02', [12])];
+        $lines = [10 => $this->line(50, '10'), 11 => $this->line(50, '10'), 12 => $this->line(50, '-10') + [148 => ['11']]];
+
+        self::assertSame([], $this->withPurchases($lots, $deals, $lines, [500 => $this->purchase('10')])['overbooked']);
+    }
+
+    #[Test]
+    public function goods_left_on_the_inbound_place_and_stored_again_are_named(): void
+    {
+        $lots  = new Table([
+            50 => $this->lot(7, 80, 500, '2026-11-01'), 51 => $this->lot(7, 60, 0, '2026-11-03'),
+            52 => $this->lot(8, 80, 501, '2026-11-01'), 53 => $this->lot(8, 60, 0, '2026-10-01'),
+            54 => $this->lot(9, 60, 502), 55 => $this->lot(9, 60, 502),
+        ]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10, 11, 12, 13, 14, 15]), 2 => $this->deal(209, '2026-11-02', [16, 17])];
+        $lines = [10 => $this->line(50, '5'), 11 => $this->line(51, '5'), 12 => $this->line(52, '2'), 13 => $this->line(53, '2'), 14 => $this->line(54, '0'), 15 => $this->line(55, '4', 80), 16 => $this->line(55, '-1', 80), 17 => $this->line(55, '1', 60)];
+
+        $found = $this->withPurchases($lots, $deals, $lines, [500 => $this->purchase('5'), 501 => $this->purchase('2'), 502 => $this->purchase('4')], [], [80]);
+
+        self::assertSame([['thing' => 7, 'lot' => 50, 'place' => 80, 'quantity' => 5.0, 'purchase' => 500, 'stored' => [51]]], $found['import_and_stored'], 'an older count is stock of its own; part of one lot stored is no double');
+    }
+
+    #[Test]
+    public function the_same_purchase_entered_twice_is_named_but_a_split_one_is_not(): void
+    {
+        $s     = Fixture::with(['fields' => ['order_date' => 900]]);
+        $lots  = new Table([50 => $this->lot(7, 60, 500), 51 => $this->lot(7, 60, 501), 52 => $this->lot(7, 60, 502, '2026-09-29'), 53 => $this->lot(8, 60, 503), 54 => $this->lot(8, 60, 504)]);
+        $buys  = new Table([500 => $this->purchase('1'), 501 => $this->purchase('1'), 502 => $this->purchase('1'), 503 => $this->purchase('2'), 504 => $this->purchase('2')]);
+        $order = new Table([600 => [120 => ['500'], 900 => ['2020-09-29']], 601 => [120 => ['501'], 900 => ['2020-09-29']], 602 => [120 => ['503', '504'], 900 => ['2020-09-29']]]);
+
+        $found = (new Consistency($s, $lots, new Table([]), new Table([]), $buys, $order))->findings('2026-11-02');
+
+        self::assertSame([['purchases' => [500, 501], 'thing' => 7, 'date' => '2020-09-29', 'quantity' => 1.0]], $found['same_purchase']);
+    }
+
+    /** @return array<int, list<string>> */
+    private function lot(int $thing, int $place, int $purchase, string $date = '2026-11-01'): array
+    {
+        return [105 => [(string) $thing], 107 => [(string) $place], 109 => [$date]] + ($purchase > 0 ? [106 => [(string) $purchase]] : []);
+    }
+
+    /** @return array<int, list<string>> */
+    private function purchase(string $quantity): array
+    {
+        return [121 => [$quantity]];
+    }
+
+    /**
+     * @param array<int, array<int, list<string>>> $deals
+     * @param array<int, array<int, list<string>>> $lines
+     * @param array<int, array<int, list<string>>> $purchases
+     * @param array<int, array<int, list<string>>> $orders
+     * @param list<int> $inbound
+     * @return array<string, mixed>
+     */
+    private function withPurchases(Table $lots, array $deals, array $lines, array $purchases, array $orders = [], array $inbound = []): array
+    {
+        return (new Consistency(Fixture::structure(), $lots, new Table($lines), new Table($deals), new Table($purchases), new Table($orders), $inbound))->findings('2026-11-02');
     }
 
     /**

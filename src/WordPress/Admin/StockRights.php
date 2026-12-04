@@ -17,11 +17,21 @@ use Taxmod\WordPress\Rights;
  * ```
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/rechte/stufe-3.md
+ * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/rechte/storno-massen.md
  */
 final class StockRights
 {
     /** Book stock: take out, move, count — the stock's own right (D-1632, before in the modeller's table). */
     public const BOOK = 'taxmod_stock_book';
+
+    /** Cancel a booking of the stock by its Gegenbuchung — Umbuchung, Verbrauch, Inventur, Reservierung (D-1693 (1)). */
+    public const CANCEL = 'taxmod_stock_cancel';
+
+    /**
+     * The modeller's right to change many records at once (D-1693 (2)); named as a string and offered through the filter too,
+     * so the stock — played in before the modeller — runs and its administrator holds it on a modeller that has it not yet.
+     */
+    public const BULK = 'taxmod_bulk';
 
     /** Purchasing and goods arrival; the modeller's inbox asks it too, until the goods arrival moves (D-952). */
     public const PURCHASE = 'taxmod_purchase';
@@ -42,6 +52,7 @@ final class StockRights
 
     /** Kinds of the booking form by right; every kind not named books stock (assumption C3). */
     private const KINDS = [
+        self::CANCEL => ['storno', 'verbrauchstorno', 'inventurstorno', 'reservierungstorno', 'reservierungensammelstorno'],
         Rights::CONFIGURE => ['inventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
         Rights::WRITE_DATA => ['lager', 'verschieben', 'sammelverschieben', 'sammelvarianten', 'uebernehmen', 'kopieren', 'bilduebernehmen', 'quellen'],
         self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'bestellungprivat', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen'],
@@ -70,6 +81,8 @@ final class StockRights
             self::BOOK     => __('Lager buchen', 'taxmod-stock'),
             self::PURCHASE => __('Einkauf und Wareneingang', 'taxmod-stock'),
             self::INBOUND  => __('Wareneingang', 'taxmod-stock'),
+            self::CANCEL   => __('Lager stornieren', 'taxmod-stock'),
+            self::BULK     => __('Mehrere Sätze auf einmal ändern', 'taxmod-stock'),
         ]);
         add_filter('taxmod_user_roles', [self::class, 'roles']);
         add_filter('user_has_cap', [self::class, 'derive']);
@@ -84,7 +97,8 @@ final class StockRights
     public static function roles(array $roles): array
     {
         return $roles + [
-            'taxmod_stock'    => ['name' => __('Taxmod: Lager', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::BOOK]],
+            // D-1693 (1): the base role keeps cancelling, so nothing changes for whoever holds it.
+            'taxmod_stock'    => ['name' => __('Taxmod: Lager', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::BOOK, self::CANCEL]],
             'taxmod_purchase' => ['name' => __('Taxmod: Einkauf', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::PURCHASE]],
         ];
     }
@@ -113,6 +127,12 @@ final class StockRights
         }
 
         return self::BOOK;
+    }
+
+    /** D-1693 (2): a Storno of many at once needs both rights, cancelling and changing many records. */
+    public static function mayCancelMany(): bool
+    {
+        return current_user_can(self::CANCEL) && current_user_can(self::BULK);
     }
 
     /** A page of another module hung into the navigation asks for what its menu entry asks; one nobody listed, for the model's right. */

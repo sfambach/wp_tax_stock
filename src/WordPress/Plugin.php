@@ -409,6 +409,12 @@ final class Plugin
         add_filter('taxmod_scan_links', [self::class, 'scanLinks'], 10, 3);
         // D-1632: the kinds of stock label are this module's; the modeller's scanner reads only the letters registered here.
         add_filter('taxmod_label_kinds', [self::class, 'labelKinds']);
+        // D-1705: the list «Nummernkreise» names the module of each letter and whether a label is printed for it.
+        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : [])
+            + array_combine(
+                array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()),
+                array_map(static fn (LabelKind $kind): array => ['module' => __('Lager', 'taxmod-stock'), 'printed' => in_array($kind->value, StockPage::LABEL_PREFIXES, true)], LabelKind::cases())
+            ));
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
     }

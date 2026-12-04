@@ -1978,8 +1978,11 @@ final class StockService
      */
     public function consistency(string $since): array
     {
-        return (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
+        $found = (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
             $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
+        $found['overbooked'] = $this->withoutPacksInPieces($found['overbooked']);
+
+        return $found;
     }
 
     /**
@@ -5218,6 +5221,47 @@ final class StockService
         $answer  = $ability === null ? [] : $ability->execute(['target' => $s->node('part_number'), 'limit' => 1000]);
 
         return $this->partNumberFields = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
+    }
+
+    /**
+     * Live 04.12. (151 of 201 findings, e.g. «Kauf 41273: 40 eingegangen, 1 gekauft»): a purchase counted in packs or strips
+     * whose receipt booked the pieces is no double. Before D-1646 the receipt booked pieces and left the purchase in packs, so
+     * its quantity times the pieces of one bought unit (D-1178, D-1596) or of the source's pack (D-1646) is what came in. A
+     * receipt that converted the purchase itself carries the mark of D-1646 on its lot and is not multiplied again.
+     *
+     * @param list<array{purchase: int, thing: int, bought: float, received: float, lots: list<int>}> $rows
+     * @return list<array{purchase: int, thing: int, bought: float, received: float, lots: list<int>}>
+     */
+    private function withoutPacksInPieces(array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        $s       = $this->structure();
+        $lots    = $this->table('lot');
+        $orders  = $this->table('order');
+        $units   = $this->boughtUnits(array_values(array_unique(array_column($rows, 'thing'))));
+        $orderOf = [];
+
+        foreach ($orders->ids() as $order) {
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $orderOf[(int) $purchase] = $order;
+            }
+        }
+
+        return array_values(array_filter($rows, function (array $row) use ($s, $lots, $units, $orderOf): bool {
+            foreach ($row['lots'] as $lot) {
+                if ($s->hasField('description') && SourcePack::fromNote((string) ($lots->first($lot, $s->field('description')) ?? '')) !== null) {
+                    return true;
+                }
+            }
+
+            $pack   = $this->sourcePack($row['purchase'], $orderOf[$row['purchase']] ?? 0, $row['thing']);
+            $pieces = max(1, ($units[$row['thing']] ?? null)?->content ?? 1, $pack->converts() ? $pack->factor : 1);
+
+            return $row['received'] > $row['bought'] * $pieces + 0.0000001;
+        }));
     }
 
     /** D-1184: the root of the contact branch — its own node, or the firms' node on a structure that does not name it. */

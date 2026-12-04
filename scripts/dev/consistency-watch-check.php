@@ -112,6 +112,9 @@ $check('a refused booking is said, not passed for success (e2e 0.64.305)', subst
 $check('an Umbuchung that does not add up offers no Storno', str_contains(substr($page, (int) strpos($page, 'private function unbalancedRow'), 1200), "\$thing, '', ''];"));
 $check('corrections and Stornos run serially', substr_count($handle, 'Plugin::serially(') === 2);
 $check('every kind has a name in the list', preg_match_all("/^\\s+'(" . implode('|', Consistency::KINDS) . ")'\\s+=> __\\(/m", $page) === count(Consistency::KINDS));
+$check('the list block draws tick and «Aktionen» itself, the page names no column of its own for them (live 04.12.)', ! str_contains($page, "[__('Aktion', 'taxmod-stock')") && ! str_contains($page, "[['', '2em']") && str_contains($page, 'class="check-column">\' . $pick'));
+$service = (string) file_get_contents($root . '/src/WordPress/StockService.php');
+$check('a purchase in packs received in pieces is no double (live 04.12.: 151 findings)', str_contains($service, "\$found['overbooked'] = \$this->withoutPacksInPieces(\$found['overbooked']);"));
 $check('the ability names every kind', array_filter(Consistency::KINDS, static fn (string $k): bool => ! str_contains($ability, $k)) === []);
 
 echo $red === 0 ? "consistency-watch-check: green\n" : "consistency-watch-check: {$red} red\n";

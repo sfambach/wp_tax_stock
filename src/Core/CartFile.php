@@ -52,15 +52,81 @@ final class CartFile
                 continue;
             }
 
+            $label   = self::trimmed($row['label']);
+            // A placeholder the pattern already quotes («"{nr}"», as Reichelt gives it) only doubles inner quotes.
+            $quoted  = static fn (string $value): string => str_replace('"', '""', str_replace(["\r", "\n"], ' ', $value));
             $lines[] = strtr($pattern, [
+                '"' . self::NUMBER . '"'   => '"' . $quoted($number) . '"',
+                '"' . self::QUANTITY . '"' => '"' . (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9) . '"',
+                '"' . self::LABEL . '"'    => '"' . $quoted($label) . '"',
                 self::NUMBER   => self::cell($number, $separator),
                 // Shops sell whole units; a fraction asks for the next whole one.
                 self::QUANTITY => (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9),
-                self::LABEL    => self::cell(self::trimmed($row['label']), $separator),
+                self::LABEL    => self::cell($label, $separator),
             ]);
         }
 
         return new self($lines, $missing);
+    }
+
+    /**
+     * The way back: a cart file the shop gave out, read with the same pattern — the columns of `{nr}` and `{menge}`, the
+     * pattern's separator, quotes as CSV has them, a byte order mark and a head line left out. The same number twice adds up.
+     *
+     * @return array{rows: list<array{number: string, quantity: string}>, unread: list<string>} unread: lines without number or quantity
+     */
+    public static function parse(string $head, string $pattern, string $text): array
+    {
+        $pattern   = str_replace('\\t', "\t", self::trimmed($pattern));
+        $pattern   = $pattern === '' ? self::DEFAULT_LINE : $pattern;
+        $separator = self::separator($pattern);
+        $columns   = self::split($pattern, $separator);
+        $at        = static fn (string $placeholder): ?int => array_key_first(array_filter($columns, static fn (string $cell): bool => str_contains($cell, $placeholder)));
+        $number    = $at(self::NUMBER);
+        $quantity  = $at(self::QUANTITY);
+        $head      = str_replace('\\t', "\t", self::trimmed($head));
+        $text      = (string) preg_replace('/^\x{FEFF}/u', '', $text);
+        $sums      = [];
+        $unread    = [];
+
+        if ($number === null || $quantity === null) {
+            return ['rows' => [], 'unread' => []];
+        }
+
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $i => $line) {
+            if (trim($line) === '' || ($i === 0 && $head !== '' && self::trimmed($line) === $head)) {
+                continue;
+            }
+
+            $cells = self::split($line, $separator);
+            $nr    = self::trimmed((string) ($cells[$number] ?? ''));
+            // D-1501: the one reader of typed numbers (comma or point, protected spaces).
+            $count = \Taxmod\Core\Renderer\DecimalText::typed((string) ($cells[$quantity] ?? ''));
+
+            if ($nr === '' || $count === null || (float) $count <= 0) {
+                // A head line the firm did not name: the first line whose quantity is no number.
+                if ($i !== 0 || $nr === '') {
+                    $unread[] = self::trimmed($line);
+                }
+
+                continue;
+            }
+
+            $key        = SourcePack::key($nr);
+            $sums[$key] = ['number' => $sums[$key]['number'] ?? $nr, 'quantity' => (float) ($sums[$key]['quantity'] ?? 0) + (float) $count];
+        }
+
+        return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity'])], $sums)), 'unread' => $unread];
+    }
+
+    /** @return list<string> the cells of a line: CSV with the separator, or split at blanks where the pattern has none */
+    private static function split(string $line, string $separator): array
+    {
+        if ($separator === '') {
+            return preg_split('/\s+/u', trim($line)) ?: [];
+        }
+
+        return array_map(static fn ($cell): string => (string) $cell, str_getcsv($line, $separator, '"', ''));
     }
 
     /** Lines of the file; CRLF as spreadsheets and shops expect it. */

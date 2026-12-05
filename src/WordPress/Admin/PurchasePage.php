@@ -5,7 +5,6 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
-use Taxmod\WordPress\Admin\Tiles;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\OfferComparison;
@@ -280,7 +279,8 @@ final class PurchasePage
             }
         }
 
-        // D-1692: the list below minimum reads the whole book; only its own tabs draw it, the others count from the kept figure.
+        // D-1692: the list below minimum reads the whole book; only its own tab draws it and counts it. Measured 05.12. live: a kept
+        // count (D-1198) was forgotten by any booking in between, so «Bedarf» still read lots, lines and Lager whole (1.2 s, 86 MB).
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
         // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
         // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
@@ -291,7 +291,7 @@ final class PurchasePage
             ['beendet', __('Beendet', 'taxmod-stock'), count($groups['beendet'])],
             ['archiviert', __('Archiviert', 'taxmod-stock'), count($groups['archiviert'])],
         ], match ($tab) { 'neu' => 'nachbestellen', 'angebote' => 'bedarf', 'einlesen' => 'bestellen', default => $tab }, static fn (string $slug): string => self::url(['tab' => $slug]),
-            [['nachbestellen', __('Mindestbestand unterschritten', 'taxmod-stock'), $this->reorderCount($reorder, $orders, $purchases)], ['verworfen', __('Verworfen', 'taxmod-stock'), count($groups['verworfen'])]]);
+            [['nachbestellen', __('Mindestbestand unterschritten', 'taxmod-stock'), $reorder === null ? null : count($reorder)], ['verworfen', __('Verworfen', 'taxmod-stock'), count($groups['verworfen'])]]);
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);
@@ -335,19 +335,6 @@ final class PurchasePage
             // D-1500: the one bar over every list.
             . ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true)
             . ListPage::table($columns, $rows);
-    }
-
-    /**
-     * D-1692: how many materials are under their minimum — counted where the list is drawn, else kept by the modeller until a record
-     * changes (D-1198), so the other tabs of Einkauf do not read the whole book for one figure in the bar.
-     *
-     * @param array<int, array<string, mixed>>|null $rows the list where it was drawn
-     */
-    private function reorderCount(?array $rows, Table $orders, Table $purchases): int
-    {
-        $count = fn (): array => ['below' => count($rows ?? $this->reorderRows($orders, $purchases))];
-
-        return (int) ($rows === null ? Tiles::cachedCounts(Tiles::MODEL, 'stock.purchase.below.' . current_time('Y-m-d'), $count)['below'] : $count()['below']);
     }
 
     /**

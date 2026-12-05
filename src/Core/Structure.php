@@ -249,9 +249,13 @@ final class Structure
     }
 
     /**
-     * The stored ids, completed by the bundled ones (`structure-live.json`) where the stored structure is that one: every
-     * id both name is the same. A new release then reads the ids it added without pasting the JSON again; a structure of
-     * another site, which differs somewhere, stays as it is.
+     * The stored ids, completed by the bundled ones (`structure-live.json`) where the stored structure is that one. A new release
+     * then reads the ids it added without pasting the JSON again; a structure of another site stays as it is.
+     *
+     * «That one» is told by the ids both name: all the same, or — Prüftor 05.12. (Earth copy, 0 instead of 24 in the consistency
+     * check) — at least {@see self::SAME_SITE_SHARED} shared and at most one in {@see self::SAME_SITE_RATIO} different: a copy of
+     * the site whose few newest keys got other ids (a test run made them itself) is still the site. A key the stored structure
+     * names keeps its own id; only keys it lacks come from the bundle.
      *
      * @param array<string, mixed> $stored
      * @param array<string, mixed> $bundled
@@ -260,20 +264,20 @@ final class Structure
     public static function completed(array $stored, array $bundled): array
     {
         $shared = 0;
+        $differ = 0;
 
         foreach (['nodes', 'fields', 'values'] as $group) {
             foreach (is_array($stored[$group] ?? null) ? $stored[$group] : [] as $key => $id) {
                 if (isset($bundled[$group][$key])) {
-                    if ((int) $bundled[$group][$key] !== (int) $id) {
-                        return $stored;
-                    }
-
                     ++$shared;
+                    $differ += (int) $bundled[$group][$key] !== (int) $id ? 1 : 0;
                 }
             }
         }
 
-        if ($shared === 0) {
+        $same = $shared > 0 && ($differ === 0 || ($shared >= self::SAME_SITE_SHARED && $differ * self::SAME_SITE_RATIO <= $shared));
+
+        if (! $same) {
             return $stored;
         }
 
@@ -283,6 +287,10 @@ final class Structure
 
         return $stored;
     }
+
+    /** {@see self::completed()}: shared ids from which a few different ones still mean the same site, and the share allowed. */
+    private const SAME_SITE_SHARED = 20;
+    private const SAME_SITE_RATIO  = 10;
 
     public function node(string $key): int
     {

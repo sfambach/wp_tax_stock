@@ -8,6 +8,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Tiles;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
+use TaxmodStock\Core\OfferComparison;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
@@ -40,7 +41,8 @@ final class PurchasePage
 
     /**
      * D-1027 E6: supplier modules answer a search with offers — `['list' => [offer, …], 'errors' => [merchant => text]]`,
-     * an offer being merchant, number, maker, maker_number, description, stock, price, currency, min, mult, url.
+     * an offer being merchant, number, maker, maker_number, description, stock, price or breaks
+     * (list of [from quantity, unit price], OfferComparison picks), currency, min, mult, url.
      */
     public const OFFERS = 'taxmod_supplier_offers';
 
@@ -628,27 +630,41 @@ final class PurchasePage
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
         }
 
-        $rows = [];
-
-        foreach ($offers as $offer) {
-            if (! is_array($offer)) {
-                continue;
+        // His wish 2026-12-05: the suppliers side by side — the quantity each really sells, its unit price and that total in
+        // euro (ECB rate of today, only shown), cheapest first.
+        $rates  = [];
+        $rate   = static function (string $currency) use (&$rates): ?float {
+            if (! array_key_exists($currency, $rates)) {
+                $quote             = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
+                $rates[$currency]  = $quote === null || ! is_numeric($quote) ? null : (float) $quote;
             }
 
+            return $rates[$currency];
+        };
+        $rows   = [];
+        $ranked = OfferComparison::rank(array_values(array_filter($offers, 'is_array')), $quantity, $rate);
+        $best   = $ranked[0]['total_ref'] ?? null;
+
+        foreach ($ranked as $offer) {
             $text  = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
             $price = $text('price');
+            $total = $offer['total_ref'] === null ? '—' : ListPage::money($offer['total_ref']);
             $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
                 esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description')),
                 esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
+                esc_html((string) $offer['buy']),
+                $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),
                 '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('source', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
                 . '<input type="hidden" name="price" value="' . esc_attr($price) . '">' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
-        return $html . ListPage::grid([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
-            [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
+        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. LCSC findet nur C-Nummern (z. B. C25804).', 'taxmod-stock') . '</p>'
+            . ListPage::grid([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
+            [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER],
+            [__('Kaufmenge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamt', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
             $rows, __('Kein Angebot gefunden.', 'taxmod-stock'));
     }
 

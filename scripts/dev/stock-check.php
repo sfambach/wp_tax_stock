@@ -1198,6 +1198,22 @@ if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) 
 
 $pruefe(isset($nachher) && (bool) preg_match('~name="quantity\[' . ($mengeZeile[1] ?? 'x') . '\]"[^>]*value="3"~', $nachher), 'Stefan 04.12.: «Speichern» in the bar writes the quantities of the positions');
 
+// His wish 2026-12-05 «so dass man sich entscheiden kann, wo man bestellt»: the offers side by side, cheapest total in euro
+// first, with the quantity each supplier really sells (minimum, steps).
+$vergleich = static fn (mixed $o, string $q, int $n): array => ['list' => [
+    ['merchant' => '__Teuer', 'number' => 'T-1', 'price' => '0.50', 'currency' => 'EUR', 'min' => 1, 'stock' => 9],
+    ['merchant' => '__Staffel', 'number' => 'S-1', 'price' => '0.05', 'currency' => 'EUR', 'min' => 10, 'mult' => 10, 'stock' => 99],
+    ['merchant' => '__Ohne', 'number' => 'O-1', 'price' => '', 'currency' => '', 'stock' => 0],
+], 'errors' => []];
+add_filter('taxmod_supplier_offers', $vergleich, 10, 3);
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $einBedarf, 'purchase' => $mengeZeile[1] ?? '0'];
+$angeboteSeite = isset($mengeZeile[1]) ? (new TaxmodStock\WordPress\Admin\PurchasePage())->render() : '';
+$_GET = [];
+remove_filter('taxmod_supplier_offers', $vergleich, 10);
+$pos = static fn (string $m): int => (int) strpos($angeboteSeite, $m);
+$pruefe($angeboteSeite !== '' && $pos('__Staffel') < $pos('__Teuer') && $pos('__Teuer') < $pos('__Ohne') && str_contains($angeboteSeite, '>Kaufmenge</th>') && str_contains($angeboteSeite, '>Gesamt</th>'),
+    'Stefan 05.12.: «Angebote» lists the suppliers cheapest total first (10 × 0.05 before 3 × 0.50), without price last, with «Kaufmenge» and «Gesamt»');
+
 // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
 $zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'neu', 'things' => (string) ($mengeZeile[1] ?? '1'), 'return' => rawurlencode($zurueckZu)];

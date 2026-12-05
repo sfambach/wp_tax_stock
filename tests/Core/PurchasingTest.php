@@ -316,4 +316,25 @@ final class PurchasingTest extends TestCase
 
         return Structure::fromArray($raw)->withComposed($composed ? ['order_lines'] : []);
     }
+
+    #[Test]
+    public function a_cart_read_back_goes_into_the_open_draft_of_its_firm_with_the_shops_numbers(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-05'))->cartImport('lcsc', 'Warenkorb', [4999 => ['label' => 'Kabel', 'quantity' => '3', 'number' => 'C99']], $this->orders(), $this->purchases());
+
+        self::assertSame(['op' => 'create_record', 'ref' => 'k1', 'node' => $s->node('purchase')], $changes[0], 'the open LCSC draft takes it, no new draft');
+        self::assertSame('C99', $changes[1]['values'][(string) $s->field('purchase_number')]);
+        self::assertSame((string) self::DRAFT, end($changes)['record']);
+    }
+
+    #[Test]
+    public function a_cart_of_a_firm_without_draft_opens_one(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-05'))->cartImport('Reichelt Elektronik', 'Warenkorb 05.12.2026', [3912 => ['label' => 'BC547C', 'quantity' => '10', 'number' => 'BC 547C']], $this->orders(), $this->purchases());
+
+        self::assertSame(['op' => 'create_record', 'ref' => 'w1', 'node' => $s->node('order')], $changes[0]);
+        self::assertSame('Reichelt Elektronik · Warenkorb 05.12.2026', $changes[1]['values'][(string) $s->field('label')]);
+    }
 }

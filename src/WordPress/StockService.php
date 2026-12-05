@@ -10,6 +10,7 @@ use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
+use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\Quantity;
 use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\CutSources;
@@ -9256,6 +9257,118 @@ final class StockService
         }
 
         return $this->modelWrite($this->purchasing()->source($demand, $purchase, $merchant, $number, $unitPrice, $this->table('order'), $this->table('purchase')));
+    }
+
+    /**
+     * «Warenkorb einlesen»: a shop's cart file read with its firm's own pattern, each number looked up among the materials'
+     * «Bezugsquellen» of that firm. Nothing is written.
+     *
+     * @return array{firm: string, rows: list<array{number: string, quantity: string, thing: ?int, label: string}>, unread: list<string>}
+     */
+    public function readCart(int $firm, string $text): array
+    {
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $name  = $names[$firm] ?? throw StockError::notAFirm($firm);
+        $tpl   = $this->linkTemplates($name);
+        $read  = CartFile::parse($tpl['cart_head'], $tpl['cart_line'], $text);
+        $index = $this->sourceIndex($firm);
+        $found = array_values(array_filter(array_map(static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? null, $read['rows'])));
+        $label = $found === [] ? [] : $this->recordLabels($found);
+        $rows  = [];
+
+        foreach ($read['rows'] as $row) {
+            $thing  = $index[SourcePack::key($row['number'])] ?? null;
+            $rows[] = $row + ['thing' => $thing, 'label' => $thing === null ? '' : (string) ($label[$thing] ?? '#' . $thing)];
+        }
+
+        return ['firm' => $name, 'rows' => $rows, 'unread' => $read['unread']];
+    }
+
+    /**
+     * «Warenkorb einlesen», second step: the read lines into the firm's draft. A line whose number no material knew takes the
+     * material chosen for it, and that material keeps the number as a new «Bezugsquelle», so the next file finds it.
+     *
+     * @param list<array{number: string, quantity: string, thing: ?int}> $rows   as {@see self::readCart()} gave them
+     * @param array<int, int>                                            $chosen row index → material for an unknown number
+     * @return array<string, mixed>
+     */
+    public function importCart(int $firm, array $rows, array $chosen, string $label): array
+    {
+        $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $name   = $names[$firm] ?? throw StockError::notAFirm($firm);
+        $things = [];
+
+        foreach ($rows as $i => $row) {
+            $thing = $row['thing'] ?? ($chosen[$i] ?? 0);
+
+            if ($thing < 1) {
+                continue;
+            }
+
+            if (($row['thing'] ?? null) === null) {
+                $this->addSource($thing, $firm, $row['number']);
+            }
+
+            $things[$thing] = ['label' => '', 'quantity' => isset($things[$thing]) ? QuantityParts::text((float) $things[$thing]['quantity'] + (float) $row['quantity']) : $row['quantity'], 'number' => $row['number']];
+        }
+
+        if ($things === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings(array_keys($things));
+
+        foreach ($this->recordLabels(array_keys($things)) as $thing => $text) {
+            $things[$thing]['label'] = (string) $text;
+        }
+
+        return $this->modelWrite($this->purchasing()->cartImport($name, $label, $things, $this->table('order'), $this->table('purchase')));
+    }
+
+    /** One more «Bezugsquelle» (firm + number) at a material, its other sources kept as they are. */
+    private function addSource(int $thing, int $firm, string $number): void
+    {
+        $this->checkThings([$thing]);
+        $s     = $this->structure();
+        $lager = $this->things()->lagerOf($thing);
+        $parts = [];
+
+        foreach ($this->sourcesOf($lager) as $row) {
+            if ($row->firm === $firm && SourcePack::key($row->number) === SourcePack::key($number)) {
+                return;
+            }
+
+            $parts[(string) $row->part] = array_filter([
+                (string) $s->field('source_firm')   => $row->firm === null ? '' : (string) $row->firm,
+                (string) $s->field('source_number') => $row->number,
+            ] + ($s->hasField('source_content') ? [(string) $s->field('source_content') => $row->content] : []), static fn (string $v): bool => $v !== '');
+        }
+
+        $parts['new0'] = [(string) $s->field('source_firm') => (string) $firm, (string) $s->field('source_number') => trim($number)];
+        $this->modelWrite((new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []));
+    }
+
+    /** @return array<string, int> number key → material, over the «Bezugsquellen» of one firm; the first material wins */
+    private function sourceIndex(int $firm): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('source') || ! $s->hasField('lager_sources')) {
+            return [];
+        }
+
+        $lager = $this->table('lager');
+        $out   = [];
+
+        foreach ($lager->ids() as $record) {
+            foreach ($this->sourcesOf($record) as $row) {
+                if ($row->firm === $firm && trim($row->number) !== '') {
+                    $out[SourcePack::key($row->number)] ??= (int) $lager->first($record, $s->field('lager_thing'));
+                }
+            }
+        }
+
+        return array_filter($out);
     }
 
     /** @return array<string, mixed> */

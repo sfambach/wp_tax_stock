@@ -609,6 +609,88 @@ final class Purchasing
         return $out;
     }
 
+    /**
+     * «Warenkorb einlesen»: the lines of a shop's cart file as positions of that supplier's draft — the open one, or a new one
+     * named `$label`. A material already in the draft gets the quantity added; each position keeps the shop's article number.
+     *
+     * @param array<int, array{label: string, quantity: string, number: string}> $things thing → label, quantity in bought units, article number
+     * @return list<array<string, mixed>>
+     */
+    public function cartImport(string $merchant, string $label, array $things, Table $orders, Table $purchases): array
+    {
+        $s        = $this->structure;
+        $merchant = trim($merchant);
+
+        if ($merchant === '') {
+            throw StockError::noMerchant();
+        }
+
+        if ($things === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->start();
+        $draft = $this->draftOf($merchant, $orders);
+
+        if ($draft === null) {
+            $record          = '@' . $this->ref('w');
+            $lines           = [];
+            $this->changes[] = ['op' => 'create_record', 'ref' => substr($record, 1), 'node' => $s->node('order')];
+            $this->changes[] = ['op' => 'set_values', 'record' => $record, 'values' => $this->draftValues($merchant . ' · ' . trim($label), $merchant)];
+        } else {
+            $record = (string) $draft;
+            $lines  = $orders->all($draft, $s->field('order_lines'));
+        }
+
+        $held = [];
+
+        foreach ($lines as $line) {
+            $held[(int) $purchases->first((int) $line, $s->field('purchase_model'))] = (int) $line;
+        }
+
+        $added = [];
+
+        foreach ($things as $thing => $row) {
+            $quantity = Quantity::positive($row['quantity']);
+
+            if (isset($held[$thing])) {
+                $was             = $purchases->first($held[$thing], $s->field('purchase_quantity'));
+                $sum             = QuantityParts::text((float) ($was ?? 0) + (float) $quantity);
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
+                    ? $this->quantities->rewritten($s->field('purchase_quantity'), $sum)
+                    : $this->quantities->written($s->field('purchase_quantity'), $sum, $thing)]];
+                continue;
+            }
+
+            $ref    = $this->ref('k');
+            $values = [
+                (string) $s->field('label')                 => trim($row['label']) !== '' ? trim($row['label']) : '#' . $thing,
+                (string) $s->field('purchase_model')        => (string) $thing,
+                (string) $s->field('purchase_quantity')     => $this->quantities->written($s->field('purchase_quantity'), $quantity, $thing),
+                (string) $s->field('purchase_undetermined') => '0',
+            ];
+
+            if ($s->hasField('purchase_number') && trim($row['number']) !== '') {
+                $values[(string) $s->field('purchase_number')] = trim($row['number']);
+            }
+
+            if ($s->composes('order_lines')) {
+                $added[$ref] = $values;
+                continue;
+            }
+
+            $added[]         = '@' . $ref;
+            $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+            $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
+        }
+
+        if ($added !== []) {
+            $this->changes[] = ['op' => 'set_values', 'record' => $record, 'values' => [(string) $s->field('order_lines') => $s->composes('order_lines') ? $added : ['values' => [...$lines, ...$added]]]];
+        }
+
+        return $this->changes;
+    }
+
     /** The open draft of a supplier, the oldest if several; null when there is none. */
     public function draftOf(string $merchant, Table $orders): ?int
     {

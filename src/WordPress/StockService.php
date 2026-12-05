@@ -5092,7 +5092,7 @@ final class StockService
 
     /**
      * D-1249: the link templates of the firm whose name is `$shop`, read once per request for all firms — the order carries the
-     * shop as text («Plattform»), so the firm is found by its name; no firm or no template gives empty strings. D-xxxx: also
+     * shop as text («Plattform»), so the firm is found by its name; no firm or no template gives empty strings. D-1709: also
      * the firm's cart file template (head, line pattern, upload page).
      *
      * @return array{order: string, product: string, cart_head: string, cart_line: string, cart_link: string}

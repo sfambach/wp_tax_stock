@@ -103,7 +103,7 @@ final class SourcePack
         return $this->factor > 1;
     }
 
-    private static function key(string $number): string
+    public static function key(string $number): string
     {
         return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $number)));
     }

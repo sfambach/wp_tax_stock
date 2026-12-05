@@ -42,6 +42,31 @@ final class ReservationsTest extends TestCase
     }
 
     #[Test]
+    public function a_reservation_taken_back_whole_stays_as_history_but_is_no_longer_open(): void
+    {
+        $s     = Fixture::structure();
+        $lines = $this->lines();
+        $deals = $this->deals();
+
+        foreach ([84 => ['60', '-3', '30', '81'], 85 => ['', '-2', '31', '82']] as $line => [$lot, $quantity, $thing, $reverses]) {
+            $lines = $lines->with($line, $s->field('line_lot'), $lot)->with($line, $s->field('line_quantity'), $quantity)
+                ->with($line, $s->field('line_thing'), $thing)->with($line, $s->field('line_reverses'), $reverses);
+        }
+
+        foreach ([92 => '84', 93 => '85'] as $deal => $line) {
+            $deals = $deals->with($deal, $s->field('transaction_kind'), '210')->with($deal, $s->field('transaction_reference'), '500')
+                ->with($deal, $s->field('transaction_lines'), $line);
+        }
+        $list  = Reservations::from($s, $deals, $lines, new Ledger($s, $this->lots(), $lines, $deals));
+
+        self::assertSame([90], array_keys($list->all()), 'D-1036: the head stays, its Stornos take it back');
+        self::assertSame([], $list->all()[90]['positions']);
+        self::assertSame([], $list->open(), 'a head with no position left is in no list');
+        self::assertNull($list->forSubject(500), 'reserving again makes a new head');
+        self::assertSame([], $list->reservedByThing());
+    }
+
+    #[Test]
     public function a_lot_gives_only_what_lies_free(): void
     {
         $list   = $this->reservations();

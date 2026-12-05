@@ -1067,6 +1067,13 @@ $lmWord   = (new StockService())->recordLabels([$r['lm']])[$r['lm']] ?? '';
 $pickHits = $lmWord === '' ? [] : (new StockService())->stockHits($lmWord . ' zzdetail zzmehr', 12);
 $pruefe($lmWord !== '' && in_array($r['lm'], array_column($pickHits, 'id'), true), 'D-1387: the picker drops trailing words until a material in stock is found, stocked hits first');
 
+// Stefan 2026-12-05 «habe 59 leisten anstatt eine zerstückelt»: «Zerlegen» proposes one strip, at most what the lot holds here.
+$zerlegenSeite = new StockPage();
+(new ReflectionProperty(StockPage::class, 'splittable'))->setValue($zerlegenSeite, [999001 => ['poles' => 40, 'rows' => 1, 'loss' => 1]]);
+$zerlegen = (new ReflectionMethod(StockPage::class, 'splitDialog'))->invoke($zerlegenSeite, 999001, 999002, 999003, 59.0);
+$pruefe((bool) preg_match('~name="strips"[^>]*value="1"~', $zerlegen) && (bool) preg_match('~name="strips"[^>]*max="59"~', $zerlegen),
+    'Stefan 05.12.: «Zerlegen» proposes 1 strip, at most the 59 the lot holds');
+
 // D-1398: pieces in the picker only for a strip counted in pins; any other material opens no strips.
 $pruefe((new StockService())->stripsToOpen($r['lm'], [$r['lager']], 10, 6) === [], 'D-1398: a material not counted in pins opens no strips in the picker');
 

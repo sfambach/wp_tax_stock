@@ -832,21 +832,21 @@ final class PurchasePage
                 . '<form method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartread', 'einlesen')
                 . '<p><span class="taxmod-block">' . esc_html__('Firma', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), null) . '</p>'
                 . '<p><label>' . esc_html__('Datei', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label></p>'
-                . '<p><label>' . esc_html__('oder Inhalt einfügen', 'taxmod-stock') . '<br><textarea name="text" rows="6" class="taxmod-cart-list"></textarea></label></p>'
-                . ListPage::toolbar([[ListPage::button(__('Einlesen', 'taxmod-stock'), primary: true)], [$back]]) . '</form>';
+                . '<p><label>' . esc_html__('oder Inhalt einfügen', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::LongText, 'text', '', ['rows' => 6]) . '</label></p>'
+                . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('Einlesen', 'taxmod-stock'), icon: 'upload')], [$back]]) . '</form>';
         }
 
         $page  = new StockPage($this->stock);
         $first = true;
-        $rows  = '';
+        $rows  = [];
 
         foreach ($read['rows'] as $i => $row) {
             $thing = $row['thing'] === null ? null : (int) $row['thing'];
             $cell  = $thing !== null
-                ? '<a href="' . esc_url(StockPage::thingUrl($thing, 'bestand')) . '" target="_blank" rel="noopener">' . esc_html($row['label']) . '</a>'
+                ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $row['label'])
                 : ($first ? $page->materialPicker('thing[' . $i . ']') : $page->materialChooser('thing[' . $i . ']'));
             $first = $first && $thing !== null;
-            $rows .= '<tr><td>' . esc_html($row['number']) . '</td><td>' . esc_html($row['quantity']) . '</td><td>' . $cell . '</td></tr>';
+            $rows[] = [esc_html($row['number']), esc_html($row['quantity']), $cell];
         }
 
         $missing = count(array_filter($read['rows'], static fn (array $row): bool => $row['thing'] === null));
@@ -854,8 +854,8 @@ final class PurchasePage
             . ($missing > 0 ? '<p class="description">' . esc_html(sprintf(/* translators: %d: lines */ _n('%d Nummer ist noch keinem Material zugeordnet: Material wählen, es bekommt die Nummer als Bezugsquelle. Ohne Wahl bleibt die Zeile weg.', '%d Nummern sind noch keinem Material zugeordnet: Material wählen, es bekommt die Nummer als Bezugsquelle. Ohne Wahl bleibt die Zeile weg.', $missing, 'taxmod-stock'), $missing)) . '</p>' : '')
             . ($read['unread'] === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(/* translators: %s: lines */ __('Nicht lesbar: %s', 'taxmod-stock'), implode(' · ', $read['unread']))) . '</p></div>')
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartimport', 'einlesen')
-            . ListPage::table([[__('Art.-Nr.', 'taxmod-stock'), '14em'], [__('Menge', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), '']], $rows)
-            . ListPage::toolbar([[ListPage::button(__('In den Entwurf übernehmen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Andere Datei', 'taxmod-stock'), self::url(['tab' => 'einlesen']), attributes: ['target' => '_self'])], [$back]]) . '</form>';
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Art.-Nr.', 'taxmod-stock')], [__('Menge', 'taxmod-stock')], [__('Material', 'taxmod-stock')]], $rows)
+            . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('In den Entwurf übernehmen', 'taxmod-stock'), icon: 'yes')], [ListPage::button(__('Andere Datei', 'taxmod-stock'), self::url(['tab' => 'einlesen']), attributes: ['target' => '_self'])], [$back]]) . '</form>';
 
         return $html;
     }

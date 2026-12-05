@@ -100,9 +100,10 @@ final class CartFile
 
             $cells = self::split($line, $separator);
             $nr    = self::trimmed((string) ($cells[$number] ?? ''));
-            $count = str_replace(',', '.', self::trimmed((string) ($cells[$quantity] ?? '')));
+            // D-1501: the one reader of typed numbers (comma or point, protected spaces).
+            $count = \Taxmod\Core\Renderer\DecimalText::typed((string) ($cells[$quantity] ?? ''));
 
-            if ($nr === '' || ! is_numeric($count) || (float) $count <= 0) {
+            if ($nr === '' || $count === null || (float) $count <= 0) {
                 // A head line the firm did not name: the first line whose quantity is no number.
                 if ($i !== 0 || $nr === '') {
                     $unread[] = self::trimmed($line);

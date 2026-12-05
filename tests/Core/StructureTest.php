@@ -23,6 +23,26 @@ final class StructureTest extends TestCase
     }
 
     #[Test]
+    public function a_copy_of_the_site_whose_newest_keys_got_other_ids_is_still_the_site(): void
+    {
+        $bundled = ['nodes' => [], 'fields' => ['firm_cart_head' => 9001, 'firm_cart_line' => 9002, 'inbound_only' => 77], 'values' => []];
+        $stored  = ['nodes' => [], 'fields' => ['firm_cart_head' => 5001, 'firm_cart_line' => 5002], 'values' => []];
+
+        for ($i = 0; $i < 30; ++$i) {
+            $bundled['fields']['f' . $i] = 100 + $i;
+            $stored['fields']['f' . $i]  = 100 + $i;
+        }
+
+        $read = Structure::completed($stored, $bundled);
+        self::assertSame(77, $read['fields']['inbound_only'] ?? null, 'Prüftor 05.12.: the bundled roles stay, the check counts again');
+        self::assertSame(5001, $read['fields']['firm_cart_head'], 'the copy keeps its own id');
+
+        $stored['fields']['f0'] = 1;
+        $stored['fields']['f1'] = 2;
+        self::assertSame($stored, Structure::completed($stored, $bundled), '4 of 32 different: another site');
+    }
+
+    #[Test]
     public function the_bundled_file_reuses_no_former_key(): void
     {
         $bundled = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/structure-live.json'), true);

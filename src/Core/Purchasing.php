@@ -585,12 +585,25 @@ final class Purchasing
      */
     public function cartLines(int $draft, Table $orders, Table $purchases): array
     {
+        return array_map(static fn (array $row): string => ($row['number'] !== '' ? $row['number'] : $row['label']) . ' ' . QuantityParts::text($row['quantity']), $this->cartRows($draft, $orders, $purchases));
+    }
+
+    /**
+     * The positions of a supplier's draft for its cart file ({@see CartFile}): article number, quantity, label.
+     *
+     * @return list<array{number: string, quantity: float, label: string}>
+     */
+    public function cartRows(int $draft, Table $orders, Table $purchases): array
+    {
         $s   = $this->structure;
         $out = [];
 
         foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
-            $number = $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '';
-            $out[]  = ($number !== '' ? $number : (string) $purchases->first((int) $line, $s->field('label'))) . ' ' . QuantityParts::text((float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1));
+            $out[] = [
+                'number'   => $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '',
+                'quantity' => (float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1),
+                'label'    => trim((string) $purchases->first((int) $line, $s->field('label'))),
+            ];
         }
 
         return $out;

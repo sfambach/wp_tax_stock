@@ -7,6 +7,7 @@ use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Tiles;
 use Taxmod\WordPress\Draw\SelectMarkup;
+use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
@@ -98,6 +99,10 @@ final class PurchasePage
             // D-1377: after «Hinzufügen» back to the list the materials were chosen in.
             wp_safe_redirect($things === [] ? self::url(['tab' => 'nachbestellen']) : add_query_arg('return', rawurlencode(self::url(['tab' => 'nachbestellen'])), self::reorderUrl(...$things)));
             exit;
+        }
+
+        if ($op === 'cart') {
+            $this->sendCart($order);
         }
 
         try {
@@ -569,9 +574,7 @@ final class PurchasePage
         $html .= ($lines === [] && $sourced === [] ? '<tr><td colspan="5">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '') . '</tbody></table>';
 
         if ($tab === 'bestellen') {
-            $cart  = implode("\n", $p->cartLines($order, $orders, $purchases));
-            $html .= '<p><label><strong>' . esc_html__('Warenkorb-Liste', 'taxmod-stock') . '</strong> <span class="description">' . esc_html__('(Art.-Nr. Menge, für die Schnellbestellung des Shops)', 'taxmod-stock') . '</span><br>'
-                . '<textarea readonly rows="' . esc_attr((string) max(2, count($lines))) . '" class="taxmod-cart-list">' . esc_textarea($cart) . '</textarea></label></p>'
+            $html .= $this->cartBlock($order, $p->merchantOf($order, $orders), $p->cartRows($order, $orders, $purchases), $tab)
                 . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('ordered', $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
                 . '<label>' . esc_html__('Bestellnummer des Händlers', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'number', '', ['size' => 30]) . '</label> '
                 . ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), primary: true) . '</form>';
@@ -750,6 +753,50 @@ final class PurchasePage
         'private'  => 'hidden',
         'unprivate' => 'undo',
     ];
+
+    /**
+     * The cart of a supplier's draft in his shop's own format (the firm's «Warenkorb-Vorlage»): the lines to copy, a download
+     * of the file and the shop's upload page in a new tab (D-1682). Positions without article number are named, not written.
+     *
+     * @param list<array{number: string, quantity: float, label: string}> $rows
+     */
+    private function cartBlock(int $order, string $merchant, array $rows, string $tab): string
+    {
+        $firm = $this->stock->linkTemplates($merchant);
+        $cart = CartFile::build($firm['cart_head'], $firm['cart_line'], $rows);
+        $html = '<p><label><strong>' . esc_html__('Warenkorb-Liste', 'taxmod-stock') . '</strong> <span class="description">'
+            . esc_html($firm['cart_line'] === '' ? __('(Art.-Nr. Menge, für die Schnellbestellung des Shops; Format je Lieferant unter Kontakte › Firma «Warenkorb-Zeile»)', 'taxmod-stock') : __('(im Format des Lieferanten, zum Einfügen oder als Datei hochladen)', 'taxmod-stock')) . '</span><br>'
+            . '<textarea readonly rows="' . esc_attr((string) max(2, count($cart->lines))) . '" class="taxmod-cart-list">' . esc_textarea($cart->text("\n")) . '</textarea></label></p>';
+
+        if ($cart->missing !== []) {
+            /* translators: %s: the positions without article number */
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr., nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
+        }
+
+        $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
+
+        return $html . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cart', $tab)
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
+            . ListPage::iconButton('download', __('Warenkorb-Datei herunterladen', 'taxmod-stock'), name: 'go', value: '1', disabled: count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('Keine Position mit Art.-Nr.', 'taxmod-stock') : '')
+            . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
+            . '</form>';
+    }
+
+    /** admin-post «cart»: the cart file of a supplier's draft as a download; nothing is written. */
+    private function sendCart(int $order): never
+    {
+        $orders    = $this->stock->table('order');
+        $p         = $this->stock->purchasing();
+        $merchant  = $p->merchantOf($order, $orders);
+        $firm      = $this->stock->linkTemplates($merchant);
+        $cart      = CartFile::build($firm['cart_head'], $firm['cart_line'], $p->cartRows($order, $orders, $this->stock->table('purchase')));
+
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . CartFile::fileName($merchant, gmdate('Y-m-d')) . '"');
+        echo $cart->text(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a CSV file, not HTML
+        exit;
+    }
 
     private function hidden(string $op, string $tab): string
     {

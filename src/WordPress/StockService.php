@@ -161,7 +161,7 @@ final class StockService
 
     private ?Things $things = null;
 
-    /** @var array<string, array{order: string, product: string}>|null firm name (lower case) → its link templates (D-1249), read once per request */
+    /** @var array<string, array{order: string, product: string, cart_head: string, cart_line: string, cart_link: string}>|null firm name (lower case) → its link templates (D-1249), read once per request */
     private ?array $linkTemplates = null;
 
     /** @var array<int, string>|null D-1487: the firms «Plattform» points at, id → own word; `[]` while the field is text */
@@ -5092,9 +5092,10 @@ final class StockService
 
     /**
      * D-1249: the link templates of the firm whose name is `$shop`, read once per request for all firms — the order carries the
-     * shop as text («Plattform»), so the firm is found by its name; no firm or no template gives empty strings.
+     * shop as text («Plattform»), so the firm is found by its name; no firm or no template gives empty strings. D-1709: also
+     * the firm's cart file template (head, line pattern, upload page).
      *
-     * @return array{order: string, product: string}
+     * @return array{order: string, product: string, cart_head: string, cart_line: string, cart_link: string}
      */
     public function linkTemplates(string $shop): array
     {
@@ -5104,7 +5105,7 @@ final class StockService
         if ($this->linkTemplates === null) {
             $this->linkTemplates = [];
 
-            if ($s->hasNode('firm') && ($s->hasField('firm_order_link') || $s->hasField('firm_product_link'))) {
+            if ($s->hasNode('firm') && ($s->hasField('firm_order_link') || $s->hasField('firm_product_link') || $s->hasField('firm_cart_line'))) {
                 $name = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
                 $read = static fn (Table $table, int $id, string $key): string => $s->hasField($key) ? trim((string) ($table->first($id, $s->field($key)) ?? '')) : '';
 
@@ -5113,13 +5114,16 @@ final class StockService
 
                     foreach ($table->ids() as $id) {
                         $key = mb_strtolower(trim((string) ($table->first($id, $name) ?? '')));
-                        $this->linkTemplates[$key] ??= ['order' => $read($table, $id, 'firm_order_link'), 'product' => $read($table, $id, 'firm_product_link')];
+                        $this->linkTemplates[$key] ??= ['order' => $read($table, $id, 'firm_order_link'), 'product' => $read($table, $id, 'firm_product_link'),
+                            'cart_head' => $read($table, $id, 'firm_cart_head'), 'cart_line' => $read($table, $id, 'firm_cart_line'), 'cart_link' => $read($table, $id, 'firm_cart_link')];
                     }
                 }
             }
         }
 
-        return $shop === '' ? ['order' => '', 'product' => ''] : ($this->linkTemplates[$shop] ?? ['order' => '', 'product' => '']);
+        $none = ['order' => '', 'product' => '', 'cart_head' => '', 'cart_line' => '', 'cart_link' => ''];
+
+        return $shop === '' ? $none : ($this->linkTemplates[$shop] ?? $none);
     }
 
     /**

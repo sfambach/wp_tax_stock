@@ -37,4 +37,19 @@ final class OfferComparisonTest extends TestCase
         self::assertSame(['B', 'A'], array_column($ranked, 'merchant'));
         self::assertSame(8, OfferComparison::rank([['price' => '1', 'min' => 5, 'mult' => 4]], 2, static fn (): ?float => null)[0]['buy']);
     }
+
+    public function testABreakIsPickedForTheQuantityReallyBought(): void
+    {
+        $breaks = [[100, 0.0273], [10, '0.0458'], [1000, '1.7e-2']];
+
+        self::assertSame('0.0458', OfferComparison::pick($breaks, 25));
+        self::assertSame('0.0458', OfferComparison::pick($breaks, 3));
+        self::assertSame('0.017', OfferComparison::pick($breaks, 5000));
+        self::assertNull(OfferComparison::pick([[1, 'n/a']], 5));
+
+        // 95 asked, sold in steps of 10 → 100 bought, which reaches the 100 break.
+        $row = OfferComparison::rank([['merchant' => 'TME', 'breaks' => $breaks, 'price' => null, 'currency' => 'EUR', 'mult' => 10]], 95, static fn (): ?float => null)[0];
+        self::assertSame([100, '0.0273'], [$row['buy'], $row['price']]);
+        self::assertEqualsWithDelta(2.73, $row['total_ref'], 1e-9);
+    }
 }

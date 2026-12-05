@@ -41,7 +41,8 @@ final class PurchasePage
 
     /**
      * D-1027 E6: supplier modules answer a search with offers — `['list' => [offer, …], 'errors' => [merchant => text]]`,
-     * an offer being merchant, number, maker, maker_number, description, stock, price, currency, min, mult, url.
+     * an offer being merchant, number, maker, maker_number, description, stock, price or breaks
+     * (list of [from quantity, unit price], OfferComparison picks), currency, min, mult, url.
      */
     public const OFFERS = 'taxmod_supplier_offers';
 

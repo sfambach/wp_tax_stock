@@ -3390,7 +3390,8 @@ final class StockPage
             . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>';
         $rows    = [
             // Stefan 2026-12-01 «was bedeutet leiste so zerlegen ?»: the number of strips cut with this one pattern.
-            ['label' => __('Anzahl Leisten', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', (string) $most, ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
+            // Stefan 2026-12-05 «habe 59 leisten anstatt eine zerstückelt»: one strip proposed, at most what the lot holds here.
+            ['label' => __('Anzahl Leisten', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', '1', ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
                 /* translators: %s: strips at this place */
                 'hint' => sprintf(__('So viele Leisten werden mit diesem Schnittmuster zerlegt. An diesem Platz liegen %s.', 'taxmod-stock'), ListPage::number($quantity))],
             ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split-result">—</div>'],

@@ -4373,13 +4373,30 @@ final class StockService
             return $purpose;
         }
 
-        foreach (['sale', 'offer'] as $node) {
-            if ($this->structure()->hasNode($node) && $this->table($node)->has($purpose->subject)) {
-                return Purpose::forSale($purpose->subject);
-            }
+        if ($this->structure()->hasNode('sale') && $this->table('sale')->has($purpose->subject)) {
+            return Purpose::forSale($purpose->subject);
         }
 
-        return $purpose;
+        return isset($this->offerIds()[$purpose->subject]) ? Purpose::forSale($purpose->subject) : $purpose;
+    }
+
+    /**
+     * D-1720: the offer records (Verkauf «Angebote»), empty where the site has no such node — the stock works without the
+     * sales module (e2e Earth 06.12.: a missing node must not stop any sale).
+     *
+     * @return array<int, true>
+     */
+    private function offerIds(): array
+    {
+        if (! $this->structure()->hasNode('offer')) {
+            return [];
+        }
+
+        try {
+            return array_fill_keys($this->table('offer')->ids(), true);
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
@@ -4515,7 +4532,7 @@ final class StockService
         $s       = $this->structure();
         $ledger  = $this->ledger();
         $places  = $this->reservedPlaces();
-        $offers  = $s->hasNode('offer') ? array_flip($this->table('offer')->ids()) : [];
+        $offers  = $this->offerIds();
         $inBox   = [];
         $named   = [];
         $loose   = [];
@@ -4744,7 +4761,7 @@ final class StockService
 
         if ($within > 0) {
             $member = fn (string $node): array => $s->hasNode($node) ? array_fill_keys(array_intersect([$subject, $within], $this->table($node)->ids()), true) : [];
-            Reservations::checkRefinement($subject, $within, $member('project'), $member('sale'), $member('offer'));
+            Reservations::checkRefinement($subject, $within, $member('project'), $member('sale'), array_intersect_key($this->offerIds(), [$subject => true]));
         }
 
         $forSale = $this->saleAware(Purpose::subject($subject))->sale;
@@ -4859,7 +4876,8 @@ final class StockService
             }
         }
 
-        $lines = $this->withStornoLines($this->recordsOf('line', array_keys($lineIds)));
+        // D-1720: the Stornos of their lines, and the Stornos of those (a sale from a quota taken back).
+        $lines = $this->withStornoLines($this->withStornoLines($this->recordsOf('line', array_keys($lineIds))));
         $lots  = array_map(static fn (int $line): int => (int) $lines->first($line, $s->field('line_lot')), $lines->ids());
         $ledger = $this->ledgerOf(array_values(array_unique(array_filter($lots))));
 
@@ -7800,7 +7818,7 @@ final class StockService
 
         $this->checkSale($sale);
 
-        if ($offer > 0 && ! ($this->structure()->hasNode('offer') && $this->table('offer')->has($offer))) {
+        if ($offer > 0 && ! isset($this->offerIds()[$offer])) {
             throw StockError::noSubject();
         }
 
@@ -8527,11 +8545,12 @@ final class StockService
      */
     private function quotaOfferOf(array $lots): int
     {
-        if (! $this->structure()->hasNode('offer') || $lots === []) {
+        $offers = $this->offerIds();
+
+        if ($offers === [] || $lots === []) {
             return 0;
         }
 
-        $offers = array_flip($this->table('offer')->ids());
         $wanted = array_flip($lots);
         $found  = [];
 

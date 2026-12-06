@@ -273,6 +273,18 @@ final class ReservationsTest extends TestCase
         self::assertSame([30 => 4.0, 31 => 2.0], $list->reservedByThing());
     }
 
+    /** D-1720 (e2e Earth 06.12.): a Storno line counts though its Vorgang (naming the sale) was not read with the subject's. */
+    #[Test]
+    public function a_storno_line_counts_without_its_vorgang(): void
+    {
+        $s     = Fixture::structure();
+        $lines = $this->lines()->with(87, $s->field('line_lot'), '60')->with(87, $s->field('line_quantity'), '-2')
+            ->with(87, $s->field('line_thing'), '30')->with(87, $s->field('line_reverses'), '81');
+        $list  = Reservations::from($s, $this->deals(), $lines, new Ledger($s, $this->lots(), $lines, $this->deals()));
+
+        self::assertSame([30 => 1.0, 31 => 2.0], $list->reservedByThing());
+    }
+
     private function lots(): Table
     {
         $s = Fixture::structure();

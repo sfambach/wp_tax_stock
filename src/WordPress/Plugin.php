@@ -1446,14 +1446,16 @@ final class Plugin
     /**
      * D-1328: `apply_filters('taxmod_stock_book_cut', null, ['reference' => order, 'into' => box, 'cuts' => [['from' =>
      * lot, 'thing' => material, 'pieces' => n], …], 'title' => …, 'date' => Y-m-d])` books all cuts in one Vorgang.
-     * Answers its id or a WP_Error.
+     * Answers its id or a WP_Error; with `'pieces' => true` (D-1724) ['deal' => id, 'pieces' => [['thing', 'quantity'], …]]
+     * per cut. A cut may give single strips for a piece of more rows (2×4 from 1×40, see {@see \TaxmodStock\Core\CutSources}).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
+     * @return int|array{deal: int, pieces: list<array{thing: int, quantity: int}>}|\WP_Error
      */
-    public static function bookCut(mixed $previous, mixed $args): int|\WP_Error
+    public static function bookCut(mixed $previous, mixed $args): int|array|\WP_Error
     {
-        if (is_int($previous) || $previous instanceof \WP_Error) {
+        if (is_int($previous) || is_array($previous) || $previous instanceof \WP_Error) {
             return $previous;
         }
 
@@ -1476,7 +1478,11 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookCut(absint($args['reference'] ?? 0), absint($args['into'] ?? 0), $cuts, $date, sanitize_text_field((string) ($args['title'] ?? __('Ablängen', 'taxmod-stock'))));
+            $pieces = [];
+            $deal   = self::writing()->bookCut(absint($args['reference'] ?? 0), absint($args['into'] ?? 0), $cuts, $date, sanitize_text_field((string) ($args['title'] ?? __('Ablängen', 'taxmod-stock'))), $pieces);
+
+            // D-1724: who asks for the pieces gets, per cut, the material and pieces that came into the box (to reserve them).
+            return ! empty($args['pieces']) ? ['deal' => $deal, 'pieces' => array_values($pieces)] : $deal;
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

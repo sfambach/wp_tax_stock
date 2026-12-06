@@ -7698,7 +7698,7 @@ final class StockService
      *
      * @param list<int>       $ids
      * @param array<int, int> $nodes thing → node
-     * @return array{kinds: array<int, string|null>, poles: array<int, int>, rows: array<int, int>, things: Table, values: Table}|null
+     * @return array{kinds: array<int, string|null>, loose: array<int, string|null>, poles: array<int, int>, rows: array<int, int>, things: Table, values: Table, contact: array<int, mixed>}|null
      */
     private function stripFacts(array $ids, array $nodes): ?array
     {
@@ -7737,6 +7737,7 @@ final class StockService
             return (string) wp_json_encode($all);
         };
         $kinds   = [];
+        $loose   = [];
         $poles   = [];
         $rows    = [];
         $contact = [];
@@ -7747,13 +7748,15 @@ final class StockService
             // D-1327: no rows given is one row.
             $rows[$thing]  = $rowPart > 0 ? max(1, (int) round((float) $values->first($rowPart, $s->field('money_amount')))) : 1;
             $kinds[$thing] = CutSources::kindOf($nodes[$thing] ?? 0, $canonical($field('connector_rows'), $thing), $canonical($field('connector_pitch'), $thing), $things->first($thing, $field('connector_orientation')), $form);
+            // D-1724: the same kind but for the rows — 2×N from 2 × 1×N.
+            $loose[$thing] = CutSources::kindOf($nodes[$thing] ?? 0, null, $canonical($field('connector_pitch'), $thing), $things->first($thing, $field('connector_orientation')), $form);
             $part          = (int) $things->first($thing, $field('connector_poles'));
             $poles[$thing] = $part > 0 ? (int) round((float) $values->first($part, $s->field('money_amount'))) : 0;
             // D-1535 (P4): the «Kontaktart», none where the strip has none.
             $contact[$thing] = $field('connector_contact') > 0 ? $things->first($thing, $field('connector_contact')) : null;
         }
 
-        return ['kinds' => $kinds, 'poles' => $poles, 'rows' => $rows, 'things' => $things, 'values' => $values, 'contact' => $contact];
+        return ['kinds' => $kinds, 'loose' => $loose, 'poles' => $poles, 'rows' => $rows, 'things' => $things, 'values' => $values, 'contact' => $contact];
     }
 
     /**
@@ -7820,7 +7823,7 @@ final class StockService
             return [];
         }
 
-        return (new CutSources($facts['kinds'], $facts['poles']))->for($wanted, $stock, $except);
+        return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except);
     }
 
     /**
@@ -7828,10 +7831,13 @@ final class StockService
      * what is left stays as shorter strips. A rest strip of a length no material has yet becomes a copy of the long
      * strip's material with its poles changed.
      *
+     * D-1724: a piece of more rows may be cut from single strips of its kind (2×4 from 1×40: 2 × 1×4 per piece).
+     *
      * @param list<array{from: int, thing: int, pieces: int}> $cuts
+     * @param array<int, array{thing: int, quantity: int}>|null $pieces filled: per cut, the material and pieces that came into `$into`
      * @return int the Vorgang
      */
-    public function bookCut(int $reference, int $into, array $cuts, string $today, string $title): int
+    public function bookCut(int $reference, int $into, array $cuts, string $today, string $title, ?array &$pieces = null): int
     {
         $s = $this->structure();
 
@@ -7856,13 +7862,19 @@ final class StockService
         $known   = $this->things();
         $prelude = [];
         $rows    = [];
+        $made    = [];
         $label   = static fn (int $thing): string => (string) ($facts['things']->first($thing, $s->field('label')) ?? '#' . $thing);
 
-        foreach ($cuts as $cut) {
+        foreach ($cuts as $i => $cut) {
             $source = $sources[$cut['from']];
             $kind   = $facts['kinds'][$source] ?? null;
+            $over   = max(1, $facts['rows'][$cut['thing']] ?? 1);
+            // D-1724: a piece of more rows from single strips of its kind — each piece is that many single pieces.
+            $single = $kind !== null && $kind !== ($facts['kinds'][$cut['thing']] ?? null) && $over > 1 && ($facts['rows'][$source] ?? 1) === 1
+                && ($facts['poles'][$cut['thing']] ?? 0) % $over === 0 && ($facts['loose'][$source] ?? null) === ($facts['loose'][$cut['thing']] ?? null);
 
-            if ($kind === null || $kind !== ($facts['kinds'][$cut['thing']] ?? null)) {
+            // D-1724 (e2e 06.12.): the same «Kontaktart» too; a Rundkontakt strip is never cut for another.
+            if ($kind === null || (! $single && $kind !== ($facts['kinds'][$cut['thing']] ?? null)) || ($facts['contact'][$source] ?? null) !== ($facts['contact'][$cut['thing']] ?? null)) {
                 throw StockError::cutNotPossible($facts['poles'][$cut['thing']] ?? 0, $facts['poles'][$source] ?? 0);
             }
 
@@ -7870,11 +7882,19 @@ final class StockService
             $pack   = Pack::of($s, $lager, $record);
             $loss   = $s->hasField('lager_cut_loss') && $record !== null ? max(0, (int) $lager->first($record, $s->field('lager_cut_loss'))) : 0;
             if ($pack !== null) {
-                $rows[] = $this->pinCut($cut, $source, $into, $facts, $loss, $label, $ledger);
+                if ($single) {
+                    throw StockError::cutNotPossible($facts['poles'][$cut['thing']] ?? 0, $facts['poles'][$source] ?? 0);
+                }
+
+                $rows[]   = $this->pinCut($cut, $source, $into, $facts, $loss, $label, $ledger);
+                $made[$i] = ['thing' => (string) $cut['thing'], 'quantity' => $cut['pieces']];
                 continue;
             }
 
-            $plan   = CutPlan::of($cut['pieces'], $facts['poles'][$cut['thing']], $facts['poles'][$source], $loss);
+            $columns = intdiv($facts['poles'][$cut['thing']] ?? 0, $over);
+            $piece   = $single ? $this->lengthThing($source, $columns, $facts, $byKind, $prelude, sprintf('Abgelängt aus «%s», %d polig.', $label($source), $columns)) : (string) $cut['thing'];
+            $count   = $single ? $cut['pieces'] * $over : $cut['pieces'];
+            $plan    = CutPlan::of($count, $single ? $columns : $facts['poles'][$cut['thing']], $facts['poles'][$source], $loss);
             $places = array_filter($ledger->placesOf($cut['from']), static fn (float $q, int $place): bool => $place !== $into && $q > 0, ARRAY_FILTER_USE_BOTH);
             arsort($places);
             $place  = (int) array_key_first($places);
@@ -7892,10 +7912,17 @@ final class StockService
                 $rests[] = ['thing' => $this->lengthThing($source, $poles, $facts, $byKind, $prelude, sprintf('Rest aus dem Ablängen von «%s», %d polig.', $label($source), $poles)), 'quantity' => $count, 'name' => sprintf('%s · Rest %d polig', $label($source), $poles), 'value' => self::scaled($perPin, (float) $poles)];
             }
 
-            $rows[] = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $cut['thing'], 'pieces' => $cut['pieces'], 'into' => $into, 'name' => $label($cut['thing']), 'value' => self::scaled($perPin, (float) $facts['poles'][$cut['thing']]), 'rests' => $rests];
+            $rows[]   = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $piece, 'pieces' => $count, 'into' => $into,
+                'name' => $single ? sprintf('%s · %d polig', $label($source), $columns) : $label($cut['thing']), 'value' => self::scaled($perPin, (float) ($single ? $columns : $facts['poles'][$cut['thing']])), 'rests' => $rests];
+            $made[$i] = ['thing' => $piece, 'quantity' => $count];
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+        $answer = $this->modelWrite(($this->bookings($today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
+        $refs   = (array) ($answer['refs'] ?? []);
+        // What came into the box per cut — a length written ahead of the booking by its ref (D-1724: the caller reserves it).
+        $pieces = array_map(static fn (array $m): array => ['thing' => str_starts_with($m['thing'], '@') ? (int) ($refs[substr($m['thing'], 1)] ?? 0) : (int) $m['thing'], 'quantity' => $m['quantity']], $made);
+
+        return $this->dealOf($answer);
     }
 
     /**

@@ -56,4 +56,32 @@ final class CutTest extends TestCase
         $this->expectException(StockError::class);
         CutPlan::of(1, 40, 40, 0);
     }
+
+    #[Test]
+    public function a_strip_of_another_contact_is_never_cut(): void
+    {
+        $kind  = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
+        $kinds = [12 => $kind, 40 => $kind, 41 => $kind];
+        $poles = [12 => 12, 40 => 40, 41 => 40];
+        $stock = [40 => [100 => [7 => 2.0]], 41 => [101 => [7 => 2.0]]];
+
+        $out = (new CutSources($kinds, $poles, [12 => 'vierkant', 40 => 'rund', 41 => 'vierkant']))->for([12 => 1.0], $stock);
+
+        self::assertSame([41], array_column($out[12], 'thing'), 'D-1724 e2e: no Vierkantstift piece from a Rundkontakt strip');
+    }
+
+    #[Test]
+    public function a_double_strip_comes_from_two_single_ones(): void
+    {
+        $loose = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
+        $kinds = [4 => CutSources::kindOf(5, 'r2', 'p254', 'gerade', 'pm'), 80 => CutSources::kindOf(5, 'r2', 'p254', 'gerade', 'pm'), 40 => $loose, 3 => $loose, 42 => $loose];
+        $poles = [4 => 8, 80 => 80, 40 => 40, 3 => 3, 42 => 40];
+        $rows  = [4 => 2, 80 => 2, 40 => 1, 3 => 1, 42 => 1];
+        $stock = [80 => [100 => [7 => 1.0]], 40 => [101 => [7 => 2.0]], 3 => [102 => [7 => 9.0]], 42 => [103 => [7 => 2.0]]];
+
+        $out = (new CutSources($kinds, $poles, [42 => 'rund'], $rows, [4 => $loose, 80 => $loose, 40 => $loose, 3 => $loose, 42 => $loose]))->for([4 => 2.0], $stock);
+
+        self::assertSame([40, 80], array_column($out[4], 'thing'), '2×4 from 1×40 (2 per piece) or 2×40; never 1×3 nor another contact');
+        self::assertSame([2, 0], array_column($out[4], 'single'));
+    }
 }

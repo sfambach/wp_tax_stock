@@ -52,6 +52,20 @@ final class Reservations
         $cancelled = [];
         $deals     = [];
 
+        // D-1720 (e2e Earth 06.12.): every Storno line counts, also one whose Vorgang was not read with the subject's (the
+        // Storno of a quota names the sale) — read from the lines, so a subject's lines and their Stornos are enough.
+        foreach ($reverses === null ? [] : $lines->ids() as $line) {
+            $original = (int) $lines->first($line, $reverses);
+
+            for ($guard = 0; $original > 0 && $guard < 8 && ($root = (int) $lines->first($original, $reverses)) > 0; $guard++) {
+                $original = $root;
+            }
+
+            if ($original > 0) {
+                $cancelled[$original] = ($cancelled[$original] ?? 0.0) + (float) $lines->first($line, $s->field('line_quantity'));
+            }
+        }
+
         foreach ($transactions->ids() as $deal) {
             $kind = (int) $transactions->first($deal, $s->field('transaction_kind'));
 
@@ -78,16 +92,8 @@ final class Reservations
 
             foreach ($transactions->all($deal, $s->field('transaction_lines')) as $line) {
                 $line     = (int) $line;
-                $original = $reverses === null ? 0 : (int) $lines->first($line, $reverses);
-
-                // D-1720: the Storno of a Storno line (a sale from a quota taken back) gives back to the position it cancelled.
-                for ($guard = 0; $original > 0 && $guard < 8 && ($root = (int) $lines->first($original, $reverses)) > 0; $guard++) {
-                    $original = $root;
-                }
-
-                if ($original > 0) {
-                    $cancelled[$original] = ($cancelled[$original] ?? 0.0) + (float) $lines->first($line, $s->field('line_quantity'));
-                } else {
+                // Storno lines were counted above; the Storno of a Storno line gives back to the position it cancelled (D-1720).
+                if ($reverses === null || (int) $lines->first($line, $reverses) <= 0) {
                     $own[] = $line;
                 }
             }

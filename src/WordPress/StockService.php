@@ -8083,8 +8083,9 @@ final class StockService
             $perStrip = $this->valuesPerPiece([$cut['from']])[$cut['from']] ?? null;
             $perPin   = $perStrip === null ? null : ['amount' => $perStrip['amount'] / max(1, $facts['poles'][$source]), 'unit' => $perStrip['unit']];
 
-            foreach ($plan->rests as $poles => $count) {
-                $rests[] = ['thing' => $this->lengthThing($source, $poles, $facts, $byKind, $prelude, sprintf('Rest aus dem Ablängen von «%s», %d polig.', $label($source), $poles)), 'quantity' => $count, 'name' => sprintf('%s · Rest %d polig', $label($source), $poles), 'value' => self::scaled($perPin, (float) $poles)];
+            // e2e 06.12.: its own name — `$count` (the pieces) must not be overwritten by a rest's number of strips.
+            foreach ($plan->rests as $poles => $restStrips) {
+                $rests[] = ['thing' => $this->lengthThing($source, $poles, $facts, $byKind, $prelude, sprintf('Rest aus dem Ablängen von «%s», %d polig.', $label($source), $poles)), 'quantity' => $restStrips, 'name' => sprintf('%s · Rest %d polig', $label($source), $poles), 'value' => self::scaled($perPin, (float) $poles)];
             }
 
             $rows[]   = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $piece, 'pieces' => $count, 'into' => $into,

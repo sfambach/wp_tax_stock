@@ -7,7 +7,9 @@ namespace TaxmodStock\Core;
  *
  * «Same kind» is the same node (Stiftleiste or Buchsenleiste), the same rows (none = 1), the same pitch, the same
  * orientation and the same Bauform (so a plain strip never stands in for a stacking one). A strip without a pitch or an
- * orientation is never matched: better no proposal than a wrong cut.
+ * orientation is never matched: better no proposal than a wrong cut. D-1724 (e2e 06.12.): the same «Kontaktart» too — a
+ * Rundkontakt strip is never cut for a Vierkantstift or Federkontakt piece. A piece of more rows may also come from single
+ * strips of the same kind (2×4 from 2 × 1×4, cut from 1×40): such a source carries `single` = the rows it takes per piece.
  *
  * ```mermaid
  * flowchart LR
@@ -21,9 +23,17 @@ final class CutSources
     /**
      * @param array<int, string|null> $kinds thing → its kind key, null where it lacks pitch or orientation
      * @param array<int, int>         $poles thing → its number of poles
+     * @param array<int, mixed>       $contacts thing → its Kontaktart, null for none
+     * @param array<int, int>         $rows  thing → its rows (none = 1)
+     * @param array<int, string|null> $loose thing → its kind key without rows ({@see kindOf()} with none), for 2 × 1×N
      */
-    public function __construct(private readonly array $kinds, private readonly array $poles)
-    {
+    public function __construct(
+        private readonly array $kinds,
+        private readonly array $poles,
+        private readonly array $contacts = [],
+        private readonly array $rows = [],
+        private readonly array $loose = []
+    ) {
     }
 
     /**
@@ -44,7 +54,7 @@ final class CutSources
     /**
      * @param array<int, float>                     $wanted thing → missing pieces
      * @param array<int, array<int, array<int, float>>> $stock  thing → lot → place → what lies there
-     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float}>>
+     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float, single: int}>> `single` > 0: single strips, that many per piece
      */
     public function for(array $wanted, array $stock, int $except = 0): array
     {
@@ -58,15 +68,26 @@ final class CutSources
                 continue;
             }
 
+            $rows    = max(1, $this->rows[$thing] ?? 1);
+            $columns = $rows > 1 && $need % $rows === 0 ? intdiv($need, $rows) : 0;
+            $single  = $columns > 0 ? ($this->loose[$thing] ?? null) : null;
+
             foreach ($stock as $source => $lots) {
-                if ($source === $thing || ($this->kinds[$source] ?? null) !== $kind || ($this->poles[$source] ?? 0) <= $need) {
+                if ($source === $thing || ($this->contacts[$source] ?? null) !== ($this->contacts[$thing] ?? null)) {
+                    continue;
+                }
+
+                $same = ($this->kinds[$source] ?? null) === $kind && ($this->poles[$source] ?? 0) > $need;
+                $one  = ! $same && $single !== null && ($this->rows[$source] ?? 1) === 1 && ($this->loose[$source] ?? null) === $single && ($this->poles[$source] ?? 0) >= $columns;
+
+                if (! $same && ! $one) {
                     continue;
                 }
 
                 foreach ($lots as $lot => $places) {
                     foreach ($places as $place => $left) {
                         if ($left > 1e-9 && ($except === 0 || $place !== $except)) {
-                            $out[$thing][] = ['thing' => $source, 'pins' => $this->poles[$source], 'lot' => $lot, 'place' => $place, 'left' => $left];
+                            $out[$thing][] = ['thing' => $source, 'pins' => $this->poles[$source], 'lot' => $lot, 'place' => $place, 'left' => $left, 'single' => $one ? $rows : 0];
                         }
                     }
                 }

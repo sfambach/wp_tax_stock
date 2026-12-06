@@ -16,7 +16,12 @@ namespace TaxmodStock\Core;
  *   K --> X["Posten: reserviert, Bezug = Projekt von K oder P, sonst «Produktion»"]
  *   X -->|Umbuchung hinaus| F["frei"]
  *   X -->|Verbrauch für genau diesen Bezug| V["verbraucht"]
+ *   S["Verkaufsbox (Platzfunktion «Verkauf»)"] --> Y["Posten: reserviert, Bezug = Verkauf"]
+ *   Y -->|Verkauf oder Angebot| V
  * ```
+ *
+ * D-1721 (Stefan 06.12. «Eingang in die Verkaufsbox reserviert automatisch»): a place with the function «Verkauf» is such
+ * an area too, its Bezug any sale — what comes in or is moved there is reserved, nothing booked for it.
  */
 final class ReservedPlaces
 {
@@ -28,12 +33,19 @@ final class ReservedPlaces
      * @param bool $locksBetweenAreas whether goods of one reserved area may not go straight into another — off by default, his word
      *                                2026-11-22: «nett gedacht, die Sperre, aber ich konnte es dann rausbuchen … und dann wieder aufs
      *                                Gebinde buchen … mach sie schaltbar und nimm sie standardmäßig raus»
+     * @param array<int, true> $forSale D-1721: the places with the function «Verkauf» themselves — reserved areas whose Bezug is any sale
      */
-    public function __construct(private readonly LocationTree $tree, private readonly array $flagged, private readonly bool $locksBetweenAreas = false)
+    public function __construct(private readonly LocationTree $tree, array $flagged, private readonly bool $locksBetweenAreas = false, private readonly array $forSale = [])
     {
+        // D-1721: a sales box is a reserved area itself.
+        $this->flagged = $flagged + $forSale;
     }
 
-    public static function from(Structure $s, Table $places, LocationTree $tree, bool $locksBetweenAreas = false): self
+    /** @var array<int, true> the reserving places: flagged ones and sales boxes */
+    private readonly array $flagged;
+
+    /** @param array<int, true> $forSale the places carrying the function «Verkauf» themselves (D-1720) */
+    public static function from(Structure $s, Table $places, LocationTree $tree, bool $locksBetweenAreas = false, array $forSale = []): self
     {
         $flagged = [];
 
@@ -45,7 +57,21 @@ final class ReservedPlaces
             }
         }
 
-        return new self($tree, $flagged, $locksBetweenAreas);
+        return new self($tree, $flagged, $locksBetweenAreas, $forSale);
+    }
+
+    /** D-1721: whether what lies at `$place` is reserved by a sales box — for a sale, not for production. */
+    public function isForSale(int $place): bool
+    {
+        $holder = $this->reservingPlaceOf($place);
+
+        return $holder !== null && isset($this->forSale[$holder]);
+    }
+
+    /** D-1721: whether the reserving place `$area` is a sales box. */
+    public function isSaleArea(int $area): bool
+    {
+        return isset($this->forSale[$area]);
     }
 
     public function isFlagged(int $place): bool
@@ -116,6 +142,15 @@ final class ReservedPlaces
     public function checkConsumption(int $place, ?Purpose $purpose = null): void
     {
         if ($this->reservingPlaceOf($place) === null) {
+            return;
+        }
+
+        // D-1721: a sales box gives to a sale (or an offer of one) only.
+        if ($this->isForSale($place)) {
+            if (! ($purpose ?? Purpose::none())->sale) {
+                throw StockError::reservedForSale($place);
+            }
+
             return;
         }
 
@@ -197,14 +232,20 @@ final class ReservedPlaces
      * How much of each thing lies in reserved areas — D-1582 less what a reservation names there, which that reservation
      * already counts (one reservation per piece).
      *
+     * D-1721: `$onlySale` true counts the sales boxes only.
+     *
      * @param array<int, float> $bound lot → quantity a reservation names
      * @return array<int, float> thing → quantity
      */
-    public function reservedByThing(Ledger $ledger, array $bound = []): array
+    public function reservedByThing(Ledger $ledger, array $bound = [], bool $onlySale = false): array
     {
         $out = [];
 
-        foreach ($this->holdings($ledger) as $lots) {
+        foreach ($this->holdings($ledger) as $area => $lots) {
+            if ($onlySale && ! $this->isSaleArea($area)) {
+                continue;
+            }
+
             foreach ($lots as $lot => $places) {
                 $here          = array_sum($places);
                 $named         = min($here, $bound[$lot] ?? 0.0);

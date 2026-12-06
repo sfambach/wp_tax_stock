@@ -346,6 +346,25 @@ final class BookingsTest extends TestCase
         self::assertSame([202, 212], $s->consumptionKinds());
     }
 
+    /** D-1720: a sale from an offer's quota is one act — the sale, and a Storno line on the offer's reservation naming the sale. */
+    #[Test]
+    public function a_sale_from_a_quota_takes_back_the_reservation_in_the_same_act(): void
+    {
+        $s       = Fixture::structure();
+        $changes = (new Bookings($s, '2026-12-06'))->sale([['lot' => 11, 'place' => 5, 'quantity' => '1']], 900, 'Verkauf', [81 => ['thing' => 30, 'lot' => 11, 'quantity' => 1.0]], 'Kontingent');
+        $deals   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && isset($c['values'][(string) $s->field('transaction_kind')])));
+        $lines   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && isset($c['values'][(string) $s->field('line_quantity')])));
+
+        self::assertSame(['212', '210'], array_map(static fn (array $c): string => $c['values'][(string) $s->field('transaction_kind')], $deals));
+        self::assertSame(['900', '900'], array_map(static fn (array $c): string => $c['values'][(string) $s->field('transaction_reference')], $deals));
+        self::assertSame('81', $lines[1]['values'][(string) $s->field('line_reverses')]);
+
+        $back = (new Bookings($s, '2026-12-07'))->restoreQuota([95 => ['thing' => 30, 'lot' => 11, 'quantity' => 1.0]], 900, 'Storno Verkauf #900', '');
+        $line = array_values(array_filter($back, static fn (array $c): bool => $c['op'] === 'set_values' && isset($c['values'][(string) $s->field('line_reverses')])))[0]['values'];
+        self::assertSame('95', $line[(string) $s->field('line_reverses')]);
+        self::assertStringStartsNotWith('-', $line[(string) $s->field('line_quantity')]);
+    }
+
     #[Test]
     public function a_lot_purchase_split_becomes_its_first_part_and_further_purchases_of_the_order(): void
     {

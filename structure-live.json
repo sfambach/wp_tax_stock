@@ -34,7 +34,8 @@
         "calculation_part": 149000110493,
         "calculation_scrap": 149000110494,
         "test_rule": 149000110814,
-        "test_rule_filter": 149000110815
+        "test_rule_filter": 149000110815,
+        "offer": 149000111754
     },
     "fields": {
         "label": 149000103839,
@@ -230,6 +231,7 @@
         "price_source_last_purchase": 149000110497,
         "unit_second": 4040,
         "operator_equals": 149000110817,
-        "unit_piece": 4062
+        "unit_piece": 4062,
+        "function_sale": 149000111774
     }
 }

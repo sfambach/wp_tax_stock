@@ -707,7 +707,8 @@ final class InboundService
         $minutes    = $frozen['work']['minutes'];
         $was        = $frozen['test']['minutes'] ?? null;
         $tested     = $test === null ? ($was === null ? null : (float) $was * 60.0) : $test->seconds;
-        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested))->breakdown();
+        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested,
+            $frozen['consumables']['joints'] ?? null, (float) ($frozen['consumables']['amount'] ?? 0) > 0 ? (float) $frozen['consumables']['amount'] : null))->breakdown();
         // A second press with nothing new to price writes nothing (Prüftor 01.12., D-1609).
         $same       = $added === [] && $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9 && $breakdown['test']['minutes'] === $was;
         $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test, $added);

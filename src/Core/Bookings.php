@@ -669,6 +669,15 @@ final class Bookings
             $values[(string) $s->field('calc_test_minutes')] = $seconds($calculation->testSeconds);
         }
 
+        // D-xxxx: the consumables per solder joint, frozen with the calculation like the wage.
+        if ($calculation->consumables !== null && $s->hasField('calc_consumables')) {
+            $values[(string) $s->field('calc_consumables')] = $this->moneyPart($number($calculation->consumables), null);
+        }
+
+        if ($calculation->joints !== null && $s->hasField('calc_joints')) {
+            $values[(string) $s->field('calc_joints')] = (string) $calculation->joints;
+        }
+
         $sources = [
             BuildPrices::LOT           => $s->hasValue('price_source_lot') ? (string) $s->value('price_source_lot') : '',
             BuildPrices::LAST_PURCHASE => $s->hasValue('price_source_last_purchase') ? (string) $s->value('price_source_last_purchase') : '',

@@ -83,5 +83,12 @@ final class CutTest extends TestCase
 
         self::assertSame([40, 80], array_column($out[4], 'thing'), '2×4 from 1×40 (2 per piece) or 2×40; never 1×3 nor another contact');
         self::assertSame([2, 0], array_column($out[4], 'single'));
+
+        $kinds[6] = $kinds[4];
+        $poles   += [6 => 12, 8 => 8];
+        $rows    += [6 => 2, 8 => 1];
+        $kinds[8] = $loose;
+        $out = (new CutSources($kinds, $poles, [], $rows, [6 => $loose, 8 => $loose]))->for([6 => 1.0], [8 => [104 => [7 => 1.0]]]);
+        self::assertArrayNotHasKey(6, $out, 'one 1×8 gives only one 1×6: no 2×6 from it');
     }
 }

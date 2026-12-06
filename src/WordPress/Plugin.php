@@ -1452,12 +1452,12 @@ final class Plugin
     /**
      * D-1328: `apply_filters('taxmod_stock_book_cut', null, ['reference' => order, 'into' => box, 'cuts' => [['from' =>
      * lot, 'thing' => material, 'pieces' => n], …], 'title' => …, 'date' => Y-m-d])` books all cuts in one Vorgang.
-     * Answers its id or a WP_Error; with `'pieces' => true` (D-1724) ['deal' => id, 'pieces' => [['thing', 'quantity'], …]]
+     * Answers its id or a WP_Error; with `'pieces' => true` (D-1724) ['deal' => id, 'pieces' => [['thing', 'quantity', 'lot'], …]]
      * per cut. A cut may give single strips for a piece of more rows (2×4 from 1×40, see {@see \TaxmodStock\Core\CutSources}).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
-     * @return int|array{deal: int, pieces: list<array{thing: int, quantity: int}>}|\WP_Error
+     * @return int|array{deal: int, pieces: list<array{thing: int, quantity: int, lot: int}>}|\WP_Error
      */
     public static function bookCut(mixed $previous, mixed $args): int|array|\WP_Error
     {

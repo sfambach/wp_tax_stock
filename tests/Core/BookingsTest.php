@@ -630,6 +630,32 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function single_pieces_for_a_double_strip_come_into_the_box_all_of_them(): void
+    {
+        // D-1724 (e2e 06.12.): one 2×4 from a 1×40 is two 1×4 — the 1×40 leaves once, both pieces come into the box 9.
+        $s     = Fixture::structure();
+        $book  = new Bookings($s, '2026-12-06');
+        $changes = $book->cut([[
+            'lot' => 501, 'place' => 7, 'take' => 1, 'thing' => '@rest0', 'pieces' => 2, 'into' => 9, 'name' => '1×40 · 4 polig',
+            'rests' => [['thing' => '@rest1', 'quantity' => 1, 'name' => 'Rest 32']],
+        ]], 3001, 'Ablängen', [['op' => 'duplicate_record', 'record' => '40', 'ref' => 'rest0'], ['op' => 'duplicate_record', 'record' => '40', 'ref' => 'rest1']]);
+        $lines = [];
+
+        foreach ($changes as $c) {
+            $v = $c['values'] ?? [];
+
+            if ($c['op'] === 'set_values' && isset($v[(string) $s->field('line_quantity')])) {
+                $q = $v[(string) $s->field('line_quantity')];
+                $lines[(string) ($v[(string) $s->field('line_lot')] ?? '')] = is_array($q) ? (string) ($q['0'][array_key_first($q['0'])] ?? '') : (string) $q;
+            }
+        }
+
+        self::assertSame('-1', $lines['501']);
+        self::assertCount(1, $book->cutLots);
+        self::assertSame('2', $lines[$book->cutLots[0]], 'the lot of the pieces gets both');
+    }
+
+    #[Test]
     public function a_rest_under_two_pins_is_booked_as_scrap_in_a_second_vorgang(): void
     {
         // D-1535 (P2): 1 × 1×39 from a 1×40 — 39 pins into the box, the last pin is scrap, not a rest.

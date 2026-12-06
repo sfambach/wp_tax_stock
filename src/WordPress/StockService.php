@@ -3440,9 +3440,11 @@ final class StockService
     private array $boughtUnits = [];
 
     /**
-     * The pieces one bought unit of a material holds, where it is more than one: a strip «Teilbar nach» its poles counts its
-     * poles (D-1596, which replaces «Leiste = Packung» of D-1178), else the Lager's own pack (D-1178). The goods receipt books a
-     * unit as these pieces, and «Nachbestellen» orders whole units (Prüftor-Befunde #14, #15).
+     * The pieces one bought unit of a material holds, where it is more than one: the Lager's own pack (D-1178). The goods
+     * receipt books a unit as these pieces, and «Nachbestellen» orders whole units (Prüftor-Befunde #14, #15).
+     *
+     * D-1724 (Stefan 06.12.): a strip is kept as a strip — «Teilbar nach» (D-1596) no longer makes a bought 1×40 into 40
+     * pins; pins count only when cutting it («Zerlegen», «Ablängen»).
      *
      * @param list<int> $things
      * @return array<int, Pack> only the materials bought in units of more than one piece
@@ -3453,10 +3455,9 @@ final class StockService
 
         if ($missing !== []) {
             $packs = $this->packsOf($missing);
-            $split = $this->splittable($missing);
 
             foreach ($missing as $thing) {
-                $this->boughtUnits[$thing] = isset($split[$thing]) ? new Pack('', $split[$thing]['poles'], $split[$thing]['loss']) : ($packs[$thing] ?? null);
+                $this->boughtUnits[$thing] = $packs[$thing] ?? null;
             }
         }
 
@@ -9160,8 +9161,8 @@ final class StockService
 
     /**
      * «Nachbestellen»: what is missing, in the unit the Lager counts the material in, into an open demand or a new one. A
-     * material bought in whole units — a strip of «Teilbar nach» poles (D-1596), a pack of the Lager (D-1178) — is ordered in
-     * whole units: 12 pins of a 1×40 strip are 1 strip (Prüftor-Befund #14). Manufacturing hands its shortfall in pieces.
+     * material bought in packs of the Lager (D-1178) is ordered in whole packs (Prüftor-Befund #14); a strip is counted as a
+     * strip already (D-1724). Manufacturing hands its shortfall in pieces.
      *
      * @param array<int, string> $quantities thing → quantity in the material's stock unit
      * @return array<string, mixed>

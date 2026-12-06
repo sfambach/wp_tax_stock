@@ -8009,7 +8009,7 @@ final class StockService
      * D-1724: a piece of more rows may be cut from single strips of its kind (2×4 from 1×40: 2 × 1×4 per piece).
      *
      * @param list<array{from: int, thing: int, pieces: int}> $cuts
-     * @param array<int, array{thing: int, quantity: int}>|null $pieces filled: per cut, the material and pieces that came into `$into`
+     * @param list<array{thing: int, quantity: int, lot: int}>|null $pieces filled: per cut, the material, pieces and lot that came into `$into`
      * @return int the Vorgang
      */
     public function bookCut(int $reference, int $into, array $cuts, string $today, string $title, ?array &$pieces = null): int
@@ -8092,10 +8092,27 @@ final class StockService
             $made[$i] = ['thing' => $piece, 'quantity' => $count];
         }
 
-        $answer = $this->modelWrite(($this->bookings($today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
+        $book   = $this->bookings($today);
+        $answer = $this->modelWrite($book->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
         $refs   = (array) ($answer['refs'] ?? []);
-        // What came into the box per cut — a length written ahead of the booking by its ref (D-1724: the caller reserves it).
-        $pieces = array_map(static fn (array $m): array => ['thing' => str_starts_with($m['thing'], '@') ? (int) ($refs[substr($m['thing'], 1)] ?? 0) : (int) $m['thing'], 'quantity' => $m['quantity']], $made);
+        $id     = static fn (string $ref): int => str_starts_with($ref, '@') ? (int) ($refs[substr($ref, 1)] ?? 0) : (int) $ref;
+        $pieces = [];
+
+        // What came into the box per cut, and its lot — a length written ahead of the booking by its ref (D-1724: the caller
+        // reserves that lot, so no read of the ledger written a moment ago is needed).
+        foreach (array_values($made) as $i => $m) {
+            $pieces[] = ['thing' => $id($m['thing']), 'quantity' => $m['quantity'], 'lot' => $id((string) ($book->cutLots[$i] ?? ''))];
+        }
+
+        // A new length's ref the answer does not name: its material read back from the lot it came into.
+        $unknown = array_values(array_filter(array_column(array_filter($pieces, static fn (array $p): bool => $p['thing'] === 0), 'lot')));
+        $lots    = $unknown === [] ? null : $this->modelRecords($unknown);
+
+        foreach ($pieces as $i => $p) {
+            if ($p['thing'] === 0 && $p['lot'] > 0 && $lots !== null) {
+                $pieces[$i]['thing'] = (int) $lots->first($p['lot'], $s->field('lot_thing'));
+            }
+        }
 
         return $this->dealOf($answer);
     }

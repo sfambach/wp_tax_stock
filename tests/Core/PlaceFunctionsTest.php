@@ -100,4 +100,13 @@ final class PlaceFunctionsTest extends TestCase
         self::assertSame(23, $functions->nearest(PlaceFunctions::CLARIFY, 31, $parents), 'none shared: the lowest');
         self::assertNull(PlaceFunctions::none()->nearest(PlaceFunctions::CLARIFY, 22, $parents));
     }
+
+    /** D-1721: a sales box under Warenausgang is no Warenausgang — what lies there waits for a sale. */
+    public function testASalesBoxIsNoWarenausgang(): void
+    {
+        $functions = PlaceFunctions::from([1 => [10], 2 => [11]], [10 => PlaceFunctions::OUTBOUND, 11 => PlaceFunctions::SALE], static fn (int $place): array => $place === 1 ? [2, 3] : ($place === 2 ? [3] : []));
+
+        self::assertSame([1], $functions->with(PlaceFunctions::OUTBOUND));
+        self::assertSame([2, 3], $functions->with(PlaceFunctions::SALE));
+    }
 }

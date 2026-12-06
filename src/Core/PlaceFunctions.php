@@ -62,6 +62,12 @@ final class PlaceFunctions
             }
         }
 
+        // D-1721 (Stefan 06.12.: the boxes «WA Fertige Bauten» and «WA Platinen und Kits» under Warenausgang become sales boxes):
+        // a sales box is not Warenausgang — what lies there waits for a sale, it is not provided for one yet.
+        foreach (array_keys($places[self::SALE] ?? []) as $place) {
+            unset($places[self::OUTBOUND][$place]);
+        }
+
         return new self(array_map(static fn (array $set): array => array_keys($set), $places));
     }
 

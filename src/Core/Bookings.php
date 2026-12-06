@@ -40,6 +40,9 @@ final class Bookings
     /** @var array<string, int|null> D-1656: the material of each lot this Vorgang creates, so its quantity gets the material's unit. */
     private array $lotThings = [];
 
+    /** @var list<string> D-1724: per row of the last {@see cut()}, the ref of the lot its pieces came into */
+    public array $cutLots = [];
+
     private readonly QuantityParts $quantities;
 
     public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null)
@@ -525,6 +528,7 @@ final class Bookings
 
         $this->start();
         $this->changes = $prelude;
+        $this->cutLots = [];
         $scrap         = [];
 
         foreach ($rows as $row) {
@@ -548,6 +552,7 @@ final class Bookings
 
             // D-1398: pieces and rests keep the strip's value per pin.
             $pieces = $this->lot($row['name'], (string) $row['thing'], null, $this->valueOf($row['value'] ?? null), '', $row['into']);
+            $this->cutLots[] = $pieces;
             $this->line($row['name'], $pieces, self::signed($row['pieces']), null, $row['into']);
 
             foreach ($row['rests'] as $rest) {

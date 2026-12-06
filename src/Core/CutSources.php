@@ -86,7 +86,10 @@ final class CutSources
 
                 foreach ($lots as $lot => $places) {
                     foreach ($places as $place => $left) {
-                        if ($left > 1e-9 && ($except === 0 || $place !== $except)) {
+                        // D-1724 (e2e 06.12.): single strips only where they give one whole piece (2×6 never from one 1×8).
+                        $enough = ! $one || intdiv($this->poles[$source], $columns) * (int) floor($left + 1e-9) >= $rows;
+
+                        if ($left > 1e-9 && $enough && ($except === 0 || $place !== $except)) {
                             $out[$thing][] = ['thing' => $source, 'pins' => $this->poles[$source], 'lot' => $lot, 'place' => $place, 'left' => $left, 'single' => $one ? $rows : 0];
                         }
                     }

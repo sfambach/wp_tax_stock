@@ -4512,17 +4512,18 @@ final class StockService
      */
     public function readyForSale(): array
     {
-        $s      = $this->structure();
-        $ledger = $this->ledger();
-        $places = $this->reservedPlaces();
-        $offers = $s->hasNode('offer') ? array_flip($this->table('offer')->ids()) : [];
-        $lots   = [];
-        $loose  = [];
+        $s       = $this->structure();
+        $ledger  = $this->ledger();
+        $places  = $this->reservedPlaces();
+        $offers  = $s->hasNode('offer') ? array_flip($this->table('offer')->ids()) : [];
+        $inBox   = [];
+        $named   = [];
+        $loose   = [];
 
         foreach ($places->holdings($ledger) as $area => $held) {
             if ($places->isSaleArea($area)) {
                 foreach ($held as $lot => $at) {
-                    $lots[$lot] = ($lots[$lot] ?? 0.0) + array_sum($at);
+                    $inBox[$lot] = ($inBox[$lot] ?? 0.0) + array_sum($at);
                 }
             }
         }
@@ -4536,29 +4537,37 @@ final class StockService
                 if ($position['lot'] === null) {
                     $loose[$position['thing']] = ($loose[$position['thing']] ?? 0.0) + $position['quantity'];
                 } else {
-                    // What lies in a sales box counts there already (e2e Earth 06.12.: 8 instead of 5).
-                    $outside = 0.0;
-
-                    foreach ($ledger->placesOf($position['lot']) as $place => $there) {
-                        $outside += $places->isForSale($place) ? 0.0 : max(0.0, $there);
-                    }
-
-                    $lots[$position['lot']] = ($lots[$position['lot']] ?? 0.0) + min($position['quantity'], $outside);
+                    $named[$position['lot']] = ($named[$position['lot']] ?? 0.0) + $position['quantity'];
                 }
             }
         }
 
+        // e2e Earth 06.12. (8 instead of 5): a lot counts once — what lies in a sales box, or what offers name of it if
+        // that is more (pieces reserved outside the boxes), never both; it cannot be more than the lot holds.
+        $lots = [];
+
+        foreach ($inBox + $named as $lot => $_) {
+            $lots[$lot] = min(max($inBox[$lot] ?? 0.0, $named[$lot] ?? 0.0), $ledger->restOf($lot));
+        }
+
         $blocked = array_flip($this->blockedLots(array_keys($lots)));
         $defect  = $s->hasField('lot_condition') && $s->hasValue('test_defect') && $lots !== [] ? $this->recordsOf('lot', array_keys($lots)) : null;
-        $out     = $loose;
+        $out     = [];
+        $free    = [];
 
         foreach ($lots as $lot => $quantity) {
             if (isset($blocked[$lot]) || ($defect !== null && (string) $defect->first($lot, $s->field('lot_condition')) === (string) $s->value('test_defect'))) {
                 continue;
             }
 
-            $thing       = (int) $ledger->thingOf($lot);
-            $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+            $thing        = (int) $ledger->thingOf($lot);
+            $out[$thing]  = ($out[$thing] ?? 0.0) + $quantity;
+            $free[$thing] = ($free[$thing] ?? 0.0) + max(0.0, ($inBox[$lot] ?? 0.0) - ($named[$lot] ?? 0.0));
+        }
+
+        // A position of an offer without a lot is first taken as backed by what lies unnamed in a sales box.
+        foreach ($loose as $thing => $quantity) {
+            $out[$thing] = ($out[$thing] ?? 0.0) + max(0.0, $quantity - ($free[$thing] ?? 0.0));
         }
 
         return array_filter($out, static fn (float $quantity): bool => $quantity > 0.000001);
@@ -7795,6 +7804,9 @@ final class StockService
             throw StockError::noSubject();
         }
 
+        // D-1720 (e2e Earth 06.12.): a sale that names no offer but sells lots exactly one offer's quota names comes from that quota.
+        $offer = $offer > 0 ? $offer : $this->quotaOfferOf(array_keys($lines));
+
         $ledger   = $this->ledger();
         $reserved = $this->reservedPlaces();
         // D-1720: from an offer's quota the checks take what the offer holds as the sale's own; the Bezug stays the sale.
@@ -7997,7 +8009,7 @@ final class StockService
      * D-1724: a piece of more rows may be cut from single strips of its kind (2×4 from 1×40: 2 × 1×4 per piece).
      *
      * @param list<array{from: int, thing: int, pieces: int}> $cuts
-     * @param array<int, array{thing: int, quantity: int}>|null $pieces filled: per cut, the material and pieces that came into `$into`
+     * @param list<array{thing: int, quantity: int, lot: int}>|null $pieces filled: per cut, the material, pieces and lot that came into `$into`
      * @return int the Vorgang
      */
     public function bookCut(int $reference, int $into, array $cuts, string $today, string $title, ?array &$pieces = null): int
@@ -8080,10 +8092,27 @@ final class StockService
             $made[$i] = ['thing' => $piece, 'quantity' => $count];
         }
 
-        $answer = $this->modelWrite(($this->bookings($today))->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
+        $book   = $this->bookings($today);
+        $answer = $this->modelWrite($book->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
         $refs   = (array) ($answer['refs'] ?? []);
-        // What came into the box per cut — a length written ahead of the booking by its ref (D-1724: the caller reserves it).
-        $pieces = array_map(static fn (array $m): array => ['thing' => str_starts_with($m['thing'], '@') ? (int) ($refs[substr($m['thing'], 1)] ?? 0) : (int) $m['thing'], 'quantity' => $m['quantity']], $made);
+        $id     = static fn (string $ref): int => str_starts_with($ref, '@') ? (int) ($refs[substr($ref, 1)] ?? 0) : (int) $ref;
+        $pieces = [];
+
+        // What came into the box per cut, and its lot — a length written ahead of the booking by its ref (D-1724: the caller
+        // reserves that lot, so no read of the ledger written a moment ago is needed).
+        foreach (array_values($made) as $i => $m) {
+            $pieces[] = ['thing' => $id($m['thing']), 'quantity' => $m['quantity'], 'lot' => $id((string) ($book->cutLots[$i] ?? ''))];
+        }
+
+        // A new length's ref the answer does not name: its material read back from the lot it came into.
+        $unknown = array_values(array_filter(array_column(array_filter($pieces, static fn (array $p): bool => $p['thing'] === 0), 'lot')));
+        $lots    = $unknown === [] ? null : $this->modelRecords($unknown);
+
+        foreach ($pieces as $i => $p) {
+            if ($p['thing'] === 0 && $p['lot'] > 0 && $lots !== null) {
+                $pieces[$i]['thing'] = (int) $lots->first($p['lot'], $s->field('lot_thing'));
+            }
+        }
 
         return $this->dealOf($answer);
     }
@@ -8489,6 +8518,36 @@ final class StockService
         $this->modelWrite($quota === [] ? $changes : [...$changes, ...($this->bookings($now))->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
+    }
+
+    /**
+     * D-1720: the one offer whose open reservation names any of these lots; 0 when none does or several do.
+     *
+     * @param list<int> $lots
+     */
+    private function quotaOfferOf(array $lots): int
+    {
+        if (! $this->structure()->hasNode('offer') || $lots === []) {
+            return 0;
+        }
+
+        $offers = array_flip($this->table('offer')->ids());
+        $wanted = array_flip($lots);
+        $found  = [];
+
+        foreach ($this->reservations()->open() as $head) {
+            if (! isset($offers[$head['subject']])) {
+                continue;
+            }
+
+            foreach ($head['positions'] as $position) {
+                if ($position['lot'] !== null && isset($wanted[$position['lot']])) {
+                    $found[$head['subject']] = true;
+                }
+            }
+        }
+
+        return count($found) === 1 ? (int) array_key_first($found) : 0;
     }
 
     /**

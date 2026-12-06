@@ -53,4 +53,25 @@ final class CalculationTest extends TestCase
 
         Calculation::fromCost(['setup' => ['hours' => 0.5, 'wage' => 15, 'divisor' => 0], 'parts' => []]);
     }
+
+    public function testConsumablesJoinTheTotalAndKeepTheirJoints(): void
+    {
+        $b = Calculation::fromCost([
+            'parts'       => [['thing' => 7, 'quantity' => 2, 'unit_price' => 1.0, 'source' => 'lot']],
+            'setup'       => ['hours' => 0, 'wage' => 15, 'divisor' => 1],
+            'work'        => ['minutes' => 0, 'wage' => 15],
+            'consumables' => ['joints' => 150, 'amount' => 1.5],
+        ])->breakdown();
+
+        self::assertSame(['joints' => 150, 'amount' => 1.5], $b['consumables']);
+        self::assertSame(3.5, $b['total']);
+    }
+
+    public function testWithoutConsumablesNothingIsAdded(): void
+    {
+        $b = Calculation::fromCost(['parts' => [], 'setup' => ['hours' => 0, 'wage' => 15, 'divisor' => 1]])->breakdown();
+
+        self::assertSame(['joints' => null, 'amount' => 0.0], $b['consumables']);
+        self::assertSame(0.0, $b['total']);
+    }
 }

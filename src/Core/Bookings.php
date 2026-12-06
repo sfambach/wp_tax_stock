@@ -760,7 +760,7 @@ final class Bookings
      * @param list<array{lot: int, place: int|null, quantity: string}> $rows
      * @return list<array<string, mixed>>
      */
-    public function sale(array $rows, int $sale, string $title): array
+    public function sale(array $rows, int $sale, string $title, array $quota = [], string $quotaTitle = ''): array
     {
         if ($rows === []) {
             throw StockError::nothingToBook();
@@ -772,7 +772,37 @@ final class Bookings
             $this->line($title, (string) $row['lot'], '-' . Quantity::positive($row['quantity']), null, $row['place']);
         }
 
-        return $this->saleDeal($title, $sale);
+        $changes = $this->saleDeal($title, $sale);
+
+        // D-1720: a sale from an offer's quota takes back as much of the offer's reservation in the same act — the Storno names the sale.
+        return $quota === [] ? $changes : [...$changes, ...$this->cancelReservation($sale, $quota, $quotaTitle !== '' ? $quotaTitle : $title, '')];
+    }
+
+    /**
+     * D-1720: the Storno of a sale from a quota gives the offer its reservation back — per Storno line of the quota a line
+     * «+Menge» naming it, so the position it cancelled is open again ({@see Reservations::from()}).
+     *
+     * @param array<int, array{thing: int, lot: int|null, quantity: float}> $lines Storno line → what it took back
+     * @return list<array<string, mixed>>
+     */
+    public function restoreQuota(array $lines, int $sale, string $title, string $note): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('line_reverses')) {
+            throw StockError::notConfigured('fields.line_reverses');
+        }
+
+        $this->start();
+
+        foreach ($lines as $line => $position) {
+            $this->line($title, $position['lot'] === null ? '' : (string) $position['lot'], self::decimal($position['quantity'], 6), null, null, $line, $position['thing']);
+        }
+
+        $extra = ($s->hasField('transaction_reference') ? [(string) $s->field('transaction_reference') => (string) $sale] : [])
+            + ($note !== '' && $s->hasField('description') ? [(string) $s->field('description') => $note] : []);
+
+        return $this->finish($title, 'kind_reservation', $extra);
     }
 
     /**

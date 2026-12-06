@@ -433,6 +433,12 @@ final class StockError extends \RuntimeException
         return new self('reserved_for_production', (string) $place);
     }
 
+    /** D-1721: a sales box gives only to a sale; the detail is the place. */
+    public static function reservedForSale(int $place): self
+    {
+        return new self('reserved_for_sale', (string) $place);
+    }
+
     /** D-1083: the record is no reservation. */
     public static function notAReservation(int $transaction): self
     {

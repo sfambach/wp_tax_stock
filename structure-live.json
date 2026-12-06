@@ -34,7 +34,8 @@
         "calculation_part": 149000110493,
         "calculation_scrap": 149000110494,
         "test_rule": 149000110814,
-        "test_rule_filter": 149000110815
+        "test_rule_filter": 149000110815,
+        "offer": 149000111754
     },
     "fields": {
         "label": 149000103839,

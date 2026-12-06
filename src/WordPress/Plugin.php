@@ -145,6 +145,10 @@ final class Plugin
 
     /** «Aus Bestand zuweisen»: the materials with free stock below a group, for the Fertigung's chooser. */
     public const THINGS_IN_STOCK = 'taxmod_stock_things_in_stock';
+    /** D-1720 (for the sales channels): per thing stock, reserved, the part in sales boxes, free. */
+    public const RESERVED_OF = 'taxmod_stock_reserved_of';
+    /** D-1723: «verkaufsbereit» per thing, computed. */
+    public const READY_FOR_SALE = 'taxmod_stock_ready_for_sale';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -395,6 +399,8 @@ final class Plugin
         add_filter(self::PRODUCTION_INBOUND, [self::class, 'productionInbound'], 10, 1);
         add_filter(self::TEST_PLACE, [self::class, 'testPlace'], 10, 1);
         add_filter(self::THINGS_IN_STOCK, [self::class, 'thingsInStock'], 10, 2);
+        add_filter(self::RESERVED_OF, [self::class, 'reservedOf'], 10, 2);
+        add_filter(self::READY_FOR_SALE, [self::class, 'readyForSale'], 10, 2);
         // D-1315 with the modeller's D-1334: the kind of a place with places inside changes only through «Platzart ändern …».
         add_filter('taxmod_claimed_fields', [self::class, 'claimedFields'], 10, 3);
         // D-1147: the rows of the material and purchase lists draw their details when opened.
@@ -1755,6 +1761,58 @@ final class Plugin
     }
 
     /**
+     * D-1720: `apply_filters('taxmod_stock_reserved_of', null, ['things' => [ids]])` → `[thing => ['stock' => n, 'reserved' => n,
+     * 'for_sale' => n, 'free' => n]]` — reserved: open reservations and reserved areas, one per piece (D-1582); for_sale: the
+     * part of it lying in sales boxes (D-1721) not named by an offer; free: stock − reserved − provided − blocked.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     */
+    public static function reservedOf(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args   = is_array($args) ? $args : [];
+        $things = array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : [])));
+
+        try {
+            return $things === [] ? [] : self::reading()->reservedOf($things);
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * D-1723: `apply_filters('taxmod_stock_ready_for_sale', null, [])` → thing → pieces «verkaufsbereit»: in a sales box or
+     * reserved for an offer, not blocked by a test, not «defekt». Computed, nothing stored.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: unused
+     */
+    public static function readyForSale(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        try {
+            return self::reading()->readyForSale();
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
      * `apply_filters('taxmod_stock_things_in_stock', null, ['group' => node] or ['node' => node], 'except' => box)` → thing →
      * free pieces below that node (D-1298 root), outside the box; reserved places and bound lots do not count. D-1539: with
      * `['nodes' => [node, …], 'except' => box]` → node → thing → free pieces, in one read.
@@ -1865,7 +1923,9 @@ final class Plugin
     /**
      * D-1260: `apply_filters('taxmod_stock_book_sale', null, ['sale' => id, 'lines' => [lot => '2', …], 'date' => 'Y-m-d',
      * 'title' => '…'])` books the goods of a sale as one Vorgang «Verkauf» with the sale as Bezug; answers its id or a
-     * WP_Error. `taxmod_stock_cancel_sale` with ['deal' => id] takes it back.
+     * WP_Error. `taxmod_stock_cancel_sale` with ['deal' => id] takes it back. D-1720: with `'offer' => id` the sale comes from
+     * the offer's quota — the same act takes as much back of the offer's reservation; cancelling the sale (['sale' => id])
+     * gives it back.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the booking as the caller sends it; `mixed`: checked here
@@ -1895,7 +1955,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookSale(absint($args['sale'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Verkauf', 'taxmod-stock'))));
+            return self::writing()->bookSale(absint($args['sale'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Verkauf', 'taxmod-stock'))), absint($args['offer'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

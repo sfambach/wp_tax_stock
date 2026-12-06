@@ -23,9 +23,11 @@ final class PlaceFunctions
     public const CLARIFY = 'function_clarify';
     /** Stefan 21.11.: where a sale is packed; nothing reads it yet. */
     public const PACK = 'function_pack';
+    /** D-1721: a sales box — what lies there is reserved for a sale ({@see ReservedPlaces}). */
+    public const SALE = 'function_sale';
 
     /** Every function key this class reads, in the order of the list «Platzfunktionen». */
-    public const KEYS = ['function_storage', self::INBOUND, self::OUTBOUND, self::TEST, self::CLARIFY, self::PACK];
+    public const KEYS = ['function_storage', self::INBOUND, self::OUTBOUND, self::TEST, self::CLARIFY, self::PACK, self::SALE];
 
     /** @param array<string, list<int>> $places function key → the places with it, those below included */
     private function __construct(private readonly array $places)

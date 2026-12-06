@@ -4335,7 +4335,50 @@ final class StockService
 
     public function reservedPlaces(): ReservedPlaces
     {
-        return $this->reservedPlaces ??= ReservedPlaces::from($this->structure(), $this->table('location'), $this->locationTree(), $this->locksBetweenAreas());
+        return $this->reservedPlaces ??= ReservedPlaces::from($this->structure(), $this->table('location'), $this->locationTree(), $this->locksBetweenAreas(), $this->salesBoxes());
+    }
+
+    /**
+     * D-1721: the places carrying the function «Verkauf» themselves (not those below, which they hold) — Stefan 06.12.
+     * «Eingang in die Verkaufsbox reserviert automatisch für den Verkauf».
+     *
+     * @return array<int, true>
+     */
+    private function salesBoxes(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('place_function') || ! $s->hasValue(PlaceFunctions::SALE)) {
+            return [];
+        }
+
+        $sale   = (int) $s->value(PlaceFunctions::SALE);
+        $places = $this->table('location');
+        $out    = [];
+
+        foreach ($places->ids() as $place) {
+            if (in_array($sale, array_map('intval', $places->all($place, $s->field('place_function'))), true)) {
+                $out[$place] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /** D-1721: a purpose naming a sale or an offer is a purpose «Verkauf», which a sales box gives to. */
+    private function saleAware(Purpose $purpose): Purpose
+    {
+        if ($purpose->sale || $purpose->subject <= 0) {
+            return $purpose;
+        }
+
+        foreach (['sale', 'offer'] as $node) {
+            if ($this->structure()->hasNode($node) && $this->table($node)->has($purpose->subject)) {
+                return Purpose::forSale($purpose->subject);
+            }
+        }
+
+        return $purpose;
     }
 
     /**
@@ -4433,6 +4476,84 @@ final class StockService
         }
 
         return $out;
+    }
+
+    /**
+     * D-1720 (for the sales channels): per thing its stock, what is reserved of it — reservations and reserved areas,
+     * one reservation per piece (D-1582) — the part of that lying in sales boxes without an offer of its own, and what is
+     * free (stock − reserved − provided − blocked; below zero when more is reserved than there is).
+     *
+     * @param list<int> $things
+     * @return array<int, array{stock: float, reserved: float, for_sale: float, free: float}>
+     */
+    public function reservedOf(array $things): array
+    {
+        $ledger      = $this->ledger();
+        $reserved    = $this->reservedByThing();
+        $unavailable = $this->unavailableByThing();
+        $forSale     = $this->reservedPlaces()->reservedByThing($ledger, $this->reservations()->boundLots(), true);
+        $out         = [];
+
+        foreach (array_values(array_unique(array_filter($things, static fn (int $thing): bool => $thing > 0))) as $thing) {
+            $stock       = $ledger->stockOf($thing);
+            $out[$thing] = ['stock' => $stock, 'reserved' => $reserved[$thing] ?? 0.0, 'for_sale' => $forSale[$thing] ?? 0.0, 'free' => $stock - ($unavailable[$thing] ?? 0.0)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1723 «verkaufsbereit», computed and never stored: what lies in a sales box, and what a reservation for an offer
+     * names — a lot not blocked by its test (D-1342) and not «defekt». A position of an offer without a lot counts as
+     * it stands. Freigabe = moving into a sales box or reserving for an offer; the way back is moving out or the Storno.
+     *
+     * @return array<int, float> thing → quantity
+     */
+    public function readyForSale(): array
+    {
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $places = $this->reservedPlaces();
+        $offers = $s->hasNode('offer') ? array_flip($this->table('offer')->ids()) : [];
+        $lots   = [];
+        $loose  = [];
+
+        foreach ($places->holdings($ledger) as $area => $held) {
+            if ($places->isSaleArea($area)) {
+                foreach ($held as $lot => $at) {
+                    $lots[$lot] = ($lots[$lot] ?? 0.0) + array_sum($at);
+                }
+            }
+        }
+
+        foreach ($this->reservations()->open() as $head) {
+            if (! isset($offers[$head['subject']])) {
+                continue;
+            }
+
+            foreach ($head['positions'] as $position) {
+                if ($position['lot'] === null) {
+                    $loose[$position['thing']] = ($loose[$position['thing']] ?? 0.0) + $position['quantity'];
+                } elseif (! $places->isForSale((int) $ledger->homeOf($position['lot']))) {
+                    $lots[$position['lot']] = ($lots[$position['lot']] ?? 0.0) + $position['quantity'];
+                }
+            }
+        }
+
+        $blocked = array_flip($this->blockedLots(array_keys($lots)));
+        $defect  = $s->hasField('lot_condition') && $s->hasValue('test_defect') && $lots !== [] ? $this->recordsOf('lot', array_keys($lots)) : null;
+        $out     = $loose;
+
+        foreach ($lots as $lot => $quantity) {
+            if (isset($blocked[$lot]) || ($defect !== null && (string) $defect->first($lot, $s->field('lot_condition')) === (string) $s->value('test_defect'))) {
+                continue;
+            }
+
+            $thing       = (int) $ledger->thingOf($lot);
+            $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+        }
+
+        return array_filter($out, static fn (float $quantity): bool => $quantity > 0.000001);
     }
 
     /**
@@ -4599,13 +4720,15 @@ final class StockService
 
         if ($within > 0) {
             $member = fn (string $node): array => $s->hasNode($node) ? array_fill_keys(array_intersect([$subject, $within], $this->table($node)->ids()), true) : [];
-            Reservations::checkRefinement($subject, $within, $member('project'), $member('sale'));
+            Reservations::checkRefinement($subject, $within, $member('project'), $member('sale'), $member('offer'));
         }
+
+        $forSale = $this->saleAware(Purpose::subject($subject))->sale;
 
         $this->checkThings(array_values(array_unique(array_map(static fn (ReservationRow $row): int => $row->thing, $rows))));
         $this->guardUnblocked(array_values(array_filter(array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows))));
         $reservations = $this->reservations();
-        $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within);
+        $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within, $forSale);
 
         return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
     }
@@ -5815,6 +5938,7 @@ final class StockService
         if ($leaves !== [] && ! in_array($art, $leaves, true)) {
             throw StockError::noConsumptionKind();
         }
+        $purpose = $this->saleAware($purpose);
         $ledger = $this->ledger();
         // D-1299: a picked lot names its material.
         $thing  = $thing <= 0 && $lot !== null ? (int) ($ledger->thingOf($lot) ?? 0) : $thing;
@@ -5866,6 +5990,7 @@ final class StockService
         }
 
         $this->guardUnblocked(array_column($lotsAt, 0));
+        $purpose = $this->saleAware($purpose);
         $ledger       = $this->ledger();
         $reserved     = $this->reservedPlaces();
         $reservations = $this->reservations();
@@ -7622,7 +7747,7 @@ final class StockService
         }
 
         $known   = array_merge(...array_map('array_keys', array_values($this->purposes())));
-        $purpose = $sale > 0 && in_array($sale, $known, true) ? Purpose::subject($sale) : Purpose::none();
+        $purpose = $sale > 0 && in_array($sale, $known, true) ? Purpose::forSale($sale) : Purpose::none();
 
         // D-1297: the Ersatzversand books «Verlust/Schwund», named by the structure, never by its name.
         $s   = $this->structure();
@@ -7640,14 +7765,20 @@ final class StockService
      *
      * @param array<int, string> $lines lot → quantity
      */
-    public function bookSale(int $sale, array $lines, string $today, string $title): int
+    public function bookSale(int $sale, array $lines, string $today, string $title, int $offer = 0): int
     {
         $this->guardUnblocked(array_keys($lines));
 
         $this->checkSale($sale);
+
+        if ($offer > 0 && ! ($this->structure()->hasNode('offer') && $this->table('offer')->has($offer))) {
+            throw StockError::noSubject();
+        }
+
         $ledger   = $this->ledger();
         $reserved = $this->reservedPlaces();
-        $purpose  = Purpose::subject($sale);
+        // D-1720: from an offer's quota the checks take what the offer holds as the sale's own; the Bezug stays the sale.
+        $purpose  = Purpose::forSale($offer > 0 ? $offer : $sale);
         $rows     = [];
 
         foreach ($lines as $lot => $quantity) {
@@ -7665,7 +7796,11 @@ final class StockService
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title)));
+        $quota = $offer > 0 ? $this->reservations()->quotaTaken($offer, array_column($rows, 'quantity', 'lot'), $ledger) : [];
+        /* translators: %s: the sale's title */
+        $quotaTitle = sprintf(__('Kontingent: %s', 'taxmod-stock'), $title);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title, $quota, $quotaTitle)));
     }
 
     /**
@@ -8290,9 +8425,56 @@ final class StockService
         }
 
         /* translators: %s: record id of the sale taken back */
-        $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale), $who . ', ' . $now));
+        $title   = sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale);
+        $changes = ($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now);
+        $quota   = $this->quotaTakenBy($sale, $deals, $lines);
+
+        // D-1720: the whole act back — what the sale took of an offer's quota is reserved for the offer again.
+        $this->modelWrite($quota === [] ? $changes : [...$changes, ...($this->bookings($now))->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
+    }
+
+    /**
+     * D-1720: the Storno lines a sale from a quota booked on the offer's reservation (Vorgang «Reservierung», Bezug the
+     * sale, only cancelling lines) that are not given back yet.
+     *
+     * @return array<int, array{thing: int, lot: int|null, quantity: float}> Storno line → what it took back
+     */
+    private function quotaTakenBy(int $sale, Table $deals, Table $lines): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasValue('kind_reservation') || ! $s->hasField('line_reverses')) {
+            return [];
+        }
+
+        $reverses = $s->field('line_reverses');
+        $undone   = [];
+
+        foreach ($lines->ids() as $line) {
+            $undone[(int) $lines->first($line, $reverses)] = true;
+        }
+
+        $out = [];
+
+        foreach ($deals->ids() as $deal) {
+            if ((int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_reservation') || (int) $deals->first($deal, $s->field('transaction_reference')) !== $sale) {
+                continue;
+            }
+
+            foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+                $quantity = (float) $lines->first($line, $s->field('line_quantity'));
+
+                if ((int) $lines->first($line, $reverses) > 0 && $quantity < 0.0 && ! isset($undone[$line])) {
+                    $lot        = (int) $lines->first($line, $s->field('line_lot'));
+                    $thing      = $s->hasField('line_thing') ? (int) $lines->first($line, $s->field('line_thing')) : 0;
+                    $out[$line] = ['thing' => $thing, 'lot' => $lot > 0 ? $lot : null, 'quantity' => -$quantity];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /** D-1168: the Storno of a loss booked by {@see bookLoss()}. */

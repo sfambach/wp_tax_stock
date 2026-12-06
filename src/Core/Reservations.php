@@ -80,6 +80,11 @@ final class Reservations
                 $line     = (int) $line;
                 $original = $reverses === null ? 0 : (int) $lines->first($line, $reverses);
 
+                // D-1720: the Storno of a Storno line (a sale from a quota taken back) gives back to the position it cancelled.
+                for ($guard = 0; $original > 0 && $guard < 8 && ($root = (int) $lines->first($original, $reverses)) > 0; $guard++) {
+                    $original = $root;
+                }
+
                 if ($original > 0) {
                     $cancelled[$original] = ($cancelled[$original] ?? 0.0) + (float) $lines->first($line, $s->field('line_quantity'));
                 } else {
@@ -171,6 +176,49 @@ final class Reservations
         }
 
         return $heads;
+    }
+
+    /**
+     * D-1720: what a sale from the quota of offer `$offer` takes back of its reservation — per sold lot first the positions
+     * naming it, then those of its material without a lot, as a consumption lowers them (D-1088). What is sold beyond the
+     * quota takes nothing back.
+     *
+     * @param array<int, string> $sold lot → quantity
+     * @return array<int, array{thing: int, lot: int|null, quantity: float}> line → what to cancel
+     */
+    public function quotaTaken(int $offer, array $sold, Ledger $ledger): array
+    {
+        $open = [];
+
+        foreach ($this->heads as $head) {
+            if ($head['subject'] === $offer) {
+                $open += $head['positions'];
+            }
+        }
+
+        $out = [];
+
+        foreach ($sold as $lot => $quantity) {
+            $left  = (float) Quantity::positive($quantity);
+            $thing = (int) $ledger->thingOf($lot);
+
+            foreach ([true, false] as $named) {
+                foreach ($open as $line => $position) {
+                    $fits = $named ? $position['lot'] === $lot : $position['lot'] === null && $position['thing'] === $thing;
+
+                    if (! $fits || $left <= self::NOTHING || $position['quantity'] <= self::NOTHING) {
+                        continue;
+                    }
+
+                    $taken                     = min($left, $position['quantity']);
+                    $left                     -= $taken;
+                    $open[$line]['quantity']  -= $taken;
+                    $out[$line]                = ['thing' => $position['thing'], 'lot' => $position['lot'], 'quantity' => ($out[$line]['quantity'] ?? 0.0) + $taken];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -311,14 +359,16 @@ final class Reservations
      * available stock then goes below zero and shows what is missing (INFERRED).
      *
      * D-1582: for an order of project `$within` the boxes reserved for that project give what lies in them, so the
-     * reservation of the place becomes more exact (project → order) instead of a second one.
+     * reservation of the place becomes more exact (project → order) instead of a second one. D-1721: the same for a
+     * sale or an offer (`$forSale`) and the sales boxes.
      *
      * @param list<ReservationRow> $rows
      */
-    public function check(array $rows, Ledger $ledger, ReservedPlaces $places, int $within = 0): void
+    public function check(array $rows, Ledger $ledger, ReservedPlaces $places, int $within = 0, bool $forSale = false): void
     {
         $bound = $this->boundLots();
-        $held  = array_filter($places->holdings($ledger), static fn (int $area): bool => $within <= 0 || $places->subjectAt($area) !== $within, ARRAY_FILTER_USE_KEY);
+        // D-1720: a sale or an offer takes from the sales boxes what lies there, so their reservation becomes its own.
+        $held  = array_filter($places->holdings($ledger), static fn (int $area): bool => ! ($forSale && $places->isSaleArea($area)) && ($within <= 0 || $places->subjectAt($area) !== $within), ARRAY_FILTER_USE_KEY);
         $asked = [];
 
         foreach ($rows as $row) {
@@ -352,9 +402,15 @@ final class Reservations
      *
      * @param array<int, true> $projects the project records
      * @param array<int, true> $sales    the sale records
+     * @param array<int, true> $offers   the offer records (D-1720)
      */
-    public static function checkRefinement(int $subject, int $within, array $projects, array $sales): void
+    public static function checkRefinement(int $subject, int $within, array $projects, array $sales, array $offers = []): void
     {
+        // D-1720 (Stefan 06.12. «Reservierung auch in Projektboxen»): an offer may take the finished goods of a project box too.
+        if ($within > 0 && isset($offers[$subject]) && isset($projects[$within])) {
+            return;
+        }
+
         if ($within > 0 && ($subject <= 0 || ! isset($projects[$within]) || isset($projects[$subject]) || isset($sales[$subject]))) {
             throw StockError::notAnOrderOfProject($subject);
         }

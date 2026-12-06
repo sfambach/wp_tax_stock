@@ -4534,8 +4534,15 @@ final class StockService
             foreach ($head['positions'] as $position) {
                 if ($position['lot'] === null) {
                     $loose[$position['thing']] = ($loose[$position['thing']] ?? 0.0) + $position['quantity'];
-                } elseif (! $places->isForSale((int) $ledger->homeOf($position['lot']))) {
-                    $lots[$position['lot']] = ($lots[$position['lot']] ?? 0.0) + $position['quantity'];
+                } else {
+                    // What lies in a sales box counts there already (e2e Earth 06.12.: 8 instead of 5).
+                    $outside = 0.0;
+
+                    foreach ($ledger->placesOf($position['lot']) as $place => $there) {
+                        $outside += $places->isForSale($place) ? 0.0 : max(0.0, $there);
+                    }
+
+                    $lots[$position['lot']] = ($lots[$position['lot']] ?? 0.0) + min($position['quantity'], $outside);
                 }
             }
         }
@@ -4707,6 +4714,13 @@ final class StockService
      */
     public function reserveRows(int $subject, string $deadline, array $rows, string $today, string $title, array $places = [], int $within = 0): array
     {
+        // D-1721 (e2e Earth 06.12.): from a sales box only a sale or an offer reserves.
+        foreach ($places as $place) {
+            if ($this->reservedPlaces()->isForSale($place) && ! $this->saleAware(Purpose::subject($subject))->sale) {
+                throw StockError::reservedForSale($place);
+            }
+        }
+
         $rows = $places === [] ? $rows : $this->lotsAtPlaces($rows, $places, $within);
         $s = $this->structure();
 
@@ -6176,6 +6190,11 @@ final class StockService
 
         if (! $this->table('location')->has($place)) {
             throw StockError::notALocation($place);
+        }
+
+        // D-1721 (e2e Earth 06.12.): a sales box is no box to build from.
+        if ($this->reservedPlaces()->isForSale($place)) {
+            throw StockError::reservedForSale($place);
         }
 
         $this->checkThings(array_keys(array_filter($lines, static fn (float $q): bool => $q > 0.0)));
@@ -7780,8 +7799,11 @@ final class StockService
         // D-1720: from an offer's quota the checks take what the offer holds as the sale's own; the Bezug stays the sale.
         $purpose  = Purpose::forSale($offer > 0 ? $offer : $sale);
         $rows     = [];
+        // D-1720 (e2e Earth 06.12.): a sale from a quota takes the lots the offer holds, where they lie, before the lot the caller named.
+        $picked   = $offer > 0 ? $this->quotaLines($offer, $lines, $ledger) : array_map(null, array_keys($lines), array_fill(0, count($lines), null), array_values($lines));
+        $this->guardUnblocked(array_values(array_unique(array_column($picked, 0))));
 
-        foreach ($lines as $lot => $quantity) {
+        foreach ($picked as [$lot, $at, $quantity]) {
             if ($ledger->thingOf($lot) === null) {
                 throw StockError::noLot(0);
             }
@@ -7790,13 +7812,19 @@ final class StockService
                 throw StockError::saleTooLarge($lot);
             }
 
-            $place = $this->takenFrom($lot, $ledger, $reserved, $purpose);
+            $place = $at ?? $this->takenFrom($lot, $ledger, $reserved, $purpose);
             $reserved->checkConsumption($place ?? $ledger->homeOf($lot), $purpose);
             $this->reservations()->checkConsumption($lot, $quantity, $place ?? $ledger->homeOf($lot), $purpose, $ledger, $reserved);
             $rows[] = ['lot' => $lot, 'place' => $place, 'quantity' => $quantity];
         }
 
-        $quota = $offer > 0 ? $this->reservations()->quotaTaken($offer, array_column($rows, 'quantity', 'lot'), $ledger) : [];
+        $sold = [];
+
+        foreach ($rows as $row) {
+            $sold[$row['lot']] = DecimalText::stored((float) ($sold[$row['lot']] ?? 0) + (float) \TaxmodStock\Core\Quantity::positive($row['quantity']));
+        }
+
+        $quota = $offer > 0 ? $this->reservations()->quotaTaken($offer, $sold, $ledger) : [];
         /* translators: %s: the sale's title */
         $quotaTitle = sprintf(__('Kontingent: %s', 'taxmod-stock'), $title);
 
@@ -8433,6 +8461,61 @@ final class StockService
         $this->modelWrite($quota === [] ? $changes : [...$changes, ...($this->bookings($now))->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
+    }
+
+    /**
+     * D-1720: the lines of a sale from offer `$offer`'s quota — per material first the lots the offer's reservation names,
+     * where they lie (sales boxes first), up to what it holds of each; only what is left comes from the lot the caller named
+     * (its place found as for any sale).
+     *
+     * @param array<int, string> $lines lot → quantity
+     * @return list<array{0: int, 1: int|null, 2: string}> lot, place (null: find it), quantity
+     */
+    private function quotaLines(int $offer, array $lines, Ledger $ledger): array
+    {
+        $held   = [];
+        $places = $this->reservedPlaces();
+
+        foreach ($this->reservationsOf([$offer])[$offer] ?? [] as $position) {
+            if ($position['lot'] !== null) {
+                $held[$position['thing']][$position['lot']] = ($held[$position['thing']][$position['lot']] ?? 0.0) + $position['quantity'];
+            }
+        }
+
+        $out = [];
+
+        foreach ($lines as $lot => $quantity) {
+            $thing = (int) $ledger->thingOf($lot);
+            $left  = (float) \TaxmodStock\Core\Quantity::positive($quantity);
+            $lots  = $held[$thing] ?? [];
+
+            // The lot named first, when the offer holds it.
+            if (isset($lots[$lot])) {
+                $lots = [$lot => $lots[$lot]] + $lots;
+            }
+
+            foreach ($lots as $own => $holds) {
+                $where = $ledger->placesOf($own);
+                uksort($where, static fn (int $a, int $b): int => (int) $places->isForSale($b) <=> (int) $places->isForSale($a));
+
+                foreach ($where as $place => $there) {
+                    $take = min($left, $holds, $there);
+
+                    if ($take > 0.000001) {
+                        $out[]  = [$own, $place > 0 ? $place : null, DecimalText::stored($take)];
+                        $left  -= $take;
+                        $holds -= $take;
+                        $held[$thing][$own] = $holds;
+                    }
+                }
+            }
+
+            if ($left > 0.000001) {
+                $out[] = [$lot, null, DecimalText::stored($left)];
+            }
+        }
+
+        return $out;
     }
 
     /**

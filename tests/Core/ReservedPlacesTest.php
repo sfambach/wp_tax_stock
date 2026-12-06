@@ -8,6 +8,7 @@ use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\LocationChanges;
 use TaxmodStock\Core\Ledger;
 use TaxmodStock\Core\LocationTree;
+use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\ReservedPlaces;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
@@ -141,6 +142,30 @@ final class ReservedPlacesTest extends TestCase
 
         self::assertSame([2], $places->flagged());
         self::assertSame(2, $places->reservingPlaceOf(3));
+    }
+
+    /** D-1721: a sales box is a reserved area whose Bezug is any sale (or an offer); production may not take from it. */
+    #[Test]
+    public function a_sales_box_gives_to_a_sale_only(): void
+    {
+        $places = new ReservedPlaces(new LocationTree([1 => 'Lager', 5 => 'Regal', 7 => 'Verkauf I', 8 => 'Fach'], [1 => 0, 5 => 1, 7 => 1, 8 => 7]), [], true, [7 => true]);
+        $ledger = new Ledger(Fixture::structure(), new Table([
+            62 => [Fixture::structure()->field('lot_thing') => ['32'], Fixture::structure()->field('lot_location') => ['8'], Fixture::structure()->field('lot_date') => ['2026-12-01']],
+        ]), new Table([82 => [Fixture::structure()->field('line_lot') => ['62'], Fixture::structure()->field('line_quantity') => ['2']]]));
+
+        self::assertTrue($places->isForSale(8), 'what lies below the box too');
+        self::assertFalse($places->isForSale(5));
+        self::assertSame([32 => 2.0], $places->reservedByThing($ledger, [], true));
+        $places->checkConsumption(8, Purpose::forSale(900));
+
+        foreach ([Purpose::production(), Purpose::subject(700), null] as $purpose) {
+            try {
+                $places->checkConsumption(8, $purpose);
+                self::fail('refused');
+            } catch (StockError $e) {
+                self::assertSame('reserved_for_sale', $e->reason);
+            }
+        }
     }
 
     private function places(bool $locksBetweenAreas = true): ReservedPlaces

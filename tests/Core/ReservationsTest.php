@@ -249,6 +249,30 @@ final class ReservationsTest extends TestCase
         $list->checkConsumption(60, '8', 3, \TaxmodStock\Core\Purpose::subject(700), $this->ledger(), $places);
     }
 
+    /** D-1720: a sale from the quota takes positions naming the lot first, then those of the material without a lot. */
+    #[Test]
+    public function a_sale_from_the_quota_takes_back_what_it_sold(): void
+    {
+        $taken = $this->reservations()->quotaTaken(500, [60 => '2'], $this->ledger());
+        self::assertSame([81 => ['thing' => 30, 'lot' => 60, 'quantity' => 2.0]], $taken, 'line 81 holds 3 after its Storno');
+
+        self::assertSame([81 => ['thing' => 30, 'lot' => 60, 'quantity' => 3.0]], $this->reservations()->quotaTaken(500, [60 => '5'], $this->ledger()), 'beyond the quota nothing more');
+        self::assertSame([], $this->reservations()->quotaTaken(501, [60 => '1'], $this->ledger()));
+    }
+
+    /** D-1720: the Storno of a Storno line gives the reservation back — the sale from a quota taken back as a whole act. */
+    #[Test]
+    public function the_storno_of_a_storno_line_opens_the_position_again(): void
+    {
+        $s     = Fixture::structure();
+        $lines = $this->lines()->with(86, $s->field('line_lot'), '60')->with(86, $s->field('line_quantity'), '1')
+            ->with(86, $s->field('line_thing'), '30')->with(86, $s->field('line_reverses'), '83');
+        $deals = $this->deals()->with(94, $s->field('transaction_kind'), '210')->with(94, $s->field('transaction_lines'), '86');
+        $list  = Reservations::from($s, $deals, $lines, new Ledger($s, $this->lots(), $lines, $deals));
+
+        self::assertSame([30 => 4.0, 31 => 2.0], $list->reservedByThing());
+    }
+
     private function lots(): Table
     {
         $s = Fixture::structure();

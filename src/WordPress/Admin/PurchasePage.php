@@ -595,7 +595,7 @@ final class PurchasePage
                 . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($thing, $linkAt) : '')
                 . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>') . '</td>'
                 . '<td>' . ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
-                . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td>'
+                . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing, (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1')) : '') . '</td>'
                 . '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span></td></tr>';
         }
 
@@ -819,7 +819,7 @@ final class PurchasePage
     }
 
     /** A firm of the register (proposed: the material's first source) or a merchant typed in, its number and a price. */
-    private function sourceForm(int $demand, int $purchase, int $thing): string
+    private function sourceForm(int $demand, int $purchase, int $thing, string $quantity = ''): string
     {
         $sources = $thing > 0 ? $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) : [];
         $first   = $sources[0] ?? null;
@@ -829,7 +829,9 @@ final class PurchasePage
             . FirmChoice::field('firm', $this->stock->firmTree(), $first?->firm)
             . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
             . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
-            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')]) . '</form>';
+            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
+            // e2e 07.12.: «Bestellen bei …» orders this quantity; less than the demand splits the position, the rest stays here.
+            . ListPage::field(InputKind::Decimal, 'take', $quantity, ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')]) . '</form>';
     }
 
     /** @return list<int> purchases that point at this demand and stand in another order now */

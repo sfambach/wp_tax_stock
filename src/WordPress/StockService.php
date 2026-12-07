@@ -3053,9 +3053,9 @@ final class StockService
         // reserved for it as it comes in — one act with the receipt, so «Rückgängig» and the Storno chain see them together.
         return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
             $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
-            (new self())->reserveReceived($wanted, $today, $title);
+            $missed = (new self())->reserveReceived($wanted, $today, $title);
 
-            return $result;
+            return $missed === [] ? $result : $result + ['unreserved' => $missed];
         });
     }
 
@@ -3084,17 +3084,19 @@ final class StockService
 
     /**
      * Stefan 07.12.: what these purchases brought in is reserved for their Bezug, each lot with what is left of it. Read after
-     * the receipt was written (a fresh service), so the new lots are there. A Bezug the stock cannot reserve for (gone, or a
-     * place that refuses) leaves its lots free — the receipt stands; the staging then shows them as «im Bestand».
+     * the receipt was written (a fresh service), so the new lots are there. A lot that came into a reserved area (the box of
+     * the order's project) is reserved within that area (D-1582). A Bezug the stock cannot reserve for leaves its lots free —
+     * the receipt stands — and is returned, so the page says it (e2e 07.12.: it used to fail unseen).
      *
      * @param array<int, int> $wanted purchase → Bezug
-     * @return int the lots reserved
+     * @return list<array{reference: int, error: StockError}> the Bezüge left without their reservation
      */
-    public function reserveReceived(array $wanted, string $today, string $title): int
+    public function reserveReceived(array $wanted, string $today, string $title): array
     {
         $s      = $this->structure();
         $lots   = $this->table('lot');
         $ledger = $this->ledger();
+        $areas  = $this->reservedPlaces();
         $rows   = [];
 
         foreach ($lots->ids() as $lot) {
@@ -3104,22 +3106,31 @@ final class StockService
             $rest      = $ledger->restOf($lot);
 
             if ($reference > 0 && $thing > 0 && $rest > 1e-9) {
-                $rows[$reference][] = new ReservationRow($thing, QuantityParts::text($rest), $lot);
+                $area   = $areas->reservingPlaceOf((int) array_key_first($ledger->placesOf($lot)));
+                $within = $area === null ? 0 : $areas->subjectAt($area);
+
+                // In the Bezug's own box the goods are held for it already (D-1082).
+                if ($within === $reference) {
+                    continue;
+                }
+
+                $rows[$reference][$within][] = new ReservationRow($thing, QuantityParts::text($rest), $lot);
             }
         }
 
-        $count = 0;
+        $missed = [];
 
-        foreach ($rows as $reference => $list) {
-            try {
-                (new self())->reserveRows($reference, '', $list, $today, $title);
-                $count += count($list);
-            } catch (StockError) {
-                continue;
+        foreach ($rows as $reference => $byArea) {
+            foreach ($byArea as $within => $list) {
+                try {
+                    (new self())->reserveRows($reference, '', $list, $today, $title, [], $within);
+                } catch (StockError $e) {
+                    $missed[] = ['reference' => $reference, 'error' => $e];
+                }
             }
         }
 
-        return $count;
+        return $missed;
     }
 
     /**

@@ -589,6 +589,20 @@ final class StockPage
                 Notice::remember($info ? 'info' : 'warning', __('Erledigt, aber: die Außenabmessung passt nicht in die Innenabmessung des Ortes darüber (Passberechnung seiner Platzart).', 'taxmod-stock'));
             }
 
+            // e2e 07.12.: a receipt whose Bezug could not reserve it says so — booked all the same, the goods stay free.
+            $missed = [];
+
+            foreach (in_array($kind, ['wareneingang', 'positioneinlagern'], true) && is_array($result) ? (isset($result['unreserved']) ? [$result] : array_filter($result, 'is_array')) : [] as $one) {
+                foreach ((array) ($one['unreserved'] ?? []) as $miss) {
+                    $missed[] = '#' . (int) $miss['reference'] . ': ' . Messages::of($miss['error']);
+                }
+            }
+
+            if ($missed !== []) {
+                /* translators: %s: Bezug ids with the reason */
+                Notice::remember('warning', sprintf(__('Eingelagert, aber nicht reserviert (%s). Die Ware ist frei im Bestand; bei Bedarf in der Bereitstellung reservieren.', 'taxmod-stock'), implode('; ', $missed)));
+            }
+
             $open = $kind === 'zuordnen' ? (int) array_key_first(array_filter(array_map('absint', (array) ($_POST['newgroup'] ?? [])))) : 0;
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],

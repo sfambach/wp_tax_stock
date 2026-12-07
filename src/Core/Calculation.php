@@ -13,10 +13,12 @@ namespace TaxmodStock\Core;
  *   I --> S["set-up: s ÷ 3600 × wage ÷ divisor"]
  *   I --> W["work: s ÷ 3600 × wage"]
  *   I --> X["test (D-1624): s ÷ 3600 × wage"]
+ *   I --> V["consumables (D-xxxx): solder joints × rate, at least a minimum — frozen as amount"]
  *   P --> T["total per board"]
  *   S --> T
  *   W --> T
  *   X --> T
+ *   V --> T
  * ```
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/NewConcept/90-decision-log.md D-1425
@@ -36,12 +38,15 @@ final class Calculation
         public readonly array $scrap,
         /** D-1624: the test time per board, given when it passes; null before */
         public readonly ?float $testSeconds = null,
+        /** D-xxxx: the solder joints per board and the flat consumables amount (solder, flux, power, tip wear) per board; null: none */
+        public readonly ?int $joints = null,
+        public readonly ?float $consumables = null,
     ) {
     }
 
     /**
      * The `cost` a caller hands to book_output: setup {hours, wage, divisor (or boards_of_order)}, work {minutes, wage},
-     * parts [{thing, lot?, quantity, unit_price|null, source}], scrap [{thing, quantity}]. Refuses what is not a number.
+     * parts [{thing, lot?, quantity, unit_price|null, source}], scrap [{thing, quantity}], consumables {joints, amount} (optional). Refuses what is not a number.
      *
      * @param array<string, mixed> $cost
      */
@@ -74,19 +79,21 @@ final class Calculation
         $divisor = self::number($setup['divisor'] ?? $setup['boards_of_order'] ?? null);
         $minutes = $work['minutes'] ?? null;
         $test    = is_array($cost['test'] ?? null) ? ($cost['test']['minutes'] ?? null) : null;
+        $use     = is_array($cost['consumables'] ?? null) ? $cost['consumables'] : null;
 
         if ($divisor <= 0.0) {
             throw StockError::notAQuantity((string) $divisor);
         }
 
         return new self($wage, self::number($setup['hours'] ?? null) * 3600.0, $divisor, $minutes === null || $minutes === '' ? null : self::number($minutes) * 60.0, $parts, $scrap,
-            $test === null || $test === '' ? null : self::number($test) * 60.0);
+            $test === null || $test === '' ? null : self::number($test) * 60.0,
+            $use === null ? null : (int) round(self::number($use['joints'] ?? 0)), $use === null ? null : self::number($use['amount'] ?? null));
     }
 
     /**
      * The breakdown as the sale and the production read it, per board in euro.
      *
-     * @return array{parts: list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>, parts_total: float, complete: bool, setup: array{hours: float, wage: float, divisor: float, amount: float}, work: array{minutes: float|null, wage: float, amount: float}, test: array{minutes: float|null, wage: float, amount: float}, scrap: list<array{thing: int, quantity: float}>, total: float}
+     * @return array{parts: list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>, parts_total: float, complete: bool, setup: array{hours: float, wage: float, divisor: float, amount: float}, work: array{minutes: float|null, wage: float, amount: float}, test: array{minutes: float|null, wage: float, amount: float}, consumables: array{joints: int|null, amount: float}, scrap: list<array{thing: int, quantity: float}>, total: float}
      */
     public function breakdown(): array
     {
@@ -104,6 +111,7 @@ final class Calculation
         $setup = $this->setupSeconds / 3600.0 * $this->wage / $this->divisor;
         $work  = ($this->workSeconds ?? 0.0) / 3600.0 * $this->wage;
         $test  = ($this->testSeconds ?? 0.0) / 3600.0 * $this->wage;
+        $use   = $this->consumables ?? 0.0;
 
         return [
             'parts'       => $this->parts,
@@ -112,8 +120,9 @@ final class Calculation
             'setup'       => ['hours' => $this->setupSeconds / 3600.0, 'wage' => $this->wage, 'divisor' => $this->divisor, 'amount' => round($setup, 4)],
             'work'        => ['minutes' => $this->workSeconds === null ? null : $this->workSeconds / 60.0, 'wage' => $this->wage, 'amount' => round($work, 4)],
             'test'        => ['minutes' => $this->testSeconds === null ? null : $this->testSeconds / 60.0, 'wage' => $this->wage, 'amount' => round($test, 4)],
+            'consumables' => ['joints' => $this->joints, 'amount' => round($use, 4)],
             'scrap'       => $this->scrap,
-            'total'       => round($partsTotal + $setup + $work + $test, 4),
+            'total'       => round($partsTotal + $setup + $work + $test + $use, 4),
         ];
     }
 

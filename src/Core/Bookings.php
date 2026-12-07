@@ -674,7 +674,7 @@ final class Bookings
             $values[(string) $s->field('calc_test_minutes')] = $seconds($calculation->testSeconds);
         }
 
-        // D-xxxx: the consumables per solder joint, frozen with the calculation like the wage.
+        // D-1726: the consumables per solder joint, frozen with the calculation like the wage.
         if ($calculation->consumables !== null && $s->hasField('calc_consumables')) {
             $values[(string) $s->field('calc_consumables')] = $this->moneyPart($number($calculation->consumables), null);
         }

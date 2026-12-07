@@ -13,7 +13,7 @@ namespace TaxmodStock\Core;
  *   I --> S["set-up: s ÷ 3600 × wage ÷ divisor"]
  *   I --> W["work: s ÷ 3600 × wage"]
  *   I --> X["test (D-1624): s ÷ 3600 × wage"]
- *   I --> V["consumables (D-xxxx): solder joints × rate, at least a minimum — frozen as amount"]
+ *   I --> V["consumables (D-1726): solder joints × rate, at least a minimum — frozen as amount"]
  *   P --> T["total per board"]
  *   S --> T
  *   W --> T
@@ -38,7 +38,7 @@ final class Calculation
         public readonly array $scrap,
         /** D-1624: the test time per board, given when it passes; null before */
         public readonly ?float $testSeconds = null,
-        /** D-xxxx: the solder joints per board and the flat consumables amount (solder, flux, power, tip wear) per board; null: none */
+        /** D-1726: the solder joints per board and the flat consumables amount (solder, flux, power, tip wear) per board; null: none */
         public readonly ?int $joints = null,
         public readonly ?float $consumables = null,
     ) {

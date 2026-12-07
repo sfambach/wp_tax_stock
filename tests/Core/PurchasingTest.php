@@ -328,6 +328,18 @@ final class PurchasingTest extends TestCase
         self::assertSame([], (new Purchasing($s, '2026-12-07'))->supplyOf([902], $this->orders(), $this->purchases(), [72 => true, 73 => true]), 'received: no longer coming');
     }
 
+    #[Test]
+    public function an_order_placed_takes_a_new_quantity_until_its_position_is_received(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-07'))->setQuantity(self::ORDER, 73, '6', $this->orders(), $this->purchases());
+
+        self::assertSame([['op' => 'set_values', 'record' => '73', 'values' => [(string) $s->field('purchase_quantity') => '6']]], $changes, 'Überlieferung: 4 bestellt, 6 kommen');
+
+        $this->expectException(StockError::class);
+        (new Purchasing($s, '2026-12-07'))->setQuantity(self::ORDER, 73, '6', $this->orders(), $this->purchases(), [73 => true]);
+    }
+
     private function orders(): Table
     {
         $s = self::structure();

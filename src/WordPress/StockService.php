@@ -9953,7 +9953,7 @@ final class StockService
     /** @return array<string, mixed> */
     public function setPositionQuantity(int $order, int $purchase, string $quantity): array
     {
-        return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order'), $this->table('purchase')));
+        return $this->modelWrite($this->purchasing()->setQuantity($order, $purchase, $quantity, $this->table('order'), $this->table('purchase'), $this->receivedPurchases()));
     }
 
     /**
@@ -9968,11 +9968,12 @@ final class StockService
         $orders    = $this->table('order');
         $purchases = $this->table('purchase');
         $field     = $this->structure()->field('purchase_quantity');
+        $received  = $this->receivedPurchases();
         $changes   = [];
 
         foreach ($quantities as $purchase => $quantity) {
             if (trim($quantity) !== trim((string) ($purchases->first((int) $purchase, $field) ?? '1'))) {
-                array_push($changes, ...$this->purchasing()->setQuantity($order, (int) $purchase, $quantity, $orders, $purchases));
+                array_push($changes, ...$this->purchasing()->setQuantity($order, (int) $purchase, $quantity, $orders, $purchases, $received));
             }
         }
 

@@ -147,7 +147,7 @@ final class PurchasePage
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
-                'source', 'quantities' => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
+                'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'unsource', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
@@ -532,7 +532,7 @@ final class PurchasePage
         $lines = array_map('intval', $orders->all($order, $s->field('order_lines')));
 
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
-            . ListPage::toolbar([[...($tab === 'bestellen' && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
+            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
             . $this->details($tab, $order, $lines, [], $orders, $purchases);
     }
 
@@ -545,19 +545,30 @@ final class PurchasePage
         $s    = $this->stock->structure();
         $p    = $this->stock->purchasing();
         $edit = in_array($tab, ['bedarf', 'bestellen'], true);
+        // Stefan 07.12. «Überlieferung … die Bestellmenge muss angepasst werden»: placed, the quantity still changes until it is received.
+        $received = $tab === 'bestellt' ? $this->stock->receivedPurchases() : [];
+        $amend    = $edit || $tab === 'bestellt';
         // C5: on the demand's own page each position carries a tick for «Verschieben nach …», in that form.
         $tick = static fn (int $line): string => $pick === '' ? '' : '<td>' . ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]) . '</td>';
         $quantities = self::quantitiesForm($order);
         // Stefan 04.12. (Bild, 0.64.319): fixed widths, or the source form pushed «Bezugsquelle» past the card. 11:24 «speichern immer
         // noch an der position ? doppelte löschbutton ?»: one «Speichern» in the bar (D-1308, D-1671), the row's acts in its last column (D-1668).
-        $html = ($edit && $lines !== [] ? '<form method="post" id="' . esc_attr($quantities) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('quantities', $tab)
+        $html = ($amend && $lines !== [] ? '<form method="post" id="' . esc_attr($quantities) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('quantities', $tab)
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>' : '')
             . '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th class="taxmod-column-width" style="--taxmod-column-width:20%">' . esc_html__('Position', 'taxmod-stock') . '</th><th class="taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th class="taxmod-width-8em">'
             . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th class="taxmod-width-10em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr></thead><tbody>';
 
         $bezug    = $this->bezugLinks([...$lines, ...$sourced], $purchases);
-        $merchant = $tab === 'bestellen' ? $p->merchantOf($order, $orders) : '';
+        // Stefan 07.12. «ich würde gerne draufklicken können, damit ich mir das beim Händler anschauen kann»: wherever the order
+        // has its supplier; a position that went from a demand to a supplier links at that supplier.
+        $merchant = $p->merchantOf($order, $orders);
         $product  = $merchant === '' ? '' : $this->stock->linkTemplates($merchant)['product'];
+        $linkAt   = function (string $number, string $shop): string {
+            $tpl  = $number === '' || $shop === '' ? '' : $this->stock->linkTemplates($shop)['product'];
+            $link = $tpl === '' ? null : \TaxmodStock\Core\PlatformLink::filled($tpl, $number);
+
+            return $link === null ? esc_html($number) : \Taxmod\WordPress\Admin\Link::to($link, $number);
+        };
         $firmId   = $merchant === '' ? null : (array_search($merchant, array_replace([], ...array_values($this->stock->firms() ?: [[]])), true) ?: null);
 
         foreach ($lines as $line) {
@@ -581,8 +592,9 @@ final class PurchasePage
             $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td><td>'
                 . ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
+                . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($thing, $linkAt) : '')
                 . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>') . '</td>'
-                . '<td>' . ($edit ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
+                . '<td>' . ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
                 . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td>'
                 . '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span></td></tr>';
         }
@@ -591,7 +603,7 @@ final class PurchasePage
             $at    = $this->orderOf($line, $orders);
             $state = $at === null ? '' : ($p->isSupplierDraft($at, $orders) ? __('im Entwurf', 'taxmod-stock') : ($p->isOrdered($at, $orders) ? __('bestellt', 'taxmod-stock') : __('eingegangen oder storniert', 'taxmod-stock')));
             $html .= '<tr class="taxmod-faded">' . ($pick === '' ? '' : '<td></td>') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
-                . '<td>' . esc_html($s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '') . '</td>'
+                . '<td>' . $linkAt($s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '', $at === null ? '' : $p->merchantOf($at, $orders)) . '</td>'
                 . '<td>' . esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '')) . '</td>'
                 . '<td>' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
         }
@@ -606,6 +618,26 @@ final class PurchasePage
         }
 
         return $html;
+    }
+
+    /**
+     * Stefan 07.12. «draufklicken … beim Händler anschauen»: in a demand the material's «Bezugsquellen», each its number linked
+     * to that supplier's product page.
+     *
+     * @param \Closure(string, string): string $linkAt number, shop → markup
+     */
+    private function sourceLinks(int $thing, \Closure $linkAt): string
+    {
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $out   = [];
+
+        foreach ($this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) as $row) {
+            if (trim($row->number) !== '' && $row->firm !== null && isset($names[$row->firm])) {
+                $out[] = esc_html($names[$row->firm]) . ': ' . $linkAt($row->number, (string) $names[$row->firm]);
+            }
+        }
+
+        return $out === [] ? '' : '<br><span class="description">' . implode('<br>', $out) . '</span>';
     }
 
     /**

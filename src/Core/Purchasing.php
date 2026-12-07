@@ -474,14 +474,17 @@ final class Purchasing
     }
 
     /**
-     * A position's quantity in a demand or a supplier's draft.
+     * A position's quantity in a demand or a supplier's draft — and, Stefan 07.12. «wenn ich bei Mouser die Bestellung abgegeben
+     * habe, könnte ich die Mengen noch anpassen … es wird mehr geliefert», in an order placed, as long as the position is not
+     * received yet. After the receipt the goods receipt corrects it (D-1036, Storno).
      *
+     * @param array<int, true> $received purchases some lot already names
      * @return list<array<string, mixed>>
      */
-    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders, ?Table $purchases = null): array
+    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders, ?Table $purchases = null, array $received = []): array
     {
         $s = $this->structure;
-        $this->requireDraftLine($order, $purchase, $orders);
+        $this->requireOpenLine($order, $purchase, $orders, $received);
         $number = Quantity::positive($quantity);
         $held   = $purchases?->first($purchase, $s->field('purchase_quantity'));
         $thing  = $purchases === null ? null : ((int) $purchases->first($purchase, $s->field('purchase_model')) ?: null);
@@ -837,6 +840,33 @@ final class Purchasing
         $s = $this->structure;
 
         return $s->hasValue($value) && (int) $orders->first($order, $s->field('order_status')) === $s->value($value);
+    }
+
+    /**
+     * A line of a draft, or of an order placed that is not received yet.
+     *
+     * @param array<int, true> $received
+     * @return list<string> the lines of the order
+     */
+    private function requireOpenLine(int $order, int $purchase, Table $orders, array $received): array
+    {
+        $placed = $orders->has($order) && ($this->isOrdered($order, $orders) || $this->statusIs($order, $orders, 'status_partial'));
+
+        if (! $placed) {
+            return $this->requireDraftLine($order, $purchase, $orders);
+        }
+
+        $lines = $orders->all($order, $this->structure->field('order_lines'));
+
+        if (! in_array((string) $purchase, $lines, true)) {
+            throw StockError::notInOrder($purchase);
+        }
+
+        if (isset($received[$purchase])) {
+            throw StockError::alreadyReceived($purchase);
+        }
+
+        return $lines;
     }
 
     /** @return list<string> the lines of the order */

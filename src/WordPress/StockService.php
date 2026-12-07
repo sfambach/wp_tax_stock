@@ -6529,7 +6529,7 @@ final class StockService
         $scrap = $this->recordsOf('calculation_scrap', $scrapIds);
         $money = [];
 
-        $times = array_values(array_filter(['calc_wage', 'calc_setup_hours', 'calc_minutes', 'calc_test_minutes'], static fn (string $key): bool => $s->hasField($key)));
+        $times = array_values(array_filter(['calc_wage', 'calc_setup_hours', 'calc_minutes', 'calc_test_minutes', 'calc_consumables'], static fn (string $key): bool => $s->hasField($key)));
 
         foreach ($heads as $calc) {
             foreach ($times as $key) {
@@ -6577,6 +6577,8 @@ final class StockService
             ], array_map('intval', $calcs->all($calc, $s->field('calc_scrap'))));
             $work   = $amount((int) ($calcs->first($calc, $s->field('calc_minutes')) ?? 0));
             $tested = $s->hasField('calc_test_minutes') ? (int) ($calcs->first($calc, $s->field('calc_test_minutes')) ?? 0) : 0;
+            $joints = $s->hasField('calc_joints') ? $calcs->first($calc, $s->field('calc_joints')) : null;
+            $use    = $s->hasField('calc_consumables') ? $amount((int) ($calcs->first($calc, $s->field('calc_consumables')) ?? 0)) : null;
             $breakdown = (new Calculation(
                 $amount((int) ($calcs->first($calc, $s->field('calc_wage')) ?? 0)) ?? 0.0,
                 $amount((int) ($calcs->first($calc, $s->field('calc_setup_hours')) ?? 0)) ?? 0.0,
@@ -6585,6 +6587,8 @@ final class StockService
                 $rows,
                 $pieces,
                 $amount($tested),
+                is_numeric($joints) ? (int) $joints : null,
+                $use,
             ))->breakdown() + [
                 'order' => (int) ($deals->first($deal, $s->field('transaction_reference')) ?? 0),
                 'date'  => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10),

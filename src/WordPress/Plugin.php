@@ -136,6 +136,8 @@ final class Plugin
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     public const RECALCULATE_COST = 'taxmod_stock_recalculate_cost';
+    /** D-xxxx: the purchase price per piece in euro of lots — `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])`. */
+    public const LOT_PRICES = 'taxmod_stock_lot_prices';
 
     /** D-1303: the stages of lots from production, and the place finished boards come in. */
     public const LOT_STAGES        = 'taxmod_stock_lot_stages';
@@ -395,6 +397,7 @@ final class Plugin
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
+        add_filter(self::LOT_PRICES, [self::class, 'lotPrices'], 10, 2);
         add_filter(self::RECALCULATE_COST, self::booked([self::class, 'recalculateCost']), 10, 2);
         add_filter(self::LOT_STAGES, [self::class, 'lotStages'], 10, 2);
         add_filter(self::SET_LOT_STAGE, self::booked([self::class, 'setLotStage']), 10, 2);
@@ -1300,6 +1303,34 @@ final class Plugin
 
         try {
             return (new InboundService(self::reading()))->buildPrices(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines);
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * D-xxxx, Stefan 07.12.: `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])` → lot → euro per piece (the lot's
+     * own value, else its purchase's price — as a build is priced, D-1425); lots without a price are left out. Read only.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return array<int, float>|\WP_Error
+     */
+    public static function lotPrices(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+        $lots = array_values(array_filter(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])));
+
+        try {
+            return (new InboundService(self::reading()))->lotPrices($lots);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

@@ -116,7 +116,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
-                'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price')),
+                'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 'quantity'  => $this->stock->setPositionQuantity($order, $purchase, $text('quantity')),
                 // D-1308/D-1671: one «Speichern» in the bar for every quantity of the page.
@@ -555,15 +555,33 @@ final class PurchasePage
             . '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr>' . ($pick === '' ? '' : '<td class="check-column"></td>') . '<th class="taxmod-column-width" style="--taxmod-column-width:20%">' . esc_html__('Position', 'taxmod-stock') . '</th><th class="taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Art.-Nr.', 'taxmod-stock') . '</th><th class="taxmod-width-8em">'
             . esc_html__('Menge', 'taxmod-stock') . '</th><th>' . ($tab === 'bedarf' ? esc_html__('Bezugsquelle', 'taxmod-stock') : '') . '</th><th class="taxmod-width-10em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr></thead><tbody>';
 
+        $bezug    = $this->bezugLinks([...$lines, ...$sourced], $purchases);
+        $merchant = $tab === 'bestellen' ? $p->merchantOf($order, $orders) : '';
+        $product  = $merchant === '' ? '' : $this->stock->linkTemplates($merchant)['product'];
+        $firmId   = $merchant === '' ? null : (array_search($merchant, array_replace([], ...array_values($this->stock->firms() ?: [[]])), true) ?: null);
+
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
+            // Stefan 07.12. «in der Bestellung … das beim Händler ansehen, um die Menge richtig zu bestimmen»: the number opens the
+            // supplier's product page (the firm's «Produkt-Link», D-1249), and the pack it is sold in stands beside it.
+            $link   = $number === '' || $product === '' ? null : \TaxmodStock\Core\PlatformLink::filled($product, $number);
+            $pack   = '';
+
+            foreach ($firmId === null || $thing <= 0 ? [] : $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) as $row) {
+                if ($row->firm === (int) $firmId && trim($row->content) !== '' && (float) $row->content > 1.0) {
+                    $pack = sprintf(/* translators: %s: pieces in one pack */ __('Packung %s Stück', 'taxmod-stock'), $row->content);
+                    break;
+                }
+            }
             $acts   = ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen bei …', 'taxmod-stock'), '', 'submit', '1', self::sourceFormId($line), primary: true) : '')
                 . ($tab === 'bedarf' && has_filter(self::OFFERS) ? ListPage::iconButton('search', __('Angebote', 'taxmod-stock'), self::url(['tab' => 'angebote', 'order' => $order, 'purchase' => $line])) : '')
                 . ($tab === 'bestellen' && (int) $purchases->first($line, $s->field('purchase_demand')) > 0 ? $this->button('unsource', $order, $line, __('Zurück in Bedarf', 'taxmod-stock'), $tab, false, row: true) : '')
                 . ($edit ? $this->button('remove', $order, $line, __('Position entfernen', 'taxmod-stock'), $tab, false, __('Position entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock'), true) : '');
             $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
-                . ' <span class="description">#' . esc_html((string) $line) . '</span></td><td>' . esc_html($number === '' ? '—' : $number) . '</td>'
+                . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td><td>'
+                . ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
+                . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>') . '</td>'
                 . '<td>' . ($edit ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
                 . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing) : '') . '</td>'
                 . '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span></td></tr>';
@@ -572,7 +590,7 @@ final class PurchasePage
         foreach ($sourced as $line) {
             $at    = $this->orderOf($line, $orders);
             $state = $at === null ? '' : ($p->isSupplierDraft($at, $orders) ? __('im Entwurf', 'taxmod-stock') : ($p->isOrdered($at, $orders) ? __('bestellt', 'taxmod-stock') : __('eingegangen oder storniert', 'taxmod-stock')));
-            $html .= '<tr class="taxmod-faded">' . ($pick === '' ? '' : '<td></td>') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span></td>'
+            $html .= '<tr class="taxmod-faded">' . ($pick === '' ? '' : '<td></td>') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
                 . '<td>' . esc_html($s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '') . '</td>'
                 . '<td>' . esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '')) . '</td>'
                 . '<td>' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
@@ -588,6 +606,46 @@ final class PurchasePage
         }
 
         return $html;
+    }
+
+    /**
+     * Stefan 07.12.: what each position is wanted for — its Bezug as a link to the page of the module that answers for it
+     * (`taxmod_record_home`, D-1483), else its name. Read in one go for the shown positions (CD-7).
+     *
+     * @param list<int> $lines
+     * @return array<int, string> position → «für …» markup
+     */
+    private function bezugLinks(array $lines, Table $purchases): array
+    {
+        $p    = $this->stock->purchasing();
+        $refs = [];
+
+        foreach ($lines as $line) {
+            $reference = $p->referenceOf($line, $purchases);
+
+            if ($reference > 0) {
+                $refs[$line] = $reference;
+            }
+        }
+
+        if ($refs === []) {
+            return [];
+        }
+
+        $ids    = array_values(array_unique($refs));
+        $labels = $this->stock->recordLabels($ids);
+        $nodes  = $this->stock->nodesOf($ids);
+        $out    = [];
+
+        foreach ($refs as $line => $reference) {
+            $node  = (int) ($nodes[$reference] ?? 0);
+            $home  = (string) apply_filters('taxmod_record_home', null, $reference, $node, $node);
+            $name  = (string) ($labels[$reference] ?? '#' . $reference);
+            $out[$line] = '<br><span class="description">' . esc_html__('für', 'taxmod-stock') . ' '
+                . ($home === '' ? esc_html($name) : \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin($home, __('Einkauf', 'taxmod-stock')), $name)) . '</span>';
+        }
+
+        return $out;
     }
 
     private static function quantitiesForm(int $order): string
@@ -607,8 +665,12 @@ final class PurchasePage
     }
 
     /**
-     * The suppliers' offers for one open position of a demand, searched by the material's name (or what he types);
-     * «Bestellen bei …» chooses the offer as the position's source, with its number and the price for the quantity.
+     * The suppliers' offers for one open position of a demand; «Bestellen bei …» chooses the offer as the position's source,
+     * with its number, the price and the quantity to buy (all of it, part of it — the rest stays — or more, a minimum or pack).
+     *
+     * Stefan 07.12. «da kommt aber nichts … damit kann der Benutzer nichts anfangen»: searched first with the material's own
+     * numbers (its «Bezugsquellen», its maker numbers), its name made searchable only when they find nothing; the page says
+     * what it asked and what each supplier answered, and below the offers a position is always sourced by hand.
      */
     private function offersView(int $demand, int $purchase, Table $orders, Table $purchases): string
     {
@@ -616,23 +678,55 @@ final class PurchasePage
         // D-1667: the offers are priced for whole pieces; a quantity with a fraction asks for the next whole one.
         $quantity = max(1, (int) ceil((float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 1)));
         $label    = (string) $purchases->first($purchase, $s->field('label'));
-        $query    = isset($_GET['q']) ? sanitize_text_field(wp_unslash((string) $_GET['q'])) : $label;
+        $thing    = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+        $typed    = isset($_GET['q']) ? sanitize_text_field(wp_unslash((string) $_GET['q'])) : '';
         $back     = self::url(['tab' => 'bedarf', 'order' => $demand]);
 
         if (! $orders->has($demand) || ! in_array((string) $purchase, $orders->all($demand, $s->field('order_lines')), true)) {
             throw StockError::notInOrder($purchase);
         }
 
-        $answer = apply_filters(self::OFFERS, ['list' => [], 'errors' => []], $query, $quantity);
-        $offers = is_array($answer['list'] ?? null) ? $answer['list'] : [];
-        $html   = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Zurück zum Bedarf', 'taxmod-stock') . '</a></p>'
+        $queries = $typed !== '' ? [['query' => $typed, 'why' => __('Eingabe', 'taxmod-stock'), 'name' => false]] : $this->stock->offerQueries($thing, $label);
+        $offers  = [];
+        $errors  = [];
+        $notes   = [];
+        $asked   = [];
+        $seen    = [];
+
+        foreach (array_slice($queries, 0, 4) as $term) {
+            // The name only when no number found anything: it finds the most and the least fitting.
+            if ($term['name'] && $offers !== []) {
+                continue;
+            }
+
+            $answer  = apply_filters(self::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
+            $asked[] = $term['query'] . ' (' . $term['why'] . ')';
+            $errors += (array) ($answer['errors'] ?? []);
+            $notes  += (array) ($answer['notes'] ?? []);
+
+            foreach (is_array($answer['list'] ?? null) ? array_filter($answer['list'], 'is_array') : [] as $offer) {
+                $key = mb_strtolower(trim((string) ($offer['merchant'] ?? '')) . '|' . trim((string) ($offer['number'] ?? '')));
+
+                if (! isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $offers[]   = $offer;
+                }
+            }
+        }
+
+        $html = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Zurück zum Bedarf', 'taxmod-stock') . '</a></p>'
             . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Angebote für %1$s (%2$d Stück)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($query) . '"> ' . ListPage::button(__('Suchen', 'taxmod-stock')) . '</form>';
+            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Art.-Nr., Herstellernummer oder Suchbegriff', 'taxmod-stock') . '"> ' . ListPage::button(__('Suchen', 'taxmod-stock')) . '</form>'
+            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Gesucht mit: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
 
-        foreach ((array) ($answer['errors'] ?? []) as $merchant => $error) {
+        foreach ($errors as $merchant => $error) {
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
+        }
+
+        foreach ($notes as $merchant => $note) {
+            $html .= '<p class="description">' . esc_html($merchant . ': ' . $note) . '</p>';
         }
 
         // His wish 2026-12-05: the suppliers side by side — the quantity each really sells, its unit price and that total in
@@ -647,7 +741,7 @@ final class PurchasePage
             return $rates[$currency];
         };
         $rows   = [];
-        $ranked = OfferComparison::rank(array_values(array_filter($offers, 'is_array')), $quantity, $rate);
+        $ranked = OfferComparison::rank($offers, $quantity, $rate);
         $best   = $ranked[0]['total_ref'] ?? null;
 
         foreach ($ranked as $offer) {
@@ -660,17 +754,36 @@ final class PurchasePage
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
                 esc_html((string) $offer['buy']),
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),
-                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('source', 'bedarf')
+                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
-                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
+                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">'
+                . ListPage::field(InputKind::Decimal, 'take', (string) $offer['buy'], ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')])
+                . ' ' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
-        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. LCSC findet nur C-Nummern (z. B. C25804).', 'taxmod-stock') . '</p>'
+        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Weniger als der Bedarf teilt die Position, der Rest bleibt im Bedarf.', 'taxmod-stock') . '</p>'
             . ListPage::grid([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
             [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER],
             [__('Kaufmenge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamt', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
-            $rows, __('Kein Angebot gefunden.', 'taxmod-stock'));
+            $rows, __('Kein Angebot gefunden. Unten Händler und Art.-Nr. von Hand eintragen.', 'taxmod-stock'))
+            . '<h3>' . esc_html__('Von Hand', 'taxmod-stock') . '</h3>' . $this->manualSource($demand, $purchase, $thing, $quantity);
+    }
+
+    /** Stefan 07.12.: a position sourced by hand — firm or merchant, number, price and quantity — beside the offers. */
+    private function manualSource(int $demand, int $purchase, int $thing, int $quantity): string
+    {
+        $sources = $thing > 0 ? $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) : [];
+        $first   = $sources[0] ?? null;
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+            . FirmChoice::field('firm', $this->stock->firmTree(), $first?->firm)
+            . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
+            . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
+            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
+            . ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird', 'taxmod-stock')])
+            . ' ' . ListPage::button(__('Bestellen', 'taxmod-stock')) . '</form>';
     }
 
     /** A firm of the register (proposed: the material's first source) or a merchant typed in, its number and a price. */

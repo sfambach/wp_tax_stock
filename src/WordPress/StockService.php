@@ -2868,6 +2868,16 @@ final class StockService
             $out[$purchase] = isset($planned[$purchase]) && ! ($own > 0 && $planned[$purchase] === $before) ? $planned[$purchase] : $proposed;
         }
 
+        // Stefan 07.12. «beim Wareneingang … direkt in die Projektbox umleiten»: a purchase wanted for a Bezug that has a box
+        // (the module of the Bezug names it) is proposed into that box — unless he saved a place for it, or it waits for a test.
+        foreach ($this->wantedFor(array_keys($plan)) as $purchase => $reference) {
+            $box = (int) apply_filters('taxmod_stock_reference_box', 0, $reference);
+
+            if ($box > 0 && ! isset($planned[$purchase]) && ($testAt === null || $out[$purchase] !== $testAt) && $this->table('location')->has($box)) {
+                $out[$purchase] = $box;
+            }
+        }
+
         return $out;
     }
 
@@ -3032,6 +3042,91 @@ final class StockService
      * @return array<string, mixed>
      */
     public function bookReceipt(int $order, array $choices, string $today, string $title, array $quantities = []): array
+    {
+        $wanted = $this->wantedFor(array_keys($choices));
+
+        if ($wanted === []) {
+            return $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
+        }
+
+        // Stefan 07.12. «wenn die Bestellung reinkommt … können wir es gleich zuweisen»: a purchase wanted for a Bezug is
+        // reserved for it as it comes in — one act with the receipt, so «Rückgängig» and the Storno chain see them together.
+        return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
+            $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
+            (new self())->reserveReceived($wanted, $today, $title);
+
+            return $result;
+        });
+    }
+
+    /**
+     * Stefan 07.12.: the purchases of a receipt that are wanted for a Bezug (production order, project, sale).
+     *
+     * @param list<int> $purchases
+     * @return array<int, int> purchase → Bezug
+     */
+    private function wantedFor(array $purchases): array
+    {
+        $p    = $this->purchasing();
+        $rows = $this->table('purchase');
+        $out  = [];
+
+        foreach ($purchases as $purchase) {
+            $reference = $p->referenceOf((int) $purchase, $rows);
+
+            if ($reference > 0) {
+                $out[(int) $purchase] = $reference;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 07.12.: what these purchases brought in is reserved for their Bezug, each lot with what is left of it. Read after
+     * the receipt was written (a fresh service), so the new lots are there. A Bezug the stock cannot reserve for (gone, or a
+     * place that refuses) leaves its lots free — the receipt stands; the staging then shows them as «im Bestand».
+     *
+     * @param array<int, int> $wanted purchase → Bezug
+     * @return int the lots reserved
+     */
+    public function reserveReceived(array $wanted, string $today, string $title): int
+    {
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $ledger = $this->ledger();
+        $rows   = [];
+
+        foreach ($lots->ids() as $lot) {
+            $purchase  = (int) ($lots->first($lot, $s->field('lot_purchase')) ?? 0);
+            $reference = $wanted[$purchase] ?? 0;
+            $thing     = (int) ($lots->first($lot, $s->field('lot_thing')) ?? 0);
+            $rest      = $ledger->restOf($lot);
+
+            if ($reference > 0 && $thing > 0 && $rest > 1e-9) {
+                $rows[$reference][] = new ReservationRow($thing, QuantityParts::text($rest), $lot);
+            }
+        }
+
+        $count = 0;
+
+        foreach ($rows as $reference => $list) {
+            try {
+                (new self())->reserveRows($reference, '', $list, $today, $title);
+                $count += count($list);
+            } catch (StockError) {
+                continue;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param array<int, ReceiptChoice> $choices purchase id → its thing
+     * @return array<string, mixed>
+     */
+    private function bookReceiptOnly(int $order, array $choices, string $today, string $title, array $quantities = []): array
     {
         $s      = $this->structure();
         $places = $this->table('location');
@@ -9535,10 +9630,13 @@ final class StockService
      * material bought in packs of the Lager (D-1178) is ordered in whole packs (Prüftor-Befund #14); a strip is counted as a
      * strip already (D-1724). Manufacturing hands its shortfall in pieces.
      *
+     * Stefan 07.12.: `$reference` names what the positions are wanted for (a production order, project or sale), so the
+     * staging can show how far each is — announced, ordered, received.
+     *
      * @param array<int, string> $quantities thing → quantity in the material's stock unit
      * @return array<string, mixed>
      */
-    public function reorder(array $quantities, ?int $demand, string $newName): array
+    public function reorder(array $quantities, ?int $demand, string $newName, int $reference = 0): array
     {
         $this->checkThings(array_keys($quantities));
         $units = $this->boughtUnits(array_keys($quantities));
@@ -9547,7 +9645,38 @@ final class StockService
             $quantities[$thing] = (string) $unit->unitsFor((float) Quantity::positive((string) $quantities[$thing]));
         }
 
-        return $this->addToDemand($quantities, $demand, $newName);
+        return $this->addToDemand($quantities, $demand, $newName, $reference);
+    }
+
+    /**
+     * Stefan 07.12. «dann weiß ich, wie weit jeder Auftrag ist»: per Bezug and material what is announced, in a supplier's
+     * draft and ordered but not yet received — in the material's stock unit, packs counted as their content (D-1178).
+     *
+     * @param list<int> $references
+     * @return array<int, array<int, array{announced: float, drafted: float, ordered: float}>>
+     */
+    public function supplyOf(array $references): array
+    {
+        $supply = $this->purchasing()->supplyOf($references, $this->table('order'), $this->table('purchase'), $this->receivedPurchases());
+        $things = [];
+
+        foreach ($supply as $rows) {
+            $things += array_fill_keys(array_keys($rows), true);
+        }
+
+        $units = $things === [] ? [] : $this->boughtUnits(array_keys($things));
+
+        foreach ($supply as $reference => $rows) {
+            foreach ($rows as $thing => $stages) {
+                $unit = $units[$thing] ?? null;
+
+                if ($unit !== null) {
+                    $supply[$reference][$thing] = array_map(static fn (float $n): float => $n * $unit->content, $stages);
+                }
+            }
+        }
+
+        return $supply;
     }
 
     /**
@@ -9556,14 +9685,14 @@ final class StockService
      * @param array<int, string> $quantities thing → quantity in bought units
      * @return array<string, mixed>
      */
-    public function addToDemand(array $quantities, ?int $demand, string $newName): array
+    public function addToDemand(array $quantities, ?int $demand, string $newName, int $reference = 0): array
     {
         $this->checkThings(array_keys($quantities));
         $labels = $this->recordLabels(array_keys($quantities));
         $rows   = [];
 
         foreach ($quantities as $thing => $quantity) {
-            $rows[$thing] = ['label' => $labels[$thing] ?? '', 'quantity' => $quantity];
+            $rows[$thing] = ['label' => $labels[$thing] ?? '', 'quantity' => $quantity] + ($reference > 0 ? ['reference' => $reference] : []);
         }
 
         return $this->modelWrite($this->purchasing()->reorder($rows, $demand, $newName, $this->table('order'), $this->table('purchase')));
@@ -9611,7 +9740,7 @@ final class StockService
      *
      * @return array<string, mixed>
      */
-    public function sourcePosition(int $demand, int $purchase, ?int $firm, string $merchant, string $number, ?string $unitPrice): array
+    public function sourcePosition(int $demand, int $purchase, ?int $firm, string $merchant, string $number, ?string $unitPrice, ?string $quantity = null): array
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
 
@@ -9628,7 +9757,16 @@ final class StockService
             }
         }
 
-        return $this->modelWrite($this->purchasing()->source($demand, $purchase, $merchant, $number, $unitPrice, $this->table('order'), $this->table('purchase')));
+        $changes = $this->purchasing()->source($demand, $purchase, $merchant, $number, $unitPrice, $this->table('order'), $this->table('purchase'), $quantity);
+        $firmId  = $firm ?? (array_search($merchant, $names, true) ?: null);
+        $thing   = (int) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_model')) ?? 0);
+
+        // Stefan 07.12.: the number chosen at a supplier stays with the material as its «Bezugsquelle», so the next search finds it.
+        if ($firmId !== null && $thing > 0 && trim($number) !== '' && $this->structure()->hasNode('source')) {
+            $this->addSource($thing, (int) $firmId, $number);
+        }
+
+        return $this->modelWrite($changes);
     }
 
     /**
@@ -9695,6 +9833,58 @@ final class StockService
         }
 
         return $this->modelWrite($this->purchasing()->cartImport($name, $label, $things, $this->table('order'), $this->table('purchase')));
+    }
+
+    /**
+     * Stefan 07.12. «da kommt aber nichts»: what the offers are searched with, most exact first — the material's numbers at
+     * its suppliers («Bezugsquellen»), its maker numbers (every field pointing at «Teilenummer», D-1695), then its name made
+     * searchable («10 kΩ · ±1 % · 0207» → «10k 1% 0207»). Each term once.
+     *
+     * @return list<array{query: string, why: string, name: bool}>
+     */
+    public function offerQueries(int $thing, string $label): array
+    {
+        $out  = [];
+        $seen = [];
+        $add  = static function (string $query, string $why, bool $name = false) use (&$out, &$seen): void {
+            $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
+            $key   = mb_strtolower($query);
+
+            if ($query !== '' && ! isset($seen[$key])) {
+                $seen[$key] = true;
+                $out[]      = ['query' => $query, 'why' => $why, 'name' => $name];
+            }
+        };
+
+        if ($thing > 0) {
+            $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+            foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
+                $add($row->number, $row->firm === null ? __('Bezugsquelle', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Bezugsquelle', 'taxmod-stock')));
+            }
+
+            $fields = $this->partNumberFields();
+            $record = $fields === [] ? null : $this->modelRecords([$thing]);
+
+            foreach ($fields as $field) {
+                foreach ($record?->all($thing, $field) ?? [] as $number) {
+                    $add((string) $number, __('Herstellernummer', 'taxmod-stock'));
+                }
+            }
+        }
+
+        $add(self::searchableName($label), __('Name', 'taxmod-stock'), true);
+
+        return $out;
+    }
+
+    /** A material's name as shops search it: no middle dots or plus-minus, «kΩ» as «k», «µ» as «u». */
+    public static function searchableName(string $label): string
+    {
+        $text = str_replace(['·', '±', 'Ω', 'µ', 'μ', ' %'], [' ', '', '', 'u', 'u', '%'], $label);
+        $text = preg_replace('/(\d)\s+((?:[pnumkKMG](?:F|H|V|A|W|Hz)?)|F|H|V|A|W|Hz)\b/u', '$1$2', $text) ?? $text;
+
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
     }
 
     /** One more «Bezugsquelle» (firm + number) at a material, its other sources kept as they are. */

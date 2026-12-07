@@ -576,6 +576,12 @@ if (class_exists(TaxmodLabel\WordPress\LabelButton::class)) {
 // D-1238: «print-label» reaches the place label through the filter, not only material and lot.
 $platzEtikett = apply_filters('taxmod_label_for', null, 'O', $r['platz'], $r['etk40'], 0);
 $pruefeEtikett(is_array($platzEtikett) && isset($platzEtikett['template']), 'D-1238: a place label (O-) comes back through taxmod_label_for');
+// Stefan 07.12. («bei der Box müssten 2 Etiketten hinterlegt sein»): the count comes back with the label; without a label named, the
+// print rule of the place type chooses — and where none holds, nothing (D-1519: no preselection without a rule).
+$ohneVorlage = apply_filters('taxmod_label_for', null, 'O', $r['platz'], 0, 0);
+$regel       = (new StockService())->labelRule('location', $r['platz'], 0);
+$pruefeEtikett(is_int($platzEtikett['copies'] ?? null) && $platzEtikett['copies'] >= 1
+    && ($regel === null ? $ohneVorlage === null : is_array($ohneVorlage) && ($ohneVorlage['copies'] ?? 0) === ($regel['copies'] ?? $ohneVorlage['copies'])), 'D-1519: «print-label» without a label takes the print rule\'s label and count, as the print button preselects');
 
 // D-1239: the label abilities moved to the labels module (taxmod-label/labels, label-save, label-remove; D-1296) — their check went with them.
 

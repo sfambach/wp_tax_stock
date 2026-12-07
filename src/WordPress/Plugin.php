@@ -136,7 +136,7 @@ final class Plugin
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     public const RECALCULATE_COST = 'taxmod_stock_recalculate_cost';
-    /** D-xxxx: the purchase price per piece in euro of lots — `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])`. */
+    /** D-1728: the purchase price per piece in euro of lots — `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])`. */
     public const LOT_PRICES = 'taxmod_stock_lot_prices';
 
     /** D-1303: the stages of lots from production, and the place finished boards come in. */
@@ -1309,7 +1309,7 @@ final class Plugin
     }
 
     /**
-     * D-xxxx, Stefan 07.12.: `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])` → lot → euro per piece (the lot's
+     * D-1728, Stefan 07.12.: `apply_filters('taxmod_stock_lot_prices', null, ['lots' => [id, …]])` → lot → euro per piece (the lot's
      * own value, else its purchase's price — as a build is priced, D-1425); lots without a price are left out. Read only.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on

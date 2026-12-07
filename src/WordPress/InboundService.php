@@ -817,7 +817,7 @@ final class InboundService
     }
 
     /**
-     * D-xxxx, Stefan 07.12. «nimm den EK»: the purchase price per piece in euro of these lots — the lot's own value, else the price
+     * D-1728, Stefan 07.12. «nimm den EK»: the purchase price per piece in euro of these lots — the lot's own value, else the price
      * of the purchase it came from — by the same rule a build is priced by ({@see lotPricing()}). Lots without a price are left out.
      *
      * @param list<int> $lots

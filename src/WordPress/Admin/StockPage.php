@@ -4819,7 +4819,8 @@ final class StockPage
 
         $right = match (true) {
             $place === 0 => '<p class="description">' . esc_html__('Links einen Ort wählen. Orte und Posten lassen sich auf einen Ort im Baum ziehen.', 'taxmod-stock') . '</p>'
-                . ($edit ? '' : $this->unplacedStock($rows)),
+                // Stefan 07.12.2026: «Platzbestand» without a place opens on what is still to be counted — no menu item of its own (D-1472/D-1650 keep four tiles).
+                . ($edit ? '' : $this->inventoryOpenSection() . $this->unplacedStock($rows)),
             $edit        => $this->placeDetails($place, $tree, $rows),
             default      => $this->placeStock($place, $tree),
         };
@@ -5556,7 +5557,7 @@ final class StockPage
         return $this->placeHead($place, $tree, 'lagerorte')
             // His word 2026-11-14: «in Lagerplatzbestand … sieht irgendwie die Leiste oben noch anders aus als in anderen» — the
             // count stands in the list's bar like everywhere, and the bar stands also when nothing lies here.
-            . $this->placeLotsBar($place, $count, ListPage::button(__('Zur Layout-Sicht', 'taxmod-stock'), $structure) . ' ' . $this->inventoryOpenButton($place, 'lagerorte'))
+            . $this->placeLotsBar($place, $count, ListPage::button(__('Zur Layout-Sicht', 'taxmod-stock'), $structure) . ' ' . $this->inventoryOpenButton($place, 'lagerorte') . $this->inventoryOpenLink())
             . ListPage::table([[__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Unterort', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em'], [__('Buchungsdatum', 'taxmod-stock'), '8em']], $body === '' ? $this->noItems(5) : $body)
             . ListPage::pagination($count, $paged, self::PER_PAGE, static fn (array $args): string => add_query_arg($args + ['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')));
     }
@@ -5928,6 +5929,27 @@ final class StockPage
             . \Taxmod\WordPress\Admin\Table::list([[__('Lagerort', 'taxmod-stock'), '22em'], [__('Liegt in', 'taxmod-stock'), ''], [__('Posten', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(4) : $body);
     }
 
+    /**
+     * The way into the list from «Platzbestand» while any place is open: the list hangs at Platzbestand, no menu item of its
+     * own (Bestand keeps its four tiles, D-1472/D-1650).
+     */
+    private function inventoryOpenLink(): string
+    {
+        $count = $this->stock->structure()->hasField('location_inventory_open') ? count($this->stock->inventoryOpen()->places()) : 0;
+
+        return $count === 0 ? '' : ' ' . ListPage::button(sprintf(/* translators: %d: places whose count is open */ __('Inventur offen (%d)', 'taxmod-stock'), $count), add_query_arg(['page' => self::PAGE, 'tab' => 'inventuroffen'], admin_url('admin.php')));
+    }
+
+    /** The list «Inventur offen» on the start of «Platzbestand», only while a place carries the mark. */
+    private function inventoryOpenSection(): string
+    {
+        if (! $this->stock->structure()->hasField('location_inventory_open') || $this->stock->inventoryOpen()->places() === []) {
+            return '';
+        }
+
+        return '<h3 class="taxmod-space-above-1-5em">' . esc_html__('Inventur offen', 'taxmod-stock') . '</h3>' . $this->inventoryOpenList();
+    }
+
     /** The mark beside a place's name: «Inventur offen», also when it comes from a place around it. */
     private function inventoryOpenMark(int $place): string
     {
@@ -5937,8 +5959,8 @@ final class StockPage
             return '';
         }
 
-        return ' <span class="taxmod-reserved-badge taxmod-stock-inventory-open">'
-            . esc_html($holder === $place ? __('Inventur offen', 'taxmod-stock') : sprintf(/* translators: %s: the place carrying the mark */ __('Inventur offen (über %s)', 'taxmod-stock'), $this->stock->locationTree()->pathOf($holder))) . '</span>';
+        return ' <a class="taxmod-reserved-badge taxmod-stock-inventory-open" href="' . esc_url(add_query_arg(['page' => self::PAGE, 'tab' => 'inventuroffen'], admin_url('admin.php'))) . '">'
+            . esc_html($holder === $place ? __('Inventur offen', 'taxmod-stock') : sprintf(/* translators: %s: the place carrying the mark */ __('Inventur offen (über %s)', 'taxmod-stock'), $this->stock->locationTree()->pathOf($holder))) . '</a>';
     }
 
     /**

@@ -167,7 +167,7 @@ final class Structure
         'calc_part_thing', 'calc_part_lot', 'calc_part_quantity', 'calc_part_price', 'calc_part_source', 'calc_scrap_thing', 'calc_scrap_quantity',
         // D-1624: the test time per board, added when the board passes its test.
         'calc_test_minutes',
-        // D-xxxx: the solder joints per board and the flat consumables amount of the calculation.
+        // D-1726: the solder joints per board and the flat consumables amount of the calculation.
         'calc_joints', 'calc_consumables',
     ];
 

@@ -146,6 +146,8 @@ final class Structure
         'type_fit_rule', 'type_fit_level',
         // D-1528 (W6), D-1544: what a place is for (on the place, not its type) — Lager, Wareneingang, Warenausgang, Test, Klärung.
         'place_function',
+        // Stefan 07.12.2026 «Inventur-Flag an Platz»: the content of the place and below it is not counted yet.
+        'location_inventory_open',
         // D-1541: a test rule's position, node and filters; a filter's field, operator and value.
         'test_rule_position', 'test_rule_node', 'test_rule_filters', 'test_filter_kind', 'test_filter_field', 'test_filter_operator', 'test_filter_value',
         // D-1178: a material handled in packs — the pack's name, how many pieces it holds, and the pieces lost per cut.

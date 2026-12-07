@@ -14,7 +14,7 @@ final class LocationChanges
     }
 
     /** @return list<array<string, mixed>> */
-    public function create(string $name, int $parent, bool $movable, int $project, LocationTree $tree, Table $places, bool $reserved = false, int $type = 0, PlaceTypes $types = new PlaceTypes()): array
+    public function create(string $name, int $parent, bool $movable, int $project, LocationTree $tree, Table $places, bool $reserved = false, int $type = 0, PlaceTypes $types = new PlaceTypes(), bool $inventoryOpen = false): array
     {
         $s    = $this->structure;
         $name = trim($name);
@@ -37,6 +37,11 @@ final class LocationChanges
 
         if ($reserved) {
             $values[(string) $this->reservedField()] = '1';
+        }
+
+        // Stefan 07.12.2026: a new box whose content is not counted yet is marked «Inventur offen» at once.
+        if ($inventoryOpen && $s->hasField('location_inventory_open')) {
+            $values[(string) $s->field('location_inventory_open')] = '1';
         }
 
         $changes = [
@@ -230,6 +235,32 @@ final class LocationChanges
         }
 
         return [['op' => 'set_values', 'record' => (string) $place, 'values' => [(string) $this->reservedField() => $reserved ? '1' : '0']]];
+    }
+
+    /**
+     * Stefan 07.12.2026 «Inventur-Flag an Platz»: «Inventur abgeschlossen» takes the mark off, «Inventur wieder öffnen» sets
+     * it again (D-1611) — on each place named, in one act.
+     *
+     * @param list<int> $places
+     * @return list<array<string, mixed>>
+     */
+    public function inventoryOpen(array $places, bool $open, Table $table): array
+    {
+        if (! $this->structure->hasField('location_inventory_open')) {
+            throw StockError::notConfigured('fields.location_inventory_open');
+        }
+
+        $changes = [];
+
+        foreach (array_values(array_unique($places)) as $place) {
+            if (! $table->has($place)) {
+                throw StockError::notALocation($place);
+            }
+
+            $changes[] = ['op' => 'set_values', 'record' => (string) $place, 'values' => [(string) $this->structure->field('location_inventory_open') => $open ? '1' : '0']];
+        }
+
+        return $changes;
     }
 
     private function reservedField(): int

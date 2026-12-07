@@ -236,7 +236,7 @@ final class PurchasingTest extends TestCase
     {
         $open = (new Purchasing(self::structure(), '2026-10-30'))->openQuantities($this->orders(), $this->purchases());
 
-        self::assertSame([3912 => 3.0, 4000 => 1.0, 4100 => 10.0, 4200 => 4.0], $open);
+        self::assertSame([3912 => 3.0, 4000 => 2.0, 4100 => 10.0, 4200 => 4.0], $open);
     }
 
     #[Test]
@@ -283,6 +283,63 @@ final class PurchasingTest extends TestCase
         self::assertSame('', $p->endState(self::DEMAND, $this->orders(), $brackets, $into, [], '2026-11-15', 30), 'a demand with positions of its own is open');
     }
 
+    #[Test]
+    public function reorder_with_a_bezug_keeps_one_position_per_bezug(): void
+    {
+        $s       = self::structure();
+        $ref     = (string) $s->field('purchase_reference');
+        $changes = (new Purchasing($s, '2026-12-07'))->reorder([3912 => ['label' => 'BC547C', 'quantity' => '2', 'reference' => 900]], self::DEMAND, '', $this->orders(), $this->purchases());
+
+        self::assertSame('create_record', $changes[0]['op'], 'the held BC547C is for stock, the order 900 gets its own position');
+        self::assertSame('900', $changes[1]['values'][$ref]);
+
+        $again = (new Purchasing($s, '2026-12-07'))->reorder([4000 => ['label' => 'L7805', 'quantity' => '1', 'reference' => 901]], self::DEMAND, '', $this->orders(), $this->purchases());
+        self::assertSame([['op' => 'set_values', 'record' => '71', 'values' => [(string) $s->field('purchase_quantity') => '3']]], $again, 'same Bezug: the quantity grows');
+    }
+
+    #[Test]
+    public function sourcing_part_of_a_position_splits_it_and_keeps_bezug_and_demand(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-07'))->source(self::DEMAND, 71, 'LCSC', 'C5', null, $this->orders(), $this->purchases(), '1,5');
+
+        self::assertSame(['op' => 'set_values', 'record' => '71', 'values' => [(string) $s->field('purchase_quantity') => '0.5']], $changes[0], 'the rest stays in the demand');
+        self::assertSame('create_record', $changes[1]['op']);
+        $part = $changes[2]['values'];
+        self::assertSame('1.5', $part[(string) $s->field('purchase_quantity')]);
+        self::assertSame('901', $part[(string) $s->field('purchase_reference')]);
+        self::assertSame('60', $part[(string) $s->field('purchase_demand')]);
+        self::assertSame('C5', $part[(string) $s->field('purchase_number')]);
+        self::assertSame(['values' => ['72', '@t1']], end($changes)['values'][(string) $s->field('order_lines')], 'into the open LCSC draft');
+
+        $whole = (new Purchasing($s, '2026-12-07'))->source(self::DEMAND, 71, 'LCSC', 'C5', null, $this->orders(), $this->purchases(), '2');
+        self::assertSame('71', $whole[0]['record'], 'the whole quantity moves the position itself');
+    }
+
+    #[Test]
+    public function the_supply_of_a_bezug_counts_announced_drafted_and_ordered(): void
+    {
+        $s      = self::structure();
+        $supply = (new Purchasing($s, '2026-12-07'))->supplyOf([901, 902], $this->orders(), $this->purchases());
+
+        self::assertSame(['announced' => 2.0, 'drafted' => 0.0, 'ordered' => 0.0], $supply[901][4000]);
+        self::assertSame(['announced' => 0.0, 'drafted' => 10.0, 'ordered' => 0.0], $supply[902][4100]);
+        self::assertSame(['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 4.0], $supply[902][4200]);
+        self::assertSame([], (new Purchasing($s, '2026-12-07'))->supplyOf([902], $this->orders(), $this->purchases(), [72 => true, 73 => true]), 'received: no longer coming');
+    }
+
+    #[Test]
+    public function an_order_placed_takes_a_new_quantity_until_its_position_is_received(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-07'))->setQuantity(self::ORDER, 73, '6', $this->orders(), $this->purchases());
+
+        self::assertSame([['op' => 'set_values', 'record' => '73', 'values' => [(string) $s->field('purchase_quantity') => '6']]], $changes, 'Überlieferung: 4 bestellt, 6 kommen');
+
+        $this->expectException(StockError::class);
+        (new Purchasing($s, '2026-12-07'))->setQuantity(self::ORDER, 73, '6', $this->orders(), $this->purchases(), [73 => true]);
+    }
+
     private function orders(): Table
     {
         $s = self::structure();
@@ -298,13 +355,13 @@ final class PurchasingTest extends TestCase
     private function purchases(): Table
     {
         $s = self::structure();
-        [$label, $model, $quantity, $number, $demand] = [$s->field('label'), $s->field('purchase_model'), $s->field('purchase_quantity'), $s->field('purchase_number'), $s->field('purchase_demand')];
+        [$label, $model, $quantity, $number, $demand, $ref] = [$s->field('label'), $s->field('purchase_model'), $s->field('purchase_quantity'), $s->field('purchase_number'), $s->field('purchase_demand'), $s->field('purchase_reference')];
 
         return new Table([
             70 => [$label => ['BC547C'], $model => ['3912'], $quantity => ['3']],
-            71 => [$label => ['L7805'], $model => ['4000'], $quantity => ['1']],
-            72 => [$label => ['1N4148'], $model => ['4100'], $quantity => ['10'], $number => ['C1234'], $demand => ['60']],
-            73 => [$label => ['NE555'], $model => ['4200'], $quantity => ['4']],
+            71 => [$label => ['L7805'], $model => ['4000'], $quantity => ['2'], $ref => ['901']],
+            72 => [$label => ['1N4148'], $model => ['4100'], $quantity => ['10'], $number => ['C1234'], $demand => ['60'], $ref => ['902']],
+            73 => [$label => ['NE555'], $model => ['4200'], $quantity => ['4'], $ref => ['902']],
         ]);
     }
 

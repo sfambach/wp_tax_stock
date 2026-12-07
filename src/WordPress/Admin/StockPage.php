@@ -135,7 +135,7 @@ final class StockPage
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
-    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
+    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
@@ -271,7 +271,7 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
         // D-1585 step 3: each kind of booking asks its own right, the same one its tab and button are drawn with.
@@ -349,6 +349,9 @@ final class StockPage
                 'lager'        => $this->saveLagerTab($thing),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
+                // Stefan 07.12. «könnte ich sie jetzt hier nicht umlagern bei eingebucht. Das würde ich als Korrektur erwarten»: the
+                // purchase's lots, each whole from where it lies, to the place chosen in the row's dialog — one Vorgang «Umbuchung».
+                'eingangumbuchen' => $this->stock->moveLotsWhole($this->lotsOfPurchaseAt($rowPurchase), absint(((array) ($_POST['relocate'] ?? []))[$rowPurchase] ?? 0), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'postenheim'     => $this->stock->moveLotsHome(self::lotsAt(), $today, $this->title(__('Umbuchung', 'taxmod-stock'), $today)),
                 'postenausbuchen' => $this->stock->bookOutLots(
                     self::lotsAt() ?: throw StockError::nothingToBook(),
@@ -524,6 +527,7 @@ final class StockPage
                 'gruppeanlegen'  => __('Gruppe angelegt.', 'taxmod-stock'),
                 'sammelumbuchen' => __('Umgebucht: alle gewählten Materialien liegen jetzt am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenumbuchen' => __('Umgebucht: die gewählten Posten liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
+                'eingangumbuchen' => __('Umgebucht: die Posten des Kaufs liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenheim'     => __('Umgebucht: jeder gewählte Posten liegt jetzt ganz an seinem Standard-Lagerort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenausbuchen' => __('Ausgebucht: die gewählten Posten haben das Lager verlassen, als ein Vorgang «Verbrauch». «Stornieren» bei den Vorgängen nimmt ihn zurück.', 'taxmod-stock'),
                 'postenreservieren' => __('Reserviert: der verfügbare Bestand sinkt, der Bestand bleibt. «Stornieren» unter «Reservierungen» gibt ihn wieder frei.', 'taxmod-stock'),
@@ -596,7 +600,7 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
-                'positioneinlagern', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
@@ -621,7 +625,7 @@ final class StockPage
             $failed = true;
             Notice::remember('error', Messages::of($e));
             $back = match ($kind) {
-                'positioneinlagern', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
                 'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
@@ -3240,7 +3244,7 @@ final class StockPage
      * The row act whose icon the settings may leave empty (D-1661): the shared icon button, or the shared text button with the word.
      * Without `$value` it is shown locked, `$why` as its tooltip.
      */
-    private function iconOrWordButton(string $constant, string $word, string $value, bool $primary = false, string $why = ''): string
+    private function iconOrWordButton(string $constant, string $word, string $value, bool $primary = false, string $why = '', string $form = ''): string
     {
         $icon = self::icon($constant);
 
@@ -3251,13 +3255,13 @@ final class StockPage
             $main    = $primary && $knows;
 
             return $main
-                ? ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, disabled: $why, primary: true)
-                : ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, disabled: $why);
+                ? ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why, primary: true)
+                : ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why);
         }
 
         return $why !== ''
             ? ListPage::button($word, attributes: ['type' => 'button', 'disabled' => '', 'title' => $why])
-            : ListPage::button($word, '', $primary, 'booking', $value, attributes: ['title' => $word]);
+            : ListPage::button($word, '', $primary, 'booking', $value, $form, ['title' => $word]);
     }
 
 
@@ -4489,6 +4493,10 @@ final class StockPage
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
             . ($tab === null ? '' : '<input type="hidden" name="stage" value="' . esc_attr($tab->value) . '">')
             . ($look['booked_stage'] ? '' : $this->receiptHelp(false, $look['closing']))
+            // Stefan 07.12. «Rückgängig … öffnet PDF»: on «Eingebucht» each row carries a label button with its own form; inside this
+            // form the browser drops that inner <form>, its fields (action = label print) join this one and «Rückgängig» printed.
+            // Here the form ends before the table, and the rows' controls name it.
+            . ($look['booked_stage'] ? '</form>' : '')
             . '<table class="wp-list-table widefat fixed striped table-view-list taxmod-stock-receipt-all"><thead>' . $this->receiptHead(true, $look['booked_stage']) . '</thead><tbody>' . ($all === [] ? $this->noItems(6) : '');
 
         // D-1448, his word 2026-11-18 17:29: no line per order — every purchase a row, its order in its own column, in the order of the orders.
@@ -4498,6 +4506,10 @@ final class StockPage
             foreach ($plans[$order] as $purchase => $row) {
                 $html .= $this->receiptRow($order, (int) $purchase, $row, $look, false, [], $back, true);
             }
+        }
+
+        if ($look['booked_stage']) {
+            return $html . '</tbody></table>' . $this->stock->sharedTrees();
         }
 
         return $html . '</tbody></table></form>' . $this->stock->sharedTrees();
@@ -4603,9 +4615,11 @@ final class StockPage
         $actions  = static fn (string $buttons): string => '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $buttons . '</span></td>';
         // The row's choosers name their form, so they can share their tree with the other rows ({@see StockService::sharedTrees()}).
         $formId   = self::receiptFormId($multi ? 0 : $order);
-        $html     = '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"' . ($multi ? ' data-order="' . esc_attr((string) $order) . '"' : '') . '><th scope="row" class="check-column"><input type="checkbox" name="purchases[]" value="' . esc_attr((string) $purchase) . '"'
+        // On «Eingebucht» the rows stand outside the form ({@see self::receiptTable()}); their controls name it.
+        $outside  = $multi && ($look['booked_stage'] ?? false);
+        $html     = '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"' . ($multi ? ' data-order="' . esc_attr((string) $order) . '"' : '') . '><th scope="row" class="check-column"><input type="checkbox" name="purchases[]" value="' . esc_attr((string) $purchase) . '"' . ($outside ? ' form="' . esc_attr($formId) . '"' : '')
             . ($lock === null && $model !== null && ! $assign && ! $multi && ($pick === [] || in_array($purchase, $pick, true)) ? ' checked' : '') . ($lock === null || ($lock === 'received' && ($look['booked_stage'] ?? false)) ? '' : ' disabled') . '>'
-            . ($multi ? '<input type="hidden" name="order_of[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) $order) . '">' : '') . '</th>'
+            . ($multi ? '<input type="hidden" name="order_of[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) $order) . '"' . ($outside ? ' form="' . esc_attr($formId) . '"' : '') . '>' : '') . '</th>'
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
             . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
@@ -4632,11 +4646,11 @@ final class StockPage
             if ($lock === 'received' && ($look['went'] ?? null) instanceof \Closure) {
                 $cells = ($look['went'])($purchase);
                 // His word 2026-11-29 «konsistenz des ganzen we»: «Rückgängig» per position as in the bulk bar.
-                $undo  = $this->iconOrWordButton('ICON_UNDO', __('Rückgängig', 'taxmod-stock'), 'wareneingangzurueck-' . $purchase);
+                $undo  = $this->iconOrWordButton('ICON_UNDO', __('Rückgängig', 'taxmod-stock'), 'wareneingangzurueck-' . $purchase, form: $formId);
 
                 // Stefan 03.12.: the day alone in its column, the icons side by side in the action column (D-1668, tabelle-entwurf).
                 return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . '</td>'
-                    . $actions(trim(($cells['actions'] ?? '') . ' ' . $undo)) . '</tr>';
+                    . $actions(trim(($cells['actions'] ?? '') . ' ' . $this->relocateDialog($purchase, $formId) . $undo)) . '</tr>';
             }
 
             return $html . '<td>' . ($model === null ? esc_html('—') : $this->materialLink($purchase, $model, '#' . $model . ' · ' . ($models[$model] ?? ''))) . '</td>'
@@ -5213,6 +5227,27 @@ final class StockPage
      *
      * @return list<array{0: int, 1: int}>
      */
+    /**
+     * The lots a purchase brought in, each with every place it lies at — what «Umbuchen» on «Eingebucht» moves whole.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private function lotsOfPurchaseAt(int $purchase): array
+    {
+        $ledger = $this->stock->ledger();
+        $out    = [];
+
+        foreach ((new \TaxmodStock\WordPress\InboundService($this->stock))->lotsOf($purchase) as $lot) {
+            foreach (array_keys($ledger->placesOf((int) $lot)) as $place) {
+                if ($place > 0) {
+                    $out[] = [(int) $lot, (int) $place];
+                }
+            }
+        }
+
+        return $out ?: throw StockError::nothingToBook();
+    }
+
     private static function lotsAt(): array
     {
         return array_values(array_filter(array_map(static function (string $one): ?array {
@@ -6841,6 +6876,24 @@ final class StockPage
         }
 
         return $out;
+    }
+
+    /**
+     * Stefan 07.12.: «Umbuchen» of a booked purchase on «Eingebucht» — its lots, each whole, to the place chosen here (one Vorgang
+     * «Umbuchung», taken back by its Storno). Only for whoever may book stock.
+     */
+    private function relocateDialog(int $purchase, string $formId): string
+    {
+        if (! current_user_can(StockRights::ofKind('postenumbuchen'))) {
+            return '';
+        }
+
+        $body = self::actForm([['label' => __('Nach', 'taxmod-stock'),
+            'control' => $this->stock->placeChooser('relocate[' . $purchase . ']', 0, $formId, [], [], false, true, __('Ziel-Lagerort', 'taxmod-stock')),
+            'hint' => __('Bucht jeden Posten des Kaufs ganz vom Ort, an dem er liegt, an den gewählten Ort um: ein Vorgang «Umbuchung», «Stornieren» bei den Vorgängen des Materials nimmt ihn zurück.', 'taxmod-stock')]]);
+
+        return ListPage::dialogAction('taxmod-stock-relocate-' . $purchase, __('Umbuchen', 'taxmod-stock'), __('Posten des Kaufs umbuchen', 'taxmod-stock'),
+            $body, 'booking', 'eingangumbuchen-' . $purchase, __('Umbuchen', 'taxmod-stock'), $formId, self::icon('ICON_TRANSFER')) . ' ';
     }
 
     /**

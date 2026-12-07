@@ -147,6 +147,8 @@ final class Plugin
     public const THINGS_IN_STOCK = 'taxmod_stock_things_in_stock';
     /** D-1720 (for the sales channels): per thing stock, reserved, the part in sales boxes, free. */
     public const RESERVED_OF = 'taxmod_stock_reserved_of';
+    /** Stefan 07.12.: per Bezug and thing what is announced, in a supplier's draft and ordered — the staging's supply. */
+    public const SUPPLY_OF = 'taxmod_stock_supply_of';
     /** D-1723: «verkaufsbereit» per thing, computed. */
     public const READY_FOR_SALE = 'taxmod_stock_ready_for_sale';
 
@@ -400,6 +402,7 @@ final class Plugin
         add_filter(self::TEST_PLACE, [self::class, 'testPlace'], 10, 1);
         add_filter(self::THINGS_IN_STOCK, [self::class, 'thingsInStock'], 10, 2);
         add_filter(self::RESERVED_OF, [self::class, 'reservedOf'], 10, 2);
+        add_filter(self::SUPPLY_OF, [self::class, 'supplyOf'], 10, 2);
         add_filter(self::READY_FOR_SALE, [self::class, 'readyForSale'], 10, 2);
         // D-1315 with the modeller's D-1334: the kind of a place with places inside changes only through «Platzart ändern …».
         add_filter('taxmod_claimed_fields', [self::class, 'claimedFields'], 10, 3);
@@ -1761,6 +1764,33 @@ final class Plugin
 
         try {
             return self::reading()->freeStockByPlace(array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))), absint($args['except'] ?? 0), absint($args['within'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stefan 07.12.: `apply_filters('taxmod_stock_supply_of', null, ['references' => [id, …]])` → Bezug → thing →
+     * `['announced' => n, 'drafted' => n, 'ordered' => n]` in the material's stock unit. Read only, nothing stored.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: the filter's arguments as given
+     */
+    public static function supplyOf(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args       = is_array($args) ? $args : [];
+        $references = array_values(array_filter(array_map('absint', is_array($args['references'] ?? null) ? $args['references'] : [])));
+
+        try {
+            return $references === [] ? [] : self::reading()->supplyOf($references);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

@@ -852,12 +852,16 @@ final class InboundPage
 
         foreach ($this->inbound->lotsOf($purchase) as $lot) {
             $thing = $ledger->thingOf($lot);
-            $at    = (int) $lots->first($lot, $s->field('lot_location'));
-            $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
+            // Stefan 07.12. (Umbuchen on «Eingebucht»): where the lot lies now by its lines, not the place it came in at.
+            $now   = array_values(array_filter(array_keys($ledger->placesOf((int) $lot)))) ?: [(int) $lots->first($lot, $s->field('lot_location'))];
             $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
             $out['material'][] = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
             // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
-            $out['place'][]    = $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
+            $out['place'][]    = implode(', ', array_map(static function (int $at) use ($places, $stock): string {
+                $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
+
+                return $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
+            }, $now));
             $out['date'][]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
         }
 

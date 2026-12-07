@@ -195,7 +195,10 @@ final class Purchasing
      * «Nachbestellen»: the things go into a demand — an open one, or a new one with this name. A thing already in the
      * demand gets the quantity added instead of a second position.
      *
-     * @param array<int, array{label: string, quantity: string}> $things thing → its label and the quantity
+     * Stefan 07.12.: a row may name its Bezug (`reference`, a production order, project or sale); a thing held for another
+     * Bezug gets a position of its own, so every position knows what it is wanted for.
+     *
+     * @param array<int, array{label: string, quantity: string, reference?: int}> $things thing → its label, the quantity and its Bezug
      * @return list<array<string, mixed>>
      */
     public function reorder(array $things, ?int $demand, string $newName, Table $orders, Table $purchases): array
@@ -232,19 +235,21 @@ final class Purchasing
         $held = [];
 
         foreach ($lines as $line) {
-            $held[(int) $purchases->first((int) $line, $s->field('purchase_model'))] = (int) $line;
+            $held[$this->heldKey((int) $purchases->first((int) $line, $s->field('purchase_model')), $this->referenceOf((int) $line, $purchases))] = (int) $line;
         }
 
         $added = [];
 
         foreach ($things as $thing => $row) {
             // D-1667: a quantity in its unit — 2,5 m is not cut to 2.
-            $quantity = Quantity::positive($row['quantity']);
+            $quantity  = Quantity::positive($row['quantity']);
+            $reference = max(0, (int) ($row['reference'] ?? 0));
+            $key       = $this->heldKey($thing, $reference);
 
-            if (isset($held[$thing])) {
-                $was             = $purchases->first($held[$thing], $s->field('purchase_quantity'));
+            if (isset($held[$key])) {
+                $was             = $purchases->first($held[$key], $s->field('purchase_quantity'));
                 $sum             = QuantityParts::text((float) ($was ?? 0) + (float) $quantity);
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$key], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
                     ? $this->quantities->rewritten($s->field('purchase_quantity'), $sum)
                     : $this->quantities->written($s->field('purchase_quantity'), $sum, $thing)]];
                 continue;
@@ -256,7 +261,7 @@ final class Purchasing
                 (string) $s->field('purchase_model')        => (string) $thing,
                 (string) $s->field('purchase_quantity')     => $this->quantities->written($s->field('purchase_quantity'), $quantity, $thing),
                 (string) $s->field('purchase_undetermined') => '0',
-            ];
+            ] + $this->referenceValue($reference);
 
             // D-1097: a part of the demand when «Positionen» is a composition, else a purchase of its own the demand lists.
             if ($s->composes('order_lines')) {
@@ -280,9 +285,12 @@ final class Purchasing
      * «Bezugsquelle wählen»: the position leaves its demand for the supplier's draft — the open one of that supplier, or
      * a new one — and keeps the demand as its bracket. Article number and price per piece come along where given.
      *
+     * Stefan 07.12. «ein Bedarf kann in mehrere Bestellungen enden»: with a `$quantity` below the position's, only that much
+     * goes — as a new position with the same material, Bezug and demand — and the rest stays in the demand.
+     *
      * @return list<array<string, mixed>>
      */
-    public function source(int $demand, int $purchase, string $merchant, string $number, ?string $unitPrice, Table $orders, Table $purchases): array
+    public function source(int $demand, int $purchase, string $merchant, string $number, ?string $unitPrice, Table $orders, Table $purchases, ?string $quantity = null): array
     {
         $s        = $this->structure;
         $merchant = trim($merchant);
@@ -323,6 +331,22 @@ final class Purchasing
 
         if ($unitPrice !== null && trim($unitPrice) !== '') {
             $values[(string) $s->field('purchase_unit_price')] = $this->moneyPart(Quantity::amount($unitPrice), $purchases->first($purchase, $s->field('purchase_unit_price')) !== null);
+        }
+
+        $held  = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+        $taken = $quantity === null || trim($quantity) === '' ? null : (float) Quantity::positive($quantity);
+
+        if ($taken !== null && $held > 0.0 && $taken < $held - 1e-9) {
+            return $this->sourcePart($demand, $purchase, $target, $draftLines, $values, $held, $taken, $purchases);
+        }
+
+        // Stefan 07.12. «um die Menge richtig zu bestimmen»: more than wanted (a minimum, a pack, a reel) is bought as asked.
+        if ($taken !== null && $taken > $held + 1e-9) {
+            $field                  = $s->field('purchase_quantity');
+            $thing                  = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+            $values[(string) $field] = $purchases->first($purchase, $field) !== null
+                ? $this->quantities->rewritten($field, QuantityParts::text($taken))
+                : $this->quantities->written($field, QuantityParts::text($taken), $thing > 0 ? $thing : null);
         }
 
         $this->changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values];
@@ -450,14 +474,17 @@ final class Purchasing
     }
 
     /**
-     * A position's quantity in a demand or a supplier's draft.
+     * A position's quantity in a demand or a supplier's draft — and, Stefan 07.12. «wenn ich bei Mouser die Bestellung abgegeben
+     * habe, könnte ich die Mengen noch anpassen … es wird mehr geliefert», in an order placed, as long as the position is not
+     * received yet. After the receipt the goods receipt corrects it (D-1036, Storno).
      *
+     * @param array<int, true> $received purchases some lot already names
      * @return list<array<string, mixed>>
      */
-    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders, ?Table $purchases = null): array
+    public function setQuantity(int $order, int $purchase, string $quantity, Table $orders, ?Table $purchases = null, array $received = []): array
     {
         $s = $this->structure;
-        $this->requireDraftLine($order, $purchase, $orders);
+        $this->requireOpenLine($order, $purchase, $orders, $received);
         $number = Quantity::positive($quantity);
         $held   = $purchases?->first($purchase, $s->field('purchase_quantity'));
         $thing  = $purchases === null ? null : ((int) $purchases->first($purchase, $s->field('purchase_model')) ?: null);
@@ -656,7 +683,7 @@ final class Purchasing
             if (isset($held[$thing])) {
                 $was             = $purchases->first($held[$thing], $s->field('purchase_quantity'));
                 $sum             = QuantityParts::text((float) ($was ?? 0) + (float) $quantity);
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$key], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
                     ? $this->quantities->rewritten($s->field('purchase_quantity'), $sum)
                     : $this->quantities->written($s->field('purchase_quantity'), $sum, $thing)]];
                 continue;
@@ -691,6 +718,103 @@ final class Purchasing
         return $this->changes;
     }
 
+    /**
+     * Stefan 07.12.: part of a position goes to the supplier — a new position there with the material, label, Bezug and demand
+     * of the old one; the old one keeps the rest in the demand.
+     *
+     * @param list<string>          $draftLines the lines of the target while it is an aggregation
+     * @param array<string, mixed>  $values     number, price and demand for the new position
+     * @return list<array<string, mixed>>
+     */
+    private function sourcePart(int $demand, int $purchase, string $target, array $draftLines, array $values, float $held, float $taken, Table $purchases): array
+    {
+        $s     = $this->structure;
+        $thing = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+        $field = $s->field('purchase_quantity');
+        $part  = [
+            (string) $s->field('label')                 => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
+            (string) $s->field('purchase_model')        => (string) $thing,
+            (string) $field                             => $this->quantities->written($field, QuantityParts::text($taken), $thing > 0 ? $thing : null),
+            (string) $s->field('purchase_undetermined') => '0',
+        ] + $this->referenceValue($this->referenceOf($purchase, $purchases)) + $values;
+
+        $this->changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $field => $this->quantities->rewritten($field, QuantityParts::text($held - $taken))]];
+
+        if ($s->composes('order_lines')) {
+            $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => [$this->ref('t') => $part]]];
+
+            return $this->changes;
+        }
+
+        $ref             = $this->ref('t');
+        $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $part];
+        $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => ['values' => [...$draftLines, '@' . $ref]]]];
+
+        return $this->changes;
+    }
+
+    /**
+     * Stefan 07.12. «dann weiß ich, wie weit jeder Auftrag ist»: per Bezug and material, how much is announced (in a demand),
+     * in a supplier's draft and ordered (placed, shipped or delivered, not yet received). Reckoned from the positions, never stored.
+     *
+     * @param list<int>        $references the Bezüge asked for
+     * @param array<int, true> $received   purchases some lot already names
+     * @return array<int, array<int, array{announced: float, drafted: float, ordered: float}>> Bezug → thing → quantities
+     */
+    public function supplyOf(array $references, Table $orders, Table $purchases, array $received = []): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('purchase_reference') || $references === []) {
+            return [];
+        }
+
+        $wanted = array_fill_keys(array_map('intval', $references), true);
+        $out    = [];
+
+        foreach ($orders->ids() as $order) {
+            $stage = $this->isDemand($order, $orders) ? 'announced' : ($this->isSupplierDraft($order, $orders) ? 'drafted'
+                : ($this->isOrdered($order, $orders) || $this->statusIs($order, $orders, 'status_partial') ? 'ordered' : null));
+
+            if ($stage === null) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                $line      = (int) $line;
+                $reference = $this->referenceOf($line, $purchases);
+                $thing     = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
+
+                if ($reference <= 0 || ! isset($wanted[$reference]) || $thing <= 0 || isset($received[$line])) {
+                    continue;
+                }
+
+                $out[$reference][$thing] ??= ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+                $out[$reference][$thing][$stage] += (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 0);
+            }
+        }
+
+        return $out;
+    }
+
+    /** The Bezug a position is wanted for; 0 for stock or while the field is missing. */
+    public function referenceOf(int $purchase, Table $purchases): int
+    {
+        return $this->structure->hasField('purchase_reference') ? (int) ($purchases->first($purchase, $this->structure->field('purchase_reference')) ?? 0) : 0;
+    }
+
+    /** @return array<string, string> the Bezug as a value, when there is one and the field is there */
+    private function referenceValue(int $reference): array
+    {
+        return $reference > 0 && $this->structure->hasField('purchase_reference') ? [(string) $this->structure->field('purchase_reference') => (string) $reference] : [];
+    }
+
+    private function heldKey(int $thing, int $reference): string
+    {
+        return $thing . ':' . $reference;
+    }
+
     /** The open draft of a supplier, the oldest if several; null when there is none. */
     public function draftOf(string $merchant, Table $orders): ?int
     {
@@ -716,6 +840,33 @@ final class Purchasing
         $s = $this->structure;
 
         return $s->hasValue($value) && (int) $orders->first($order, $s->field('order_status')) === $s->value($value);
+    }
+
+    /**
+     * A line of a draft, or of an order placed that is not received yet.
+     *
+     * @param array<int, true> $received
+     * @return list<string> the lines of the order
+     */
+    private function requireOpenLine(int $order, int $purchase, Table $orders, array $received): array
+    {
+        $placed = $orders->has($order) && ($this->isOrdered($order, $orders) || $this->statusIs($order, $orders, 'status_partial'));
+
+        if (! $placed) {
+            return $this->requireDraftLine($order, $purchase, $orders);
+        }
+
+        $lines = $orders->all($order, $this->structure->field('order_lines'));
+
+        if (! in_array((string) $purchase, $lines, true)) {
+            throw StockError::notInOrder($purchase);
+        }
+
+        if (isset($received[$purchase])) {
+            throw StockError::alreadyReceived($purchase);
+        }
+
+        return $lines;
     }
 
     /** @return list<string> the lines of the order */

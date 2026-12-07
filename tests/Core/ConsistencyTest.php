@@ -163,6 +163,20 @@ final class ConsistencyTest extends TestCase
         self::assertSame([['purchases' => [500, 501], 'thing' => 7, 'date' => '2020-09-29', 'quantity' => 1.0]], $found['same_purchase']);
     }
 
+    #[Test]
+    public function a_demand_position_split_between_two_suppliers_is_no_double_purchase(): void
+    {
+        $s      = Fixture::with(['fields' => ['order_date' => 900]]);
+        $demand = (string) $s->field('purchase_demand');
+        $lots   = new Table([50 => $this->lot(7, 60, 500), 51 => $this->lot(7, 60, 501)]);
+        $buys   = new Table([500 => $this->purchase('1') + [(int) $demand => ['99']], 501 => $this->purchase('1') + [(int) $demand => ['99']]]);
+        $order  = new Table([600 => [120 => ['500'], 900 => ['2026-12-07']], 601 => [120 => ['501'], 900 => ['2026-12-07']]]);
+
+        $found = (new Consistency($s, $lots, new Table([]), new Table([]), $buys, $order))->findings('2026-12-07');
+
+        self::assertSame([], $found['same_purchase'], 'e2e 07.12.: both halves point back to demand 99');
+    }
+
     /** @return array<int, list<string>> */
     private function lot(int $thing, int $place, int $purchase, string $date = '2026-11-01'): array
     {

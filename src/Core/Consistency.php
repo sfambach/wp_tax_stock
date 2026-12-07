@@ -353,7 +353,10 @@ final class Consistency
         foreach ($groups as $key => $purchases) {
             // Two lines of one order are one purchase told apart («Aufteilen»), not one entered twice; each purchase without an
             // order stands for itself.
-            $orders = array_unique(array_map(static fn (int $p): string => isset($orderOf[$p]) ? (string) $orderOf[$p] : 'none-' . $p, $purchases));
+            // e2e 07.12. (96036/96052): one demand's position split between suppliers («Bestellen bei …» with part of it, D-1727)
+            // lands in two orders — still one purchase told apart, named by the demand both point back to.
+            $demandOf = fn (int $p): int => $this->s->hasField('purchase_demand') ? (int) ($this->purchases->first($p, $this->s->field('purchase_demand')) ?? 0) : 0;
+            $orders   = array_unique(array_map(static fn (int $p): string => $demandOf($p) > 0 ? 'demand-' . $demandOf($p) : (isset($orderOf[$p]) ? (string) $orderOf[$p] : 'none-' . $p), $purchases));
 
             if (count($orders) > 1) {
                 [$thing, $date, $quantity] = explode('|', (string) $key);

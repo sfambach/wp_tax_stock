@@ -937,11 +937,12 @@ final class PurchasePage
         // Stefan 07.12.: only «Datei ansehen» — the modeller's file dialog shows the cart (CSV as table or raw) and downloads it.
         if (method_exists(ListPage::class, 'fileDialog')) {
             $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
-            $html   = '<p><strong>' . esc_html__('Warenkorb-Datei', 'taxmod-stock') . '</strong> '
+            // A <div>, not a <p>: the dialog's content is no paragraph text (e2e 07.12.).
+            $html   = '<div class="taxmod-cart-file"><strong>' . esc_html__('Warenkorb-Datei', 'taxmod-stock') . '</strong> '
                 /* translators: %s: supplier */
                 . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
                 . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
-                . '</p>';
+                . '</div>';
 
             if ($cart->missing !== []) {
                 /* translators: %s: the positions without article number */

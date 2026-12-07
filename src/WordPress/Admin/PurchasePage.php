@@ -319,7 +319,7 @@ final class PurchasePage
         $rows    = $rows !== '' ? $rows : '<tr class="no-items"><td colspan="5">' . esc_html__('Nichts da.', 'taxmod-stock') . '</td></tr>';
         $hint    = match ($tab) {
             'bedarf'    => __('Was gebraucht wird, noch ohne Händler. Je Position eine Bezugsquelle wählen: sie wandert in den Entwurf des Händlers, der Bedarf bleibt als Klammer.', 'taxmod-stock'),
-            'bestellen' => __('Je Händler ein Entwurf. Beim Händler selbst bestellen (Warenkorb-Liste kopieren), dann «Als bestellt markieren».', 'taxmod-stock'),
+            'bestellen' => __('Je Händler ein Entwurf. Beim Händler selbst bestellen (Warenkorb-Datei ansehen oder herunterladen), dann «Als bestellt markieren».', 'taxmod-stock'),
             'bestellt'  => __('Bestellt und noch nicht angekommen. Weiter geht es im Wareneingang.', 'taxmod-stock'),
             'beendet'   => __('Bedarfe, die ganz in Bestellungen übergegangen sind. «Als neuen Bedarf kopieren» legt dieselben Materialien als neuen Bedarf an.', 'taxmod-stock'),
             'archiviert' => __('Beendete Bedarfe, deren letzte Bestellung länger zurückliegt als in den Einstellungen festgelegt.', 'taxmod-stock'),
@@ -932,6 +932,25 @@ final class PurchasePage
     {
         $firm = $this->stock->linkTemplates($merchant);
         $cart = CartFile::build($firm['cart_head'], $firm['cart_line'], $rows);
+        $none = count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('Keine Position mit Art.-Nr.', 'taxmod-stock') : '';
+
+        // Stefan 07.12.: only «Datei ansehen» — the modeller's file dialog shows the cart (CSV as table or raw) and downloads it.
+        if (method_exists(ListPage::class, 'fileDialog')) {
+            $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
+            $html   = '<p><strong>' . esc_html__('Warenkorb-Datei', 'taxmod-stock') . '</strong> '
+                /* translators: %s: supplier */
+                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
+                . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
+                . '</p>';
+
+            if ($cart->missing !== []) {
+                /* translators: %s: the positions without article number */
+                $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
+            }
+
+            return $html;
+        }
+
         $html = '<p><label><strong>' . esc_html__('Warenkorb-Liste', 'taxmod-stock') . '</strong> <span class="description">'
             . esc_html($firm['cart_line'] === '' ? __('(Art.-Nr. Menge, für die Schnellbestellung des Shops; Format je Lieferant unter Kontakte › Firma «Warenkorb-Zeile»)', 'taxmod-stock') : __('(im Format des Lieferanten, zum Einfügen oder als Datei hochladen)', 'taxmod-stock')) . '</span><br>'
             . '<textarea readonly rows="' . esc_attr((string) max(2, count($cart->lines))) . '" class="taxmod-cart-list">' . esc_textarea($cart->text("\n")) . '</textarea></label></p>';
@@ -945,7 +964,7 @@ final class PurchasePage
 
         return $html . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cart', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
-            . ListPage::iconButton('download', __('Warenkorb-Datei herunterladen', 'taxmod-stock'), name: 'go', value: '1', disabled: count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('Keine Position mit Art.-Nr.', 'taxmod-stock') : '')
+            . ListPage::iconButton('download', __('Warenkorb-Datei herunterladen', 'taxmod-stock'), name: 'go', value: '1', disabled: $none)
             . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
             . '</form>';
     }

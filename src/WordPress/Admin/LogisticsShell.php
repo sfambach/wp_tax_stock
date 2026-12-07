@@ -80,6 +80,8 @@ final class LogisticsShell
                 $item('use', __('Verbrauch', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
                 $item('reservations', __('Reservierungen', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
                 $item('places', __('Platzbestand', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),
+                // Stefan 07.12.2026 «Inventur-Flag an Platz»: the places whose content is not counted yet.
+                $item('inventory-open', __('Inventur offen', 'taxmod-stock'), Pages::STOCK, 'inventuroffen'),
             ]],
             // D-957 names «Fertigung» among the module's areas; D-1139 is its first page.
             ['key' => 'production', 'label' => __('Fertigung', 'taxmod-stock'), 'items' => [

@@ -817,6 +817,20 @@ final class InboundService
     }
 
     /**
+     * D-1728, Stefan 07.12. «nimm den EK»: the purchase price per piece in euro of these lots — the lot's own value, else the price
+     * of the purchase it came from — by the same rule a build is priced by ({@see lotPricing()}). Lots without a price are left out.
+     *
+     * @param list<int> $lots
+     * @return array<int, float> lot → euro per piece
+     */
+    public function lotPrices(array $lots): array
+    {
+        $lots = array_values(array_filter(array_map('intval', $lots), static fn (int $lot): bool => $lot > 0));
+
+        return $lots === [] ? [] : $this->lotPricing($lots)[1];
+    }
+
+    /**
      * What {@see BuildPrices::of()} prices lots by: lot → material, lot → price per piece (its own value, else the price of
      * the purchase it came from), material → price per piece of its last purchase.
      *

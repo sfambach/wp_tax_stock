@@ -616,9 +616,10 @@ final class Purchasing
     }
 
     /**
-     * The positions of a supplier's draft for its cart file ({@see CartFile}): article number, quantity, label.
+     * The positions of a supplier's draft for its cart file ({@see CartFile}): article number, quantity, label and the
+     * material, whose own numbers fill in where the position has none (StockService::cartRows).
      *
-     * @return list<array{number: string, quantity: float, label: string}>
+     * @return list<array{number: string, quantity: float, label: string, thing: int}>
      */
     public function cartRows(int $draft, Table $orders, Table $purchases): array
     {
@@ -630,6 +631,7 @@ final class Purchasing
                 'number'   => $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '',
                 'quantity' => (float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1),
                 'label'    => trim((string) $purchases->first((int) $line, $s->field('label'))),
+                'thing'    => (int) ($purchases->first((int) $line, $s->field('purchase_model')) ?? 0),
             ];
         }
 

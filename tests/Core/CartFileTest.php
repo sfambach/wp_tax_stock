@@ -78,4 +78,22 @@ final class CartFileTest extends TestCase
     {
         self::assertSame(['"C1234";"10";""', '"SL 2X32G 2,00";"3";""'], CartFile::build('', '"{nr}";"{menge}";""', self::ROWS)->lines);
     }
+
+    #[Test]
+    public function without_the_suppliers_number_the_makers_number_stands_in(): void
+    {
+        $rows = [
+            ['number' => '291-10K-RC', 'quantity' => 50.0, 'label' => '10 kΩ', 'maker' => 'MFR-25FBF52-10K'],
+            ['number' => '', 'quantity' => 1.0, 'label' => 'MCP23009', 'maker' => 'MCP23009-E/SO'],
+            ['number' => '', 'quantity' => 1.0, 'label' => 'Ohne alles', 'maker' => ''],
+        ];
+
+        $own = CartFile::build('Mouser Part Number,Manufacturer Part Number,Quantity', '{nr},{hnr},{menge}', $rows);
+        self::assertSame(['Mouser Part Number,Manufacturer Part Number,Quantity', '291-10K-RC,MFR-25FBF52-10K,50', ',MCP23009-E/SO,1'], $own->lines);
+        self::assertSame(['Ohne alles'], $own->missing);
+
+        $inPlace = CartFile::build('LCSC Part Number,Quantity', '{nr},{menge}', $rows);
+        self::assertSame(['LCSC Part Number,Quantity', '291-10K-RC,50', 'MCP23009-E/SO,1'], $inPlace->lines);
+        self::assertSame(['Ohne alles'], $inPlace->missing);
+    }
 }

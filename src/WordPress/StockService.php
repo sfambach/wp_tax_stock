@@ -9891,6 +9891,66 @@ final class StockService
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
     }
 
+    /**
+     * Stefan 07.12. «lass es uns doch gleich beheben»: the rows of a supplier's draft for its cart file, each with what the
+     * material knows — the supplier's number from its «Bezugsquelle» of that firm where the position has none, and the
+     * maker's number (every field pointing at «Teilenummer», D-1695) for {@see CartFile}'s fallback. One read of the materials.
+     *
+     * @return list<array{number: string, quantity: float, label: string, thing: int, maker: string}>
+     */
+    public function cartRows(int $order): array
+    {
+        $orders = $this->table('order');
+        $p      = $this->purchasing();
+        $rows   = $p->cartRows($order, $orders, $this->table('purchase'));
+        $things = array_values(array_unique(array_filter(array_column($rows, 'thing'))));
+
+        if ($things === []) {
+            return array_map(static fn (array $row): array => $row + ['maker' => ''], $rows);
+        }
+
+        $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $wanted = mb_strtolower(trim($p->merchantOf($order, $orders)));
+        $firm   = 0;
+
+        foreach ($names as $id => $name) {
+            if ($wanted !== '' && mb_strtolower(trim($name)) === $wanted) {
+                $firm = (int) $id;
+                break;
+            }
+        }
+
+        $fields = $this->partNumberFields();
+        $record = $fields === [] ? null : $this->modelRecords($things);
+        $out    = [];
+
+        foreach ($rows as $row) {
+            $thing = $row['thing'];
+            $maker = '';
+
+            foreach ($thing > 0 ? $fields : [] as $field) {
+                foreach ($record?->all($thing, $field) ?? [] as $number) {
+                    if (($maker = trim((string) $number)) !== '') {
+                        break 2;
+                    }
+                }
+            }
+
+            if ($row['number'] === '' && $firm > 0 && $thing > 0) {
+                foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $source) {
+                    if ($source->firm === $firm && trim($source->number) !== '') {
+                        $row['number'] = trim($source->number);
+                        break;
+                    }
+                }
+            }
+
+            $out[] = $row + ['maker' => $maker];
+        }
+
+        return $out;
+    }
+
     /** One more «Bezugsquelle» (firm + number) at a material, its other sources kept as they are. */
     private function addSource(int $thing, int $firm, string $number): void
     {

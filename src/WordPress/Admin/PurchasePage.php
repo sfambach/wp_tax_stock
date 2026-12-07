@@ -611,7 +611,7 @@ final class PurchasePage
         $html .= ($lines === [] && $sourced === [] ? '<tr><td colspan="5">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '') . '</tbody></table>';
 
         if ($tab === 'bestellen') {
-            $html .= $this->cartBlock($order, $p->merchantOf($order, $orders), $p->cartRows($order, $orders, $purchases), $tab)
+            $html .= $this->cartBlock($order, $p->merchantOf($order, $orders), $this->stock->cartRows($order), $tab)
                 . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('ordered', $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
                 . '<label>' . esc_html__('Bestellnummer des Händlers', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'number', '', ['size' => 30]) . '</label> '
                 . ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), primary: true) . '</form>';
@@ -924,7 +924,7 @@ final class PurchasePage
      * The cart of a supplier's draft in his shop's own format (the firm's «Warenkorb-Vorlage»): the lines to copy, a download
      * of the file and the shop's upload page in a new tab (D-1682). Positions without article number are named, not written.
      *
-     * @param list<array{number: string, quantity: float, label: string}> $rows
+     * @param list<array{number: string, quantity: float, label: string, maker?: string}> $rows
      */
     private function cartBlock(int $order, string $merchant, array $rows, string $tab): string
     {
@@ -936,7 +936,7 @@ final class PurchasePage
 
         if ($cart->missing !== []) {
             /* translators: %s: the positions without article number */
-            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr., nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
         }
 
         $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
@@ -1053,7 +1053,7 @@ final class PurchasePage
         $p         = $this->stock->purchasing();
         $merchant  = $p->merchantOf($order, $orders);
         $firm      = $this->stock->linkTemplates($merchant);
-        $cart      = CartFile::build($firm['cart_head'], $firm['cart_line'], $p->cartRows($order, $orders, $this->stock->table('purchase')));
+        $cart      = CartFile::build($firm['cart_head'], $firm['cart_line'], $this->stock->cartRows($order));
 
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');

@@ -7,6 +7,10 @@ namespace TaxmodStock\Core;
  * firm's own template — a head line and a line pattern with placeholders — so a new supplier needs data, not code.
  * Without a pattern the lines read «Art.-Nr. Menge» as before. A position without article number goes into no line.
  *
+ * Stefan 07.12. «lass es uns doch gleich beheben»: a position without the supplier's number falls back on the maker's number
+ * («Teilenummer») — into its own column where the pattern has `{hnr}` (Mouser: «Manufacturer Part Number»), else in place
+ * of `{nr}`, since the shops' BOM tools find a part by it as well. Only a position with neither number is left out.
+ *
  * ```mermaid
  * flowchart LR
  *   F["Firma: Kopfzeile + Zeilenmuster"] --> D["Datei / Text"]
@@ -19,6 +23,7 @@ final class CartFile
     public const NUMBER   = '{nr}';
     public const QUANTITY = '{menge}';
     public const LABEL    = '{bezeichnung}';
+    public const MAKER    = '{hnr}';
 
     private const DEFAULT_LINE = self::NUMBER . ' ' . self::QUANTITY;
     private const SEPARATORS   = [',', ';', "\t", '|'];
@@ -32,7 +37,7 @@ final class CartFile
     }
 
     /**
-     * @param list<array{number: string, quantity: float, label: string}> $rows the positions
+     * @param list<array{number: string, quantity: float, label: string, maker?: string}> $rows the positions; `maker` the maker's number
      */
     public static function build(string $head, string $pattern, array $rows): self
     {
@@ -43,13 +48,19 @@ final class CartFile
         $head      = str_replace('\\t', "\t", self::trimmed($head));
         $lines     = $head === '' ? [] : [$head];
         $missing   = [];
+        $ownColumn = str_contains($pattern, self::MAKER);
 
         foreach ($rows as $row) {
             $number = self::trimmed($row['number']);
+            $maker  = self::trimmed((string) ($row['maker'] ?? ''));
 
-            if ($number === '') {
+            if ($number === '' && $maker === '') {
                 $missing[] = self::trimmed($row['label']);
                 continue;
+            }
+
+            if ($number === '' && ! $ownColumn) {
+                $number = $maker;
             }
 
             $label   = self::trimmed($row['label']);
@@ -59,7 +70,9 @@ final class CartFile
                 '"' . self::NUMBER . '"'   => '"' . $quoted($number) . '"',
                 '"' . self::QUANTITY . '"' => '"' . (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9) . '"',
                 '"' . self::LABEL . '"'    => '"' . $quoted($label) . '"',
+                '"' . self::MAKER . '"'    => '"' . $quoted($maker) . '"',
                 self::NUMBER   => self::cell($number, $separator),
+                self::MAKER    => self::cell($maker, $separator),
                 // Shops sell whole units; a fraction asks for the next whole one.
                 self::QUANTITY => (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9),
                 self::LABEL    => self::cell($label, $separator),
@@ -146,7 +159,7 @@ final class CartFile
     /** The first of «, ; Tab |» the pattern uses outside its placeholders; '' when it uses none (a space then). */
     public static function separator(string $pattern): string
     {
-        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL], '', $pattern);
+        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL, self::MAKER], '', $pattern);
         $best = '';
         $at   = PHP_INT_MAX;
 

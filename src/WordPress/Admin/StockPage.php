@@ -1425,22 +1425,33 @@ final class StockPage
      * D-1235: one label for the print thread's «print-label» — a material (M) or a lot (P), on this label of «Materialetiketten»
      * and, when given, this printer; built as the dialog builds it. Null when the code, the label or the printer does not fit.
      *
-     * @return array{title: string, template: array<string, mixed>}|null
+     * @return array{title: string, copies: int, template: array<string, mixed>}|null
      */
     public function labelFor(string $prefix, int $id, int $template, int $printer): ?array
     {
         $s         = $this->stock->structure();
         $templates = $this->stock->labelTemplates();
-        $chosen    = $templates->get($template);
         if ($prefix === 'O' || $prefix === 'K') {
             return $this->placeLabelFor($id, $template, $printer);
-        }
-        if ($chosen === null || ! $s->hasNode('label_materials') || ($chosen['node'] ?? 0) !== $s->node('label_materials')) {
-            return null;
         }
         $lot   = $prefix === 'P' ? $id : 0;
         $thing = $prefix === 'M' ? $id : ($lot > 0 ? (int) ($this->stock->ledger()->thingOf($lot) ?? 0) : 0);
         if ($thing <= 0) {
+            return null;
+        }
+        // D-1519: without a label named, the print rule chooses label, printer and count — as «Etikett drucken» preselects; the rule's
+        // label named outright keeps the rule's count.
+        [$ruled, $first, , $copies] = $this->thingLabel($thing, $lot > 0 ? 'lot' : 'material', $lot);
+        if ($template <= 0) {
+            [$templates, $template] = [$ruled, $first];
+            if ($template <= 0) {
+                return null;
+            }
+        } elseif ($template !== $first) {
+            $copies = null;
+        }
+        $chosen = $templates->get($template);
+        if ($chosen === null || ! $s->hasNode('label_materials') || ($chosen['node'] ?? 0) !== $s->node('label_materials')) {
             return null;
         }
         $more   = ['record' => $thing] + ($lot > 0 ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Charge: %s', 'taxmod-stock'), $this->charges([$lot])[$lot] ?? LabelKind::Lot->code($lot))]] : []);
@@ -1454,23 +1465,31 @@ final class StockPage
         }
         $title = $this->stock->recordLabels([$thing])[$thing] ?? '';
 
-        return ['title' => $title === '' ? '#' . $thing : $title, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1])];
+        return ['title' => $title === '' ? '#' . $thing : $title, 'copies' => $copies ?? (int) ($chosen['copies'] ?? 1), 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1])];
     }
 
     /**
      * D-1238: a place (O, or K for a movable one) for «print-label», on the label asked for, filled as «Etikett drucken» at the place fills it.
      *
-     * @return array{title: string, subtitle: string, template: array<string, mixed>}|null
+     * @return array{title: string, subtitle: string, copies: int, template: array<string, mixed>}|null
      */
     private function placeLabelFor(int $place, int $template, int $printer): ?array
     {
         $tree = $this->stock->locationTree();
-        if ($template <= 0 || $this->stock->labelTemplates()->get($template) === null || ! $this->stock->table('location')->has($place)) {
+        if ($template < 0 || ($template > 0 && $this->stock->labelTemplates()->get($template) === null) || ! $this->stock->table('location')->has($place)) {
             return null;
         }
-        [, , $title, $subtitle, , $dialog] = $this->placeLabel($place, $tree, $template);
-        if ($dialog === []) {
+        // D-1519: without a label named, the print rule of the place type chooses label and count, as at the place.
+        [, , $title, $subtitle, $copies, $dialog] = $this->placeLabel($place, $tree, $template);
+        if ($dialog === [] || isset($dialog['no_rule'])) {
             return null;
+        }
+        // Stefan 07.12.: the rule's label named outright still prints the rule's count (the box: 2).
+        if ($template > 0) {
+            $s    = $this->stock->structure();
+            $type = $s->hasField('location_place_type') ? (int) $this->stock->table('location')->first($place, $s->field('location_place_type')) : 0;
+            $rule = $this->stock->labelRule('location', $place, $type);
+            $copies = $rule !== null && $rule['label'] === $template && $rule['copies'] !== null ? $rule['copies'] : $copies;
         }
         if ($printer > 0) {
             $one = $dialog['printers'][$printer] ?? null;
@@ -1480,7 +1499,7 @@ final class StockPage
             $dialog['printer'] = array_diff_key($one, ['allows' => 1, 'roll_name' => 1]);
         }
 
-        return ['title' => $title, 'subtitle' => $subtitle, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
+        return ['title' => $title, 'subtitle' => $subtitle, 'copies' => $copies, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
     }
 
     /** D-997: one thing opened whole — the head fixed, the views as tabs below. */

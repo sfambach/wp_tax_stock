@@ -177,6 +177,7 @@ final class StockService
     private ?array $received = null;
 
     private ?ReservedPlaces $reservedPlaces = null;
+    private ?\TaxmodStock\Core\InventoryOpen $inventoryOpen = null;
 
     /** D-1656: the reader and writer of the quantities, asked once per request. */
     private ?QuantityParts $quantityParts = null;
@@ -3905,11 +3906,32 @@ final class StockService
     }
 
     /** @return array<string, mixed> the modeller's answer */
-    public function createPlace(string $name, int $parent, bool $movable, int $project, bool $reserved = false, int $type = 0): array
+    public function createPlace(string $name, int $parent, bool $movable, int $project, bool $reserved = false, int $type = 0, bool $inventoryOpen = false): array
     {
         $this->guardFit([], $type, $parent);
 
-        return $this->modelWrite((new LocationChanges($this->structure()))->create($name, $parent, $movable, $project, $this->locationTree(), $this->table('location'), $reserved, $type, $this->placeTypes()));
+        return $this->modelWrite((new LocationChanges($this->structure()))->create($name, $parent, $movable, $project, $this->locationTree(), $this->table('location'), $reserved, $type, $this->placeTypes(), $inventoryOpen));
+    }
+
+    /** Stefan 07.12.2026 «Inventur-Flag an Platz»: the places whose count is open, read once per request. */
+    public function inventoryOpen(): \TaxmodStock\Core\InventoryOpen
+    {
+        return $this->inventoryOpen ??= \TaxmodStock\Core\InventoryOpen::from($this->structure(), $this->table('location'), $this->locationTree());
+    }
+
+    /**
+     * «Inventur abgeschlossen» (`$open` false) or «Inventur wieder öffnen» (true, D-1611) on the places named, in one act.
+     *
+     * @param list<int> $places
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function setInventoryOpen(array $places, bool $open): array
+    {
+        if ($places === []) {
+            throw StockError::notALocation(0);
+        }
+
+        return $this->modelWrite((new LocationChanges($this->structure()))->inventoryOpen($places, $open, $this->table('location')));
     }
 
     /** D2 (D-1320): «Unterplätze anlegen» — what the place's type brings along, for a place without places inside. */

@@ -97,6 +97,7 @@
         "line_reverses": 149000110244,
         "line_thing": 149000110245,
         "location_reserved": 149000110246,
+        "location_inventory_open": 149000111821,
         "transaction_reference": 149000110247,
         "transaction_deadline": 149000110248,
         "transaction_carrier": 149000110249,

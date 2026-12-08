@@ -9068,6 +9068,79 @@ final class StockService
     }
 
     /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the way back of a test result — «Zurück in Test». The lots are
+     * «ungetestet» again (their finding kept as note, D-1433), and what the result moved to «Klärung» goes back to its test
+     * place as a Storno of just that lot's line pair (D-1036/D-1701, never undo). One act for all.
+     *
+     * @param list<int> $lots
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function reopenTests(array $lots, string $now, string $who): array
+    {
+        $queue = $this->configuredQueue();
+        $s     = $this->structure();
+        $table = $this->table('lot');
+        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
+
+        if ($lots === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $changes = [];
+
+        foreach ($lots as $lot) {
+            if (! $table->has($lot)) {
+                throw StockError::noLot($lot);
+            }
+
+            $changes = [...$changes, ...$queue->reopen($lot, (string) ($table->first($lot, $s->field('lot_test_note')) ?? ''))];
+        }
+
+        $rows  = array_values((new Storno($this->structureWithKinds()))->testRouteRows($lots, $this->table('transaction'), $this->table('line'), $this->ledger(), $this->placeFunctions()));
+        /* translators: %s: who took the result back, and when */
+        $title = sprintf(__('Storno: Test: zur Klärung (%s)', 'taxmod-stock'), $who);
+        $moves = $rows === [] ? [] : ($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
+
+        return $this->modelWrite([...$changes, ...$moves]);
+    }
+
+    /**
+     * D-1611: the lots with a test result that did not pass — «Defekt», «Teilweise OK», «Wartung nötig» — still lying on a
+     * test place or at «Klärung»: the overview of «Zurück in Test» beside «Getestet – einlagern».
+     *
+     * @return list<int>
+     */
+    public function lotsWithFinding(): array
+    {
+        $s     = $this->structure();
+        $queue = new TestQueue($s);
+
+        if (! $queue->isConfigured()) {
+            return [];
+        }
+
+        $functions = $this->placeFunctions();
+        $at        = array_flip([...$functions->with(PlaceFunctions::TEST), ...$functions->with(PlaceFunctions::CLARIFY)]);
+
+        if ($at === []) {
+            return [];
+        }
+
+        $failed = array_flip(array_map(static fn (TestResult $r): string => (string) $s->value($r->value), array_filter([TestResult::Defect, TestResult::Partial, TestResult::Maintenance], static fn (TestResult $r): bool => $s->hasValue($r->value))));
+        $lots   = $this->table('lot');
+        $field  = $s->field('lot_condition');
+        $out    = [];
+
+        foreach ($this->ledger()->stockByPlace() as $lot => $places) {
+            if (isset($failed[(string) ($lots->first((int) $lot, $field) ?? '')]) && array_intersect_key(array_filter($places, static fn (float $q): bool => $q > 0.0), $at) !== []) {
+                $out[] = (int) $lot;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1503: the lots that passed and still lie on a test place inside the goods receipt — «Einlagern» takes them on.
      *
      * @return list<int>
@@ -10114,6 +10187,59 @@ final class StockService
     public function restoreOrder(int $order): array
     {
         return $this->modelWrite($this->purchasing()->restore($order, $this->table('order')));
+    }
+
+    /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the ticked orders of a list in one act — «Verwerfen», «Zurück zu
+     * Entwurf» (order → its received day) and «Wiederherstellen», each the way back of the other step.
+     *
+     * @param list<int> $orders
+     * @return array<string, mixed>
+     */
+    public function discardOrders(array $orders): array
+    {
+        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table));
+    }
+
+    /**
+     * @param array<int, string> $orders order → the day its goods arrived, '' for none
+     * @return array<string, mixed>
+     */
+    public function ordersBackToDraft(array $orders): array
+    {
+        return $this->ordersAtOnce(array_keys($orders), fn (int $order, Table $table): array => $this->purchasing()->backToDraft($order, $table, $orders[$order] ?? ''));
+    }
+
+    /**
+     * @param list<int> $orders
+     * @return array<string, mixed>
+     */
+    public function restoreOrders(array $orders): array
+    {
+        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->restore($order, $table));
+    }
+
+    /**
+     * @param list<int> $orders
+     * @param \Closure(int, Table): list<array<string, mixed>> $step
+     * @return array<string, mixed>
+     */
+    private function ordersAtOnce(array $orders, \Closure $step): array
+    {
+        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
+
+        if ($orders === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $table   = $this->table('order');
+        $changes = [];
+
+        foreach ($orders as $order) {
+            $changes = [...$changes, ...$step($order, $table)];
+        }
+
+        return $this->modelWrite($changes);
     }
 
     /** @param list<int> $things each must be a record under the things' root */

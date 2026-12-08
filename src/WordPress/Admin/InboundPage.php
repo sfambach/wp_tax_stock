@@ -49,6 +49,8 @@ final class InboundPage
     private const BULK_FORM   = 'taxmod-stock-inbound-bulk';
     /** D-1503: the list of tested lots on «Wareneingang › Test» has its own ticks. */
     private const STORE_FORM  = 'taxmod-stock-inbound-store';
+    /** D-1611: the ticks of «Mit Befund», the lots whose failed result can go back to test. */
+    private const FINDING_FORM = 'taxmod-stock-inbound-finding';
 
     /** Carrier events shown in a row's details, newest first. */
     private const EVENTS = 5;
@@ -147,6 +149,8 @@ final class InboundPage
                 )),
                 // D-1503: tested lots from «Wareneingang › Test» to where their material is stored.
                 'store'   => $this->applied($this->inbound->stock()->storeTested(array_values($ids), $today, __('Einlagern nach Test', 'taxmod-stock'))),
+                // D-1611 (Stefan 08.12.): the way back of a result — untested again, its move to «Klärung» cancelled (Storno).
+                'retest'  => $this->applied($this->inbound->stock()->reopenTests(array_values($ids), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name)),
                 TestResult::Ok->value     => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Ok, $today)),
                 TestResult::Defect->value => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Defect, $today)),
                 'refresh' => sprintf(
@@ -228,7 +232,7 @@ final class InboundPage
         $bar = self::processBar($counts, $testing ? count($toTest) : null, $tab);
 
         if ($tab === self::TEST) {
-            return $bar . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList();
+            return $bar . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
         }
 
         // His word 2026-11-05: «man klickt auf das item und bekommt eine teilview des listeneintrags mit den postionen».
@@ -440,14 +444,15 @@ final class InboundPage
                 $this->placesCell($lot, $places),
                 esc_html($to > 0 ? ($places[$to] ?? $tree->pathOf($to)) : '—'),
                 esc_html(ListPage::number($ledger->restOf($lot))),
-            ], $to <= 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            ], $this->retestButton($lot) . ($to <= 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
                 . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="store">'
                 . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
                 . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-                . ListPage::button(__('Einlagern', 'taxmod-stock'), primary: true) . '</form>', '');
+                . ListPage::button(__('Einlagern', 'taxmod-stock'), primary: true) . '</form>'), '');
         }
 
-        $bar = ListPage::bulkBar(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        // D-1611: «Zurück in Test» is the way back of the result, per row and ticked.
+        $bar = ListPage::bulkBar(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock'), 'retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
         $bar = str_replace(
             ['name="action" id="' . self::STORE_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::STORE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
@@ -458,6 +463,59 @@ final class InboundPage
             . '<p>' . esc_html__('Getestet und noch am Testplatz im Wareneingang. «Einlagern» bucht per Umbuchen an den Lagerort des Materials (sonst den seiner Warengruppe). Defekt und Teilweise OK gehen beim Ergebnis gleich zur Klärung.', 'taxmod-stock') . '</p>'
             . $bar
             . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Ziel', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+    }
+
+    /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the lots whose result did not pass and that still lie on a test place or
+     * at «Klärung» — the overview of «Zurück in Test», per row and ticked. The move to «Klärung» goes back as a Storno.
+     */
+    private function findingList(): string
+    {
+        $stock = $this->inbound->stock();
+        $lots  = $stock->lotsWithFinding();
+
+        if ($lots === []) {
+            return '';
+        }
+
+        $s      = $stock->structure();
+        $table  = $stock->table('lot');
+        $ledger = $stock->ledger();
+        $things = $stock->things();
+        $places = $stock->places();
+        $rows   = '';
+
+        foreach ($lots as $lot) {
+            $thing = $ledger->thingOf($lot);
+            $rows .= ListPage::row(self::FINDING_FORM, (string) $lot, [
+                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), $things->word($thing))) . '</strong>',
+                esc_html(trim((string) ($table->first($lot, $s->field('lot_test_note')) ?? '')) ?: '—'),
+                $this->placesCell($lot, $places),
+                esc_html(ListPage::number($ledger->restOf($lot))),
+            ], $this->retestButton($lot), '');
+        }
+
+        $bar = ListPage::bulkBar(self::FINDING_FORM, self::ACTION, ['retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = str_replace(
+            ['name="action" id="' . self::FINDING_FORM . '-action"', '</form>'],
+            ['name="bulk" id="' . self::FINDING_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
+            $bar
+        );
+
+        return '<h2>' . esc_html__('Mit Befund', 'taxmod-stock') . '</h2>'
+            . '<p>' . esc_html__('Defekt, Teilweise OK oder Wartung nötig, noch am Testplatz oder in der Klärung. «Zurück in Test» macht das Ergebnis rückgängig: der Posten ist wieder ungetestet, die Umbuchung zur Klärung wird storniert.', 'taxmod-stock') . '</p>'
+            . $bar
+            . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Befund', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+    }
+
+    /** D-1611: «Zurück in Test» of one lot, an icon square with its word as tooltip. */
+    private function retestButton(int $lot): string
+    {
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="retest">'
+            . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::iconButton('undo', __('Zurück in Test', 'taxmod-stock')) . '</form> ';
     }
 
     /** @param list<array{instruction: string, firmware: string}> $steps D-1396: the revision's test steps, in order */

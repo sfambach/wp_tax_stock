@@ -374,6 +374,33 @@ final class Purchasing
         return $this->unsourceMany($draft, [$purchase], $orders, $purchases);
     }
 
+    /**
+     * The positions of a demand that went to a supplier: they point at the demand and stand in another order now — not the
+     * ones back in the demand itself («Zurück in den Bedarf» keeps the pointer), nor those of a cancelled order (e2e 0.64.345:
+     * «2 Positionen · 2 beim Händler» after taking both back).
+     *
+     * @return list<int>
+     */
+    public function sourcedFrom(int $demand, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('purchase_demand')) {
+            return [];
+        }
+
+        $in = [];
+
+        foreach ($orders->ids() as $order) {
+            foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                $in[(int) $line] = $order;
+            }
+        }
+
+        return array_values(array_filter($purchases->ids(), fn (int $id): bool => (int) $purchases->first($id, $s->field('purchase_demand')) === $demand
+            && ($in[$id] ?? 0) > 0 && $in[$id] !== $demand && ! $this->isCancelled($in[$id], $orders)));
+    }
+
     /** Stefan 08.12.: a supplier draft with at least one position that came from a demand — it can go back. */
     public function hasDemandLines(int $draft, Table $orders, Table $purchases): bool
     {
@@ -647,6 +674,35 @@ final class Purchasing
             ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, [(string) $purchase]))]]],
             ['op' => 'remove_record', 'record' => (string) $purchase],
         ];
+    }
+
+    /**
+     * Stefan 08.12. «massen bearbeitung»: the ticked positions of a demand or draft removed in one act.
+     *
+     * @param list<int> $positions
+     * @return list<array<string, mixed>>
+     */
+    public function removeLines(int $order, array $positions, Table $orders): array
+    {
+        $s = $this->structure;
+
+        if ($positions === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $lines   = [];
+        $changes = [];
+
+        foreach ($positions as $purchase) {
+            $lines     = $this->requireDraftLine($order, $purchase, $orders);
+            $changes[] = ['op' => 'remove_record', 'record' => (string) $purchase];
+        }
+
+        if (! $s->composes('order_lines')) {
+            array_unshift($changes, ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, array_map('strval', $positions)))]]]);
+        }
+
+        return $changes;
     }
 
     /**

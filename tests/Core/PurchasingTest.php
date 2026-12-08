@@ -124,6 +124,29 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function at_the_supplier_counts_neither_positions_back_in_the_demand_nor_cancelled_orders(): void
+    {
+        $s     = self::structure();
+        $p     = new Purchasing($s, '2026-12-08');
+        $field = [$s->field('label'), $s->field('order_status'), $s->field('order_merchant'), $s->field('order_lines')];
+
+        self::assertSame([72], $p->sourcedFrom(self::DEMAND, $this->orders(), $this->purchases()));
+
+        // e2e 0.64.345: after «Zurück in den Bedarf» 72 stands in the demand again (pointer kept), the draft is cancelled.
+        $back = new Table([
+            self::DEMAND => [$field[0] => ['Kiselev'], $field[1] => ['209'], $field[3] => ['70', '71', '72']],
+            self::DRAFT  => [$field[0] => ['LCSC · Kiselev'], $field[1] => ['211'], $field[2] => ['LCSC'], $field[3] => []],
+        ]);
+        self::assertSame([], $p->sourcedFrom(self::DEMAND, $back, $this->purchases()));
+
+        $dropped = new Table([
+            self::DEMAND => [$field[0] => ['Kiselev'], $field[1] => ['209'], $field[3] => ['70', '71']],
+            self::DRAFT  => [$field[0] => ['LCSC · Kiselev'], $field[1] => ['211'], $field[2] => ['LCSC'], $field[3] => ['72']],
+        ]);
+        self::assertSame([], $p->sourcedFrom(self::DEMAND, $dropped, $this->purchases()), 'a verworfen draft is not at the supplier');
+    }
+
+    #[Test]
     public function as_a_composition_a_reorder_writes_the_purchase_as_a_part_of_the_demand(): void
     {
         $s       = self::structure(true);
@@ -263,6 +286,21 @@ final class PurchasingTest extends TestCase
                 self::addToAssertionCount(1);
             }
         }
+    }
+
+    #[Test]
+    public function ticked_positions_of_a_draft_are_removed_in_one_act(): void
+    {
+        $s = self::structure();
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => (string) self::DEMAND, 'values' => [(string) $s->field('order_lines') => ['values' => []]]],
+            ['op' => 'remove_record', 'record' => '70'],
+            ['op' => 'remove_record', 'record' => '71'],
+        ], (new Purchasing($s, '2026-12-08'))->removeLines(self::DEMAND, [70, 71], $this->orders()));
+
+        $this->expectException(StockError::class);
+        (new Purchasing($s, '2026-12-08'))->removeLines(self::ORDER, [73], $this->orders());
     }
 
     private function ordersWithSecondDraft(): Table

@@ -413,6 +413,9 @@ final class Purchasing
      * C5 (D-1320): positions of a demand moved together into another demand or a new one of this name; each keeps its
      * id (D-1098). A demand left empty stays, as an empty bracket he removes himself.
      *
+     * Stefan 08.12. «2 LCSC-Listen … mergen, beziehungsweise Listen aufteilen»: a supplier's draft the same way — into another
+     * draft of the same supplier or a new one; the position keeps its id, so its demand and Bezug stay.
+     *
      * @param list<int> $positions
      * @return list<array<string, mixed>>
      */
@@ -420,11 +423,12 @@ final class Purchasing
     {
         $s = $this->structure;
 
-        if (! $orders->has($from) || ! $this->isDemand($from, $orders)) {
+        if (! $orders->has($from) || ! ($this->isDemand($from, $orders) || $this->isSupplierDraft($from, $orders))) {
             throw StockError::notADemand($from);
         }
 
-        $lines = $orders->all($from, $s->field('order_lines'));
+        $merchant = $this->merchantOf($from, $orders);
+        $lines    = $orders->all($from, $s->field('order_lines'));
 
         foreach ($positions as $position) {
             if (! in_array((string) $position, $lines, true)) {
@@ -439,10 +443,7 @@ final class Purchasing
         $this->start();
 
         if ($to !== null) {
-            if (! $orders->has($to) || ! $this->isDemand($to, $orders)) {
-                throw StockError::notADemand($to);
-            }
-
+            $this->sameKind($to, $merchant, $orders);
             $target      = (string) $to;
             $targetLines = $orders->all($to, $s->field('order_lines'));
         } else {
@@ -455,7 +456,7 @@ final class Purchasing
             $target          = '@' . $this->ref('b');
             $targetLines     = [];
             $this->changes[] = ['op' => 'create_record', 'ref' => substr($target, 1), 'node' => $s->node('order')];
-            $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => $this->draftValues($newName, '')];
+            $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => $this->draftValues($newName, $merchant)];
         }
 
         if ($s->composes('order_lines')) {
@@ -471,6 +472,83 @@ final class Purchasing
         $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => ['values' => [...$targetLines, ...$moved]]]];
 
         return $this->changes;
+    }
+
+    /**
+     * Stefan 08.12.: supplier's drafts of one supplier merged — every position into the oldest, each keeping its id; the drafts
+     * left empty are dropped («Verworfen», not deleted). The way back: «Wiederherstellen» and «Verschieben nach …» (D-1611).
+     *
+     * @param list<int> $drafts
+     * @return list<array<string, mixed>>
+     */
+    public function mergeDrafts(array $drafts, Table $orders): array
+    {
+        $s      = $this->structure;
+        $drafts = array_values(array_unique(array_map('intval', $drafts)));
+        sort($drafts);
+
+        if (count($drafts) < 2) {
+            throw StockError::nothingToBook();
+        }
+
+        $into     = $drafts[0];
+        $merchant = '';
+
+        foreach ($drafts as $draft) {
+            if (! $orders->has($draft) || ! $this->isSupplierDraft($draft, $orders)) {
+                throw StockError::notADraft($draft);
+            }
+
+            $merchant = $merchant === '' ? $this->merchantOf($draft, $orders) : $merchant;
+
+            if (mb_strtolower($this->merchantOf($draft, $orders)) !== mb_strtolower($merchant)) {
+                throw StockError::otherMerchant($draft);
+            }
+        }
+
+        $this->start();
+        $all = $orders->all($into, $s->field('order_lines'));
+
+        foreach (array_slice($drafts, 1) as $draft) {
+            $lines = $orders->all($draft, $s->field('order_lines'));
+
+            if ($s->composes('order_lines')) {
+                foreach ($lines as $line) {
+                    $this->changes[] = $this->movePart((int) $line, (string) $into);
+                }
+            } else {
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => [(string) $s->field('order_lines') => ['values' => []]]];
+                $all             = [...$all, ...$lines];
+            }
+
+            $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+        }
+
+        if (! $s->composes('order_lines')) {
+            $this->changes[] = ['op' => 'set_values', 'record' => (string) $into, 'values' => [(string) $s->field('order_lines') => ['values' => $all]]];
+        }
+
+        return $this->changes;
+    }
+
+    /** A move's target: a demand for a demand, a draft of the same supplier for a supplier's draft. */
+    private function sameKind(int $to, string $merchant, Table $orders): void
+    {
+        if ($merchant === '') {
+            if (! $orders->has($to) || ! $this->isDemand($to, $orders)) {
+                throw StockError::notADemand($to);
+            }
+
+            return;
+        }
+
+        if (! $orders->has($to) || ! $this->isSupplierDraft($to, $orders)) {
+            throw StockError::notADraft($to);
+        }
+
+        if (mb_strtolower($this->merchantOf($to, $orders)) !== mb_strtolower($merchant)) {
+            throw StockError::otherMerchant($to);
+        }
     }
 
     /**

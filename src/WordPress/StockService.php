@@ -10047,6 +10047,17 @@ final class StockService
         return $this->modelWrite($this->purchasing()->moveLines($from, $positions, $to, $newName, $this->table('order')));
     }
 
+    /**
+     * Stefan 08.12.: supplier's drafts of one supplier into the oldest; the emptied ones dropped.
+     *
+     * @param list<int> $drafts
+     * @return array<string, mixed>
+     */
+    public function mergeDrafts(array $drafts): array
+    {
+        return $this->modelWrite($this->purchasing()->mergeDrafts($drafts, $this->table('order')));
+    }
+
     /** @return array<string, mixed> */
     public function setPositionQuantity(int $order, int $purchase, string $quantity): array
     {

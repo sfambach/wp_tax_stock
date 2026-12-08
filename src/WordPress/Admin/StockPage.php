@@ -142,6 +142,8 @@ final class StockPage
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
+    /** D-1611: the ticks of the closed counts, apart from the open ones on the same page. */
+    private const CLOSED_FORM = 'taxmod-stock-inventory-closed';
     /** D-1637: the bulk form over a material's lots on «Bestand». */
     private const LOT_FORM    = 'taxmod-stock-lot-bulk';
     /** The bulk form of a place's list of Unterorte on «Lagerstruktur». */
@@ -235,7 +237,7 @@ final class StockPage
                 'lagerorte' => $this->locationSplit(false),
                 'reservierungen' => $this->reservationList(),
                 // Stefan 07.12.2026 «Inventur-Flag an Platz»: every place whose content is not counted yet.
-                'inventuroffen' => $this->inventoryOpenList(),
+                'inventuroffen' => $this->inventoryOpenList() . $this->inventoryClosedList(),
                 'lagerstruktur' => $this->locationSplit(true),
                 'platzarten' => $this->placeTypesPage(absint($_GET['typ'] ?? 0)),
                 'fertigung' => self::boxesInModule() === null ? $this->projectBoxList() : ListPage::toolbar([[ListPage::button(__('Projekt-Gebinde in der Fertigung öffnen', 'taxmod-stock'), (string) self::boxesInModule(), true)]]),
@@ -283,7 +285,7 @@ final class StockPage
         }
 
         // Stefan 07.12.2026: closing the count of many ticked places at once is a mass change too.
-        if ($kind === 'inventurensammelzu' && ! current_user_can(StockRights::BULK)) {
+        if (in_array($kind, ['inventurensammelzu', 'inventurensammelauf'], true) && ! current_user_can(StockRights::BULK)) {
             Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
         }
 
@@ -450,6 +452,8 @@ final class StockPage
                 // Stefan 07.12.2026: «Inventur abgeschlossen» and its way back «Inventur wieder öffnen» (D-1611), per place or ticked.
                 'inventurzu', 'inventurauf' => $this->stock->setInventoryOpen([$rowPurchase], $kind === 'inventurauf'),
                 'inventurensammelzu' => $this->stock->setInventoryOpen(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), false),
+                // D-1611 (Stefan 08.12.): the way back ticked too, from the list of closed counts.
+                'inventurensammelauf' => $this->stock->setInventoryOpen(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), true),
                 'ort'          => $this->stock->createPlace(
                     sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))),
                     absint($_POST['new_parent'] ?? 0),
@@ -558,7 +562,7 @@ final class StockPage
                 'reservieren'    => __('Reserviert für Produktion: alles, was dort und darunter liegt, ist reserviert.', 'taxmod-stock'),
                 'freigeben'      => __('Kennzeichen entfernt: was dort liegt, ist nicht mehr reserviert.', 'taxmod-stock'),
                 'inventurzu', 'inventurensammelzu' => __('Inventur abgeschlossen: der Merker «Inventur offen» ist weg. Zurück: «Inventur wieder öffnen» am Lagerort.', 'taxmod-stock'),
-                'inventurauf'    => __('Inventur wieder offen: der Lagerort steht wieder in der Liste «Inventur offen».', 'taxmod-stock'),
+                'inventurauf', 'inventurensammelauf' => __('Inventur wieder offen: der Lagerort steht wieder in der Liste «Inventur offen».', 'taxmod-stock'),
                 'verschieben'    => __('Verschoben: das Material steht jetzt in der neuen Gruppe, ihre weiteren Felder sind leer.', 'taxmod-stock'),
                 'positioneinlagern' => __('Eingelagert: der Kauf ist im Bestand; ohne Lagerort liegt er am «Lagerort Wareneingang» und geht von dort per Umbuchen weiter.', 'taxmod-stock'),
                 /* translators: %d: number of orders */
@@ -634,7 +638,7 @@ final class StockPage
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
-                'inventurzu', 'inventurauf', 'inventurensammelzu' => ['inventuroffen', []],
+                'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
                 // material, the mass count on its own form.
                 'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
@@ -658,7 +662,7 @@ final class StockPage
                 'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'reservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
-                'inventurzu', 'inventurauf', 'inventurensammelzu' => ['inventuroffen', []],
+                'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
                 'seteinlagern'      => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'set' => absint($_POST['purchase'] ?? 0)]],
                 'setaendern'        => ['material', ['thing' => $thing, 'view' => 'bestand']],
@@ -5968,9 +5972,58 @@ final class StockPage
      */
     private function inventoryOpenLink(): string
     {
-        $count = $this->stock->structure()->hasField('location_inventory_open') ? count($this->stock->inventoryOpen()->places()) : 0;
+        $has    = $this->stock->structure()->hasField('location_inventory_open');
+        $count  = $has ? count($this->stock->inventoryOpen()->places()) : 0;
+        // D-1611: with nothing open the list still holds the closed counts and their way back.
+        $closed = $has && $count === 0 ? count($this->stock->inventoryOpen()->closed()) : 0;
+        $url    = add_query_arg(['page' => self::PAGE, 'tab' => 'inventuroffen'], admin_url('admin.php'));
 
-        return $count === 0 ? '' : ' ' . ListPage::button(sprintf(/* translators: %d: places whose count is open */ __('Inventur offen (%d)', 'taxmod-stock'), $count), add_query_arg(['page' => self::PAGE, 'tab' => 'inventuroffen'], admin_url('admin.php')));
+        return match (true) {
+            $count > 0  => ' ' . ListPage::button(sprintf(/* translators: %d: places whose count is open */ __('Inventur offen (%d)', 'taxmod-stock'), $count), $url),
+            $closed > 0 => ' ' . ListPage::button(sprintf(/* translators: %d: places whose count was closed */ __('Inventur abgeschlossen (%d)', 'taxmod-stock'), $closed), $url),
+            default     => '',
+        };
+    }
+
+    /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the overview of the way back — every place whose count was closed, each
+     * with «Inventur wieder öffnen», and the ticked ones reopened together.
+     */
+    private function inventoryClosedList(): string
+    {
+        if (! $this->stock->structure()->hasField('location_inventory_open')) {
+            return '';
+        }
+
+        $tree  = $this->stock->locationTree();
+        $list  = $this->stock->inventoryOpen()->closed();
+        $rows  = LocationStock::of($this->stock->structure(), $this->stock->table('lot'), $this->stock->ledger(), $this->stock->places());
+        $body  = '';
+
+        foreach ($list as $place) {
+            $at    = add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'));
+            $body .= '<tr><th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'selected[]', (string) $place, ['form' => self::CLOSED_FORM, 'label' => __('Auswählen', 'taxmod-stock')]) . '</th>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to($at, (string) (array_reverse(explode(' › ', $tree->pathOf($place)))[0])) . '</td>'
+                . '<td>' . esc_html($tree->pathOf($tree->parentOf($place))) . '</td>'
+                . '<td>' . esc_html((string) ($rows[$place]['lots'] ?? 0)) . '</td>'
+                . '<td class="taxmod-right taxmod-nowrap">' . $this->inventoryOpenButton($place, 'inventuroffen') . '</td></tr>';
+        }
+
+        $count  = sprintf(/* translators: %d: number of places */ _n('%d Lagerort', '%d Lagerorte', count($list), 'taxmod-stock'), count($list));
+        $reopen = ['taxmod-stock-inventory-reopen' => [__('Inventur wieder öffnen …', 'taxmod-stock'), '<div class="alignleft actions">'
+            . ListPage::dialogAction('taxmod-stock-inventory-reopen', __('Inventur wieder öffnen …', 'taxmod-stock'), __('Inventur der ausgewählten Lagerorte wieder öffnen', 'taxmod-stock'),
+                '<p class="description taxmod-flush-top">' . esc_html__('Jeder angehakte Lagerort bekommt den Merker «Inventur offen» wieder, mit allen Orten darin.', 'taxmod-stock') . '</p>',
+                'booking', 'inventurensammelauf', __('Wieder öffnen', 'taxmod-stock'), self::CLOSED_FORM) . '</div>']];
+        $bar    = str_replace(
+            ['name="action" id="' . self::CLOSED_FORM . '-action"', '</form>'],
+            ['name="bulk" id="' . self::CLOSED_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"></form>'],
+            Bar::bulk(self::CLOSED_FORM, self::ACTION, [], $count, '', false, $reopen)
+        );
+
+        return '<h3 class="taxmod-space-above-1-5em">' . esc_html__('Inventur abgeschlossen', 'taxmod-stock') . '</h3>'
+            . '<p>' . esc_html__('Lagerorte, deren Inventur abgeschlossen wurde. «Inventur wieder öffnen» setzt den Merker zurück.', 'taxmod-stock') . '</p>'
+            . $bar
+            . \Taxmod\WordPress\Admin\Table::list([[__('Lagerort', 'taxmod-stock'), '22em'], [__('Liegt in', 'taxmod-stock'), ''], [__('Posten', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(4) : $body);
     }
 
     /** The list «Inventur offen» on the start of «Platzbestand», only while a place carries the mark. */

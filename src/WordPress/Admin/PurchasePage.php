@@ -9,6 +9,7 @@ use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\SupplierNumber;
 use TaxmodStock\Core\OfferComparison;
+use TaxmodStock\Core\NotStocked;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Table;
@@ -266,12 +267,34 @@ final class PurchasePage
         $days     = $this->stock->demandArchiveDays();
         $today    = current_time('Y-m-d');
 
+        // Stefan 08.12. «sind die nicht alle schon we gebucht?»: 731 old imports stood «zugestellt» without «Eingegangen am»,
+        // though every purchase has its lot. An order all of whose purchases are booked or closed without stock is no longer
+        // «Bestellt» — read once from the lots' «Kauf» alone, not the whole book (D-1692).
+        $inStock = function (int $order) use ($orders): bool {
+            static $booked = null;
+            static $closed = null;
+
+            if ($booked === null) {
+                $s      = $this->stock->structure();
+                $lots   = $this->stock->table('lot');
+                $booked = [];
+
+                foreach ($lots->ids() as $lot) {
+                    $booked[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
+                }
+
+                $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
+            }
+
+            return NotStocked::allIn($this->stock->structure(), $orders, $order, $booked, $closed);
+        };
+
         foreach ($orders->ids() as $id) {
             $group = match (true) {
                 ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
                 $p->isDemand($id, $orders)                                                           => 'bedarf',
                 $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
-                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === ''                 => 'bestellt',
+                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === '' && ! $inStock($id)  => 'bestellt',
                 $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
                 default                                                                              => null,
             };

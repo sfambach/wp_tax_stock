@@ -10035,6 +10035,40 @@ final class StockService
     }
 
     /**
+     * Stefan 08.12.: several positions of a supplier draft back into their demand as one act; `[]` = all that came from one.
+     *
+     * @param list<int> $purchases
+     * @return array<string, mixed>
+     */
+    public function unsourcePositions(int $draft, array $purchases): array
+    {
+        return $this->modelWrite($this->purchasing()->unsourceMany($draft, $purchases, $this->table('order'), $this->table('purchase')));
+    }
+
+    /**
+     * Stefan 08.12.: the ticked drafts of «Bestellen», each with every position that came from a demand, back as one act.
+     * A draft without such a position is left as it is.
+     *
+     * @param list<int> $drafts
+     * @return array<string, mixed>
+     */
+    public function unsourceOrders(array $drafts): array
+    {
+        $orders    = $this->table('order');
+        $purchases = $this->table('purchase');
+        $p         = $this->purchasing();
+        $changes   = [];
+
+        foreach (array_values(array_unique($drafts)) as $draft) {
+            if ($p->hasDemandLines($draft, $orders, $purchases)) {
+                $changes = [...$changes, ...$this->purchasing()->unsourceMany($draft, [], $orders, $purchases)];
+            }
+        }
+
+        return $changes === [] ? throw StockError::nothingToBook() : $this->modelWrite($changes);
+    }
+
+    /**
      * C5: positions of a demand moved into another demand, or a new one with this name.
      *
      * @param list<int> $positions
@@ -10043,6 +10077,17 @@ final class StockService
     public function moveDemandLines(int $from, array $positions, ?int $to, string $newName): array
     {
         return $this->modelWrite($this->purchasing()->moveLines($from, $positions, $to, $newName, $this->table('order')));
+    }
+
+    /**
+     * Stefan 08.12.: supplier's drafts of one supplier into the oldest; the emptied ones dropped.
+     *
+     * @param list<int> $drafts
+     * @return array<string, mixed>
+     */
+    public function mergeDrafts(array $drafts): array
+    {
+        return $this->modelWrite($this->purchasing()->mergeDrafts($drafts, $this->table('order')));
     }
 
     /** @return array<string, mixed> */

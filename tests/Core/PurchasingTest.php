@@ -163,6 +163,28 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function the_whole_draft_goes_back_into_its_demand_as_one_act(): void
+    {
+        $s      = self::structure(true);
+        $orders = $this->orders();
+        $buys   = $this->purchases();
+        $orders = new Table([self::DRAFT => [$s->field('label') => ['LCSC'], $s->field('order_status') => ['209'], $s->field('order_merchant') => ['LCSC'], $s->field('order_lines') => ['72', '74']]] + array_diff_key($this->rows($orders), [self::DRAFT => true]));
+        $buys   = new Table($this->rows($buys) + [74 => [$s->field('label') => ['LED'], $s->field('purchase_demand') => ['60']]]);
+        $p      = new Purchasing($s, '2026-12-08');
+
+        self::assertTrue($p->hasDemandLines(self::DRAFT, $orders, $buys));
+        self::assertFalse($p->hasDemandLines(self::ORDER, $orders, $buys), 'a placed order is no draft');
+        self::assertSame([
+            ['op' => 'move_part', 'part' => '72', 'to' => (string) self::DEMAND, 'field' => (string) $s->field('order_lines')],
+            ['op' => 'move_part', 'part' => '74', 'to' => (string) self::DEMAND, 'field' => (string) $s->field('order_lines')],
+            ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_status') => '211']],
+        ], $p->unsourceMany(self::DRAFT, [], $orders, $buys), 'Stefan 08.12.: all at once, the emptied draft cancelled');
+
+        $one = (new Purchasing($s, '2026-12-08'))->unsourceMany(self::DRAFT, [74], $orders, $buys);
+        self::assertCount(1, $one, 'one ticked: the draft keeps the other and stays open');
+    }
+
+    #[Test]
     public function positions_move_together_into_a_new_demand_and_as_a_composition_each_part_is_rehung(): void
     {
         $s       = self::structure();
@@ -189,6 +211,72 @@ final class PurchasingTest extends TestCase
 
         $this->expectException(StockError::class);
         $p->moveLines(self::DEMAND, [72], null, 'Rest', $this->orders());
+    }
+
+    #[Test]
+    public function a_draft_splits_into_a_new_draft_of_its_supplier_and_moves_only_within_that_supplier(): void
+    {
+        $s       = self::structure();
+        $orders  = $this->ordersWithSecondDraft();
+        $changes = (new Purchasing($s, '2026-12-08'))->moveLines(self::DRAFT, [72], null, 'LCSC Teil 2', $orders);
+
+        self::assertSame([(string) $s->field('label') => 'LCSC Teil 2', (string) $s->field('order_status') => '209', (string) $s->field('order_merchant') => 'LCSC'], $changes[1]['values'], 'the new draft keeps the supplier');
+        self::assertSame(['values' => ['72']], $changes[3]['values'][(string) $s->field('order_lines')]);
+
+        $into = (new Purchasing(self::structure(true), '2026-12-08'))->moveLines(self::DRAFT, [72], 64, '', $orders);
+        self::assertSame([['op' => 'move_part', 'part' => '72', 'to' => '64', 'field' => (string) $s->field('order_lines')]], $into, 'the position keeps its id, so demand and Bezug stay');
+
+        foreach ([self::DEMAND, self::ORDER, 65] as $target) {
+            try {
+                (new Purchasing($s, '2026-12-08'))->moveLines(self::DRAFT, [72], $target, '', $orders);
+                self::fail('no demand, no placed order, no other supplier: #' . $target);
+            } catch (StockError) {
+            }
+        }
+    }
+
+    #[Test]
+    public function drafts_of_one_supplier_merge_into_the_oldest_and_the_emptied_ones_are_dropped(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-08'))->mergeDrafts([64, self::DRAFT], $this->ordersWithSecondDraft());
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '64', 'values' => [(string) $s->field('order_lines') => ['values' => []]]],
+            ['op' => 'set_values', 'record' => '64', 'values' => [(string) $s->field('order_status') => '211']],
+            ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_lines') => ['values' => ['72', '74']]]],
+        ], $changes);
+
+        $parts = (new Purchasing(self::structure(true), '2026-12-08'))->mergeDrafts([self::DRAFT, 64], $this->ordersWithSecondDraft());
+        self::assertSame(['op' => 'move_part', 'part' => '74', 'to' => (string) self::DRAFT, 'field' => (string) $s->field('order_lines')], $parts[0]);
+        self::assertSame('211', $parts[1]['values'][(string) $s->field('order_status')]);
+    }
+
+    #[Test]
+    public function merging_another_supplier_a_demand_or_a_single_draft_is_refused(): void
+    {
+        foreach ([[self::DRAFT, 65], [self::DRAFT, self::DEMAND], [self::DRAFT, self::ORDER], [self::DRAFT]] as $drafts) {
+            try {
+                (new Purchasing(self::structure(), '2026-12-08'))->mergeDrafts($drafts, $this->ordersWithSecondDraft());
+                self::fail('refused: ' . implode(',', $drafts));
+            } catch (StockError) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    private function ordersWithSecondDraft(): Table
+    {
+        $s = self::structure();
+        [$label, $status, $merchant, $lines] = [$s->field('label'), $s->field('order_status'), $s->field('order_merchant'), $s->field('order_lines')];
+
+        return new Table([
+            self::DEMAND => [$label => ['Kiselev'], $status => ['209'], $lines => ['70', '71']],
+            self::DRAFT  => [$label => ['LCSC · Kiselev'], $status => ['209'], $merchant => ['LCSC'], $lines => ['72']],
+            self::ORDER  => [$label => ['Mouser'], $status => ['210'], $merchant => ['Mouser'], $lines => ['73']],
+            64           => [$label => ['LCSC · Mini-USB'], $status => ['209'], $merchant => ['lcsc'], $lines => ['74']],
+            65           => [$label => ['Mouser · Rest'], $status => ['209'], $merchant => ['Mouser'], $lines => ['75']],
+        ]);
     }
 
     #[Test]
@@ -393,5 +481,17 @@ final class PurchasingTest extends TestCase
 
         self::assertSame(['op' => 'create_record', 'ref' => 'w1', 'node' => $s->node('order')], $changes[0]);
         self::assertSame('Reichelt Elektronik · Warenkorb 05.12.2026', $changes[1]['values'][(string) $s->field('label')]);
+    }
+
+    /** @return array<int, array<int, list<string>>> */
+    private function rows(Table $table): array
+    {
+        $out = [];
+
+        foreach ($table->ids() as $id) {
+            $out[$id] = $table->valuesOf($id);
+        }
+
+        return $out;
     }
 }

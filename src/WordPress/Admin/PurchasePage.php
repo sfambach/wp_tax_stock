@@ -533,6 +533,7 @@ final class PurchasePage
 
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
             . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
+            . ($tab === 'bestellen' ? $this->orderedHead($tab, $order, $orders) : '')
             . $this->details($tab, $order, $lines, [], $orders, $purchases);
     }
 
@@ -610,14 +611,19 @@ final class PurchasePage
 
         $html .= ($lines === [] && $sourced === [] ? '<tr><td colspan="5">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '') . '</tbody></table>';
 
-        if ($tab === 'bestellen') {
-            $html .= $this->cartBlock($order, $p->merchantOf($order, $orders), $this->stock->cartRows($order), $tab)
-                . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('ordered', $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
-                . '<label>' . esc_html__('Bestellnummer des Händlers', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'number', '', ['size' => 30]) . '</label> '
-                . ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), primary: true) . '</form>';
-        }
-
         return $html;
+    }
+
+    /**
+     * Stefan 08.12. «buttons schon wieder unten»: a supplier's draft shows its cart file, the supplier's order number and
+     * «Als bestellt markieren» at the top, under the bar (D-1675/D-1702), never under the positions.
+     */
+    private function orderedHead(string $tab, int $order, Table $orders): string
+    {
+        return '<div class="taxmod-ordered-head">' . $this->cartBlock($order, $this->stock->purchasing()->merchantOf($order, $orders), $this->stock->cartRows($order), $tab)
+            . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('ordered', $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
+            . '<label>' . esc_html__('Bestellnummer des Händlers', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'number', '', ['size' => 30]) . '</label> '
+            . ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), primary: true) . '</form></div>';
     }
 
     /**

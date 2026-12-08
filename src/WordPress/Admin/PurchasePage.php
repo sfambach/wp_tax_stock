@@ -513,8 +513,8 @@ final class PurchasePage
         $s        = $this->stock->structure();
         $p        = $this->stock->purchasing();
         $lines    = array_map('intval', $orders->all($order, $s->field('order_lines')));
-        $label    = (string) $orders->first($order, $s->field('label'));
         $merchant = $p->merchantOf($order, $orders);
+        $label    = $this->titleOf($order, $orders);
         $number   = $s->hasField('order_number') ? (string) $orders->first($order, $s->field('order_number')) : '';
         $sourced  = $tab === 'bedarf' ? $this->sourcedFrom($order, $purchases) : [];
         $count    = sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', count($lines), 'taxmod-stock'), count($lines))
@@ -617,7 +617,7 @@ final class PurchasePage
     {
         $s        = $this->stock->structure();
         $p        = $this->stock->purchasing();
-        $label    = (string) $orders->first($order, $s->field('label'));
+        $label    = $this->titleOf($order, $orders);
         $names    = ['bestellen' => __('Bestellen', 'taxmod-stock'), 'bestellt' => __('Bestellt', 'taxmod-stock'), 'verworfen' => __('Verworfen', 'taxmod-stock')];
         $lines    = array_map('intval', $orders->all($order, $s->field('order_lines')));
         $merchant = $p->merchantOf($order, $orders);
@@ -1041,6 +1041,15 @@ final class PurchasePage
         return $out;
     }
 
+    /** e2e 08.12.: an order's name with its supplier part read from its supplier ({@see OrderTitle}). */
+    private function titleOf(int $order, Table $orders): string
+    {
+        static $firms = null;
+        $firms ??= array_values(array_replace([], ...array_values($this->stock->firms() ?: [[]])));
+
+        return \TaxmodStock\Core\OrderTitle::of((string) $orders->first($order, $this->stock->structure()->field('label')), $this->stock->purchasing()->merchantOf($order, $orders), $firms);
+    }
+
     /** @return list<int> the orders ticked in a list */
     private function selectedOrders(): array
     {
@@ -1063,7 +1072,7 @@ final class PurchasePage
             $fits = $draft ? $p->isSupplierDraft($id, $orders) && mb_strtolower($p->merchantOf($id, $orders)) === $merchant : $p->isDemand($id, $orders);
 
             if ($id !== $order && $fits) {
-                $targets[(string) $id] = ((string) $orders->first($id, $s->field('label')) ?: '#' . $id) . ($draft ? ' (#' . $id . ')' : '');
+                $targets[(string) $id] = ($this->titleOf($id, $orders) ?: '#' . $id) . ($draft ? ' (#' . $id . ')' : '');
             }
         }
 

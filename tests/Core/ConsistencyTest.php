@@ -109,6 +109,22 @@ final class ConsistencyTest extends TestCase
         self::assertSame([1, 3, 5, 6], $this->check($deals, $lines)['doubles'][0]['deals'], '4 takes, 2 back: a double');
     }
 
+    #[Test]
+    public function a_consumption_cancelled_by_storno_and_booked_again_is_no_double(): void
+    {
+        // Prüftor 04.12.: Fertigung «Zurück in Bau» and a second «Bestücken und abschließen» — the first consumption is taken
+        // back by a Storno line that names it (line_reverses 148), the second stands once. Lines at another place than the box.
+        $deals = [1 => $this->deal(201, '2026-11-30', [10], 900), 2 => $this->deal(201, '2026-11-30', [11], 900), 3 => $this->deal(201, '2026-11-30', [12], 900)];
+        $lines = [10 => $this->line(50, '-9', 61), 11 => $this->line(50, '9', 61) + [148 => ['10']], 12 => $this->line(50, '-9', 61)];
+
+        self::assertSame([], $this->check($deals, $lines)['doubles']);
+
+        $deals[4]  = $this->deal(201, '2026-11-30', [13], 900);
+        $lines[13] = $this->line(50, '-9', 61);
+
+        self::assertSame([3, 4], $this->check($deals, $lines)['doubles'][0]['deals'], 'two takes left over the Storno pair: a double');
+    }
+
     // W1-06: the three patterns of the double-booking review of 02.12. Fixture ids: lot_purchase 106, order_lines 120,
     // purchase_quantity 121; order_date 900 added; place 60 a storage place, 80 a Wareneingang place.
 

@@ -155,6 +155,51 @@ final class Storno
     }
 
     /**
+     * Prüftor 04.12. (D-1701 «Buchungen nur per Storno»): the consumption Vorgänge of a build that «Zurück in Bau» takes back —
+     * every Vorgang of `$kind` naming `$reference`, not yet cancelled, without a parts-list position (a refill, D-1652, has its own
+     * Storno). One line given back already the old way (a «+» build line) refuses the whole: the caller books back as before.
+     *
+     * @return list<int>
+     */
+    public function buildDeals(int $reference, int $kind, Table $transactions, Table $lines): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('line_reverses') || ! $s->hasField('transaction_reference')) {
+            throw StockError::notConfigured('fields.line_reverses');
+        }
+
+        $paired   = $this->pairedLines($lines);
+        $position = $s->hasField('line_position') ? $s->field('line_position') : null;
+        $out      = [];
+
+        foreach ($transactions->ids() as $deal) {
+            if ((int) $transactions->first($deal, $s->field('transaction_reference')) !== $reference || (int) $transactions->first($deal, $s->field('transaction_kind')) !== $kind) {
+                continue;
+            }
+
+            $own  = array_map('intval', $transactions->all($deal, $s->field('transaction_lines')));
+            $open = array_values(array_filter($own, static fn (int $line): bool => ! isset($paired[$line])));
+
+            if ($open === [] || ($position !== null && (int) $lines->first($open[0], $position) > 0)) {
+                continue;
+            }
+
+            foreach ($open as $line) {
+                if ((float) $lines->first($line, $s->field('line_quantity')) >= 0.0 || count($open) !== count($own)) {
+                    throw StockError::notCancellable($deal);
+                }
+            }
+
+            $out[] = $deal;
+        }
+
+        sort($out);
+
+        return $out;
+    }
+
+    /**
      * The rows of the Storno of a count (D-1036): every line «+Menge» of the Inventur — or only `$line` — goes out again.
      * A lot with any booking since the count that is not itself cancelled keeps its count: that booking is taken back first.
      *

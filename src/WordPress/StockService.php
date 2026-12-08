@@ -8822,6 +8822,27 @@ final class StockService
     }
 
     /**
+     * Prüftor 04.12. (D-1701): «Zurück in Bau» of the Fertigung takes the build's consumption back by Storno — each open
+     * consumption Vorgang of `$reference` gets its own Storno, so the lots come back where they were taken and the pair stands
+     * for nothing in the double check. Refused (`not_cancellable`) where a line was given back the old way.
+     *
+     * @return list<int> the Stornos
+     */
+    public function cancelBuild(int $reference, string $now, string $who): array
+    {
+        $s     = $this->structureWithKinds();
+        $kind  = $s->hasValue('kind_build') ? $s->value('kind_build') : $s->value('kind_consumption');
+        [$deals, $lines] = $this->dealsNaming([$reference]);
+        $out   = [];
+
+        foreach ((new Storno($s))->buildDeals($reference, $kind, $deals, $this->withStornoLines($lines)) as $deal) {
+            $out[] = $this->dealOf($this->cancelConsumption($deal, $now, $who));
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1036 for a count: the counted goods go out again, the whole Inventur or one position (`$line`); who and when
      * stand in the Storno.
      *

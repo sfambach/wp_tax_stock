@@ -131,11 +131,15 @@ final class Consistency
         $groups  = [];
         $meta    = [];
         $mirrors = [];
+        // Prüftor 04.12. (D-1701): a Vorgang a Storno took back whole, and that Storno, stand for nothing — «Zurück in Bau» and a
+        // second «Bestücken und abschließen» is one consumption, not two.
+        $paired  = (new Storno($this->s))->pairedLines($this->lines);
 
         foreach ($this->dealsSince($since) as $deal => $date) {
             $signature = $this->signatureOf($deal);
+            $own       = $this->linesOf($deal);
 
-            if ($signature === []) {
+            if ($signature === [] || ($own !== [] && array_diff_key(array_flip($own), $paired) === [])) {
                 continue;
             }
 

@@ -7554,8 +7554,9 @@ final class StockService
      * (what it brought in), every Vorgang says whether a Storno took it back, and a scrap lists the Umbuchungen naming it
      * as their Bezug — its replacement — found in one more query for all scraps at once (CD-7).
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
-     *         kind: consumption | receipt | scrap | transfer; positions: the parts-list positions its lines name (D-1652)
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         kind: consumption | receipt | scrap | transfer; positions: the parts-list positions its lines name (D-1652);
+     *         lots: D-1611, the lots its lines move — the production finds a scrapped board's Vorgang by it
      */
     public function bookingsOf(int $reference): array
     {
@@ -7576,21 +7577,24 @@ final class StockService
             $out  = [];
             $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
             $at   = [];
+            $lots = [];
 
             foreach ($mine as $line) {
                 // D-1652: the parts-list position a refill's lines name.
                 $position = $s->hasField('line_position') ? (int) ($lines->first($line, $s->field('line_position')) ?? 0) : 0;
                 $position > 0 && $at[$position] = $position;
 
-                $thing    = $thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0));
+                $lot      = (int) ($lines->first($line, $s->field('line_lot')) ?? 0);
+                $thing    = $thingOf($lot);
                 $quantity = (float) ($lines->first($line, $s->field('line_quantity')) ?? 0);
 
                 if ($thing > 0 && (! $inOnly || $quantity > 0.0)) {
                     $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+                    $lot > 0 && $lots[$lot] = $lot;
                 }
             }
 
-            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === [], array_values($at)];
+            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === [], array_values($at), array_values($lots)];
         };
         $out      = [];
 
@@ -7609,9 +7613,9 @@ final class StockService
                 continue;
             }
 
-            [$lineSums, $cancelled, $positions] = $moved($deal, $word === 'transfer');
+            [$lineSums, $cancelled, $positions, $lots] = $moved($deal, $word === 'transfer');
             $out[] = ['deal' => $deal, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10),
-                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums, 'positions' => $positions,
+                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums, 'positions' => $positions, 'lots' => $lots,
                 'reason' => $word === 'scrap' && $s->hasField('description') ? (string) ($deals->first($deal, $s->field('description')) ?? '') : '',
                 'cancelled' => $cancelled, 'replacements' => []];
         }

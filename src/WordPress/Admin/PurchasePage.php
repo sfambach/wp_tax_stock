@@ -228,7 +228,7 @@ final class PurchasePage
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>'
             . ListPage::toolbar([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', true)] : []), $this->addDialog($demand, 'bedarf'), $move, $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]])
-            . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $purchases), $orders, $purchases, $form);
+            . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form);
     }
 
     private function body(): string
@@ -496,7 +496,7 @@ final class PurchasePage
         $label    = (string) $orders->first($order, $s->field('label'));
         $merchant = $p->merchantOf($order, $orders);
         $number   = $s->hasField('order_number') ? (string) $orders->first($order, $s->field('order_number')) : '';
-        $sourced  = $tab === 'bedarf' ? $this->sourcedFrom($order, $purchases) : [];
+        $sourced  = $tab === 'bedarf' ? $this->sourcedFrom($order, $orders, $purchases) : [];
         $count    = sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', count($lines), 'taxmod-stock'), count($lines))
             . ($sourced === [] ? '' : ' · ' . sprintf(/* translators: %d: positions at a supplier */ __('%d beim Händler', 'taxmod-stock'), count($sourced)));
         // D-1320, his word 2026-11-14 «von bedarf muss man doch auf bestellen und nicht auf nochmal bestellen»: a copy only of
@@ -912,12 +912,10 @@ final class PurchasePage
             . ListPage::field(InputKind::Decimal, 'take', $quantity, ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')]) . '</form>';
     }
 
-    /** @return list<int> purchases that point at this demand and stand in another order now */
-    private function sourcedFrom(int $demand, Table $purchases): array
+    /** @return list<int> purchases of this demand that stand in a supplier's order now ({@see Purchasing::sourcedFrom()}) */
+    private function sourcedFrom(int $demand, Table $orders, Table $purchases): array
     {
-        $field = $this->stock->structure()->field('purchase_demand');
-
-        return array_values(array_filter($purchases->ids(), static fn (int $id): bool => (int) $purchases->first($id, $field) === $demand));
+        return $this->stock->purchasing()->sourcedFrom($demand, $orders, $purchases);
     }
 
     /** A cancelled order counts as made here when one of its purchases has a demand, or it never had a supplier. */

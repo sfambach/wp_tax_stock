@@ -374,6 +374,33 @@ final class Purchasing
         return $this->unsourceMany($draft, [$purchase], $orders, $purchases);
     }
 
+    /**
+     * The positions of a demand that went to a supplier: they point at the demand and stand in another order now — not the
+     * ones back in the demand itself («Zurück in den Bedarf» keeps the pointer), nor those of a cancelled order (e2e 0.64.345:
+     * «2 Positionen · 2 beim Händler» after taking both back).
+     *
+     * @return list<int>
+     */
+    public function sourcedFrom(int $demand, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('purchase_demand')) {
+            return [];
+        }
+
+        $in = [];
+
+        foreach ($orders->ids() as $order) {
+            foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                $in[(int) $line] = $order;
+            }
+        }
+
+        return array_values(array_filter($purchases->ids(), fn (int $id): bool => (int) $purchases->first($id, $s->field('purchase_demand')) === $demand
+            && ($in[$id] ?? 0) > 0 && $in[$id] !== $demand && ! $this->isCancelled($in[$id], $orders)));
+    }
+
     /** Stefan 08.12.: a supplier draft with at least one position that came from a demand — it can go back. */
     public function hasDemandLines(int $draft, Table $orders, Table $purchases): bool
     {

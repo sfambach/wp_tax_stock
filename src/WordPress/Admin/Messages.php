@@ -125,6 +125,7 @@ final class Messages
             'demand_without_name'       => __('Ein neuer Bedarf braucht einen Namen, z. B. das Projekt.', 'taxmod-stock'),
             'no_merchant'               => __('Bitte einen Händler wählen oder eintragen.', 'taxmod-stock'),
             /* translators: %s: record id of the order */
+            'other_merchant'            => sprintf(__('Entwurf #%s gehört zu einem anderen Händler: zusammenführen und verschieben nur innerhalb eines Händlers.', 'taxmod-stock'), $error->detail),
             'not_a_draft'               => sprintf(__('Bestellung #%s steht nicht im passenden Status für diesen Schritt.', 'taxmod-stock'), $error->detail),
             /* translators: %s: the modeller's message */
             'would_drop'                => sprintf(__('Nicht verschoben: in der neuen Gruppe fehlen Felder, deren Werte dabei verloren gingen: %s. Erst die Werte leeren oder die Felder an der Gruppe anlegen.', 'taxmod-stock'), $error->detail),

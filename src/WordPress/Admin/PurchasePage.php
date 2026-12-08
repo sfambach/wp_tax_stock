@@ -122,6 +122,7 @@ final class PurchasePage
                 'unsourcemany' => $this->stock->unsourcePositions($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? []))))
                     ?: throw StockError::nothingToBook()),
                 'unsourceall' => $this->stock->unsourcePositions($order, []),
+                'unsourceorders' => $this->stock->unsourceOrders(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 'quantity'  => $this->stock->setPositionQuantity($order, $purchase, $text('quantity')),
                 // D-1308/D-1671: one «Speichern» in the bar for every quantity of the page.
                 'quantities' => $this->stock->setPositionQuantities($order, array_map(static fn ($q): string => sanitize_text_field(wp_unslash((string) $q)), (array) ($_POST['quantity'] ?? []))),
@@ -152,7 +153,7 @@ final class PurchasePage
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
                 'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
-                'unsource', 'unsourcemany', 'unsourceall', 'restore' => ['tab' => 'bedarf'],
+                'unsource', 'unsourcemany', 'unsourceall', 'unsourceorders', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
@@ -337,7 +338,9 @@ final class PurchasePage
 
         return $bar . '<p class="description">' . esc_html($hint) . '</p>' . $read
             // D-1500: the one bar over every list.
-            . ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true)
+            // Stefan 08.12. «mehfachaktion oder alles zurück gibts nicht»: the ticked drafts back into their demands (D-1611).
+            . ($tab === 'bestellen' ? $this->bulkBar('bestellen', ['unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock')], $count)
+                : ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
             . ListPage::table($columns, $rows);
     }
 

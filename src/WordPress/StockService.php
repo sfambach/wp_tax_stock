@@ -10037,6 +10037,17 @@ final class StockService
     }
 
     /**
+     * Stefan 08.12.: several positions of a supplier draft back into their demand as one act; `[]` = all that came from one.
+     *
+     * @param list<int> $purchases
+     * @return array<string, mixed>
+     */
+    public function unsourcePositions(int $draft, array $purchases): array
+    {
+        return $this->modelWrite($this->purchasing()->unsourceMany($draft, $purchases, $this->table('order'), $this->table('purchase')));
+    }
+
+    /**
      * C5: positions of a demand moved into another demand, or a new one with this name.
      *
      * @param list<int> $positions

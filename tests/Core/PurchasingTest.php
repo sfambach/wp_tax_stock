@@ -163,6 +163,28 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function the_whole_draft_goes_back_into_its_demand_as_one_act(): void
+    {
+        $s      = self::structure(true);
+        $orders = $this->orders();
+        $buys   = $this->purchases();
+        $orders = new Table([self::DRAFT => [$s->field('label') => ['LCSC'], $s->field('order_status') => ['209'], $s->field('order_merchant') => ['LCSC'], $s->field('order_lines') => ['72', '74']]] + array_diff_key($this->rows($orders), [self::DRAFT => true]));
+        $buys   = new Table($this->rows($buys) + [74 => [$s->field('label') => ['LED'], $s->field('purchase_demand') => ['60']]]);
+        $p      = new Purchasing($s, '2026-12-08');
+
+        self::assertTrue($p->hasDemandLines(self::DRAFT, $orders, $buys));
+        self::assertFalse($p->hasDemandLines(self::ORDER, $orders, $buys), 'a placed order is no draft');
+        self::assertSame([
+            ['op' => 'move_part', 'part' => '72', 'to' => (string) self::DEMAND, 'field' => (string) $s->field('order_lines')],
+            ['op' => 'move_part', 'part' => '74', 'to' => (string) self::DEMAND, 'field' => (string) $s->field('order_lines')],
+            ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_status') => '211']],
+        ], $p->unsourceMany(self::DRAFT, [], $orders, $buys), 'Stefan 08.12.: all at once, the emptied draft cancelled');
+
+        $one = (new Purchasing($s, '2026-12-08'))->unsourceMany(self::DRAFT, [74], $orders, $buys);
+        self::assertCount(1, $one, 'one ticked: the draft keeps the other and stays open');
+    }
+
+    #[Test]
     public function positions_move_together_into_a_new_demand_and_as_a_composition_each_part_is_rehung(): void
     {
         $s       = self::structure();
@@ -393,5 +415,17 @@ final class PurchasingTest extends TestCase
 
         self::assertSame(['op' => 'create_record', 'ref' => 'w1', 'node' => $s->node('order')], $changes[0]);
         self::assertSame('Reichelt Elektronik · Warenkorb 05.12.2026', $changes[1]['values'][(string) $s->field('label')]);
+    }
+
+    /** @return array<int, array<int, list<string>>> */
+    private function rows(Table $table): array
+    {
+        $out = [];
+
+        foreach ($table->ids() as $id) {
+            $out[$id] = $table->valuesOf($id);
+        }
+
+        return $out;
     }
 }

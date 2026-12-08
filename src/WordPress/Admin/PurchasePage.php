@@ -118,6 +118,10 @@ final class PurchasePage
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
+                // Stefan 08.12. «bestellung zurück nach bedarf geht nicht?»: the ticked positions, or all, back as one act (D-1611).
+                'unsourcemany' => $this->stock->unsourcePositions($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? []))))
+                    ?: throw StockError::nothingToBook()),
+                'unsourceall' => $this->stock->unsourcePositions($order, []),
                 'quantity'  => $this->stock->setPositionQuantity($order, $purchase, $text('quantity')),
                 // D-1308/D-1671: one «Speichern» in the bar for every quantity of the page.
                 'quantities' => $this->stock->setPositionQuantities($order, array_map(static fn ($q): string => sanitize_text_field(wp_unslash((string) $q)), (array) ($_POST['quantity'] ?? []))),
@@ -148,7 +152,7 @@ final class PurchasePage
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
                 'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
-                'unsource', 'restore' => ['tab' => 'bedarf'],
+                'unsource', 'unsourcemany', 'unsourceall', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
@@ -505,7 +509,11 @@ final class PurchasePage
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
         return $again . $this->privateButtons($tab, $order) . match ($tab) {
-            'bedarf', 'bestellen' => $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
+            'bedarf'    => $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
+            // Stefan 08.12.: the whole draft back into its demand — the way back of «Bestellen bei …» (D-1611).
+            'bestellen' => ($this->stock->purchasing()->hasDemandLines($order, $this->stock->table('order'), $this->stock->table('purchase'))
+                    ? $this->button('unsourceall', $order, 0, __('Alle Positionen zurück in den Bedarf', 'taxmod-stock'), $tab, false, __('Alle Positionen aus einem Bedarf zurück in den Bedarf? Eine leere Bestellung wird storniert.', 'taxmod-stock'), true) : '')
+                . $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
             'bestellt'  => $this->button('back', $order, 0, __('Zurück zu Entwurf', 'taxmod-stock'), $tab, false, row: true)
                 . ListPage::iconButton('download', __('Wareneingang', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered'])),
@@ -531,9 +539,16 @@ final class PurchasePage
         $names = ['bestellen' => __('Bestellen', 'taxmod-stock'), 'bestellt' => __('Bestellt', 'taxmod-stock'), 'verworfen' => __('Verworfen', 'taxmod-stock')];
         $lines = array_map('intval', $orders->all($order, $s->field('order_lines')));
 
+        // Stefan 08.12. (D-1611): in a draft the ticked positions go back into their demand together.
+        $back  = $tab === 'bestellen' && $this->stock->purchasing()->hasDemandLines($order, $orders, $purchases);
+        $pick  = $back ? 'taxmod-stock-unsource-' . $order : '';
+
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
-            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
-            . $this->details($tab, $order, $lines, [], $orders, $purchases);
+            . ($back ? '<form method="post" id="' . esc_attr($pick) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('unsourcemany', $tab)
+                . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>' : '')
+            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []),
+                ...($back ? [ListPage::button(__('Angehakte zurück in Bedarf', 'taxmod-stock'), '', false, '', '', $pick)] : []), $this->rowButtons($tab, $order)]])
+            . $this->details($tab, $order, $lines, [], $orders, $purchases, $pick);
     }
 
     /**
@@ -915,6 +930,7 @@ final class PurchasePage
         'again'    => 'controls-repeat',
         'discard'  => 'dismiss',
         'back'     => 'undo',
+        'unsourceall' => 'undo',
         'restore'  => 'undo',
         'unsource' => 'undo',
         'remove'   => 'trash',

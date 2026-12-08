@@ -371,30 +371,82 @@ final class Purchasing
      */
     public function unsource(int $draft, int $purchase, Table $orders, Table $purchases): array
     {
+        return $this->unsourceMany($draft, [$purchase], $orders, $purchases);
+    }
+
+    /** Stefan 08.12.: a supplier draft with at least one position that came from a demand — it can go back. */
+    public function hasDemandLines(int $draft, Table $orders, Table $purchases): bool
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('purchase_demand') || ! $orders->has($draft) || ! $this->isSupplierDraft($draft, $orders)) {
+            return false;
+        }
+
+        foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
+            if ((int) $purchases->first((int) $line, $s->field('purchase_demand')) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Stefan 08.12. «bestellung zurück nach bedarf geht nicht?» (D-1611 Rückweg als Mehrfachaktion): several positions of a
+     * supplier draft back into the demands they came from, as one act; `[]` takes every position that came from a demand.
+     * A draft left empty is cancelled, as with one position.
+     *
+     * @param list<int> $picked
+     * @return list<array<string, mixed>>
+     */
+    public function unsourceMany(int $draft, array $picked, Table $orders, Table $purchases): array
+    {
         $s = $this->structure;
 
         if (! $orders->has($draft) || ! $this->isSupplierDraft($draft, $orders)) {
             throw StockError::notADraft($draft);
         }
 
-        $lines  = $orders->all($draft, $s->field('order_lines'));
-        $demand = (int) $purchases->first($purchase, $s->field('purchase_demand'));
+        $lines = $orders->all($draft, $s->field('order_lines'));
+        $demandOf = static fn (int $purchase): int => (int) $purchases->first($purchase, $s->field('purchase_demand'));
 
-        if (! in_array((string) $purchase, $lines, true)) {
-            throw StockError::notInOrder($purchase);
+        if ($picked === []) {
+            $picked = array_values(array_filter(array_map('intval', $lines), static fn (int $p): bool => $demandOf($p) > 0));
         }
 
-        if ($demand <= 0 || ! $orders->has($demand) || ! $this->isDemand($demand, $orders)) {
-            throw StockError::notADemand($demand);
+        if ($picked === []) {
+            throw StockError::nothingToBook();
         }
 
-        $left      = array_values(array_diff($lines, [(string) $purchase]));
+        $into = [];
+
+        foreach (array_values(array_unique($picked)) as $purchase) {
+            $demand = $demandOf($purchase);
+
+            if (! in_array((string) $purchase, $lines, true)) {
+                throw StockError::notInOrder($purchase);
+            }
+
+            if ($demand <= 0 || ! $orders->has($demand) || ! $this->isDemand($demand, $orders)) {
+                throw StockError::notADemand($demand);
+            }
+
+            $into[$demand][] = (string) $purchase;
+        }
+
+        $moved     = array_merge(...array_values($into));
+        $left      = array_values(array_diff($lines, $moved));
         $cancelled = $left === [] && $s->hasValue('status_cancelled') ? [(string) $s->field('order_status') => (string) $s->value('status_cancelled')] : [];
         $this->start();
 
         // D-1098: back into the demand by re-hanging the part; only a draft left empty still needs its status.
         if ($s->composes('order_lines')) {
-            $this->changes[] = $this->movePart($purchase, (string) $demand);
+            foreach ($into as $demand => $parts) {
+                foreach ($parts as $part) {
+                    $this->changes[] = $this->movePart((int) $part, (string) $demand);
+                }
+            }
 
             if ($cancelled !== []) {
                 $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => $cancelled];
@@ -403,7 +455,10 @@ final class Purchasing
             return $this->changes;
         }
 
-        $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => [...$orders->all($demand, $s->field('order_lines')), (string) $purchase]]]];
+        foreach ($into as $demand => $parts) {
+            $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => [...$orders->all($demand, $s->field('order_lines')), ...$parts]]]];
+        }
+
         $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => [(string) $s->field('order_lines') => ['values' => $left]] + $cancelled];
 
         return $this->changes;

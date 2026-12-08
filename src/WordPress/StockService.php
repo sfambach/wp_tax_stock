@@ -11,6 +11,7 @@ use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
 use TaxmodStock\Core\CartFile;
+use TaxmodStock\Core\SupplierNumber;
 use TaxmodStock\Core\Quantity;
 use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\CutSources;
@@ -7554,8 +7555,9 @@ final class StockService
      * (what it brought in), every Vorgang says whether a Storno took it back, and a scrap lists the Umbuchungen naming it
      * as their Bezug — its replacement — found in one more query for all scraps at once (CD-7).
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
-     *         kind: consumption | receipt | scrap | transfer; positions: the parts-list positions its lines name (D-1652)
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         kind: consumption | receipt | scrap | transfer; positions: the parts-list positions its lines name (D-1652);
+     *         lots: D-1611, the lots its lines move — the production finds a scrapped board's Vorgang by it
      */
     public function bookingsOf(int $reference): array
     {
@@ -7576,21 +7578,24 @@ final class StockService
             $out  = [];
             $mine = array_map('intval', $deals->all($deal, $s->field('transaction_lines')));
             $at   = [];
+            $lots = [];
 
             foreach ($mine as $line) {
                 // D-1652: the parts-list position a refill's lines name.
                 $position = $s->hasField('line_position') ? (int) ($lines->first($line, $s->field('line_position')) ?? 0) : 0;
                 $position > 0 && $at[$position] = $position;
 
-                $thing    = $thingOf((int) ($lines->first($line, $s->field('line_lot')) ?? 0));
+                $lot      = (int) ($lines->first($line, $s->field('line_lot')) ?? 0);
+                $thing    = $thingOf($lot);
                 $quantity = (float) ($lines->first($line, $s->field('line_quantity')) ?? 0);
 
                 if ($thing > 0 && (! $inOnly || $quantity > 0.0)) {
                     $out[$thing] = ($out[$thing] ?? 0.0) + $quantity;
+                    $lot > 0 && $lots[$lot] = $lot;
                 }
             }
 
-            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === [], array_values($at)];
+            return [$out, $mine !== [] && array_diff_key(array_flip($mine), $paired) === [], array_values($at), array_values($lots)];
         };
         $out      = [];
 
@@ -7609,9 +7614,9 @@ final class StockService
                 continue;
             }
 
-            [$lineSums, $cancelled, $positions] = $moved($deal, $word === 'transfer');
+            [$lineSums, $cancelled, $positions, $lots] = $moved($deal, $word === 'transfer');
             $out[] = ['deal' => $deal, 'date' => substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10),
-                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums, 'positions' => $positions,
+                'kind' => $word, 'title' => (string) ($deals->first($deal, $s->field('label')) ?? ''), 'lines' => $lineSums, 'positions' => $positions, 'lots' => $lots,
                 'reason' => $word === 'scrap' && $s->hasField('description') ? (string) ($deals->first($deal, $s->field('description')) ?? '') : '',
                 'cancelled' => $cancelled, 'replacements' => []];
         }
@@ -8822,6 +8827,27 @@ final class StockService
     }
 
     /**
+     * Prüftor 04.12. (D-1701): «Zurück in Bau» of the Fertigung takes the build's consumption back by Storno — each open
+     * consumption Vorgang of `$reference` gets its own Storno, so the lots come back where they were taken and the pair stands
+     * for nothing in the double check. Refused (`not_cancellable`) where a line was given back the old way.
+     *
+     * @return list<int> the Stornos
+     */
+    public function cancelBuild(int $reference, string $now, string $who): array
+    {
+        $s     = $this->structureWithKinds();
+        $kind  = $s->hasValue('kind_build') ? $s->value('kind_build') : $s->value('kind_consumption');
+        [$deals, $lines] = $this->dealsNaming([$reference]);
+        $out   = [];
+
+        foreach ((new Storno($s))->buildDeals($reference, $kind, $deals, $this->withStornoLines($lines)) as $deal) {
+            $out[] = $this->dealOf($this->cancelConsumption($deal, $now, $who));
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1036 for a count: the counted goods go out again, the whole Inventur or one position (`$line`); who and when
      * stand in the Storno.
      *
@@ -9065,6 +9091,79 @@ final class StockService
         $moves = $rows === [] ? [] : ($this->bookings($today))->transfer($rows, $title, $ledger, $note, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
         return $this->modelWrite([...$tests, ...$moves]);
+    }
+
+    /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the way back of a test result — «Zurück in Test». The lots are
+     * «ungetestet» again (their finding kept as note, D-1433), and what the result moved to «Klärung» goes back to its test
+     * place as a Storno of just that lot's line pair (D-1036/D-1701, never undo). One act for all.
+     *
+     * @param list<int> $lots
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function reopenTests(array $lots, string $now, string $who): array
+    {
+        $queue = $this->configuredQueue();
+        $s     = $this->structure();
+        $table = $this->table('lot');
+        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
+
+        if ($lots === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $changes = [];
+
+        foreach ($lots as $lot) {
+            if (! $table->has($lot)) {
+                throw StockError::noLot($lot);
+            }
+
+            $changes = [...$changes, ...$queue->reopen($lot, (string) ($table->first($lot, $s->field('lot_test_note')) ?? ''))];
+        }
+
+        $rows  = array_values((new Storno($this->structureWithKinds()))->testRouteRows($lots, $this->table('transaction'), $this->table('line'), $this->ledger(), $this->placeFunctions()));
+        /* translators: %s: who took the result back, and when */
+        $title = sprintf(__('Storno: Test: zur Klärung (%s)', 'taxmod-stock'), $who);
+        $moves = $rows === [] ? [] : ($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
+
+        return $this->modelWrite([...$changes, ...$moves]);
+    }
+
+    /**
+     * D-1611: the lots with a test result that did not pass — «Defekt», «Teilweise OK», «Wartung nötig» — still lying on a
+     * test place or at «Klärung»: the overview of «Zurück in Test» beside «Getestet – einlagern».
+     *
+     * @return list<int>
+     */
+    public function lotsWithFinding(): array
+    {
+        $s     = $this->structure();
+        $queue = new TestQueue($s);
+
+        if (! $queue->isConfigured()) {
+            return [];
+        }
+
+        $functions = $this->placeFunctions();
+        $at        = array_flip([...$functions->with(PlaceFunctions::TEST), ...$functions->with(PlaceFunctions::CLARIFY)]);
+
+        if ($at === []) {
+            return [];
+        }
+
+        $failed = array_flip(array_map(static fn (TestResult $r): string => (string) $s->value($r->value), array_filter([TestResult::Defect, TestResult::Partial, TestResult::Maintenance], static fn (TestResult $r): bool => $s->hasValue($r->value))));
+        $lots   = $this->table('lot');
+        $field  = $s->field('lot_condition');
+        $out    = [];
+
+        foreach ($this->ledger()->stockByPlace() as $lot => $places) {
+            if (isset($failed[(string) ($lots->first((int) $lot, $field) ?? '')]) && array_intersect_key(array_filter($places, static fn (float $q): bool => $q > 0.0), $at) !== []) {
+                $out[] = (int) $lot;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -9969,13 +10068,10 @@ final class StockService
                 }
             }
 
-            if ($row['number'] === '' && $firm > 0 && $thing > 0) {
-                foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $source) {
-                    if ($source->firm === $firm && trim($source->number) !== '') {
-                        $row['number'] = trim($source->number);
-                        break;
-                    }
-                }
+            // Stefan 08.12.: the number at this supplier follows the material's «Bezugsquellen» — a number another firm sells it
+            // under does not go into this supplier's cart, his own (or the maker's) does.
+            if ($firm > 0 && $thing > 0) {
+                $row['number'] = SupplierNumber::at($row['number'], $firm, $this->sourcesOf($this->things()->lagerOf($thing)))->number;
             }
 
             $out[] = $row + ['maker' => $maker];
@@ -10037,6 +10133,40 @@ final class StockService
     }
 
     /**
+     * Stefan 08.12.: several positions of a supplier draft back into their demand as one act; `[]` = all that came from one.
+     *
+     * @param list<int> $purchases
+     * @return array<string, mixed>
+     */
+    public function unsourcePositions(int $draft, array $purchases): array
+    {
+        return $this->modelWrite($this->purchasing()->unsourceMany($draft, $purchases, $this->table('order'), $this->table('purchase')));
+    }
+
+    /**
+     * Stefan 08.12.: the ticked drafts of «Bestellen», each with every position that came from a demand, back as one act.
+     * A draft without such a position is left as it is.
+     *
+     * @param list<int> $drafts
+     * @return array<string, mixed>
+     */
+    public function unsourceOrders(array $drafts): array
+    {
+        $orders    = $this->table('order');
+        $purchases = $this->table('purchase');
+        $p         = $this->purchasing();
+        $changes   = [];
+
+        foreach (array_values(array_unique($drafts)) as $draft) {
+            if ($p->hasDemandLines($draft, $orders, $purchases)) {
+                $changes = [...$changes, ...$this->purchasing()->unsourceMany($draft, [], $orders, $purchases)];
+            }
+        }
+
+        return $changes === [] ? throw StockError::nothingToBook() : $this->modelWrite($changes);
+    }
+
+    /**
      * C5: positions of a demand moved into another demand, or a new one with this name.
      *
      * @param list<int> $positions
@@ -10045,6 +10175,17 @@ final class StockService
     public function moveDemandLines(int $from, array $positions, ?int $to, string $newName): array
     {
         return $this->modelWrite($this->purchasing()->moveLines($from, $positions, $to, $newName, $this->table('order')));
+    }
+
+    /**
+     * Stefan 08.12.: supplier's drafts of one supplier into the oldest; the emptied ones dropped.
+     *
+     * @param list<int> $drafts
+     * @return array<string, mixed>
+     */
+    public function mergeDrafts(array $drafts): array
+    {
+        return $this->modelWrite($this->purchasing()->mergeDrafts($drafts, $this->table('order')));
     }
 
     /** @return array<string, mixed> */
@@ -10114,6 +10255,59 @@ final class StockService
     public function restoreOrder(int $order): array
     {
         return $this->modelWrite($this->purchasing()->restore($order, $this->table('order')));
+    }
+
+    /**
+     * D-1611 (Stefan 08.12. «Architekt hat versagt»): the ticked orders of a list in one act — «Verwerfen», «Zurück zu
+     * Entwurf» (order → its received day) and «Wiederherstellen», each the way back of the other step.
+     *
+     * @param list<int> $orders
+     * @return array<string, mixed>
+     */
+    public function discardOrders(array $orders): array
+    {
+        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table));
+    }
+
+    /**
+     * @param array<int, string> $orders order → the day its goods arrived, '' for none
+     * @return array<string, mixed>
+     */
+    public function ordersBackToDraft(array $orders): array
+    {
+        return $this->ordersAtOnce(array_keys($orders), fn (int $order, Table $table): array => $this->purchasing()->backToDraft($order, $table, $orders[$order] ?? ''));
+    }
+
+    /**
+     * @param list<int> $orders
+     * @return array<string, mixed>
+     */
+    public function restoreOrders(array $orders): array
+    {
+        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->restore($order, $table));
+    }
+
+    /**
+     * @param list<int> $orders
+     * @param \Closure(int, Table): list<array<string, mixed>> $step
+     * @return array<string, mixed>
+     */
+    private function ordersAtOnce(array $orders, \Closure $step): array
+    {
+        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
+
+        if ($orders === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $table   = $this->table('order');
+        $changes = [];
+
+        foreach ($orders as $order) {
+            $changes = [...$changes, ...$step($order, $table)];
+        }
+
+        return $this->modelWrite($changes);
     }
 
     /** @param list<int> $things each must be a record under the things' root */

@@ -155,6 +155,51 @@ final class Storno
     }
 
     /**
+     * Prüftor 04.12. (D-1701 «Buchungen nur per Storno»): the consumption Vorgänge of a build that «Zurück in Bau» takes back —
+     * every Vorgang of `$kind` naming `$reference`, not yet cancelled, without a parts-list position (a refill, D-1652, has its own
+     * Storno). One line given back already the old way (a «+» build line) refuses the whole: the caller books back as before.
+     *
+     * @return list<int>
+     */
+    public function buildDeals(int $reference, int $kind, Table $transactions, Table $lines): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('line_reverses') || ! $s->hasField('transaction_reference')) {
+            throw StockError::notConfigured('fields.line_reverses');
+        }
+
+        $paired   = $this->pairedLines($lines);
+        $position = $s->hasField('line_position') ? $s->field('line_position') : null;
+        $out      = [];
+
+        foreach ($transactions->ids() as $deal) {
+            if ((int) $transactions->first($deal, $s->field('transaction_reference')) !== $reference || (int) $transactions->first($deal, $s->field('transaction_kind')) !== $kind) {
+                continue;
+            }
+
+            $own  = array_map('intval', $transactions->all($deal, $s->field('transaction_lines')));
+            $open = array_values(array_filter($own, static fn (int $line): bool => ! isset($paired[$line])));
+
+            if ($open === [] || ($position !== null && (int) $lines->first($open[0], $position) > 0)) {
+                continue;
+            }
+
+            foreach ($open as $line) {
+                if ((float) $lines->first($line, $s->field('line_quantity')) >= 0.0 || count($open) !== count($own)) {
+                    throw StockError::notCancellable($deal);
+                }
+            }
+
+            $out[] = $deal;
+        }
+
+        sort($out);
+
+        return $out;
+    }
+
+    /**
      * The rows of the Storno of a count (D-1036): every line «+Menge» of the Inventur — or only `$line` — goes out again.
      * A lot with any booking since the count that is not itself cancelled keeps its count: that booking is taken back first.
      *
@@ -228,6 +273,66 @@ final class Storno
         }
 
         return $rows;
+    }
+
+    /**
+     * D-1611 (Stefan 08.12., Rückweg von «Test: Defekt/Teilweise OK»): per lot the newest Umbuchung «Testplatz → Klärung»
+     * that no Storno took back, as the Storno rows of just that lot — the result's move undone lot by lot, while the other
+     * lots of the same Vorgang stay where they went (D-1503 booked them all in one). A lot that moved on from «Klärung» since
+     * gets none: its later move is booked, its way back is that move's Storno first.
+     *
+     * @param list<int> $lots
+     * @return array<int, TransferRow> lot → its Storno row
+     */
+    public function testRouteRows(array $lots, Table $transactions, Table $lines, Ledger $ledger, PlaceFunctions $functions): array
+    {
+        $s = $this->structure;
+
+        if ($lots === [] || ! $s->hasField('line_reverses') || ! $s->hasValue('kind_transfer')) {
+            return [];
+        }
+
+        $wanted = array_fill_keys(array_map('intval', $lots), true);
+        $paired = $this->pairedLines($lines);
+        $deals  = $transactions->ids();
+        $out    = [];
+
+        rsort($deals);
+
+        foreach ($deals as $deal) {
+            if ((int) $transactions->first($deal, $s->field('transaction_kind')) !== $s->value('kind_transfer')) {
+                continue;
+            }
+
+            $mine = array_map('intval', $transactions->all($deal, $s->field('transaction_lines')));
+
+            if (count($mine) % 2 !== 0) {
+                continue;
+            }
+
+            foreach (array_chunk($mine, 2) as [$from, $into]) {
+                $lot = (int) $lines->first($from, $s->field('line_lot'));
+
+                if (! isset($wanted[$lot]) || array_key_exists($lot, $out) || isset($paired[$from]) || isset($paired[$into]) || $lot !== (int) $lines->first($into, $s->field('line_lot'))) {
+                    continue;
+                }
+
+                $test    = $this->placeOf($from, $lot, $lines, $ledger);
+                $clarify = $this->placeOf($into, $lot, $lines, $ledger);
+                $amount  = (float) $lines->first($into, $s->field('line_quantity'));
+
+                if (! $functions->is($test, PlaceFunctions::TEST) || ! $functions->is($clarify, PlaceFunctions::CLARIFY) || $amount <= 0.0) {
+                    continue;
+                }
+
+                // The newest such move of the lot decides, also when it can no longer go back.
+                $out[$lot] = ($ledger->placesOf($lot)[$clarify] ?? 0.0) + 0.0000001 >= $amount
+                    ? new TransferRow($lot, $clarify, $test, (string) $lines->first($into, $s->field('line_quantity')), $into, $from)
+                    : null;
+            }
+        }
+
+        return array_filter($out);
     }
 
     private function placeOf(int $line, int $lot, Table $lines, Ledger $ledger): int

@@ -351,6 +351,12 @@ final class StockError extends \RuntimeException
         return new self('not_a_demand', (string) $orderId);
     }
 
+    /** Stefan 08.12.: drafts are merged or split only within one supplier; another supplier is a change of source. */
+    public static function otherMerchant(int $orderId): self
+    {
+        return new self('other_merchant', (string) $orderId);
+    }
+
     public static function demandWithoutName(): self
     {
         return new self('demand_without_name', '');

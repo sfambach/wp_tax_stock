@@ -258,6 +258,8 @@ final class LogisticsShell
     {
         $navigation = self::navigation();
         $tab        = sanitize_key((string) ($_GET['tab'] ?? ''));
+        // Stefan 07.12.2026: the list «Inventur offen» hangs at «Platzbestand» (no item of its own), so the menu marks that.
+        $tab        = $page === Pages::STOCK && $tab === 'inventuroffen' ? 'lagerorte' : $tab;
         $overview   = $page === Pages::COCKPIT ? sanitize_key((string) ($_GET[CockpitPage::AREA] ?? '')) : '';
         // D-1128: an area's overview opens its area in the navigation, no item marked; D-1134: a group's overview opens the group.
         $group      = $overview === '' ? '' : sanitize_text_field(wp_unslash((string) ($_GET[CockpitPage::GROUP] ?? '')));

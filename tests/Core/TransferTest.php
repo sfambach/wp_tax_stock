@@ -8,6 +8,7 @@ use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\Ledger;
 use TaxmodStock\Core\StockError;
+use TaxmodStock\Core\PlaceFunctions;
 use TaxmodStock\Core\Storno;
 use TaxmodStock\Core\Table;
 use TaxmodStock\Core\TransferRow;
@@ -85,6 +86,32 @@ final class TransferTest extends TestCase
 
         self::assertSame(['82', '81'], array_map(static fn (array $c): string => $c['values'][(string) $s->field('line_reverses')], $first));
         self::assertSame('Stefan', end($changes)['values'][(string) $s->field('description')], 'who took it back');
+    }
+
+    #[Test]
+    public function zurueck_in_test_cancels_the_move_to_klaerung_of_just_that_lot(): void
+    {
+        // D-1611: 3 is the test place, 4 «Klärung», 5 a shelf. Deal 90 = «Test: zur Klärung», deal 91 a later move on.
+        $s         = Fixture::structure();
+        $functions = PlaceFunctions::from([3 => [1], 4 => [2]], [1 => PlaceFunctions::TEST, 2 => PlaceFunctions::CLARIFY], static fn (int $p): array => []);
+        $lines     = $this->lines([80 => [60, '5', 0], 81 => [60, '-2', 3], 82 => [60, '2', 4]]);
+        $deals     = new Table([90 => [$s->field('transaction_kind') => ['209'], $s->field('transaction_lines') => ['81', '82']]]);
+        $ledger    = new Ledger($s, $this->lots(), $lines, $deals);
+
+        self::assertEquals([60 => new TransferRow(60, 4, 3, '2', 82, 81)], (new Storno($s))->testRouteRows([60], $deals, $lines, $ledger, $functions));
+        self::assertSame([], (new Storno($s))->testRouteRows([61], $deals, $lines, $ledger, $functions), 'only the lots asked for');
+
+        // Moved on from «Klärung» since: no Storno — the later move is booked and goes back first.
+        $lines  = $this->lines([80 => [60, '5', 0], 81 => [60, '-2', 3], 82 => [60, '2', 4], 83 => [60, '-2', 4], 84 => [60, '2', 5]]);
+        $deals  = new Table([
+            90 => [$s->field('transaction_kind') => ['209'], $s->field('transaction_lines') => ['81', '82']],
+            91 => [$s->field('transaction_kind') => ['209'], $s->field('transaction_lines') => ['83', '84']],
+        ]);
+        self::assertSame([], (new Storno($s))->testRouteRows([60], $deals, $lines, new Ledger($s, $this->lots(), $lines, $deals), $functions));
+
+        // Already cancelled: nothing more.
+        $lines  = $this->lines([80 => [60, '5', 0], 81 => [60, '-2', 3], 82 => [60, '2', 4], 83 => [60, '-2', 4, 82], 84 => [60, '2', 3, 81]]);
+        self::assertSame([], (new Storno($s))->testRouteRows([60], $deals, $lines, new Ledger($s, $this->lots(), $lines, $deals), $functions));
     }
 
     #[Test]

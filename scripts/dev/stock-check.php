@@ -1697,6 +1697,8 @@ $liste  = (new StockService())->bookingsOf($auftrag);
 $zeile  = array_values(array_filter($liste, static fn (array $b): bool => $b['deal'] === $aus))[0] ?? [];
 $pruefe(($zeile['kind'] ?? '') === 'scrap' && ($zeile['reason'] ?? '') === ((new StockService())->structure()->hasField('description') ? 'Ausschuss Fertigung: Test' : '') && ($zeile['cancelled'] ?? true) === false,
     'D-1615: bookings_of lists a scrap as «scrap» with its reason, not taken back');
+$pruefe(($zeile['lots'] ?? []) !== [] && array_filter($zeile['lots'], static fn (int $los): bool => (new StockService())->ledger()->thingOf($los) !== $bc) === [],
+    'D-1611: bookings_of names the lots a Vorgang moved');
 $pruefe($ersatzVon === 0 || (is_int($ersatz) && array_column($zeile['replacements'] ?? [], 'deal') === [$ersatz] && (($zeile['replacements'][0]['lines'] ?? [])[$bc] ?? 0.0) === 1.0),
     'D-1615: a pick naming the scrap is listed as its replacement, with what it brought in' . ($ersatz instanceof WP_Error ? ': ' . $ersatz->get_error_message() : ''));
 $vorStorno = (new StockService())->presentIn($schrank)[$bc] ?? 0.0;

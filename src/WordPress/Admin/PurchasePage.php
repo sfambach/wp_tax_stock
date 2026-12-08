@@ -134,6 +134,10 @@ final class PurchasePage
                 'private'   => $this->stock->closeOrdersWithoutStock([$order], __('privat', 'taxmod-stock')),
                 'unprivate' => $this->stock->reopenOrdersForStock([$order]),
                 'restore'   => $this->stock->restoreOrder($order),
+                // D-1611 (Stefan 08.12. «Architekt hat versagt»): each step and its way back for the ticked orders of a list.
+                'discardorders' => $this->stock->discardOrders($this->selectedOrders()),
+                'backorders'    => $this->stock->ordersBackToDraft(array_map(fn (int $one): string => (string) ($this->inbound->orderDates()[$one]['received'] ?? ''), array_combine($this->selectedOrders(), $this->selectedOrders()))),
+                'restoreorders' => $this->stock->restoreOrders($this->selectedOrders()),
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
                 // C5 (D-1320): ticked positions of the demand into another demand or a new one.
@@ -155,7 +159,9 @@ final class PurchasePage
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
                 'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
-                'unsource', 'unsourcemany', 'unsourceall', 'unsourceorders', 'restore' => ['tab' => 'bedarf'],
+                'unsource', 'unsourcemany', 'unsourceall', 'unsourceorders', 'restore', 'restoreorders' => ['tab' => 'bedarf'],
+                'discardorders' => ['tab' => 'verworfen'],
+                'backorders'    => ['tab' => 'bestellen'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'merge'   => ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
@@ -336,7 +342,14 @@ final class PurchasePage
             // D-1500: the one bar over every list.
             // Stefan 08.12.: drafts of one supplier merged («2 LCSC-Listen … mergen») or sent back into their demands
             // («mehfachaktion oder alles zurück gibts nicht», D-1611).
-            . ($tab === 'bestellen' ? $this->bulkBar('bestellen', ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock')], $count)
+            // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
+            . (($bulk = match ($tab) {
+                'bedarf'    => ['discardorders' => __('Verwerfen', 'taxmod-stock')],
+                'bestellen' => ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
+                'bestellt'  => ['backorders' => __('Zurück zu Entwurf', 'taxmod-stock')],
+                'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],
+                default     => [],
+            }) !== [] ? $this->bulkBar($tab, $bulk, $count)
                 : ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
             . ListPage::table($columns, $rows);
     }

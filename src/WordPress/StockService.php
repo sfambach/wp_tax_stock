@@ -11,6 +11,7 @@ use TaxmodStock\Core\LabelQuestion;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
 use TaxmodStock\Core\CartFile;
+use TaxmodStock\Core\SupplierNumber;
 use TaxmodStock\Core\Quantity;
 use TaxmodStock\Core\QuantityParts;
 use TaxmodStock\Core\CutSources;
@@ -9969,13 +9970,10 @@ final class StockService
                 }
             }
 
-            if ($row['number'] === '' && $firm > 0 && $thing > 0) {
-                foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $source) {
-                    if ($source->firm === $firm && trim($source->number) !== '') {
-                        $row['number'] = trim($source->number);
-                        break;
-                    }
-                }
+            // Stefan 08.12.: the number at this supplier follows the material's «Bezugsquellen» — a number another firm sells it
+            // under does not go into this supplier's cart, his own (or the maker's) does.
+            if ($firm > 0 && $thing > 0) {
+                $row['number'] = SupplierNumber::at($row['number'], $firm, $this->sourcesOf($this->things()->lagerOf($thing)))->number;
             }
 
             $out[] = $row + ['maker' => $maker];

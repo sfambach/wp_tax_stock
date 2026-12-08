@@ -7,6 +7,7 @@ use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
+use TaxmodStock\Core\SupplierNumber;
 use TaxmodStock\Core\OfferComparison;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\StockError;
@@ -496,6 +497,17 @@ final class PurchasePage
             . '</form>';
     }
 
+    /**
+     * Stefan 08.12. «gleich generisch»: the order's head (Händler, Bezeichnung …) is changed in the modeller's record editor like
+     * any record (D-1025, D-1666) — no button of its own per field; what follows from a new supplier is worked out, not written.
+     */
+    private function headButton(int $order): string
+    {
+        return current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)
+            ? ListPage::button(__('Kopf bearbeiten', 'taxmod-stock'), RecordPage::url($order, true), icon: 'edit')
+            : '';
+    }
+
     /** The buttons of an order in its tab — in its row and on its own page alike. */
     private function rowButtons(string $tab, int $order): string
     {
@@ -532,7 +544,7 @@ final class PurchasePage
         $lines = array_map('intval', $orders->all($order, $s->field('order_lines')));
 
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
-            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
+            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab), $this->headButton($order)] : []), $this->rowButtons($tab, $order)]])
             . $this->details($tab, $order, $lines, [], $orders, $purchases);
     }
 
@@ -574,12 +586,16 @@ final class PurchasePage
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
+            $known  = $firmId === null || $thing <= 0 ? [] : $this->stock->sourcesOf($this->stock->things()->lagerOf($thing));
+            // Stefan 08.12.: the supplier changed in the order's head — a number of another firm is shown as stale, his own stands.
+            $at     = SupplierNumber::at($number, $firmId === null ? null : (int) $firmId, $known);
+            $number = $at->number;
             // Stefan 07.12. «in der Bestellung … das beim Händler ansehen, um die Menge richtig zu bestimmen»: the number opens the
             // supplier's product page (the firm's «Produkt-Link», D-1249), and the pack it is sold in stands beside it.
             $link   = $number === '' || $product === '' ? null : \TaxmodStock\Core\PlatformLink::filled($product, $number);
             $pack   = '';
 
-            foreach ($firmId === null || $thing <= 0 ? [] : $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) as $row) {
+            foreach ($known as $row) {
                 if ($row->firm === (int) $firmId && trim($row->content) !== '' && (float) $row->content > 1.0) {
                     $pack = sprintf(/* translators: %s: pieces in one pack */ __('Packung %s Stück', 'taxmod-stock'), $row->content);
                     break;
@@ -592,6 +608,7 @@ final class PurchasePage
             $html  .= '<tr>' . $tick($line) . '<td>' . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td><td>'
                 . ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
+                . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s ist die Nummer einer anderen Firma, gilt nicht bei %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
                 . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($thing, $linkAt) : '')
                 . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>') . '</td>'
                 . '<td>' . ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'

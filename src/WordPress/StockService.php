@@ -10256,6 +10256,15 @@ final class StockService
         return $this->modelWrite($this->purchasing()->removeLine($order, $purchase, $this->table('order')));
     }
 
+    /**
+     * @param list<int> $purchases
+     * @return array<string, mixed>
+     */
+    public function removePositions(int $order, array $purchases): array
+    {
+        return $this->modelWrite($this->purchasing()->removeLines($order, $purchases, $this->table('order')));
+    }
+
     /** @return array<string, mixed> */
     public function markOrdered(int $draft, string $number): array
     {

@@ -265,6 +265,21 @@ final class PurchasingTest extends TestCase
         }
     }
 
+    #[Test]
+    public function ticked_positions_of_a_draft_are_removed_in_one_act(): void
+    {
+        $s = self::structure();
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => (string) self::DEMAND, 'values' => [(string) $s->field('order_lines') => ['values' => []]]],
+            ['op' => 'remove_record', 'record' => '70'],
+            ['op' => 'remove_record', 'record' => '71'],
+        ], (new Purchasing($s, '2026-12-08'))->removeLines(self::DEMAND, [70, 71], $this->orders()));
+
+        $this->expectException(StockError::class);
+        (new Purchasing($s, '2026-12-08'))->removeLines(self::ORDER, [73], $this->orders());
+    }
+
     private function ordersWithSecondDraft(): Table
     {
         $s = self::structure();

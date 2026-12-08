@@ -650,6 +650,35 @@ final class Purchasing
     }
 
     /**
+     * Stefan 08.12. «massen bearbeitung»: the ticked positions of a demand or draft removed in one act.
+     *
+     * @param list<int> $positions
+     * @return list<array<string, mixed>>
+     */
+    public function removeLines(int $order, array $positions, Table $orders): array
+    {
+        $s = $this->structure;
+
+        if ($positions === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $lines   = [];
+        $changes = [];
+
+        foreach ($positions as $purchase) {
+            $lines     = $this->requireDraftLine($order, $purchase, $orders);
+            $changes[] = ['op' => 'remove_record', 'record' => (string) $purchase];
+        }
+
+        if (! $s->composes('order_lines')) {
+            array_unshift($changes, ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, array_map('strval', $positions)))]]]);
+        }
+
+        return $changes;
+    }
+
+    /**
      * «Als bestellt markieren»: he has ordered at the supplier; the order gets its number and today's date. D-1405: when the
      * merchant is a platform the order also names it as «Plattform», so the mail import finds the order by platform and number.
      *

@@ -503,10 +503,14 @@ final class PurchasePage
         // what was ordered or dropped; a demand's own step is «Bestellen», which opens its choice of merchant.
         $buttons  = $this->rowButtons($tab, $order);
 
+        $page     = self::url(in_array($tab, ['bedarf', 'beendet', 'archiviert'], true) ? ['tab' => $tab, 'bedarf' => $order] : ['tab' => $tab, 'order' => $order]);
+        // Stefan 08.12. «entspricht wieder nicht den vorgaben»: every reference linked — the supplier to its contact, the positions to the order.
+        $firm     = $merchant === '' ? null : $this->stock->firmOf($merchant);
+
         return ListPage::row(self::BULK_FORM, (string) $order, [
-            '<a href="' . esc_url(self::url(in_array($tab, ['bedarf', 'beendet', 'archiviert'], true) ? ['tab' => $tab, 'bedarf' => $order] : ['tab' => $tab, 'order' => $order])) . '"><strong>' . esc_html($label === '' ? '#' . $order : $label) . '</strong></a> <span class="description">#' . esc_html((string) $order) . ($number === '' ? '' : ' · ' . esc_html($number)) . '</span>',
-            esc_html($merchant === '' ? '—' : $merchant),
-            esc_html($count),
+            '<a href="' . esc_url($page) . '"><strong>' . esc_html($label === '' ? '#' . $order : $label) . '</strong></a> <span class="description">#' . esc_html((string) $order) . ($number === '' ? '' : ' · ' . esc_html($number)) . '</span>',
+            $firm === null ? esc_html($merchant === '' ? '—' : $merchant) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $merchant),
+            '<a href="' . esc_url($page) . '">' . esc_html($count) . '</a>',
         ], $buttons, '', false);
     }
 
@@ -553,7 +557,9 @@ final class PurchasePage
     {
         $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), $tab, true, row: true)
             : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Nochmal bestellen', 'taxmod-stock'), $tab, false, row: true)
-            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order])) . ' ' : ''));
+            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order]), primary: true) . ' '
+            // D-1683 (Stefan 08.12.): the draft's main function — order at the supplier on its page (cart file, «Als bestellt markieren»).
+            : ($tab === 'bestellen' ? ListPage::iconButton('cart', __('Beim Händler bestellen', 'taxmod-stock'), self::url(['tab' => 'bestellen', 'order' => $order]), primary: true) . ' ' : '')));
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
         return $again . $this->privateButtons($tab, $order) . match ($tab) {
@@ -564,7 +570,7 @@ final class PurchasePage
                 . $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
             'bestellt'  => $this->button('back', $order, 0, __('Zurück zu Entwurf', 'taxmod-stock'), $tab, false, row: true)
-                . ListPage::iconButton('download', __('Wareneingang', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered'])),
+                . ListPage::iconButton('download', __('Wareneingang', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered']), primary: true),
             default     => $this->button('restore', $order, 0, __('Wiederherstellen', 'taxmod-stock'), $tab, true, row: true),
         };
     }
@@ -1025,7 +1031,7 @@ final class PurchasePage
             . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . $this->hidden($op, $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ($purchase > 0 ? '<input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">' : '')
-            . ($row ? ListPage::iconButton(self::ICONS[$op] ?? 'admin-generic', $label) : ListPage::button($label, '', $primary)) . '</form> ';
+            . ($row ? ListPage::iconButton(self::ICONS[$op] ?? 'admin-generic', $label, primary: $primary) : ListPage::button($label, '', $primary)) . '</form> ';
     }
 
     /** D-1500: the icon of each row action. */

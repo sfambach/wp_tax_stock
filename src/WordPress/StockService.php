@@ -5251,6 +5251,38 @@ final class StockService
     }
 
     /**
+     * Stefan 08.12. «entspricht wieder nicht den vorgaben»: a supplier's name opens its contact — the node and record of the
+     * firm of this name, or null when no firm is called so.
+     *
+     * @return array{node: int, record: int}|null
+     */
+    public function firmOf(string $merchant): ?array
+    {
+        $s = $this->structure();
+
+        if (trim($merchant) === '' || ! $s->hasNode('firm')) {
+            return null;
+        }
+
+        static $byName = null;
+
+        if ($byName === null) {
+            $byName = [];
+            $name   = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
+
+            foreach ($this->modelTree($s->node('firm')) as $node => $row) {
+                $table = $this->tableOf($node);
+
+                foreach ($table->ids() as $id) {
+                    $byName[mb_strtolower(trim((string) $table->first($id, $name)))] ??= ['node' => (int) $node, 'record' => (int) $id];
+                }
+            }
+        }
+
+        return $byName[mb_strtolower(trim($merchant))] ?? null;
+    }
+
+    /**
      * D-1018: the firms a source can name, grouped by the node they live in under «Organisation» (maker, seller …), each node
      * read once.
      *

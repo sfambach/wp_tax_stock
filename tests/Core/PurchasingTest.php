@@ -192,6 +192,72 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function a_draft_splits_into_a_new_draft_of_its_supplier_and_moves_only_within_that_supplier(): void
+    {
+        $s       = self::structure();
+        $orders  = $this->ordersWithSecondDraft();
+        $changes = (new Purchasing($s, '2026-12-08'))->moveLines(self::DRAFT, [72], null, 'LCSC Teil 2', $orders);
+
+        self::assertSame([(string) $s->field('label') => 'LCSC Teil 2', (string) $s->field('order_status') => '209', (string) $s->field('order_merchant') => 'LCSC'], $changes[1]['values'], 'the new draft keeps the supplier');
+        self::assertSame(['values' => ['72']], $changes[3]['values'][(string) $s->field('order_lines')]);
+
+        $into = (new Purchasing(self::structure(true), '2026-12-08'))->moveLines(self::DRAFT, [72], 64, '', $orders);
+        self::assertSame([['op' => 'move_part', 'part' => '72', 'to' => '64', 'field' => (string) $s->field('order_lines')]], $into, 'the position keeps its id, so demand and Bezug stay');
+
+        foreach ([self::DEMAND, self::ORDER, 65] as $target) {
+            try {
+                (new Purchasing($s, '2026-12-08'))->moveLines(self::DRAFT, [72], $target, '', $orders);
+                self::fail('no demand, no placed order, no other supplier: #' . $target);
+            } catch (StockError) {
+            }
+        }
+    }
+
+    #[Test]
+    public function drafts_of_one_supplier_merge_into_the_oldest_and_the_emptied_ones_are_dropped(): void
+    {
+        $s       = self::structure();
+        $changes = (new Purchasing($s, '2026-12-08'))->mergeDrafts([64, self::DRAFT], $this->ordersWithSecondDraft());
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '64', 'values' => [(string) $s->field('order_lines') => ['values' => []]]],
+            ['op' => 'set_values', 'record' => '64', 'values' => [(string) $s->field('order_status') => '211']],
+            ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_lines') => ['values' => ['72', '74']]]],
+        ], $changes);
+
+        $parts = (new Purchasing(self::structure(true), '2026-12-08'))->mergeDrafts([self::DRAFT, 64], $this->ordersWithSecondDraft());
+        self::assertSame(['op' => 'move_part', 'part' => '74', 'to' => (string) self::DRAFT, 'field' => (string) $s->field('order_lines')], $parts[0]);
+        self::assertSame('211', $parts[1]['values'][(string) $s->field('order_status')]);
+    }
+
+    #[Test]
+    public function merging_another_supplier_a_demand_or_a_single_draft_is_refused(): void
+    {
+        foreach ([[self::DRAFT, 65], [self::DRAFT, self::DEMAND], [self::DRAFT, self::ORDER], [self::DRAFT]] as $drafts) {
+            try {
+                (new Purchasing(self::structure(), '2026-12-08'))->mergeDrafts($drafts, $this->ordersWithSecondDraft());
+                self::fail('refused: ' . implode(',', $drafts));
+            } catch (StockError) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    private function ordersWithSecondDraft(): Table
+    {
+        $s = self::structure();
+        [$label, $status, $merchant, $lines] = [$s->field('label'), $s->field('order_status'), $s->field('order_merchant'), $s->field('order_lines')];
+
+        return new Table([
+            self::DEMAND => [$label => ['Kiselev'], $status => ['209'], $lines => ['70', '71']],
+            self::DRAFT  => [$label => ['LCSC · Kiselev'], $status => ['209'], $merchant => ['LCSC'], $lines => ['72']],
+            self::ORDER  => [$label => ['Mouser'], $status => ['210'], $merchant => ['Mouser'], $lines => ['73']],
+            64           => [$label => ['LCSC · Mini-USB'], $status => ['209'], $merchant => ['lcsc'], $lines => ['74']],
+            65           => [$label => ['Mouser · Rest'], $status => ['209'], $merchant => ['Mouser'], $lines => ['75']],
+        ]);
+    }
+
+    #[Test]
     public function a_removed_line_leaves_the_list_and_as_a_composition_only_the_part_is_removed(): void
     {
         $s = self::structure();

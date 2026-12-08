@@ -132,6 +132,8 @@ final class PurchasePage
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
                 // C5 (D-1320): ticked positions of the demand into another demand or a new one.
+                // Stefan 08.12.: ticked drafts of one supplier into the oldest of them.
+                'merge'     => $this->stock->mergeDrafts($this->selectedOrders()),
                 'move'      => $this->stock->moveDemandLines($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? [])))), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 default     => throw StockError::nothingToBook(),
             };
@@ -150,7 +152,8 @@ final class PurchasePage
                 'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'unsource', 'restore' => ['tab' => 'bedarf'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
-                'move'    => ['tab' => 'bedarf', 'bedarf' => $order],
+                'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
+                'merge'   => ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 default   => $back,
             };
@@ -166,7 +169,11 @@ final class PurchasePage
             }
 
             if ($op === 'move' || ($op === 'add' && $tab !== 'bestellen')) {
-                $back = ['tab' => 'bedarf', 'bedarf' => $order];
+                $back = $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order];
+            }
+
+            if ($op === 'merge') {
+                $back = ['tab' => 'bestellen'];
             }
         }
 
@@ -195,18 +202,7 @@ final class PurchasePage
         $p       = $this->stock->purchasing();
         $form    = 'taxmod-stock-demand-move';
         $label   = (string) $orders->first($demand, $s->field('label'));
-        $targets = [];
-
-        foreach ($orders->ids() as $id) {
-            if ($id !== $demand && $p->isDemand($id, $orders)) {
-                $targets[(string) $id] = (string) $orders->first($id, $s->field('label')) ?: '#' . $id;
-            }
-        }
-
-        $body  = '<label class="taxmod-block">' . esc_html__('In den Bedarf', 'taxmod-stock') . '<br>' . SelectMarkup::of('demand', $targets, null, formId: $form, attributes: ['class' => 'taxmod-full-width'], nothingWord: __('— neuer Bedarf —', 'taxmod-stock')) . '</label>'
-            . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Name des neuen Bedarfs', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['form' => $form, 'size' => 40]) . '</label>'
-            . '<p class="description">' . esc_html__('Die angehakten Positionen wandern mit ihren Werten; der Name gilt nur für «neuer Bedarf».', 'taxmod-stock') . '</p>';
-        $move  = ListPage::dialogAction('taxmod-stock-demand-move-dialog', __('Verschieben nach …', 'taxmod-stock'), __('Positionen verschieben', 'taxmod-stock'), $body, 'op', 'move', __('Verschieben', 'taxmod-stock'), $form);
+        $move    = $this->moveDialog($demand, 'bedarf', $form, $orders);
         $lines = array_map('intval', $orders->all($demand, $s->field('order_lines')));
 
         // D-1320 ergänzt: a demand that passed on names the orders it went into and offers its copy.
@@ -333,7 +329,9 @@ final class PurchasePage
 
         return $bar . '<p class="description">' . esc_html($hint) . '</p>' . $read
             // D-1500: the one bar over every list.
-            . ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true)
+            // Stefan 08.12. «2 LCSC-Listen … mergen»: drafts of one supplier ticked and merged into the oldest.
+            . ($tab === 'bestellen' ? $this->bulkBar('bestellen', ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock')], $count)
+                : ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
             . ListPage::table($columns, $rows);
     }
 
@@ -530,11 +528,16 @@ final class PurchasePage
         $label = (string) $orders->first($order, $s->field('label'));
         $names = ['bestellen' => __('Bestellen', 'taxmod-stock'), 'bestellt' => __('Bestellt', 'taxmod-stock'), 'verworfen' => __('Verworfen', 'taxmod-stock')];
         $lines = array_map('intval', $orders->all($order, $s->field('order_lines')));
+        // Stefan 08.12. «Listen aufteilen»: a draft's ticked positions into another draft of its supplier or a new one.
+        $form  = $tab === 'bestellen' && $lines !== [] ? 'taxmod-stock-draft-move' : '';
+        $move  = $form === '' ? [] : [$this->moveDialog($order, $tab, $form, $orders)];
+        $hold  = $form === '' ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', $tab)
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>';
 
         return ListPage::recordHead(__('Bestellung', 'taxmod-stock'), ($label === '' ? '#' . $order : $label) . ' · #' . $order, self::url(['tab' => $tab]), sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]))
-            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), $this->rowButtons($tab, $order)]])
+            . ListPage::toolbar([[...(in_array($tab, ['bestellen', 'bestellt'], true) && $lines !== [] ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : []), ...$move, $this->rowButtons($tab, $order)]])
             . ($tab === 'bestellen' ? $this->orderedHead($tab, $order, $orders) : '')
-            . $this->details($tab, $order, $lines, [], $orders, $purchases);
+            . $hold . $this->details($tab, $order, $lines, [], $orders, $purchases, $form);
     }
 
     /**
@@ -857,6 +860,11 @@ final class PurchasePage
             return true;
         }
 
+        // Stefan 08.12.: a supplier's draft emptied by «Zusammenführen» — kept under «Verworfen» for its way back (D-1611).
+        if ($orders->all($order, $s->field('order_lines')) === [] && trim((string) $orders->first($order, $s->field('label'))) !== '') {
+            return true;
+        }
+
         foreach ($orders->all($order, $s->field('order_lines')) as $line) {
             if ((int) $purchases->first((int) $line, $s->field('purchase_demand')) > 0) {
                 return true;
@@ -891,6 +899,41 @@ final class PurchasePage
         }
 
         return $out;
+    }
+
+    /** @return list<int> the orders ticked in a list */
+    private function selectedOrders(): array
+    {
+        return array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+    }
+
+    /**
+     * C5 (D-1320) «Verschieben nach …»: a demand's positions into another demand, a supplier's draft's (Stefan 08.12.) into
+     * another draft of the same supplier — or into a new one of the name given.
+     */
+    private function moveDialog(int $order, string $tab, string $form, Table $orders): string
+    {
+        $s        = $this->stock->structure();
+        $p        = $this->stock->purchasing();
+        $draft    = $tab === 'bestellen';
+        $merchant = mb_strtolower($p->merchantOf($order, $orders));
+        $targets  = [];
+
+        foreach ($orders->ids() as $id) {
+            $fits = $draft ? $p->isSupplierDraft($id, $orders) && mb_strtolower($p->merchantOf($id, $orders)) === $merchant : $p->isDemand($id, $orders);
+
+            if ($id !== $order && $fits) {
+                $targets[(string) $id] = ((string) $orders->first($id, $s->field('label')) ?: '#' . $id) . ($draft ? ' (#' . $id . ')' : '');
+            }
+        }
+
+        $body = '<label class="taxmod-block">' . esc_html($draft ? __('In den Entwurf', 'taxmod-stock') : __('In den Bedarf', 'taxmod-stock')) . '<br>'
+            . SelectMarkup::of('demand', $targets, null, formId: $form, attributes: ['class' => 'taxmod-full-width'], nothingWord: $draft ? __('— neuer Entwurf —', 'taxmod-stock') : __('— neuer Bedarf —', 'taxmod-stock')) . '</label>'
+            . '<label class="taxmod-block taxmod-space-above-half">' . esc_html($draft ? __('Name des neuen Entwurfs', 'taxmod-stock') : __('Name des neuen Bedarfs', 'taxmod-stock')) . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['form' => $form, 'size' => 40]) . '</label>'
+            . '<p class="description">' . esc_html($draft ? __('Die angehakten Positionen wandern mit ihren Werten und ihrem Bezug in den gewählten Entwurf desselben Händlers; der Name gilt nur für «neuer Entwurf».', 'taxmod-stock')
+                : __('Die angehakten Positionen wandern mit ihren Werten; der Name gilt nur für «neuer Bedarf».', 'taxmod-stock')) . '</p>';
+
+        return ListPage::dialogAction('taxmod-stock-' . ($draft ? 'draft' : 'demand') . '-move-dialog', __('Verschieben nach …', 'taxmod-stock'), __('Positionen verschieben', 'taxmod-stock'), $body, 'op', 'move', __('Verschieben', 'taxmod-stock'), $form);
     }
 
     /** @param array<string, string> $actions */

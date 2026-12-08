@@ -60,6 +60,8 @@ final class Plugin
 
     /** D-1528: what a subject's picks brought into a box goes back where it came from; others' goods there stay. */
     public const CANCEL_PICK = 'taxmod_stock_cancel_pick';
+    /** Prüftor 04.12. (D-1701): `apply_filters(CANCEL_BUILD, null, ['reference' => order, 'date' => Y-m-d])` → the Stornos of a build's consumption. */
+    public const CANCEL_BUILD = 'taxmod_stock_cancel_build';
 
     /** D-1528 (W6): the places with a function (Wareneingang, Warenausgang), those inside them included. */
     public const PLACES_WITH_FUNCTION = 'taxmod_stock_places_with_function';
@@ -359,6 +361,7 @@ final class Plugin
         add_filter(MaterialPicker::FILTER, [MaterialPicker::class, 'filter'], 10, 2);
         add_filter(self::BOOK_PICK, self::booked([self::class, 'bookPick']), 10, 2);
         add_filter(self::CANCEL_PICK, self::booked([self::class, 'cancelPick']), 10, 2);
+        add_filter(self::CANCEL_BUILD, self::booked([self::class, 'cancelBuild']), 10, 2);
         add_filter(self::PLACES_WITH_FUNCTION, [self::class, 'placesWithFunction'], 10, 2);
         add_filter(self::FIRST_PLACE_FUNCTION, [self::class, 'firstPlaceFunction'], 10, 2);
         add_filter(self::BOOK_OUTPUT, self::booked([self::class, 'bookOutput']), 10, 2);
@@ -903,6 +906,37 @@ final class Plugin
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
      */
+    /**
+     * Prüftor 04.12. (D-1701): the Stornos of a build's open consumption, {@see StockService::cancelBuild()}.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return list<int>|\WP_Error
+     */
+    public static function cancelBuild(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+        $date = sanitize_text_field((string) ($args['date'] ?? current_time('Y-m-d')));
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            return new \WP_Error('taxmod_stock_not_a_date', Messages::of(StockError::notADate($date)));
+        }
+
+        try {
+            return self::writing()->cancelBuild(absint($args['reference'] ?? 0), $date . current_time(' H:i:s'), wp_get_current_user()->display_name);
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
     public static function cancelPick(mixed $previous, mixed $args): int|\WP_Error
     {
         if (is_int($previous) || $previous instanceof \WP_Error) {

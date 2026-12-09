@@ -1759,6 +1759,7 @@ final class StockPage
         $orders  = $this->stock->table('order');
         $orderOf = $this->ordersOfPurchases();
         $name    = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
+        $group   = (string) (array_reverse($this->stock->groupPaths([$thing])[$thing] ?? [])[0] ?? '');
 
         $orderValue = static fn (?int $order, string $key): string => $order === null || ! $s->hasField($key) ? '' : trim((string) $orders->first($order, $s->field($key)));
         $amountOf   = static function (?string $part) use ($money, $s): string {
@@ -1797,7 +1798,7 @@ final class StockPage
             // Stefan 09.12. (Design-Crawl): a purchase's name that only repeats the material of the page head is not repeated — the row
             // names it by its article number instead; never a bare record number (D-1282).
             $word     = (string) $purchases->first($id, $s->field('label'));
-            $same     = $name !== '' && mb_strtolower(trim($word)) === mb_strtolower(trim($name));
+            $same     = \TaxmodStock\Core\PurchaseWording::repeatsMaterial($word, $name, $group);
             // Prüftor 09.12. (e2e 0.64.347): without an article number the linked «#Id», never a bare word.
             $word     = $same ? ($article !== '' ? $article : '#' . $id) : $word;
             $below    = $same ? '' : $article;

@@ -10159,9 +10159,11 @@ final class StockService
             }
         }
 
-        $fields = $this->partNumberFields();
-        $record = $fields === [] ? null : $this->modelRecords($things);
-        $out    = [];
+        $fields  = $this->partNumberFields();
+        $record  = $fields === [] ? null : $this->modelRecords($things);
+        // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
+        $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
+        $out     = [];
 
         foreach ($rows as $row) {
             $thing = $row['thing'];
@@ -10178,7 +10180,7 @@ final class StockService
             // Stefan 08.12.: the number at this supplier follows the material's «Bezugsquellen» — a number another firm sells it
             // under does not go into this supplier's cart, his own (or the maker's) does.
             if ($firm > 0 && $thing > 0) {
-                $row['number'] = SupplierNumber::at($row['number'], $firm, $this->sourcesOf($this->things()->lagerOf($thing)))->number;
+                $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
             }
 
             $out[] = $row + ['maker' => $maker];

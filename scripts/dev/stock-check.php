@@ -1175,15 +1175,27 @@ foreach (['bedarf', 'bestellen', 'bestellt', 'verworfen'] as $reiter) {
 
 // D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden beim bestellen», live 4.5–6 s / 138 MB): a draft's page reads
 // neither the book nor the Lager whole — the sources of its positions and whether a purchase has a lot are asked for these alone.
-$entwurfGanz = [];
-$entwurfSvc  = new StockService();
-$entwurf     = 0;
+$entwurfGanz   = [];
+$entwurf       = 0;
+$entwurfBedarf = 0;
+
+// A draft of its own (Prüftor 09.12.): a demand for one thing, sourced at a supplier, taken back and dropped afterwards.
+(new StockService())->reorder([$r['t1'] => '1'], null, '__D1692 Entwurf');
+$entwurfSvc = new StockService();
 
 foreach ($entwurfSvc->table('order')->ids() as $id) {
-    if ($entwurfSvc->purchasing()->isSupplierDraft($id, $entwurfSvc->table('order'))) {
-        $entwurf = $id;
-        break;
+    // The newest demand is the one just made: record ids rise.
+    if ($entwurfSvc->purchasing()->isDemand($id, $entwurfSvc->table('order'))) {
+        $entwurfBedarf = max($entwurfBedarf, $id);
     }
+}
+
+$entwurfPos = $entwurfBedarf === 0 ? 0 : (int) ($entwurfSvc->table('order')->all($entwurfBedarf, $r['o_pos'])[0] ?? 0);
+
+if ($entwurfPos > 0) {
+    (new StockService())->sourcePosition($entwurfBedarf, $entwurfPos, null, '__D1692 Händler', '', null);
+    $entwurfSvc = new StockService();
+    $entwurf    = $entwurfSvc->purchasing()->draftOf('__D1692 Händler', $entwurfSvc->table('order')) ?? 0;
 }
 
 if ($entwurf > 0) {
@@ -1201,6 +1213,14 @@ if ($entwurf > 0) {
     (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
     remove_filter('query', $entwurfHorcher);
     $_GET = [];
+}
+
+if ($entwurf > 0) {
+    (new StockService())->unsourcePosition($entwurf, $entwurfPos);
+}
+
+if ($entwurfBedarf > 0) {
+    (new StockService())->discardOrder($entwurfBedarf);
 }
 
 $pruefe($entwurf > 0 && $entwurfGanz === [], 'D-1692: a draft\'s page reads neither the book nor the Lager whole'

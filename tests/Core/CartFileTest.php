@@ -35,7 +35,7 @@ final class CartFileTest extends TestCase
     public function a_value_is_quoted_only_where_it_holds_the_separator(): void
     {
         self::assertSame(['C1234;10', 'SL 2X32G 2,00;3'], CartFile::build('', '{nr};{menge}', self::ROWS)->lines);
-        self::assertSame(['10,C1234,Widerstand 10k', '3,"SL 2X32G 2,00","Stiftleiste, 2×32"'], CartFile::build('', '{menge},{nr},{bezeichnung}', self::ROWS)->lines);
+        self::assertSame(['10,C1234,Widerstand 10k', '2,,Ohne Nummer', '3,"SL 2X32G 2,00","Stiftleiste, 2×32"'], CartFile::build('', '{menge},{nr},{bezeichnung}', self::ROWS)->lines);
     }
 
     #[Test]
@@ -95,5 +95,31 @@ final class CartFileTest extends TestCase
         $inPlace = CartFile::build('LCSC Part Number,Quantity', '{nr},{menge}', $rows);
         self::assertSame(['LCSC Part Number,Quantity', '291-10K-RC,50', 'MCP23009-E/SO,1'], $inPlace->lines);
         self::assertSame(['Ohne alles'], $inPlace->missing);
+    }
+
+    #[Test]
+    public function with_a_description_column_a_position_without_number_goes_in_by_its_label(): void
+    {
+        $cart = CartFile::build('Quantity,LCSC Part Number,Manufacturer Part Number,Description', '{menge},{nr},{hnr},{bezeichnung}', self::ROWS);
+
+        self::assertSame(['Quantity,LCSC Part Number,Manufacturer Part Number,Description', '10,C1234,,Widerstand 10k', '2,,,Ohne Nummer', '3,"SL 2X32G 2,00",,"Stiftleiste, 2×32"'], $cart->lines);
+        self::assertSame([], $cart->missing);
+    }
+
+    #[Test]
+    public function described_only_every_position_goes_in_by_its_label_and_no_number(): void
+    {
+        $cart = CartFile::build('', '{menge},{nr},{hnr},{bezeichnung}', [['number' => 'C1234', 'quantity' => 1.0, 'label' => 'Elko 47 µF radial RM 5', 'maker' => 'UVR1H470MED']], true);
+
+        self::assertSame(['1,,,Elko 47 µF radial RM 5'], $cart->lines);
+        self::assertTrue(CartFile::describes('{menge},{bezeichnung}'));
+        self::assertFalse(CartFile::describes('{nr},{menge}'));
+    }
+
+    #[Test]
+    public function without_a_description_column_a_position_without_number_still_stays_out(): void
+    {
+        self::assertSame(['Ohne Nummer'], CartFile::build('', '{nr},{menge}', self::ROWS)->missing);
+        self::assertSame('warenkorb-lcsc-electronics-typ-20261209.csv', CartFile::fileName('LCSC Electronics', '2026-12-09', 'typ'));
     }
 }

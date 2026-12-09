@@ -1182,6 +1182,11 @@ final class PurchasePage
             $html   = '<div class="taxmod-cart-file"><strong>' . esc_html__('Warenkorb-Datei', 'taxmod-stock') . '</strong> '
                 /* translators: %s: supplier */
                 . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
+                // Stefan 09.12. «günstigere Teile auswählen»: the same cart by type and value only, the shop proposes the parts.
+                . (CartFile::describes($firm['cart_line'])
+                    /* translators: %s: supplier */
+                    ? ' <strong>' . esc_html__('Nur Typ/Wert', 'taxmod-stock') . '</strong> ' . ListPage::fileDialog('taxmod-cart-typ-' . $order, sprintf(__('Warenkorb-Datei %s nur mit Typ/Wert (Teile im Shop wählen)', 'taxmod-stock'), $merchant), CartFile::build($firm['cart_head'], $firm['cart_line'], $rows, true)->text(), CartFile::fileName($merchant, gmdate('Y-m-d'), 'typ'), $firm['cart_head'] !== '')
+                    : '')
                 . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
                 . '</div>';
 

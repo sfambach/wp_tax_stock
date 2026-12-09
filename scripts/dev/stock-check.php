@@ -888,7 +888,9 @@ $pruefe(! has_filter('taxmod_label_button') || str_contains($html, 'value="P-' .
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $bc, 'view' => 'bestand'];
 $bestandHtml = (new StockPage())->render();
 $pruefe(str_contains($bestandHtml, 'id="taxmod-stock-lot-' . $posten . '"'), 'the material\'s Bestand marks each lot\'s line, so the link lands on it');
-$pruefe(str_contains($bestandHtml, '>#' . $posten . '</td><td>BC547C'), 'the material\'s Bestand names the material in each lot\'s line (his wish 2026-11-08)');
+// Stefan 09.12. replaces his wish of 2026-11-08: «Link zum Material brauchen wir nicht, weil wir im Material uns befinden … warum nochmal
+// auflisten?» — the lot's line does not repeat the material of the page; the purchase follows the lot, before the place.
+$pruefe(preg_match('~>#' . $posten . '</td><td>(?!BC547C)~', $bestandHtml) === 1 && preg_match('~<th[^>]*>Posten.*?<th[^>]*>Kauf.*?<th[^>]*>Ort~s', $bestandHtml) === 1, 'the material\'s Bestand does not repeat the material; «Kauf» stands between «Posten» and «Ort» (his word 2026-12-09)');
 // D-1230, his word «drucken knopf durch icon drucker … umbuchen zwei gegenläufige pfeile … ein icon für ausbuchen».
 if (defined(Taxmod\WordPress\Admin\ListPage::class . '::ICON_TRANSFER')) {
     $pruefe(str_contains($bestandHtml, 'dashicons-leftright') && str_contains($bestandHtml, 'dashicons-migrate') && (str_contains($bestandHtml, '<span class="screen-reader-text">Ausbuchen</span>') || str_contains($bestandHtml, 'aria-label="Ausbuchen"')), 'D-1230: Umbuchen and Ausbuchen of a lot are drawn as their icons, the word kept for the screen reader');
@@ -1173,6 +1175,59 @@ foreach (['bedarf', 'bestellen', 'bestellt', 'verworfen'] as $reiter) {
     }
 }
 
+// D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden beim bestellen», live 4.5–6 s / 138 MB): a draft's page reads
+// neither the book nor the Lager whole — the sources of its positions and whether a purchase has a lot are asked for these alone.
+$entwurfGanz   = [];
+$entwurf       = 0;
+$entwurfBedarf = 0;
+
+// A draft of its own (Prüftor 09.12.): a demand for one thing, sourced at a supplier, taken back and dropped afterwards.
+(new StockService())->reorder([$r['t1'] => '1'], null, '__D1692 Entwurf');
+$entwurfSvc = new StockService();
+
+foreach ($entwurfSvc->table('order')->ids() as $id) {
+    // The newest demand is the one just made: record ids rise.
+    if ($entwurfSvc->purchasing()->isDemand($id, $entwurfSvc->table('order'))) {
+        $entwurfBedarf = max($entwurfBedarf, $id);
+    }
+}
+
+$entwurfPos = $entwurfBedarf === 0 ? 0 : (int) ($entwurfSvc->table('order')->all($entwurfBedarf, $r['o_pos'])[0] ?? 0);
+
+if ($entwurfPos > 0) {
+    (new StockService())->sourcePosition($entwurfBedarf, $entwurfPos, null, '__D1692 Händler', '', null);
+    $entwurfSvc = new StockService();
+    $entwurf    = $entwurfSvc->purchasing()->draftOf('__D1692 Händler', $entwurfSvc->table('order')) ?? 0;
+}
+
+if ($entwurf > 0) {
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bestellen', 'order' => (string) $entwurf];
+    $entwurfHorcher = static function (string $q) use (&$entwurfGanz): string {
+        $book = array_map(static fn (string $k): int => (new StockService())->structure()->node($k), ['transaction', 'line', 'lot', 'lager']);
+
+        if (preg_match('/SELECT id FROM \S*taxmod_node_records WHERE node_id = (\d+) AND relation_id = 0 ORDER BY id ASC/', $q, $w) === 1 && in_array((int) $w[1], $book, true)) {
+            $entwurfGanz[] = (int) $w[1];
+        }
+
+        return $q;
+    };
+    add_filter('query', $entwurfHorcher);
+    (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    remove_filter('query', $entwurfHorcher);
+    $_GET = [];
+}
+
+if ($entwurf > 0) {
+    (new StockService())->unsourcePosition($entwurf, $entwurfPos);
+}
+
+if ($entwurfBedarf > 0) {
+    (new StockService())->discardOrder($entwurfBedarf);
+}
+
+$pruefe($entwurf > 0 && $entwurfGanz === [], 'D-1692: a draft\'s page reads neither the book nor the Lager whole'
+    . ($entwurf === 0 ? ' (no draft in the data)' : ' (draft #' . $entwurf . ($entwurfGanz === [] ? '' : ', read whole: ' . implode(',', array_unique($entwurfGanz))) . ')'));
+
 $_GET = [];
 $pruefe($einkaufOk && ! in_array(false, $einkaufSeiten, true) && $einkaufSeiten !== [], 'D-1183: no row of «Einkauf» opens; each links to its own page, which leads back into its tab (' . implode(', ', array_keys($einkaufSeiten)) . ')');
 
@@ -1191,11 +1246,12 @@ $_GET = [];
 $pruefe(preg_match('/<form[^>]*>(?:(?!<\/form>).)*name="op" value="add"(?:(?!<\/form>).)*Position hinzufügen(?:(?!<\/form>).)*name="thing"(?:(?!<\/form>).)*name="quantity"/s', $bedarfsSeite) === 1,
     'D-1320: a demand\'s page offers «Position hinzufügen»: material chooser and quantity inside the form that sends them');
 
-// Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns.
+// Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns
+// — since 09.12. («Filter fehlt») the standard list (Table::list, D-1500) with its column widths.
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
 $bedarfsListe = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET = [];
-$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr><td class="check-column"></td><th class="taxmod-column-width"'),
+$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, 'class="wp-list-table widefat fixed striped table-view-list taxmod-list"') && str_contains($bedarfsSeite, 'data-taxmod-width style="--taxmod-column-width:30%"'),
     'Stefan 04.12.: a demand opens in the tab «Bedarf», its positions in a table of fixed columns');
 $pruefe(str_contains($bedarfsSeite, 'name="quantity[') && str_contains($bedarfsSeite, 'name="op" value="quantities"') && str_contains($bedarfsSeite, 'title="Mengen speichern"')
     && ! str_contains($bedarfsSeite, 'name="op" value="quantity"') && ! str_contains($bedarfsSeite, '>Bestellen bei …</button>')

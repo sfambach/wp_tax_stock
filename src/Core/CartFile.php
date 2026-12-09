@@ -37,9 +37,13 @@ final class CartFile
     }
 
     /**
+     * Stefan 09.12. «vielleicht möchte ich ja auch günstigere Teile auswählen»: where the pattern has a column `{bezeichnung}`,
+     * the shop's BOM tool matches by description too — a position without any number still goes in by its label, and with
+     * `$describe` every position goes in by its label alone (numbers left empty), so he picks the part in the shop.
+     *
      * @param list<array{number: string, quantity: float, label: string, maker?: string}> $rows the positions; `maker` the maker's number
      */
-    public static function build(string $head, string $pattern, array $rows): self
+    public static function build(string $head, string $pattern, array $rows, bool $describe = false): self
     {
         // A tab cannot be typed into a text field: «\t» stands for it.
         $pattern   = str_replace('\\t', "\t", self::trimmed($pattern));
@@ -49,12 +53,13 @@ final class CartFile
         $lines     = $head === '' ? [] : [$head];
         $missing   = [];
         $ownColumn = str_contains($pattern, self::MAKER);
+        $described = str_contains($pattern, self::LABEL);
 
         foreach ($rows as $row) {
-            $number = self::trimmed($row['number']);
-            $maker  = self::trimmed((string) ($row['maker'] ?? ''));
+            $number = $describe ? '' : self::trimmed($row['number']);
+            $maker  = $describe ? '' : self::trimmed((string) ($row['maker'] ?? ''));
 
-            if ($number === '' && $maker === '') {
+            if ($number === '' && $maker === '' && ! ($described && self::trimmed($row['label']) !== '')) {
                 $missing[] = self::trimmed($row['label']);
                 continue;
             }
@@ -142,6 +147,12 @@ final class CartFile
         return array_map(static fn ($cell): string => (string) $cell, str_getcsv($line, $separator, '"', ''));
     }
 
+    /** Whether the firm's pattern has a description column, so its shop can match a position by type and value. */
+    public static function describes(string $pattern): bool
+    {
+        return str_contains($pattern, self::LABEL);
+    }
+
     /** Lines of the file; CRLF as spreadsheets and shops expect it. */
     public function text(string $end = "\r\n"): string
     {
@@ -149,11 +160,11 @@ final class CartFile
     }
 
     /** The file name for a draft: the firm's name and the date, safe for every system. */
-    public static function fileName(string $firm, string $date): string
+    public static function fileName(string $firm, string $date, string $suffix = ''): string
     {
         $name = trim((string) preg_replace('/[^A-Za-z0-9]+/', '-', $firm), '-');
 
-        return ($name === '' ? 'warenkorb' : 'warenkorb-' . strtolower($name)) . '-' . preg_replace('/[^0-9]/', '', $date) . '.csv';
+        return ($name === '' ? 'warenkorb' : 'warenkorb-' . strtolower($name)) . ($suffix === '' ? '' : '-' . $suffix) . '-' . preg_replace('/[^0-9]/', '', $date) . '.csv';
     }
 
     /** The first of «, ; Tab |» the pattern uses outside its placeholders; '' when it uses none (a space then). */

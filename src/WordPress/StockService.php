@@ -177,6 +177,9 @@ final class StockService
     /** @var array{0: Table, 1: array<int, true>, 2: Table}|null the lots table, the purchases its lots name, the lines table ({@see self::receivedPurchases()}) */
     private ?array $received = null;
 
+    /** @var array{0: Table, 1: array<int, true>}|null the lot table read and the purchases its lots name */
+    private ?array $bookedPurchases = null;
+
     private ?ReservedPlaces $reservedPlaces = null;
     private ?\TaxmodStock\Core\InventoryOpen $inventoryOpen = null;
 
@@ -3317,10 +3320,32 @@ final class StockService
     /** How many purchases of an order are still open — neither booked nor closed without stock. */
     public function openPurchasesOf(int $order): int
     {
-        $s    = $this->structure();
-        $done = $this->receivedPurchases() + NotStocked::purchases($s, $this->table('purchase'));
+        $s      = $this->structure();
+        $closed = NotStocked::purchases($s, $this->table('purchase'));
+        $open   = array_filter(array_map('intval', $this->table('order')->all($order, $s->field('order_lines'))), static fn (int $p): bool => ! isset($closed[$p]));
+        // D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden»): asked for every row of «Bestellen» and on a draft's page; a
+        // purchase no lot names is not received, so the book is read only when one of these purchases has a lot at all — asked
+        // of the modeller for these purchases alone, or from the lots when they are read already.
+        $named = $this->referringTo(array_values($open), 'lot_purchase', 'lot');
 
-        return count(array_filter($this->table('order')->all($order, $s->field('order_lines')), static fn (string $p): bool => ! isset($done[(int) $p])));
+        if ($named === null) {
+            $lots  = $this->table('lot');
+            $field = $s->field('lot_purchase');
+
+            if ($this->bookedPurchases === null || $this->bookedPurchases[0] !== $lots) {
+                $this->bookedPurchases = [$lots, array_fill_keys(array_map(static fn (int $lot): int => (int) $lots->first($lot, $field), $lots->ids()), true)];
+            }
+
+            $named = array_intersect_key(array_flip($open), $this->bookedPurchases[1]);
+        }
+
+        if ($named === []) {
+            return count($open);
+        }
+
+        $done = $this->receivedPurchases();
+
+        return count(array_filter($open, static fn (int $p): bool => ! isset($done[$p])));
     }
 
     /**
@@ -5991,10 +6016,60 @@ final class StockService
             return [];
         }
 
-        $parts = $this->table('source');
+        return $this->sourceRows($this->table('lager'), $lagerRecord, $this->table('source'));
+    }
+
+    /**
+     * D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden»): the sources of a few things — the Lager records that name
+     * them and their sources, one read each — without things(), which reads every Lager record and the whole book.
+     *
+     * @param list<int> $things
+     * @return array<int, list<SourceRow>> thing → its sources, from its oldest Lager record as Things::lagerOf() picks it
+     */
+    public function sourcesOfThings(array $things): array
+    {
+        $s      = $this->structure();
+        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+
+        if ($things === [] || ! $s->hasNode('source') || ! $s->hasField('lager_sources')) {
+            return [];
+        }
+
+        $named = $this->referringTo($things, 'lager_thing', 'lager');
+        $lager = $named === null ? $this->table('lager') : $this->recordsOf('lager', $named);
+        $ids   = $lager->ids();
+        $wants = array_fill_keys($things, true);
+        $of    = [];
+        sort($ids);
+
+        foreach ($ids as $record) {
+            $thing = (int) $lager->first($record, $s->field('lager_thing'));
+
+            if (isset($wants[$thing])) {
+                $of[$thing] ??= $record;
+            }
+        }
+
+        $parts = $this->recordsOf('source', array_values(array_unique(array_map('intval', array_merge([], ...array_map(
+            static fn (int $record): array => $lager->all($record, $s->field('lager_sources')),
+            array_values($of)
+        ))))));
         $out   = [];
 
-        foreach ($this->table('lager')->all($lagerRecord, $s->field('lager_sources')) as $part) {
+        foreach ($of as $thing => $record) {
+            $out[$thing] = $this->sourceRows($lager, $record, $parts);
+        }
+
+        return $out;
+    }
+
+    /** @return list<SourceRow> */
+    private function sourceRows(Table $lager, int $lagerRecord, Table $parts): array
+    {
+        $s   = $this->structure();
+        $out = [];
+
+        foreach ($lager->all($lagerRecord, $s->field('lager_sources')) as $part) {
             $firm  = $parts->first((int) $part, $s->field('source_firm'));
             $out[] = new SourceRow(
                 (int) $part,
@@ -10084,9 +10159,11 @@ final class StockService
             }
         }
 
-        $fields = $this->partNumberFields();
-        $record = $fields === [] ? null : $this->modelRecords($things);
-        $out    = [];
+        $fields  = $this->partNumberFields();
+        $record  = $fields === [] ? null : $this->modelRecords($things);
+        // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
+        $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
+        $out     = [];
 
         foreach ($rows as $row) {
             $thing = $row['thing'];
@@ -10103,7 +10180,7 @@ final class StockService
             // Stefan 08.12.: the number at this supplier follows the material's «Bezugsquellen» — a number another firm sells it
             // under does not go into this supplier's cart, his own (or the maker's) does.
             if ($firm > 0 && $thing > 0) {
-                $row['number'] = SupplierNumber::at($row['number'], $firm, $this->sourcesOf($this->things()->lagerOf($thing)))->number;
+                $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
             }
 
             $out[] = $row + ['maker' => $maker];
@@ -10250,6 +10327,112 @@ final class StockService
         return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
     }
 
+    /**
+     * Stefan 09.12. «oben die Kopfdaten … Bestellnummer des Händlers ist dann ja Teil des Kopfes»: the fields of an order's head —
+     * its name and description and the fields the order node declares itself, without its positions and status (process,
+     * D-1632) and without what every record inherits (Bilder, Herkunft …).
+     *
+     * @return array<int, string> relation id → name, in the model's order
+     */
+    public function orderHeadFields(): array
+    {
+        $s      = $this->structure();
+        $node   = $s->node('order');
+        $fields = $this->modelFields($node);
+        $skip   = array_filter([$s->field('order_lines'), $s->field('order_status'), $s->hasField('title_image') ? $s->field('title_image') : 0]);
+        $first  = array_filter([$s->field('label'), $s->hasField('description') ? $s->field('description') : 0]);
+        $out    = [];
+
+        foreach ($first as $id) {
+            if (isset($fields[$id])) {
+                $out[$id] = $fields[$id]['name'];
+            }
+        }
+
+        foreach ($fields as $id => $field) {
+            // An older modeller does not say where a field is declared: then every field but the skipped ones.
+            $own = ! isset($field['declared']) || (int) $field['declared'] === 0 || (int) $field['declared'] === $node;
+
+            if ($own && ! in_array($id, $skip, true) && ! isset($out[$id])) {
+                $out[$id] = $field['name'];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The head's fields as the modeller's own controls (D-1250), posted as `kopf[relation]` in `$form`.
+     *
+     * @return array<int, array{name: string, control: string}>
+     */
+    public function orderHeadControls(int $order, string $form): array
+    {
+        $fields   = $this->orderHeadFields();
+        $controls = $this->modelControls($this->structure()->node('order'), array_keys($fields), 'kopf', $form, $order);
+        $out      = [];
+
+        foreach ($fields as $id => $name) {
+            if (isset($controls[$id])) {
+                $out[$id] = ['name' => $name, 'control' => $controls[$id]];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The changes of the head as posted: what was typed, and an emptied text field cleared.
+     *
+     * @param array<int|string, mixed> $posted `$_POST['kopf']`
+     * @return list<array<string, mixed>>
+     */
+    public function orderHeadChanges(int $order, array $posted): array
+    {
+        if ($posted === []) {
+            return [];
+        }
+
+        $node   = $this->structure()->node('order');
+        $typed  = $this->modelTyped($node, $posted);
+        $orders = $this->table('order');
+        $values = [];
+
+        foreach (array_keys($this->orderHeadFields()) as $id) {
+            if (array_key_exists($id, $typed)) {
+                $values[(string) $id] = $typed[$id];
+            } elseif (isset($posted[$id]) && ! is_array($posted[$id]) && trim((string) $posted[$id]) === '' && (string) ($orders->first($order, $id) ?? '') !== '') {
+                $values[(string) $id] = '';
+            }
+        }
+
+        return $values === [] ? [] : [['op' => 'set_values', 'record' => (string) $order, 'values' => $values]];
+    }
+
+    /**
+     * Stefan 09.12.: one «Speichern» for the order's page — its head and its quantities in one write.
+     *
+     * @param array<int|string, string> $quantities
+     * @param array<int|string, mixed>  $head
+     * @return array<string, mixed>
+     */
+    public function saveOrderPage(int $order, array $quantities, array $head): array
+    {
+        $changes = $this->orderHeadChanges($order, $head);
+        $orders  = $this->table('order');
+        $purchases = $this->table('purchase');
+        $field   = $this->structure()->field('purchase_quantity');
+        $received = $this->receivedPurchases();
+
+        foreach ($quantities as $purchase => $quantity) {
+            if (trim($quantity) !== trim((string) ($purchases->first((int) $purchase, $field) ?? '1'))) {
+                array_push($changes, ...$this->purchasing()->setQuantity($order, (int) $purchase, $quantity, $orders, $purchases, $received));
+            }
+        }
+
+        return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
+    }
+
     /** @return array<string, mixed> */
     public function removePosition(int $order, int $purchase): array
     {
@@ -10265,15 +10448,22 @@ final class StockService
         return $this->modelWrite($this->purchasing()->removeLines($order, $purchases, $this->table('order')));
     }
 
-    /** @return array<string, mixed> */
-    public function markOrdered(int $draft, string $number): array
+    /**
+     * @param array<int|string, mixed> $head `$_POST['kopf']`
+     * @return array<string, mixed>
+     */
+    public function markOrdered(int $draft, string $number, array $head = []): array
     {
         $orders   = $this->table('order');
         $s        = $this->structure();
-        $merchant = $s->hasField('order_merchant') ? (string) $orders->first($draft, $s->field('order_merchant')) : '';
+        // Stefan 09.12.: the head is saved with the step — the supplier's order number typed there is the order's number.
+        $changes  = $this->orderHeadChanges($draft, $head);
+        $typed    = $head === [] ? [] : $this->modelTyped($s->node('order'), $head);
+        $number   = $s->hasField('order_number') && is_string($typed[$s->field('order_number')] ?? null) && trim((string) $typed[$s->field('order_number')]) !== '' ? trim((string) $typed[$s->field('order_number')]) : $number;
+        $merchant = $s->hasField('order_merchant') ? (string) (is_string($typed[$s->field('order_merchant')] ?? null) ? $typed[$s->field('order_merchant')] : $orders->first($draft, $s->field('order_merchant'))) : '';
 
         // D-1405 (INFERRED): a firm is a platform when it carries an order link template (D-1249) — the model marks nothing else.
-        return $this->modelWrite($this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null));
+        return $this->modelWrite([...$changes, ...$this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null)]);
     }
 
     /**

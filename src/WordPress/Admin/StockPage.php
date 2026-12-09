@@ -1758,6 +1758,7 @@ final class StockPage
         $money   = $this->stock->table('money');
         $orders  = $this->stock->table('order');
         $orderOf = $this->ordersOfPurchases();
+        $name    = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
 
         $orderValue = static fn (?int $order, string $key): string => $order === null || ! $s->hasField($key) ? '' : trim((string) $orders->first($order, $s->field($key)));
         $amountOf   = static function (?string $part) use ($money, $s): string {
@@ -1793,10 +1794,15 @@ final class StockPage
             // the order's own view in the Wareneingang at the purchase's row, in a new tab; the shop's order page follows as an icon (D-1249).
             $inside   = $order === null ? null : InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $id;
             $shop     = $order === null ? null : $inbound->orderLink($order);
+            // Stefan 09.12. (Design-Crawl): a purchase's name that only repeats the material of the page head is not repeated — the row
+            // names it by its article number instead; never a bare record number (D-1282).
             $word     = (string) $purchases->first($id, $s->field('label'));
+            $same     = $name !== '' && mb_strtolower(trim($word)) === mb_strtolower(trim($name));
+            $word     = $same ? ($article !== '' ? $article : __('Kauf', 'taxmod-stock')) : $word;
+            $below    = $same ? '' : $article;
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each];
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
-                . ($article === '' ? '' : '<br><span class="description">' . $linked($article, $order === null ? null : $inbound->productLink($order, $article)) . '</span>'),
+                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>'),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
                 . ($shop === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Beim Händler öffnen', 'taxmod-stock'), $shop))),
                 esc_html($merchant === '' ? '—' : $merchant),
@@ -2008,17 +2014,18 @@ final class StockPage
                 $tick  = $quantity > 0.0 && $place > 0 ? ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $place . ':' . $thing, ['form' => self::LOT_FORM, 'label' => __('Auswählen', 'taxmod-stock')]) : '';
                 $ticks += $tick === '' ? 0 : 1;
                 $rows .= '<tr' . ($first ? ' id="taxmod-stock-lot-' . esc_attr((string) $lot) . '"' : ' class="taxmod-list-more"') . '><th scope="row" class="check-column">' . $tick . '</th><td>' . ($first ? '#' . esc_html((string) $lot) . (in_array($lot, $blocked, true) ? self::blockedMark() : '') . $this->fromSetMark($this->stock->setHeadOf($lot)) : '') . '</td>'
-                    // His wish 2026-11-08: «Bitte auch das Material anzeigen hier in der Liste».
-                    // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
-                    . '<td>' . ($first ? esc_html($name) : '') . '</td><td>'
-                    . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
-                    . $this->reservedMark($place, $flags) . '</td><td>' . esc_html(ListPage::number($quantity)) . '</td>'
-                    . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
+                    // Stefan 09.12. (Design-Crawl): «Link zum Material brauchen wir nicht, weil wir im Material uns befinden … warum nochmal
+                    // auflisten?» — no column repeats the record of the page; the purchase stands between lot and place.
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? esc_html__('Inventur', 'taxmod-stock')
                         : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
                             : PurchasePage::url(['kauf' => (string) (int) $purchase]), '#' . (string) $purchase)) : '') . '</td>'
+                    // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
+                    . '<td>'
+                    . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
+                    . $this->reservedMark($place, $flags) . '</td><td>' . esc_html(ListPage::number($quantity)) . '</td>'
+                    . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
                     . '<td>' . ($first ? ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) : '') . '</td>'
                     . '<td class="taxmod-right taxmod-nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)
@@ -2027,7 +2034,7 @@ final class StockPage
                 $first = false;
             }
 
-            $rows .= '<tr class="taxmod-list-more"><th scope="row" class="check-column"></th><td></td><td colspan="7"><details><summary>' . esc_html__('Vorgänge', 'taxmod-stock') . '</summary>' . ($moves[$lot] ?? '—') . '</details></td></tr>';
+            $rows .= '<tr class="taxmod-list-more"><th scope="row" class="check-column"></th><td></td><td colspan="6"><details><summary>' . esc_html__('Vorgänge', 'taxmod-stock') . '</summary>' . ($moves[$lot] ?? '—') . '</details></td></tr>';
         }
 
         $shown = count(array_filter($ledger->lotsOf($thing), static fn (int $lot): bool => $showAll || ! in_array($lot, $empties, true)));
@@ -2041,8 +2048,8 @@ final class StockPage
                 // D-1462: one bar — the bulk choice and the filter of empty lots in the same row.
                 . ($rows === '' ? $this->emptyLotsFilter($thing, count($empties), $showAll) : $this->lotsBar($thing, $this->emptyLotsFilter($thing, count($empties), $showAll, true), $ticks))
                 . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
-                    [__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], [__('Wert je Stück', 'taxmod-stock'), '8em'],
-                    [__('Kauf', 'taxmod-stock'), '7em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
+                    [__('Posten', 'taxmod-stock'), '6em'], [__('Kauf', 'taxmod-stock'), '7em'], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'],
+                    [__('Wert je Stück', 'taxmod-stock'), '8em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
                 ], $rows))
                 . $this->setSection($thing, $ledger->lotsOf($thing))
                 . $this->costSection($ledger->lotsOf($thing)),

@@ -1798,7 +1798,8 @@ final class StockPage
             // names it by its article number instead; never a bare record number (D-1282).
             $word     = (string) $purchases->first($id, $s->field('label'));
             $same     = $name !== '' && mb_strtolower(trim($word)) === mb_strtolower(trim($name));
-            $word     = $same ? ($article !== '' ? $article : __('Kauf', 'taxmod-stock')) : $word;
+            // Prüftor 09.12. (e2e 0.64.347): without an article number the linked «#Id», never a bare word.
+            $word     = $same ? ($article !== '' ? $article : '#' . $id) : $word;
             $below    = $same ? '' : $article;
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each];
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
@@ -1996,6 +1997,10 @@ final class StockPage
         // Stefan 2026-12-02 «wert ohne einheit … kein feld aus dem feldkatalog?»: «Wert je Stück» in the modeller's words, with
         // its unit (D-1291), one run for all lots.
         $valueWords = $this->stock->fieldWords($ledger->lotsOf($thing), ['lot_value'])['lot_value'] ?? [];
+        // Prüftor 09.12. (e2e 0.64.347): the purchase by its article number, as on «Einkauf»; the linked «#Id» only without one.
+        $bought     = array_values(array_unique(array_filter(array_map(static fn (int $lot): int => (int) ($lots->first($lot, $s->field('lot_purchase')) ?? 0), $ledger->lotsOf($thing)))));
+        $boughtAs   = $this->stock->recordsOf('purchase', $bought);
+        $articleOf  = static fn (int $purchase): string => $s->hasField('purchase_number') ? trim((string) ($boughtAs->first($purchase, $s->field('purchase_number')) ?? '')) : '';
 
         foreach ($ledger->lotsOf($thing) as $lot) {
             if (! $showAll && in_array($lot, $empties, true)) {
@@ -2020,7 +2025,7 @@ final class StockPage
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? esc_html__('Inventur', 'taxmod-stock')
                         : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
-                            : PurchasePage::url(['kauf' => (string) (int) $purchase]), '#' . (string) $purchase)) : '') . '</td>'
+                            : PurchasePage::url(['kauf' => (string) (int) $purchase]), $articleOf((int) $purchase) ?: '#' . (string) $purchase)) : '') . '</td>'
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>'
                     . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))

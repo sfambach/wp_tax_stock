@@ -568,13 +568,14 @@ final class PurchasePage
 
 
     /** The buttons of an order in its tab — in its row and on its own page alike. */
-    private function rowButtons(string $tab, int $order): string
+    private function rowButtons(string $tab, int $order, bool $inRow = true): string
     {
         $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), $tab, true, row: true)
             : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Nochmal bestellen', 'taxmod-stock'), $tab, false, row: true)
             : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order]), primary: true) . ' '
             // D-1683 (Stefan 08.12.): the draft's main function — order at the supplier on its page (cart file, «Als bestellt markieren»).
-            : ($tab === 'bestellen' ? ListPage::iconButton('cart', __('Beim Händler bestellen', 'taxmod-stock'), self::url(['tab' => 'bestellen', 'order' => $order]), primary: true) . ' ' : '')));
+            // Stefan 09.12. «beim Händler bestellen passiert nichts … erwartet, dass zumindest ein Download kommt»: the cart file itself.
+            : ($tab === 'bestellen' && $inRow ? $this->button('cart', $order, 0, __('Beim Händler bestellen: Warenkorb-Datei herunterladen', 'taxmod-stock'), $tab, true, row: true) : '')));
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
         return $again . $this->privateButtons($tab, $order) . match ($tab) {
@@ -670,7 +671,7 @@ final class PurchasePage
                 [...($open ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : [])],
                 [...($cart['bar'] === '' ? [] : [$cart['bar']]), ...$step],
                 $ticked,
-                [$this->rowButtons($tab, $order)],
+                [$this->rowButtons($tab, $order, false)],
             ]),
             'details'   => $cart['notice'] . $hold . $this->details($tab, $order, $lines, [], $orders, $purchases, $form),
         ];
@@ -1074,8 +1075,11 @@ final class PurchasePage
 
         return [
             /* translators: %s: supplier */
-            'bar'    => ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
-                . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer'])),
+            // Stefan 09.12. «erst die Datei ansehen, bevor ich sie herunterladen kann … anders besprochen»: download first, looking is extra,
+            // the supplier's upload page a button of the same bar.
+            'bar'    => ($none === '' ? $this->button('cart', $order, 0, __('Warenkorb-Datei herunterladen', 'taxmod-stock'), 'bestellen', false) : '')
+                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
+                . ($upload === null ? '' : ' ' . ListPage::button(sprintf(/* translators: %s: supplier */ __('Zur Bestellseite von %s', 'taxmod-stock'), $merchant), $upload, icon: 'external')),
             /* translators: %s: the positions without article number */
             'notice' => $cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>',
         ];
@@ -1142,6 +1146,7 @@ final class PurchasePage
     /** D-1500: the icon of each row action. */
     private const ICONS = [
         'again'    => 'controls-repeat',
+        'cart'     => 'cart',
         'discard'  => 'dismiss',
         'back'     => 'undo',
         'unsourceall' => 'undo',

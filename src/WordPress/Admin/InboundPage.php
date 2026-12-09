@@ -386,11 +386,14 @@ final class InboundPage
     private function testBulkBar(int $count, array $choices = [], int $place = 0, string $search = ''): string
     {
         $tree    = $this->inbound->stock()->locationTree();
-        $options = ['' => __('Alle Testplätze', 'taxmod-stock')];
+        $places  = [];
 
         foreach ($choices as $one) {
-            $options[(string) $one] = $tree->pathOf($one);
+            $places[(string) $one] = $tree->pathOf($one);
         }
+
+        // D-1658 (Design-Crawl 09.12.): the places alphabetically, «Alle» stays on top.
+        $options = ['' => __('Alle Testplätze', 'taxmod-stock')] + \Taxmod\WordPress\Draw\SelectMarkup::ordered($places);
 
         $filters = count($choices) < 2 ? '' : ListPage::filters(self::FILTER_FORM, [['ort', $options, $place > 0 ? (string) $place : '', __('Testplatz', 'taxmod-stock')]]);
         $search  = ListPage::searchBox(self::FILTER_FORM, $search, __('Material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => self::TEST], __('Suchen', 'taxmod-stock'));

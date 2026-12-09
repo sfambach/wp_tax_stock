@@ -10436,7 +10436,7 @@ final class StockService
     /** @return array<string, mixed> */
     public function removePosition(int $order, int $purchase): array
     {
-        return $this->modelWrite($this->purchasing()->removeLine($order, $purchase, $this->table('order')));
+        return $this->withDiscarded($order, $this->purchasing()->removeLine($order, $purchase, $this->table('order')));
     }
 
     /**
@@ -10445,7 +10445,21 @@ final class StockService
      */
     public function removePositions(int $order, array $purchases): array
     {
-        return $this->modelWrite($this->purchasing()->removeLines($order, $purchases, $this->table('order')));
+        return $this->withDiscarded($order, $this->purchasing()->removeLines($order, $purchases, $this->table('order')));
+    }
+
+    /**
+     * D-1611: tells the page that the emptied draft was dropped, so it does not land on a discarded order's page.
+     *
+     * @param list<array<string, mixed>> $changes
+     * @return array<string, mixed>
+     */
+    private function withDiscarded(int $order, array $changes): array
+    {
+        $status = (string) $this->structure()->field('order_status');
+        $discarded = array_filter($changes, static fn (array $change): bool => ($change['record'] ?? '') === (string) $order && isset($change['values'][$status]));
+
+        return ['discarded' => $discarded !== []] + $this->modelWrite($changes);
     }
 
     /**

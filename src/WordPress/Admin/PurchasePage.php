@@ -182,7 +182,8 @@ final class PurchasePage
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
-                'removemany' => ['tab' => $tab, 'order' => $order],
+                // D-1611: an emptied draft is discarded — back to the list; «Verworfen» holds the way back.
+                'removemany', 'remove' => ($result['discarded'] ?? false) ? ['tab' => $tab] : ($op === 'removemany' ? ['tab' => $tab, 'order' => $order] : $back),
                 'source', 'quantities' => in_array($tab, ['bestellen', 'bestellt'], true) ? ['tab' => $tab, 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'unsource', 'unsourcemany', 'unsourceall', 'unsourceorders', 'restore', 'restoreorders' => ['tab' => 'bedarf'],
                 'discardorders' => ['tab' => 'verworfen'],

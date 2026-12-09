@@ -174,7 +174,15 @@ final class CockpitPage
      */
     private function stageCounts(): array
     {
-        return Tiles::cachedCounts(Tiles::MODEL, 'stock.inbound.stages.' . current_time('Y-m-d'), fn (): array => $this->countStages());
+        // D-1738 (Stefan 09.12. «leere seite 4,5 sekunden»): kept until an order, a purchase or the book changes, not until any record
+        // anywhere is written. The hour stands for what no node records — a carrier's answer, a test rule at the material — as the
+        // hour's lifetime did before; the archive's days are a setting.
+        $s     = $this->inbound->stock()->structure();
+        $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line', 'transaction', 'lager']);
+
+        return method_exists(Tiles::class, 'cachedCountsOf')
+            ? Tiles::cachedCountsOf($nodes, 'stock.inbound.stages.' . current_time('Y-m-d H') . '.' . $this->inbound->stock()->inboundArchiveDays(), fn (): array => $this->countStages())
+            : Tiles::cachedCounts(Tiles::MODEL, 'stock.inbound.stages.' . current_time('Y-m-d'), fn (): array => $this->countStages());
     }
 
     /** @return array<string, int> */

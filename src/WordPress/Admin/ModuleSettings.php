@@ -5,7 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\WordPress\Admin\SettingsScreen;
 
 /**
- * D-NEU, Stefan 09.12.2026: «Sollen die API-Zugangsdaten (z. B. eBay) aus der Modeller-Konfiguration nach Logistik › Einstellungen
+ * D-1741, Stefan 09.12.2026: «Sollen die API-Zugangsdaten (z. B. eBay) aus der Modeller-Konfiguration nach Logistik › Einstellungen
  * umziehen? → ja». Every module tab of the modeller's Configuration (eBay, DHL, JLCPCB, Mail, Lager …) stands under
  * Logistik › Einstellungen › Module, one item each, on the module page of this frame (D-1085).
  *

@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 
 /**
- * D-NEU (Stefan 09.12.2026: «Sollen die API-Zugangsdaten … nach Logistik › Einstellungen umziehen? → ja»): every module tab of the
+ * D-1741 (Stefan 09.12.2026: «Sollen die API-Zugangsdaten … nach Logistik › Einstellungen umziehen? → ja»): every module tab of the
  * modeller's Configuration stands under Logistik › Einstellungen › Module, drawn by the modeller, with its old options; the
  * modeller's own tabs stay.
  *

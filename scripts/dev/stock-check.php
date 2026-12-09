@@ -1217,11 +1217,12 @@ $_GET = [];
 $pruefe(preg_match('/<form[^>]*>(?:(?!<\/form>).)*name="op" value="add"(?:(?!<\/form>).)*Position hinzufügen(?:(?!<\/form>).)*name="thing"(?:(?!<\/form>).)*name="quantity"/s', $bedarfsSeite) === 1,
     'D-1320: a demand\'s page offers «Position hinzufügen»: material chooser and quantity inside the form that sends them');
 
-// Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns.
+// Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns
+// — since 09.12. («Filter fehlt») the standard list (Table::list, D-1500) with its column widths.
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
 $bedarfsListe = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET = [];
-$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, '<table class="wp-list-table widefat fixed striped taxmod-space-above"><thead><tr><td class="check-column"></td><th class="taxmod-column-width"'),
+$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, 'class="wp-list-table widefat fixed striped table-view-list taxmod-list"') && str_contains($bedarfsSeite, 'data-taxmod-width style="--taxmod-column-width:30%"'),
     'Stefan 04.12.: a demand opens in the tab «Bedarf», its positions in a table of fixed columns');
 $pruefe(str_contains($bedarfsSeite, 'name="quantity[') && str_contains($bedarfsSeite, 'name="op" value="quantities"') && str_contains($bedarfsSeite, 'title="Mengen speichern"')
     && ! str_contains($bedarfsSeite, 'name="op" value="quantity"') && ! str_contains($bedarfsSeite, '>Bestellen bei …</button>')

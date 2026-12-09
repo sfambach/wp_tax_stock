@@ -1758,6 +1758,7 @@ final class StockPage
         $money   = $this->stock->table('money');
         $orders  = $this->stock->table('order');
         $orderOf = $this->ordersOfPurchases();
+        $name    = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
 
         $orderValue = static fn (?int $order, string $key): string => $order === null || ! $s->hasField($key) ? '' : trim((string) $orders->first($order, $s->field($key)));
         $amountOf   = static function (?string $part) use ($money, $s): string {
@@ -1793,11 +1794,15 @@ final class StockPage
             // the order's own view in the Wareneingang at the purchase's row, in a new tab; the shop's order page follows as an icon (D-1249).
             $inside   = $order === null ? null : InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $id;
             $shop     = $order === null ? null : $inbound->orderLink($order);
-            // Stefan 09.12. (Design-Crawl): the purchase's name repeats the material of the page head — the row names the purchase by its number.
-            $word     = '#' . $id;
+            // Stefan 09.12. (Design-Crawl): a purchase's name that only repeats the material of the page head is not repeated — the row
+            // names it by its article number instead; never a bare record number (D-1282).
+            $word     = (string) $purchases->first($id, $s->field('label'));
+            $same     = $name !== '' && mb_strtolower(trim($word)) === mb_strtolower(trim($name));
+            $word     = $same ? ($article !== '' ? $article : __('Kauf', 'taxmod-stock')) : $word;
+            $below    = $same ? '' : $article;
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each];
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
-                . ($article === '' ? '' : '<br><span class="description">' . $linked($article, $order === null ? null : $inbound->productLink($order, $article)) . '</span>'),
+                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>'),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
                 . ($shop === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Beim Händler öffnen', 'taxmod-stock'), $shop))),
                 esc_html($merchant === '' ? '—' : $merchant),

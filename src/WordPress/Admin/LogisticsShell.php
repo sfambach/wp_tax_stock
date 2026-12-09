@@ -98,12 +98,13 @@ final class LogisticsShell
                 ...self::materialGroupItems(),
                 // D-1474, his word 2026-11-19: «die Konstanten … Dass ich die auf eine gute Art pflegen kann, zum Beispiel eine Farbe hinzufügen».
                 $item('choice-lists', __('Auswahllisten', 'taxmod-stock'), Pages::CHOICES),
-                // D-1666 (Design-Crawl 09.12.), his words «Der Gesamtbaum … weiß gar nicht, wo der verblieben ist»: every data branch, big tree.
-                ['right' => \Taxmod\WordPress\Rights::MODEL] + $item('whole-tree', __('Gesamtbaum', 'taxmod-stock'), Pages::WHOLE_TREE),
                 // D-1512, his word 2026-11-20: «lagerstruktur ist auch stammdaten oder» — the places and their kinds are what there is;
                 // they leave Einstellungen (D-1129 named the group), the Platzbestand stays under Bestand, every address stays.
                 ['path' => [__('Lagerstruktur', 'taxmod-stock')]] + $item('structure', __('Layout', 'taxmod-stock'), Pages::STOCK, 'lagerstruktur'),
                 ['path' => [__('Lagerstruktur', 'taxmod-stock')]] + $item('place-types', __('Platzarten', 'taxmod-stock'), Pages::STOCK, 'platzarten'),
+                // D-1666 (Design-Crawl 09.12.), his words «Der Gesamtbaum … weiß gar nicht, wo der verblieben ist»: every data branch, big tree;
+                // after the group «Lagerstruktur», which follows the Auswahllisten (D-1512).
+                ['right' => \Taxmod\WordPress\Rights::MODEL] + $item('whole-tree', __('Gesamtbaum', 'taxmod-stock'), Pages::WHOLE_TREE),
                 // D-1502 Stufe 3, his word 2026-11-20: «ein Arbeitsplatz ist ein Stammdatum» — the modules' master data (the labels module's workplaces).
                 ...self::modules('masterdata'),
                 ...self::contactItems(),

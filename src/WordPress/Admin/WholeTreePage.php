@@ -57,6 +57,6 @@ final class WholeTreePage
 
         return $html !== ''
             ? $html
-            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Gesamtbaum braucht das Recht «Modell» und einen Taxonomy Modeller ab 0.2.360.', 'taxmod-stock') . '</p></div>');
+            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Gesamtbaum braucht das Recht «Modell» und einen aktuellen Taxonomy Modeller.', 'taxmod-stock') . '</p></div>');
     }
 }

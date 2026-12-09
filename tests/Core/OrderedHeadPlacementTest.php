@@ -5,7 +5,10 @@ namespace TaxmodStock\Tests\Core;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-/** Stefan 08.12. «buttons schon wieder unten»: guard that the draft's cart file and «Als bestellt markieren» stay above the positions. */
+/**
+ * Stefan 08.12. «buttons schon wieder unten», 09.12. «oben die Kopfdaten … dann die Buttons … dann die Auflistung»: guard that
+ * the head's fields stand in the summary, the cart file and «Als bestellt markieren» in the bar, the positions below.
+ */
 final class OrderedHeadPlacementTest extends TestCase
 {
     private static function method(string $name): string
@@ -17,15 +20,19 @@ final class OrderedHeadPlacementTest extends TestCase
     }
 
     #[Test]
-    public function the_order_page_renders_the_head_before_the_positions(): void
+    public function the_order_page_renders_the_head_and_its_buttons_before_the_positions(): void
     {
         $view = self::method('orderView');
-        $head = strpos($view, '$this->orderedHead(');
+        $head = strpos($view, 'orderHeadControls(');
+        $bar  = strpos($view, "'bar'");
         $list = strpos($view, '$this->details(');
 
         self::assertNotFalse($head);
         self::assertNotFalse($list);
-        self::assertLessThan($list, $head);
+        self::assertLessThan($bar, $head);
+        self::assertLessThan($list, $bar);
+        self::assertStringContainsString("'act', 'ordered'", $view, '«Als bestellt markieren» is a button of the bar');
+        self::assertStringContainsString("\$cart['bar']", $view, 'the cart file is a button of the bar');
     }
 
     #[Test]

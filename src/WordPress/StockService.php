@@ -10250,6 +10250,112 @@ final class StockService
         return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
     }
 
+    /**
+     * Stefan 09.12. «oben die Kopfdaten … Bestellnummer des Händlers ist dann ja Teil des Kopfes»: the fields of an order's head —
+     * its name and description and the fields the order node declares itself, without its positions and status (process,
+     * D-1632) and without what every record inherits (Bilder, Herkunft …).
+     *
+     * @return array<int, string> relation id → name, in the model's order
+     */
+    public function orderHeadFields(): array
+    {
+        $s      = $this->structure();
+        $node   = $s->node('order');
+        $fields = $this->modelFields($node);
+        $skip   = array_filter([$s->field('order_lines'), $s->field('order_status'), $s->hasField('title_image') ? $s->field('title_image') : 0]);
+        $first  = array_filter([$s->field('label'), $s->hasField('description') ? $s->field('description') : 0]);
+        $out    = [];
+
+        foreach ($first as $id) {
+            if (isset($fields[$id])) {
+                $out[$id] = $fields[$id]['name'];
+            }
+        }
+
+        foreach ($fields as $id => $field) {
+            // An older modeller does not say where a field is declared: then every field but the skipped ones.
+            $own = ! isset($field['declared']) || (int) $field['declared'] === 0 || (int) $field['declared'] === $node;
+
+            if ($own && ! in_array($id, $skip, true) && ! isset($out[$id])) {
+                $out[$id] = $field['name'];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The head's fields as the modeller's own controls (D-1250), posted as `kopf[relation]` in `$form`.
+     *
+     * @return array<int, array{name: string, control: string}>
+     */
+    public function orderHeadControls(int $order, string $form): array
+    {
+        $fields   = $this->orderHeadFields();
+        $controls = $this->modelControls($this->structure()->node('order'), array_keys($fields), 'kopf', $form, $order);
+        $out      = [];
+
+        foreach ($fields as $id => $name) {
+            if (isset($controls[$id])) {
+                $out[$id] = ['name' => $name, 'control' => $controls[$id]];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The changes of the head as posted: what was typed, and an emptied text field cleared.
+     *
+     * @param array<int|string, mixed> $posted `$_POST['kopf']`
+     * @return list<array<string, mixed>>
+     */
+    public function orderHeadChanges(int $order, array $posted): array
+    {
+        if ($posted === []) {
+            return [];
+        }
+
+        $node   = $this->structure()->node('order');
+        $typed  = $this->modelTyped($node, $posted);
+        $orders = $this->table('order');
+        $values = [];
+
+        foreach (array_keys($this->orderHeadFields()) as $id) {
+            if (array_key_exists($id, $typed)) {
+                $values[(string) $id] = $typed[$id];
+            } elseif (isset($posted[$id]) && ! is_array($posted[$id]) && trim((string) $posted[$id]) === '' && (string) ($orders->first($order, $id) ?? '') !== '') {
+                $values[(string) $id] = '';
+            }
+        }
+
+        return $values === [] ? [] : [['op' => 'set_values', 'record' => (string) $order, 'values' => $values]];
+    }
+
+    /**
+     * Stefan 09.12.: one «Speichern» for the order's page — its head and its quantities in one write.
+     *
+     * @param array<int|string, string> $quantities
+     * @param array<int|string, mixed>  $head
+     * @return array<string, mixed>
+     */
+    public function saveOrderPage(int $order, array $quantities, array $head): array
+    {
+        $changes = $this->orderHeadChanges($order, $head);
+        $orders  = $this->table('order');
+        $purchases = $this->table('purchase');
+        $field   = $this->structure()->field('purchase_quantity');
+        $received = $this->receivedPurchases();
+
+        foreach ($quantities as $purchase => $quantity) {
+            if (trim($quantity) !== trim((string) ($purchases->first((int) $purchase, $field) ?? '1'))) {
+                array_push($changes, ...$this->purchasing()->setQuantity($order, (int) $purchase, $quantity, $orders, $purchases, $received));
+            }
+        }
+
+        return $changes === [] ? ['applied' => []] : $this->modelWrite($changes);
+    }
+
     /** @return array<string, mixed> */
     public function removePosition(int $order, int $purchase): array
     {
@@ -10265,15 +10371,22 @@ final class StockService
         return $this->modelWrite($this->purchasing()->removeLines($order, $purchases, $this->table('order')));
     }
 
-    /** @return array<string, mixed> */
-    public function markOrdered(int $draft, string $number): array
+    /**
+     * @param array<int|string, mixed> $head `$_POST['kopf']`
+     * @return array<string, mixed>
+     */
+    public function markOrdered(int $draft, string $number, array $head = []): array
     {
         $orders   = $this->table('order');
         $s        = $this->structure();
-        $merchant = $s->hasField('order_merchant') ? (string) $orders->first($draft, $s->field('order_merchant')) : '';
+        // Stefan 09.12.: the head is saved with the step — the supplier's order number typed there is the order's number.
+        $changes  = $this->orderHeadChanges($draft, $head);
+        $typed    = $head === [] ? [] : $this->modelTyped($s->node('order'), $head);
+        $number   = $s->hasField('order_number') && is_string($typed[$s->field('order_number')] ?? null) && trim((string) $typed[$s->field('order_number')]) !== '' ? trim((string) $typed[$s->field('order_number')]) : $number;
+        $merchant = $s->hasField('order_merchant') ? (string) (is_string($typed[$s->field('order_merchant')] ?? null) ? $typed[$s->field('order_merchant')] : $orders->first($draft, $s->field('order_merchant'))) : '';
 
         // D-1405 (INFERRED): a firm is a platform when it carries an order link template (D-1249) — the model marks nothing else.
-        return $this->modelWrite($this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null));
+        return $this->modelWrite([...$changes, ...$this->purchasing()->markOrdered($draft, $number, $orders, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null)]);
     }
 
     /**

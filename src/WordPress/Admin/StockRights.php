@@ -67,6 +67,7 @@ final class StockRights
         Pages::CONTACTS        => Rights::WRITE_DATA,
         Pages::CHOICES         => Rights::CONFIGURE,
         Pages::MATERIAL_GROUPS => Rights::MODEL,
+        Pages::WHOLE_TREE      => Rights::MODEL,
         Pages::RULES           => Rights::CONFIGURE,
         Pages::FIELD_CATALOGUE => Rights::MODEL,
         Pages::RECORD          => Rights::VIEW,

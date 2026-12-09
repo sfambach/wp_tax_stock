@@ -72,12 +72,24 @@ final class ModuleSettings
     }
 
     /**
-     * The tabs, asked once per request: the menu and every link ask.
+     * The tabs; asked once per request after the menu is built (the menu and every link ask), before that each time.
      *
      * @return array<string, array{title: string, version: string}>
      */
     private static function tabs(): array
     {
-        return self::$tabs ??= SettingsScreen::movableTabs();
+        // Prüftor 09.12.: kept only once the menu is built — a module asking while plugins load would freeze a list
+        // that later modules' tabs are missing from.
+        if (self::$tabs !== null) {
+            return self::$tabs;
+        }
+
+        $tabs = SettingsScreen::movableTabs();
+
+        if (did_action('admin_menu') > 0) {
+            self::$tabs = $tabs;
+        }
+
+        return $tabs;
     }
 }

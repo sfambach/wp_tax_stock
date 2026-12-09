@@ -50,6 +50,10 @@ $pruefe($seite !== null && $seite['area'] === 'settings' && $seite['path'] === [
 $pruefe(($seite['capability'] ?? '') === \Taxmod\WordPress\Rights::CONFIGURE, 'only who may configure opens it, as on Configuration');
 $pruefe(! isset(ModulePage::all()['einstellungen-printing']) && ! isset(ModulePage::all()['einstellungen-import']), 'the modeller\'s own tabs get no page here');
 
+// Prüftor 09.12.: with every module active (as live) one asks while plugins load; no tab may be missing from the menu then.
+$fehlend = array_diff(array_keys(SettingsScreen::movableTabs()), array_map(static fn (string $slug): string => substr($slug, strlen('einstellungen-')), array_filter(array_keys(ModulePage::all()), static fn (string $slug): bool => str_starts_with($slug, 'einstellungen-'))));
+$pruefe($fehlend === [], 'every module tab has its page, also those registered after a module asked early: ' . (implode(', ', $fehlend) ?: 'none missing'));
+
 $html = (new ModulePage())->render('einstellungen-__ms');
 $pruefe(str_contains($html, '__ms-form') && str_contains($html, 'name="tab" value="__ms"') && str_contains($html, 'name="action" value="' . SettingsScreen::ACTION . '"'), 'the page draws the modeller\'s form, posting to the same save — the options stay the module\'s');
 $pruefe(SettingsScreen::shows('__ms'), 'a module\'s forms after the page know their tab is shown');

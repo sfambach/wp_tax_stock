@@ -177,6 +177,9 @@ final class StockService
     /** @var array{0: Table, 1: array<int, true>, 2: Table}|null the lots table, the purchases its lots name, the lines table ({@see self::receivedPurchases()}) */
     private ?array $received = null;
 
+    /** @var array{0: Table, 1: array<int, true>}|null the lot table read and the purchases its lots name */
+    private ?array $bookedPurchases = null;
+
     private ?ReservedPlaces $reservedPlaces = null;
     private ?\TaxmodStock\Core\InventoryOpen $inventoryOpen = null;
 
@@ -3317,10 +3320,32 @@ final class StockService
     /** How many purchases of an order are still open — neither booked nor closed without stock. */
     public function openPurchasesOf(int $order): int
     {
-        $s    = $this->structure();
-        $done = $this->receivedPurchases() + NotStocked::purchases($s, $this->table('purchase'));
+        $s      = $this->structure();
+        $closed = NotStocked::purchases($s, $this->table('purchase'));
+        $open   = array_filter(array_map('intval', $this->table('order')->all($order, $s->field('order_lines'))), static fn (int $p): bool => ! isset($closed[$p]));
+        // D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden»): asked for every row of «Bestellen» and on a draft's page; a
+        // purchase no lot names is not received, so the book is read only when one of these purchases has a lot at all — asked
+        // of the modeller for these purchases alone, or from the lots when they are read already.
+        $named = $this->referringTo(array_values($open), 'lot_purchase', 'lot');
 
-        return count(array_filter($this->table('order')->all($order, $s->field('order_lines')), static fn (string $p): bool => ! isset($done[(int) $p])));
+        if ($named === null) {
+            $lots  = $this->table('lot');
+            $field = $s->field('lot_purchase');
+
+            if ($this->bookedPurchases === null || $this->bookedPurchases[0] !== $lots) {
+                $this->bookedPurchases = [$lots, array_fill_keys(array_map(static fn (int $lot): int => (int) $lots->first($lot, $field), $lots->ids()), true)];
+            }
+
+            $named = array_intersect_key(array_flip($open), $this->bookedPurchases[1]);
+        }
+
+        if ($named === []) {
+            return count($open);
+        }
+
+        $done = $this->receivedPurchases();
+
+        return count(array_filter($open, static fn (int $p): bool => ! isset($done[$p])));
     }
 
     /**
@@ -5991,10 +6016,60 @@ final class StockService
             return [];
         }
 
-        $parts = $this->table('source');
+        return $this->sourceRows($this->table('lager'), $lagerRecord, $this->table('source'));
+    }
+
+    /**
+     * D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden»): the sources of a few things — the Lager records that name
+     * them and their sources, one read each — without things(), which reads every Lager record and the whole book.
+     *
+     * @param list<int> $things
+     * @return array<int, list<SourceRow>> thing → its sources, from its oldest Lager record as Things::lagerOf() picks it
+     */
+    public function sourcesOfThings(array $things): array
+    {
+        $s      = $this->structure();
+        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+
+        if ($things === [] || ! $s->hasNode('source') || ! $s->hasField('lager_sources')) {
+            return [];
+        }
+
+        $named = $this->referringTo($things, 'lager_thing', 'lager');
+        $lager = $named === null ? $this->table('lager') : $this->recordsOf('lager', $named);
+        $ids   = $lager->ids();
+        $wants = array_fill_keys($things, true);
+        $of    = [];
+        sort($ids);
+
+        foreach ($ids as $record) {
+            $thing = (int) $lager->first($record, $s->field('lager_thing'));
+
+            if (isset($wants[$thing])) {
+                $of[$thing] ??= $record;
+            }
+        }
+
+        $parts = $this->recordsOf('source', array_values(array_unique(array_map('intval', array_merge([], ...array_map(
+            static fn (int $record): array => $lager->all($record, $s->field('lager_sources')),
+            array_values($of)
+        ))))));
         $out   = [];
 
-        foreach ($this->table('lager')->all($lagerRecord, $s->field('lager_sources')) as $part) {
+        foreach ($of as $thing => $record) {
+            $out[$thing] = $this->sourceRows($lager, $record, $parts);
+        }
+
+        return $out;
+    }
+
+    /** @return list<SourceRow> */
+    private function sourceRows(Table $lager, int $lagerRecord, Table $parts): array
+    {
+        $s   = $this->structure();
+        $out = [];
+
+        foreach ($lager->all($lagerRecord, $s->field('lager_sources')) as $part) {
             $firm  = $parts->first((int) $part, $s->field('source_firm'));
             $out[] = new SourceRow(
                 (int) $part,

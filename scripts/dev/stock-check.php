@@ -1173,6 +1173,32 @@ foreach (['bedarf', 'bestellen', 'bestellt', 'verworfen'] as $reiter) {
     }
 }
 
+// D-1692 (Stefan 09.12. «2 zeilen brauche fast 3 sekunden beim bestellen», live 4.5–6 s / 138 MB): a draft's page reads
+// neither the book nor the Lager whole — the sources of its positions and whether a purchase has a lot are asked for these alone.
+$entwurfGanz = [];
+
+if (preg_match('/tab=bestellen&#038;order=(\d+)"><strong>/', (function (): string {
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bestellen'];
+
+    return (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+})(), $m) === 1) {
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bestellen', 'order' => $m[1]];
+    $entwurfHorcher = static function (string $q) use (&$entwurfGanz): string {
+        $book = array_map(static fn (string $k): int => (new StockService())->structure()->node($k), ['transaction', 'line', 'lot', 'lager']);
+
+        if (preg_match('/SELECT id FROM \S*taxmod_node_records WHERE node_id = (\d+) AND relation_id = 0 ORDER BY id ASC/', $q, $w) === 1 && in_array((int) $w[1], $book, true)) {
+            $entwurfGanz[] = (int) $w[1];
+        }
+
+        return $q;
+    };
+    add_filter('query', $entwurfHorcher);
+    (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    remove_filter('query', $entwurfHorcher);
+}
+
+$pruefe(isset($m[1]) && $entwurfGanz === [], 'D-1692: a draft\'s page reads neither the book nor the Lager whole' . ($entwurfGanz === [] ? '' : ' (read whole: ' . implode(',', array_unique($entwurfGanz)) . ')'));
+
 $_GET = [];
 $pruefe($einkaufOk && ! in_array(false, $einkaufSeiten, true) && $einkaufSeiten !== [], 'D-1183: no row of «Einkauf» opens; each links to its own page, which leads back into its tab (' . implode(', ', array_keys($einkaufSeiten)) . ')');
 

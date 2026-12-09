@@ -700,11 +700,13 @@ final class PurchasePage
             return $link === null ? esc_html($number) : \Taxmod\WordPress\Admin\Link::to($link, $number);
         };
         $firmId   = $merchant === '' ? null : (array_search($merchant, array_replace([], ...array_values($this->stock->firms() ?: [[]])), true) ?: null);
+        // D-1692: the sources of these positions' materials in one read, not every Lager record and the whole book.
+        $sources  = $this->stock->sourcesOfThings(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), [...$lines, ...$sourced]));
 
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
-            $known  = $firmId === null || $thing <= 0 ? [] : $this->stock->sourcesOf($this->stock->things()->lagerOf($thing));
+            $known  = $firmId === null || $thing <= 0 ? [] : ($sources[$thing] ?? []);
             // Stefan 08.12.: the supplier changed in the order's head — a number of another firm is shown as stale, his own stands.
             $at     = SupplierNumber::at($number, $firmId === null ? null : (int) $firmId, $known);
             $number = $at->number;
@@ -736,7 +738,7 @@ final class PurchasePage
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td><td>'
                 . ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
                 . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s ist die Nummer einer anderen Firma, gilt nicht bei %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
-                . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($thing, $linkAt) : '')
+                . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($sources[$thing] ?? [], $linkAt) : '')
                 . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>') . '</td>'
                 . '<td>' . ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html((string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '—'))) . '</td>'
                 . '<td>' . ($tab === 'bedarf' ? $this->sourceForm($order, $line, $thing, (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1')) : '') . '</td>'
@@ -773,14 +775,15 @@ final class PurchasePage
      * Stefan 07.12. «draufklicken … beim Händler anschauen»: in a demand the material's «Bezugsquellen», each its number linked
      * to that supplier's product page.
      *
+     * @param list<\TaxmodStock\Core\SourceRow> $sources the material's sources
      * @param \Closure(string, string): string $linkAt number, shop → markup
      */
-    private function sourceLinks(int $thing, \Closure $linkAt): string
+    private function sourceLinks(array $sources, \Closure $linkAt): string
     {
         $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         $out   = [];
 
-        foreach ($this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) as $row) {
+        foreach ($sources as $row) {
             if (trim($row->number) !== '' && $row->firm !== null && isset($names[$row->firm])) {
                 $out[] = esc_html($names[$row->firm]) . ': ' . $linkAt($row->number, (string) $names[$row->firm]);
             }

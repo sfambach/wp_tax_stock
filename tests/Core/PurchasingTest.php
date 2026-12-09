@@ -303,6 +303,22 @@ final class PurchasingTest extends TestCase
         (new Purchasing($s, '2026-12-08'))->removeLines(self::ORDER, [73], $this->orders());
     }
 
+    #[Test]
+    public function a_supplier_draft_emptied_by_removing_is_discarded_and_a_demand_stays(): void
+    {
+        $s = self::structure();
+        $cancel = ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+
+        // D-1611: as «zurück in Bedarf» drops an emptied draft, so does «Angehakte entfernen» — «Wiederherstellen» is the way back.
+        self::assertSame($cancel, (new Purchasing($s, '2026-12-09'))->removeLines(self::DRAFT, [72], $this->orders())[2] ?? null);
+        self::assertSame($cancel, (new Purchasing($s, '2026-12-09'))->removeLine(self::DRAFT, 72, $this->orders())[2] ?? null);
+        self::assertSame([['op' => 'remove_record', 'record' => '72'], $cancel], (new Purchasing(self::structure(true), '2026-12-09'))->removeLine(self::DRAFT, 72, $this->orders()));
+
+        foreach ((new Purchasing($s, '2026-12-09'))->removeLines(self::DEMAND, [70, 71], $this->orders()) as $change) {
+            self::assertArrayNotHasKey((string) $s->field('order_status'), $change['values'] ?? [], 'an emptied demand is not discarded');
+        }
+    }
+
     private function ordersWithSecondDraft(): Table
     {
         $s = self::structure();

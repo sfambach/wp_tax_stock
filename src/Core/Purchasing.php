@@ -665,14 +665,17 @@ final class Purchasing
         $s     = $this->structure;
         $lines = $this->requireDraftLine($order, $purchase, $orders);
 
+        $cancel = $this->cancelledWhenEmptied($order, $lines, [$purchase], $orders);
+
         // D-1097: removing a part takes it off its order's list as well.
         if ($s->composes('order_lines')) {
-            return [['op' => 'remove_record', 'record' => (string) $purchase]];
+            return [['op' => 'remove_record', 'record' => (string) $purchase], ...$cancel];
         }
 
         return [
             ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, [(string) $purchase]))]]],
             ['op' => 'remove_record', 'record' => (string) $purchase],
+            ...$cancel,
         ];
     }
 
@@ -702,7 +705,26 @@ final class Purchasing
             array_unshift($changes, ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, array_map('strval', $positions)))]]]);
         }
 
-        return $changes;
+        return [...$changes, ...$this->cancelledWhenEmptied($order, $lines, $positions, $orders)];
+    }
+
+    /**
+     * D-1611 (Prüftor 09.12., e2e 0.64.347): a supplier's draft emptied by removing its positions is dropped, as «zurück in Bedarf»
+     * drops it — the way back is «Wiederherstellen» under «Verworfen». A demand stays, empty.
+     *
+     * @param list<string> $lines
+     * @param list<int>    $removed
+     * @return list<array<string, mixed>>
+     */
+    private function cancelledWhenEmptied(int $order, array $lines, array $removed, Table $orders): array
+    {
+        $s = $this->structure;
+
+        if (array_diff($lines, array_map('strval', $removed)) !== [] || ! $s->hasValue('status_cancelled') || ! $this->isSupplierDraft($order, $orders)) {
+            return [];
+        }
+
+        return $this->discard($order, $orders);
     }
 
     /**

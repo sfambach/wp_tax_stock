@@ -399,8 +399,8 @@ final class PurchasePage
                 'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],
                 default     => [],
             }) !== [] ? $this->bulkBar($tab, $bulk, $count)
-                : ListPage::listBar(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
-            . ListPage::table($columns, $rows);
+                : \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
+            . \Taxmod\WordPress\Admin\Table::list($columns, $rows);
     }
 
     /**
@@ -458,7 +458,7 @@ final class PurchasePage
 
         $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="6">' . esc_html__('Alles über dem Mindestbestand.', 'taxmod-stock') . '</td></tr>';
 
-        return $html . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Verfügbar', 'taxmod-stock'), '7em'], [__('Mindestbestand', 'taxmod-stock'), '9em'], [__('Unterwegs / gewünscht', 'taxmod-stock'), '11em']], $body);
+        return $html . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Verfügbar', 'taxmod-stock'), '7em'], [__('Mindestbestand', 'taxmod-stock'), '9em'], [__('Unterwegs / gewünscht', 'taxmod-stock'), '11em']], $body);
     }
 
     /**
@@ -771,8 +771,8 @@ final class PurchasePage
         $count   = count($lines) + count($sourced);
         $rows   .= $count === 0 ? '<tr class="no-items"><td colspan="' . (count($columns) + 2) . '">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '';
 
-        return $html . ListPage::listBar(sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', $count, 'taxmod-stock'), $count), '', '', false)
-            . ListPage::table($columns, $rows, '', true);
+        return $html . \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', $count, 'taxmod-stock'), $count), '', '', false)
+            . \Taxmod\WordPress\Admin\Table::list($columns, $rows, '', true);
     }
 
 
@@ -1129,7 +1129,7 @@ final class PurchasePage
     /** @param array<string, string> $actions */
     private function bulkBar(string $tab, array $actions, int $count): string
     {
-        $bar = ListPage::bulkBar(self::BULK_FORM, self::ACTION, $actions, sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count));
+        $bar = \Taxmod\WordPress\Admin\Bar::bulk(self::BULK_FORM, self::ACTION, $actions, sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count));
 
         // As in the cockpit: admin-post routes on «action», so the choice travels as «bulk».
         return str_replace(

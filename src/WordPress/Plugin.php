@@ -205,6 +205,8 @@ final class Plugin
         // D-1585 step 3: the stock's own right «Wareneingang», derived from purchasing or booking stock.
         \TaxmodStock\WordPress\Admin\StockRights::boot();
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);
+        // D-1741 (Stefan 09.12.2026): the modules' Configuration tabs stand under Logistik › Einstellungen › Module.
+        \TaxmodStock\WordPress\Admin\ModuleSettings::boot();
         // D-1480: a merged material takes its doubled Lager record to the trash, or the merge is vetoed — applied by the modeller.
         // D-1499: on the modeller's core dispatcher (`taxmod_listen`, D-1498) where it has one; the filter only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\RecordsMerging::class)) {

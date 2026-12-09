@@ -41,7 +41,7 @@ final class Plugin
     public const MENU = Admin\Pages::INBOUND;
 
     /** The pages that draw the modeller's forms, choosers and dialogs — they get its stylesheet and scripts in the head. */
-    public const MODELLER_STYLED = [self::MENU, Pages::COCKPIT, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::MODULE, Pages::INBOUND, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::FIELD_CATALOGUE, Pages::RECORD];
+    public const MODELLER_STYLED = [self::MENU, Pages::COCKPIT, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::MODULE, Pages::INBOUND, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::FIELD_CATALOGUE, Pages::RECORD, Pages::WHOLE_TREE];
 
     /** The modeller's menu, which every Taxmod module hangs its pages under (D-1028). */
     public const PARENT = 'taxmod';
@@ -316,7 +316,7 @@ final class Plugin
             return \TaxmodStock\WordPress\Admin\LogisticsShell::navigation()->active($page, $tab, $page === Pages::MODULE ? $mod : '') === null
                 ? (string) $module : __('Logistik', 'taxmod-stock');
         }, 10, 2);
-        add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE]);
+        add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE, Pages::WHOLE_TREE]);
         // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
         // wahrscheinlich keinen Sinn» — no move and no reordering there. Every other host keeps its page until he looks at it.
         // D-1704, Stefan 04.12. on Stammdaten › Materialgruppen: «den Baum … auf der vollen Breite des Bildschirms, und wie bei der Tabelle, wenn du
@@ -324,6 +324,8 @@ final class Plugin
         add_filter('taxmod_node_screen_options', static fn (mixed $options, string $host = ''): array => match ($host) {
             Pages::FIELD_CATALOGUE => ['acts' => ['add', 'rename', 'duplicate', 'trash', 'hide'], 'big_tree' => true, 'data_tab' => true],
             Pages::MATERIAL_GROUPS => ['big_tree' => true] + (is_array($options) ? $options : []),
+            // D-1666 (Design-Crawl 09.12.): the whole tree reads like the Feldkatalog — big tree, data view, no move.
+            Pages::WHOLE_TREE      => ['acts' => ['add', 'rename', 'duplicate', 'trash', 'hide'], 'big_tree' => true, 'data_tab' => true],
             default                => is_array($options) ? $options : [],
         }, 10, 2);
         // D-1574 (Prüftor C): on Stammdaten › Materialgruppen the chosen group's materials are the first tab — the «Gruppenbestand» list,
@@ -432,6 +434,59 @@ final class Plugin
             ));
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
+        // D-1666, Design-Crawl 09.12.: a node a tile names opens its logistics overview, never the modeller's node page.
+        add_filter('taxmod_node_home', [self::class, 'nodeHome'], 10, 3);
+        // D-1666, Design-Crawl 09.12.: «Hier neu anlegen» in a record dialog opened the modeller; here a record is made on the Gesamtbaum.
+        add_filter('taxmod_record_create_url', static fn (mixed $url, int $node = 0): string => is_string($url) && $url !== '' ? $url : self::wholeTreeUrl($node), 10, 2);
+    }
+
+    /** The Gesamtbaum at a node (D-1666); empty while the modeller cannot name the node's branch. */
+    private static function wholeTreeUrl(int $node): string
+    {
+        return method_exists(\Taxmod\WordPress\ModelDoor::class, 'branchOf') && current_user_can(\Taxmod\WordPress\Rights::MODEL)
+            ? \TaxmodStock\WordPress\Admin\WholeTreePage::nodeUrl($node)
+            : '';
+    }
+
+    /** The logistics overview of a node (D-1666): contacts, choice lists, material groups, storage structure, orders; else none. */
+    public static function nodeHome(mixed $url, int $node = 0, string $page = ''): string
+    {
+        if (is_string($url) && $url !== '' || $node <= 0) {
+            return is_string($url) ? $url : '';
+        }
+
+        $stock = self::reading();
+        $door  = \Taxmod\WordPress\ModelDoor::shared();
+
+        try {
+            $contacts = $stock->contactRoot();
+
+            if ($contacts > 0 && isset($door->tree($contacts)[$node])) {
+                return ContactsPage::url(['tab' => (string) $node]);
+            }
+
+            $choices = $stock->choiceRoot();
+
+            if ($choices > 0 && isset($door->tree($choices)[$node])) {
+                return ChoiceListsPage::url(['tab' => (string) $node]);
+            }
+
+            foreach ($stock->materialRoots() as $root) {
+                if (isset($door->tree($root)[$node])) {
+                    return add_query_arg(['page' => Pages::MATERIAL_GROUPS, 'taxmod_scope' => $root, 'taxmod_node' => $node], admin_url('admin.php'));
+                }
+            }
+
+            return match (self::homeOf($node, $stock)) {
+                'location', 'lot' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur'], admin_url('admin.php')),
+                'order'           => InboundPage::url(),
+                'sale'            => add_query_arg(['page' => Pages::MODULE, 'module' => 'taxmod-verkauf'], admin_url('admin.php')),
+                'lager'           => add_query_arg(['page' => Pages::STOCK, 'tab' => 'gruppenbestand'], admin_url('admin.php')),
+                default           => self::wholeTreeUrl($node),
+            };
+        } catch (StockError) {
+            return '';
+        }
     }
 
     /** @var array<string, array<int, true>>|null The branches whose records open here, read once per request: key → node ids. */
@@ -2332,6 +2387,7 @@ final class Plugin
             add_submenu_page(self::PARENT, __('Auswahllisten', 'taxmod-stock'), __('Auswahllisten', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::CHOICES), Pages::CHOICES, $page(Pages::CHOICES, static fn (): string => (new ChoiceListsPage())->render())),
             // D-1574, Live-Check 15: Logistik › Stammdaten › Materialgruppen, the modeller's node page in this template.
             add_submenu_page(self::PARENT, __('Materialgruppen', 'taxmod-stock'), __('Materialgruppen', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::MATERIAL_GROUPS), Pages::MATERIAL_GROUPS, $page(Pages::MATERIAL_GROUPS, static fn (): string => (new MaterialGroupsPage())->render())),
+            add_submenu_page(self::PARENT, __('Gesamtbaum', 'taxmod-stock'), __('Gesamtbaum', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::WHOLE_TREE), Pages::WHOLE_TREE, $page(Pages::WHOLE_TREE, static fn (): string => (new \TaxmodStock\WordPress\Admin\WholeTreePage())->render())),
             // D-1558: the one rules page (the modeller's building block), Einstellungen › Regeln › one item per type.
             add_submenu_page(self::PARENT, __('Regeln', 'taxmod-stock'), __('Regeln', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RULES), Pages::RULES, $page(Pages::RULES, static fn (): string => \Taxmod\WordPress\Admin\RulesPage::fromSetup()?->render()
                 ?? \Taxmod\WordPress\Admin\ListPage::page(__('Regeln', 'taxmod-stock'), [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('Im Modell ist noch kein Knoten «Regeln» eingerichtet.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION))),
@@ -2370,7 +2426,7 @@ final class Plugin
         // Removed only when the menu is drawn: WordPress checks access to a page against the submenu, so removing them here
         // would lock the pages. D-1085: the modules' entries go too — the menu keeps Modeller, Logistik, maintenance, Configuration.
         add_action('admin_head', static function (): void {
-            foreach ([self::MENU, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::RULES, Pages::TEST_RULES, Pages::MODULE, Pages::RECORD, ...ModulePage::menuEntries()] as $hidden) {
+            foreach ([self::MENU, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::WHOLE_TREE, Pages::RULES, Pages::TEST_RULES, Pages::MODULE, Pages::RECORD, ...ModulePage::menuEntries()] as $hidden) {
                 remove_submenu_page(self::PARENT, $hidden);
             }
         });

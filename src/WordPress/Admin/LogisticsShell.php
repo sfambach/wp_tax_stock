@@ -224,7 +224,8 @@ final class LogisticsShell
         foreach (ModulePage::all() as $module) {
             if ($module['area'] === $area) {
                 $items[] = ['key' => 'module-' . sanitize_key($module['slug']), 'label' => $module['label'], 'page' => Pages::MODULE, 'tab' => '', 'module' => $module['slug'], 'path' => $module['path'], 'position' => $module['position']]
-                    + ($module['opens_area'] ? ['opens_area' => true] : []);
+                    + ($module['opens_area'] ? ['opens_area' => true] : [])
+                    + ($module['hidden'] ? ['hidden' => true] : []);
             }
         }
 

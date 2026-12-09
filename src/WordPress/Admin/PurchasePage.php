@@ -491,7 +491,7 @@ final class PurchasePage
         $html   = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
             . $this->hidden('reorder', 'neu')
             . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
-            . '<h2 class="taxmod-flush-top">' . esc_html__('Nachbestellen', 'taxmod-stock') . '</h2>'
+            . ListPage::head(__('Nachbestellen', 'taxmod-stock'))
             // D-1308: the acts in the toolbar above the form.
             . ListPage::toolbar([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
         $rows = [];
@@ -654,7 +654,8 @@ final class PurchasePage
         $summary = '<p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id */ __('Nr. %d', 'taxmod-stock'), $order))
             . ($firm === null ? '' : ' · ' . $facts[0][1]) . '</p>'
             . ($head === [] ? '<p>' . implode(' · ', array_map(static fn (array $f): string => esc_html($f[0]) . ': <strong>' . $f[1] . '</strong>', $facts)) . '</p>'
-                : '<table class="form-table taxmod-order-head" role="presentation"><tbody>' . implode('', array_map(static fn (array $f): string => '<tr><th scope="row">' . esc_html($f['name']) . '</th><td>' . $f['control'] . '</td></tr>', $head)) . '</tbody></table>')
+                // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
+                : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
             . $saveForm;
 
         return [
@@ -894,7 +895,7 @@ final class PurchasePage
         }
 
         $html = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Zurück zum Bedarf', 'taxmod-stock') . '</a></p>'
-            . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Angebote für %1$s (%2$d Stück)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
+            . ListPage::head(sprintf(/* translators: 1: position, 2: quantity */ __('Angebote für %1$s (%2$d Stück)', 'taxmod-stock'), $label, $quantity))
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Art.-Nr., Herstellernummer oder Suchbegriff', 'taxmod-stock') . '"> ' . ListPage::button(__('Suchen', 'taxmod-stock')) . '</form>'

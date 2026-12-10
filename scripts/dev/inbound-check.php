@@ -311,7 +311,9 @@ $pruefe(str_contains($bar = (new InboundPage())->render(), 'taxmod-step') && ! s
 $quelle = static fn (string $file): string => (string) file_get_contents(dirname(__DIR__, 2) . '/src/' . $file);
 // D-1400 (his word 2026-11-16 «eine bitte nur mit beiden funktionen»): before arrival the warning stands in the one table.
 $pruefe(str_contains($quelle('WordPress/Admin/InboundPage.php'), '$this->inbound->priceWarnings($ids)') && str_contains($quelle('WordPress/Admin/InboundPage.php'), 'self::priceWarning($warned[$purchase] ?? null)')
-    && str_contains($quelle('WordPress/Admin/StockPage.php'), 'InboundPage::priceWarning($warned[$purchase] ?? null)'), 'D-1375: the purchases of an order carry the price warning beside their unit price');
+    // Stefan 10.12.: the receipt rows draw every comparison, the warning hidden below the share, so typing the quantity shows it again.
+    && str_contains($quelle('WordPress/Admin/StockPage.php'), 'self::priceLive($purchase, $compared, $limit, InboundPage::priceWarning($compared, abs($compared[\'percent\']) <= $limit))')
+    && str_contains($quelle('WordPress/Admin/StockPage.php'), '$inbound->priceComparisons(array_keys($plan))'), 'D-1375: the purchases of an order carry the price warning beside their unit price');
 $pruefe(str_contains($quelle('WordPress/Admin/SettingsPage.php'), 'taxmod_stock_price_warn_percent') && str_contains($quelle('WordPress/Admin/SettingsPage.php'), 'StockService::PRICE_WARN_PERCENT'), 'D-1375: the share is set and saved in the Lager settings');
 delete_option(StockService::PRICE_WARN_PERCENT);
 // His choice 2026-12-03 «50 % nach oben und unten»: the default moved from 20 to 50.

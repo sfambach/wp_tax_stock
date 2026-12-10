@@ -977,7 +977,7 @@ final class InboundPage
      *
      * @param array{previous: int, previous_unit: float, unit: float, percent: float, previous_order: ?int}|null $warning
      */
-    public static function priceWarning(?array $warning): string
+    public static function priceWarning(?array $warning, bool $hidden = false): string
     {
         if ($warning === null) {
             return '';
@@ -991,9 +991,10 @@ final class InboundPage
             ? sprintf(__('%1$s %% unter dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before)
             /* translators: 1: percent above, 2: the earlier unit price with its currency */
             : sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before);
-        $shown   = $order === null ? esc_html($text) : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
+        $shown   = $order === null ? '<span class="taxmod-stock-price-text">' . esc_html($text) . '</span>' : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
 
-        return '<br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span>';
+        // Stefan 10.12.: drawn hidden where the row's quantity may still bring it up ({@see StockPage::priceLive()}).
+        return '<span class="taxmod-stock-price-warning-line"' . ($hidden ? ' hidden' : '') . '><br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span></span>';
     }
 
     private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open): string

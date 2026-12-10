@@ -10216,15 +10216,47 @@ final class StockService
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
         $names[$firm] ?? throw StockError::notAFirm($firm);
 
-        return $this->modelWhole(function () use ($firm, $rows, $chosen): array {
+        // Stefan 10.12.: the shop's prices stand as offers of each position (shown only, D-1314), the numbers go to the materials.
+        $offers = $this->rememberCartOffers($names[$firm], $rows);
+
+        return $this->modelWhole(function () use ($firm, $rows, $chosen, $offers): array {
             $applied = [];
 
             foreach ($this->newSources($rows, $chosen) as [$thing, $number]) {
                 $applied = [...$applied, ...(array) ($this->addSource($thing, $firm, $number)['applied'] ?? [])];
             }
 
-            return $applied === [] ? throw StockError::nothingToBook() : ['applied' => $applied];
+            return $applied === [] && $offers === 0 ? throw StockError::nothingToBook() : ['applied' => $applied, 'offers' => $offers];
         });
+    }
+
+    private const CART_OFFERS = 'taxmod_stock_cart_offers';
+
+    /**
+     * A read cart's priced lines as offers for {@see \TaxmodStock\Core\CartOffers::DAYS} days.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return int how many lines carried a price
+     */
+    public function rememberCartOffers(string $merchant, array $rows): int
+    {
+        $kept = get_transient(self::CART_OFFERS);
+        $next = \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], $merchant, $rows, current_time('d.m.Y'), time());
+        set_transient(self::CART_OFFERS, $next, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+
+        return count(array_filter($rows, static fn (array $row): bool => isset($row['price']) && is_numeric($row['price'])));
+    }
+
+    /**
+     * The read carts' offers for a search term, for the filter `taxmod_supplier_offers`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function cartOffers(string $query): array
+    {
+        $kept = get_transient(self::CART_OFFERS);
+
+        return is_array($kept) ? \TaxmodStock\Core\CartOffers::find($kept, $query, time()) : [];
     }
 
     /**

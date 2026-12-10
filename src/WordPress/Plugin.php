@@ -226,6 +226,13 @@ final class Plugin
                 ? $answer
                 : (new StockService())->undoVeto(array_map('intval', $removed)), 10, 3);
         }
+        // Stefan 10.12.: a shop's cart read back is one more source of offers (D-1027 E6, D-1711) — shown only.
+        add_filter(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, static function (mixed $answer, mixed $query = ''): array {
+            $answer = is_array($answer) ? $answer : ['list' => [], 'errors' => [], 'notes' => []];
+            $answer['list'] = [...(array) ($answer['list'] ?? []), ...(new StockService())->cartOffers((string) $query)];
+
+            return $answer;
+        }, 20, 2);
         // D-1209: the stock for a reader over MCP, in the modeller's category (registered by the modeller beforehand).
         add_action('wp_abilities_api_init', static fn () => (new StockAbility())->register());
         // D-1558, INF-137: the open proposals of the old ways as one data job, read only.

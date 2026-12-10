@@ -59,7 +59,7 @@ final class CartFileTest extends TestCase
         $file = "\u{FEFF}\"RASP PI PICO W\";\"10\";\"\"\n\"METALL 10,0K\";\"100\";\"\"\n\"RASP PI PICO W\";\"2\";\"\"\n\n";
         $read = CartFile::parse('', '"{nr}";"{menge}";""', $file);
 
-        self::assertSame([['number' => 'RASP PI PICO W', 'quantity' => '12', 'ref' => null, 'maker' => '', 'price' => null], ['number' => 'METALL 10,0K', 'quantity' => '100', 'ref' => null, 'maker' => '', 'price' => null]], $read['rows']);
+        self::assertSame([['number' => 'RASP PI PICO W', 'quantity' => '12', 'ref' => null, 'maker' => '', 'price' => null, 'stock' => null], ['number' => 'METALL 10,0K', 'quantity' => '100', 'ref' => null, 'maker' => '', 'price' => null, 'stock' => null]], $read['rows']);
         self::assertSame([], $read['unread']);
     }
 
@@ -68,9 +68,9 @@ final class CartFileTest extends TestCase
     {
         $read = CartFile::parse('LCSC Part Number,Quantity', '{nr},{menge}', "LCSC Part Number,Quantity\r\nC1234,10\r\nC99,x\r\n");
 
-        self::assertSame([['number' => 'C1234', 'quantity' => '10', 'ref' => null, 'maker' => '', 'price' => null]], $read['rows']);
+        self::assertSame([['number' => 'C1234', 'quantity' => '10', 'ref' => null, 'maker' => '', 'price' => null, 'stock' => null]], $read['rows']);
         self::assertSame(['C99,x'], $read['unread']);
-        self::assertSame([['number' => 'C1', 'quantity' => '3', 'ref' => null, 'maker' => '', 'price' => null]], CartFile::parse('', '{nr},{menge}', "Part,Qty\nC1,3")['rows']);
+        self::assertSame([['number' => 'C1', 'quantity' => '3', 'ref' => null, 'maker' => '', 'price' => null, 'stock' => null]], CartFile::parse('', '{nr},{menge}', "Part,Qty\nC1,3")['rows']);
     }
 
     #[Test]
@@ -133,8 +133,9 @@ final class CartFileTest extends TestCase
         self::assertSame([$head, '"3","1234567-62","M-131446","6N138","",""'], $cart->lines);
 
         $back = CartFile::parse($head, $pattern, $head . "\r\n" . '"3","7654321-62","Notiz M-131446","Optokoppler 6N138","1.29","3.87"' . "\r\n");
-        self::assertSame([['number' => '7654321-62', 'quantity' => '3', 'ref' => 131446, 'maker' => '', 'price' => 1.29]], $back['rows']);
+        self::assertSame([['number' => '7654321-62', 'quantity' => '3', 'ref' => 131446, 'maker' => '', 'price' => 1.29, 'stock' => null]], $back['rows']);
         self::assertSame('', CartFile::mark(0));
+        self::assertSame(1200, CartFile::parse('', '{nr},{menge},{lager}', "C1,1,1.200 St.")['rows'][0]['stock']);
         self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,XM-12')['rows'][0]['ref']);
     }
 }

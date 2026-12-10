@@ -28,6 +28,8 @@ final class CartFile
     public const REF      = '{ref}';
     /** The shop's unit price, read back only (the shop fills it in); an upload file leaves it empty. */
     public const PRICE    = '{preis}';
+    /** The shop's stock, read back only. */
+    public const STOCK    = '{lager}';
 
     private const DEFAULT_LINE = self::NUMBER . ' ' . self::QUANTITY;
     private const SEPARATORS   = [',', ';', "\t", '|'];
@@ -84,6 +86,8 @@ final class CartFile
                 '"' . self::REF . '"'      => '"' . $quoted($ref) . '"',
                 '"' . self::PRICE . '"'    => '""',
                 self::PRICE    => '',
+                '"' . self::STOCK . '"'    => '""',
+                self::STOCK    => '',
                 self::NUMBER   => self::cell($number, $separator),
                 self::REF      => self::cell($ref, $separator),
                 self::MAKER    => self::cell($maker, $separator),
@@ -102,9 +106,9 @@ final class CartFile
      * Where the pattern has `{ref}` (also inside a note, «{ref} {bezeichnung}») the material's mark «M-123» is read from that
      * column, and `{hnr}` the maker's number, so a cart filled in the shop finds its materials again (Stefan 10.12.).
      *
-     * `{preis}` the shop's unit price (null where the file has none).
+     * `{preis}` the shop's unit price, `{lager}` its stock (null where the file has none).
      *
-     * @return array{rows: list<array{number: string, quantity: string, ref: ?int, maker: string, price: ?float}>, unread: list<string>} unread: lines without number or quantity
+     * @return array{rows: list<array{number: string, quantity: string, ref: ?int, maker: string, price: ?float, stock: ?int}>, unread: list<string>} unread: lines without number or quantity
      */
     public static function parse(string $head, string $pattern, string $text): array
     {
@@ -118,6 +122,7 @@ final class CartFile
         $refAt     = $at(self::REF);
         $makerAt   = $at(self::MAKER);
         $priceAt   = $at(self::PRICE);
+        $stockAt   = $at(self::STOCK);
         $head      = str_replace('\\t', "\t", self::trimmed($head));
         $text      = (string) preg_replace('/^\x{FEFF}/u', '', $text);
         $sums      = [];
@@ -149,6 +154,7 @@ final class CartFile
             $key        = SourcePack::key($nr);
             $ref        = $refAt === null ? null : self::ref((string) ($cells[$refAt] ?? ''));
             $maker      = $makerAt === null ? '' : self::trimmed((string) ($cells[$makerAt] ?? ''));
+            $stock      = $stockAt === null ? '' : (string) preg_replace('/[^0-9]/', '', (string) ($cells[$stockAt] ?? ''));
             $price      = $priceAt === null ? null : \Taxmod\Core\Renderer\DecimalText::typed((string) preg_replace('/[^0-9,.\-]/', '', (string) ($cells[$priceAt] ?? '')));
             $sums[$key] = [
                 'number'   => $sums[$key]['number'] ?? $nr,
@@ -156,10 +162,11 @@ final class CartFile
                 'ref'      => $sums[$key]['ref'] ?? $ref,
                 'maker'    => ($sums[$key]['maker'] ?? '') !== '' ? $sums[$key]['maker'] : $maker,
                 'price'    => $sums[$key]['price'] ?? ($price === null ? null : (float) $price),
+                'stock'    => $sums[$key]['stock'] ?? ($stock === '' ? null : (int) $stock),
             ];
         }
 
-        return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity']), 'ref' => $row['ref'], 'maker' => $row['maker'], 'price' => $row['price']], $sums)), 'unread' => $unread];
+        return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity']), 'ref' => $row['ref'], 'maker' => $row['maker'], 'price' => $row['price'], 'stock' => $row['stock']], $sums)), 'unread' => $unread];
     }
 
     /** The material's mark as the cart file carries it («M-123»), else null. */
@@ -207,7 +214,7 @@ final class CartFile
     /** The first of «, ; Tab |» the pattern uses outside its placeholders; '' when it uses none (a space then). */
     public static function separator(string $pattern): string
     {
-        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL, self::MAKER, self::REF, self::PRICE], '', $pattern);
+        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL, self::MAKER, self::REF, self::PRICE, self::STOCK], '', $pattern);
         $best = '';
         $at   = PHP_INT_MAX;
 

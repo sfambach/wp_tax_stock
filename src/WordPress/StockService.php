@@ -10315,7 +10315,49 @@ final class StockService
         sort($now);
         sort($next);
 
-        return $next === $now ? [] : $this->modelWrite([['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_asked') => ['values' => array_map('strval', $next)]]]]);
+        if ($next === $now) {
+            return [];
+        }
+
+        $done = $this->modelWrite([['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_asked') => ['values' => array_map('strval', $next)]]]]);
+
+        if (! $add) {
+            $this->forgetCartOffers($demand, array_values(array_diff($now, $next)));
+        }
+
+        return $done;
+    }
+
+    /**
+     * D-1743: a shop taken off a demand takes its read cart's prices for the demand's positions along — «＋ Shop» again starts empty.
+     *
+     * @param list<int> $firms
+     */
+    private function forgetCartOffers(int $demand, array $firms): void
+    {
+        $kept  = get_transient(self::CART_OFFERS);
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+        if (! is_array($kept) || $kept === []) {
+            return;
+        }
+
+        foreach ($firms as $firm) {
+            $name    = mb_strtolower(trim((string) ($names[$firm] ?? '')));
+            $numbers = [];
+
+            foreach ($this->demandCartOffers($demand) as $line) {
+                foreach ($line['offers'] as $offer) {
+                    if ($name !== '' && mb_strtolower(trim((string) ($offer['merchant'] ?? ''))) === $name) {
+                        $numbers[] = (string) ($offer['number'] ?? '');
+                    }
+                }
+            }
+
+            $kept = \TaxmodStock\Core\CartOffers::forget($kept, $name, $numbers);
+        }
+
+        set_transient(self::CART_OFFERS, $kept, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
     }
 
     /**

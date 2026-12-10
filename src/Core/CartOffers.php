@@ -74,4 +74,20 @@ final class CartOffers
 
         return $out;
     }
+
+    /**
+     * D-1743 «Shop entfernen leert seine Preisspalte»: the kept offers without these numbers of this shop.
+     *
+     * @param array<string, array<string, mixed>> $kept
+     * @param list<string>                        $numbers
+     * @return array<string, array<string, mixed>>
+     */
+    public static function forget(array $kept, string $merchant, array $numbers): array
+    {
+        foreach ($numbers as $number) {
+            unset($kept[mb_strtolower(trim($merchant)) . '|' . SourcePack::key($number)]);
+        }
+
+        return $kept;
+    }
 }

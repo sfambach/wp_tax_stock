@@ -1910,7 +1910,8 @@ final class StockPage
             $row     = $line['row'];
             $link    = $row->firm === null ? null : \TaxmodStock\Core\PlatformLink::filled($this->stock->linkTemplates((string) ($firms[$row->firm] ?? ''))['product'], $row->number);
             $history = $prices[$i] ?? [];
-            $html   .= '<tr><td>' . ($line['part'] === null ? '' : '<input type="hidden" name="quelle[' . $i . '][part]" value="' . esc_attr((string) $line['part']) . '">') . $cell($line, 'source_firm') . '</td>'
+            // Stefan 10.12. («Alle Sätze durch…» abgeschnitten): the firm's chooser takes the modeller's standard width.
+            $html   .= '<tr><td class="taxmod-cell-chooser">' . ($line['part'] === null ? '' : '<input type="hidden" name="quelle[' . $i . '][part]" value="' . esc_attr((string) $line['part']) . '">') . $cell($line, 'source_firm') . '</td>'
                 . '<td>' . $cell($line, 'source_number') . ($link === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Beim Händler öffnen', 'taxmod-stock'), $link))) . '</td>'
                 . ($s->hasField('source_content') ? '<td class="taxmod-nowrap">' . $content($line) . '</td>' : '')
                 . '<td>' . esc_html($history === [] ? '—' : $price($history[0])) . '</td>'

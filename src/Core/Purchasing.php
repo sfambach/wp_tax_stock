@@ -793,7 +793,7 @@ final class Purchasing
      *
      * @return list<array<string, mixed>>
      */
-    public function discard(int $order, Table $orders): array
+    public function discard(int $order, Table $orders, ?Table $purchases = null): array
     {
         $s = $this->structure;
 
@@ -801,7 +801,60 @@ final class Purchasing
             throw StockError::notADraft($order);
         }
 
-        return [['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]]];
+        $cancel = ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+
+        return $purchases === null ? [$cancel] : [...$this->recalled($order, $orders, $purchases), $cancel];
+    }
+
+    /**
+     * Stefan 10.12. «wenn der bedarf gelöscht wird muss auch die zuordnung verschwinden»: a demand discarded takes back what it
+     * passed to suppliers' drafts — those positions return into it, so it holds them while cancelled and «Wiederherstellen»
+     * brings all back. What is ordered already stays; its way back is «Zurück zu Entwurf».
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function recalled(int $demand, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if (! $this->isDemand($demand, $orders) || ! $s->hasField('purchase_demand')) {
+            return [];
+        }
+
+        $byDraft = [];
+
+        foreach ($orders->ids() as $draft) {
+            if ($draft === $demand || ! $this->isSupplierDraft($draft, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
+                if ((int) $purchases->first((int) $line, $s->field('purchase_demand')) === $demand) {
+                    $byDraft[$draft][] = (int) $line;
+                }
+            }
+        }
+
+        $changes = [];
+        $lines   = $orders->all($demand, $s->field('order_lines'));
+
+        foreach ($byDraft as $draft => $picked) {
+            foreach ($this->unsourceMany($draft, $picked, $orders, $purchases) as $change) {
+                // Several drafts fill the same demand: its list grows across them instead of each overwriting the last.
+                if (! $s->composes('order_lines') && $change['op'] === 'set_values' && $change['record'] === (string) $demand) {
+                    $lines = array_values(array_unique([...$lines, ...array_map('strval', $picked)]));
+                    continue;
+                }
+
+                $changes[] = $change;
+            }
+        }
+
+        if (! $s->composes('order_lines') && $byDraft !== []) {
+            $changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => $lines]]];
+        }
+
+        return $changes;
     }
 
     /** @return list<array<string, mixed>> */
@@ -1009,6 +1062,41 @@ final class Purchasing
         }
 
         return $out;
+    }
+
+    /**
+     * Stefan 10.12. «solange noch nichts wirklich bestellt ist sollte das doch gehen»: the way back of «Bedarf anmelden» (D-1611)
+     * — the positions of these materials for this Bezug that sit in a demand or a supplier's draft are removed, per order in one
+     * go (an emptied draft is dropped as by «Position entfernen»). What is ordered stays; its way back is «Zurück zu Entwurf».
+     *
+     * @param list<int> $things
+     * @return list<array<string, mixed>>
+     */
+    public function withdraw(int $reference, array $things, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if ($reference <= 0 || $things === [] || ! $s->hasField('purchase_reference')) {
+            throw StockError::nothingToBook();
+        }
+
+        $wanted  = array_fill_keys(array_map('intval', $things), true);
+        $changes = [];
+
+        foreach ($orders->ids() as $order) {
+            if (! $this->isDemand($order, $orders) && ! $this->isSupplierDraft($order, $orders)) {
+                continue;
+            }
+
+            $picked = array_values(array_filter(array_map('intval', $orders->all($order, $s->field('order_lines'))),
+                fn (int $line): bool => $this->referenceOf($line, $purchases) === $reference && isset($wanted[(int) ($purchases->first($line, $s->field('purchase_model')) ?? 0)])));
+
+            if ($picked !== []) {
+                array_push($changes, ...$this->removeLines($order, $picked, $orders));
+            }
+        }
+
+        return $changes === [] ? throw StockError::nothingToBook() : $changes;
     }
 
     /** The Bezug a position is wanted for; 0 for stock or while the field is missing. */

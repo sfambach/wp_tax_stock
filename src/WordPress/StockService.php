@@ -10238,16 +10238,26 @@ final class StockService
      */
     public function demandCartOffers(int $demand): array
     {
+        if (isset($this->demandOffers[$demand])) {
+            return $this->demandOffers[$demand];
+        }
+
         $s         = $this->structure();
         $purchases = $this->table('purchase');
         $out       = [];
+        $kept      = get_transient(self::CART_OFFERS);
+        // Bedarf 132150 live 6,4 s (Stefan 10.12.): without a read cart there is nothing to find — no sources, no maker numbers read.
+        $any       = is_array($kept) && $kept !== [];
+        $lines     = array_map('intval', $this->table('order')->all($demand, $s->field('order_lines')));
+        $things    = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0), $lines))));
+        $records   = $any && $things !== [] && $this->partNumberFields() !== [] ? $this->modelRecords($things) : null;
 
-        foreach (array_map('intval', $this->table('order')->all($demand, $s->field('order_lines'))) as $line) {
+        foreach ($lines as $line) {
             $thing  = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
             $label  = trim((string) $purchases->first($line, $s->field('label')));
             $offers = [];
 
-            foreach ($thing > 0 ? $this->offerQueries($thing, $label) : [] as $term) {
+            foreach ($any && $thing > 0 ? $this->offerQueries($thing, $label, $records) : [] as $term) {
                 if (! $term['name']) {
                     $offers = [...$offers, ...$this->cartOffers($term['query'])];
                 }
@@ -10256,8 +10266,11 @@ final class StockService
             $out[] = ['purchase' => $line, 'quantity' => (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1), 'offers' => $offers, 'thing' => $thing, 'label' => $label];
         }
 
-        return $out;
+        return $this->demandOffers[$demand] = $out;
     }
+
+    /** @var array<int, list<array<string, mixed>>> demandCartOffers per demand, for one request (steps and matrix read it both) */
+    private array $demandOffers = [];
 
     /**
      * «Bestellungen erzeugen»: each picked position to its shop's draft (D-1027: one order per merchant), as one act; the way
@@ -10358,6 +10371,7 @@ final class StockService
         }
 
         set_transient(self::CART_OFFERS, $kept, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        $this->demandOffers = [];
     }
 
     /**
@@ -10414,6 +10428,7 @@ final class StockService
         $kept = get_transient(self::CART_OFFERS);
         $next = \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], $merchant, $rows, current_time('d.m.Y'), time());
         set_transient(self::CART_OFFERS, $next, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        $this->demandOffers = [];
 
         return count(array_filter($rows, static fn (array $row): bool => isset($row['price']) && is_numeric($row['price'])));
     }
@@ -10491,7 +10506,7 @@ final class StockService
      *
      * @return list<array{query: string, why: string, name: bool}>
      */
-    public function offerQueries(int $thing, string $label): array
+    public function offerQueries(int $thing, string $label, ?Table $records = null): array
     {
         $out  = [];
         $seen = [];
@@ -10513,7 +10528,7 @@ final class StockService
             }
 
             $fields = $this->partNumberFields();
-            $record = $fields === [] ? null : $this->modelRecords([$thing]);
+            $record = $fields === [] ? null : ($records ?? $this->modelRecords([$thing]));
 
             foreach ($fields as $field) {
                 foreach ($record?->all($thing, $field) ?? [] as $number) {

@@ -1251,12 +1251,13 @@ $pruefe(preg_match('/<form[^>]*>(?:(?!<\/form>).)*name="op" value="add"(?:(?!<\/
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
 $bedarfsListe = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET = [];
-$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, 'class="wp-list-table widefat fixed striped table-view-list taxmod-list"') && str_contains($bedarfsSeite, 'data-taxmod-width style="--taxmod-column-width:30%"'),
+$pruefe($einBedarf > 0 && str_contains($bedarfsListe, 'tab=bedarf&#038;bedarf=' . $einBedarf . '"><strong>') && str_contains($bedarfsSeite, 'class="wp-list-table widefat fixed striped table-view-list taxmod-list"') && str_contains($bedarfsSeite, 'data-taxmod-width style="--taxmod-column-width:6em"'),
     'Stefan 04.12.: a demand opens in the tab «Bedarf», its positions in a table of fixed columns');
 $pruefe(str_contains($bedarfsSeite, 'name="quantity[') && str_contains($bedarfsSeite, 'name="op" value="quantities"') && str_contains($bedarfsSeite, 'title="Mengen speichern"')
     && ! str_contains($bedarfsSeite, 'name="op" value="quantity"') && ! str_contains($bedarfsSeite, '>Bestellen bei …</button>')
-    && (bool) preg_match('~<span class="taxmod-stock-row-actions taxmod-row-actions">(?:(?!</span></td>).)*title="Bestellen bei …"(?:(?!</span></td>).)*title="Position entfernen"~s', $bedarfsSeite),
-    'Stefan 04.12. 11:24 «speichern immer noch an der position ? doppelte löschbutton ?»: one «Speichern» in the bar (D-1308, D-1671); «Bestellen bei …» and «Entfernen» stand with the row\'s acts (D-1668)');
+    && (bool) preg_match('~<span class="taxmod-stock-row-actions taxmod-row-actions">(?:(?!</span></td>).)*title="Position entfernen"~s', $bedarfsSeite)
+    && ! str_contains($bedarfsSeite, 'title="Bestellen bei …"'),
+    'Stefan 04.12. 11:24 «speichern immer noch an der position ? doppelte löschbutton ?»: one «Speichern» in the bar (D-1308, D-1671); «Entfernen» stands with the row\'s acts (D-1668); D-1743: the shops are the columns, «Bestellungen erzeugen» replaces the row\'s «Bestellen bei …»');
 if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) {
     (new StockService())->setPositionQuantities($einBedarf, [(int) $mengeZeile[1] => '3']);
     $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $einBedarf];

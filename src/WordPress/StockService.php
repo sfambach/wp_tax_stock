@@ -3102,9 +3102,7 @@ final class StockService
             $this->addSource($thing, $firm, $number);
             $added[$thing . '|' . SourcePack::key($number)] = true;
         }
-
     }
-
 
     /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
     public function firmOfOrder(int $order): ?int

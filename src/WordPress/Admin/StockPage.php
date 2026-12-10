@@ -4494,7 +4494,7 @@ final class StockPage
 
         $plan   = $this->stock->receiptPlan($order);
         $tab    = \TaxmodStock\Core\InboundStage::tryFrom($stage);
-        $one    = $tab === null ? null : ((new \TaxmodStock\WordPress\InboundService($this->stock))->orders()[$order] ?? null);
+        $one    = $tab === null ? null : ((new \TaxmodStock\WordPress\InboundService($this->stock))->ordersOf([$order])[$order] ?? null);
         $plan   = $one === null ? $plan : array_intersect_key($plan, array_flip($one->purchasesIn($tab, array_keys($plan))));
         $look   = $this->receiptLookups($plan, $assign);
         $first  = $assign ? 'zuordnen' : 'wareneingang';
@@ -4532,7 +4532,7 @@ final class StockPage
     public function receiptTable(array $heads, string $back, string $stage, ?\Closure $went = null, string $search = ''): string
     {
         $tab    = \TaxmodStock\Core\InboundStage::tryFrom($stage);
-        $orders = $tab === null ? [] : (new \TaxmodStock\WordPress\InboundService($this->stock))->orders();
+        $orders = $tab === null ? [] : (new \TaxmodStock\WordPress\InboundService($this->stock))->ordersOf(array_keys($heads));
         $plans  = [];
 
         foreach (array_keys($heads) as $order) {

@@ -2083,6 +2083,55 @@ final class StockService
     }
 
     /**
+     * The goods receipt of these orders only — their records, their purchases, the lots of those, the lines of the lots (with
+     * their Storno lines) and the receipt Vorgänge naming the orders — read along the references. Measured 10.12. on
+     * «Wareneingang › Bestellt»: one order shown, six whole nodes read (≈ 138 000 value rows, 262 MB, 9,3 s). Null where the
+     * modeller cannot follow references, or a node was read whole already: the caller reads whole.
+     *
+     * @param list<int> $orders
+     * @return array{order: Table, purchase: Table, lot: Table, line: Table, transaction: Table}|null
+     */
+    public function inboundTablesOf(array $orders): ?array
+    {
+        $s      = $this->structure();
+        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
+        $node   = $s->node('order');
+        // Only records of the order node: an id that names nothing, or a record elsewhere, is no order.
+        $orders = isset($this->tables[$node]) ? array_values(array_filter($orders, fn (int $id): bool => $this->tables[$node]->has($id)))
+            : array_keys(array_filter($this->modelNodesOf($orders), static fn (int|string $at): bool => (int) $at === $node));
+        $order  = $this->recordsOf('order', $orders);
+        $bought = [];
+
+        foreach ($order->ids() as $id) {
+            array_push($bought, ...array_map('intval', $order->all($id, $s->field('order_lines'))));
+        }
+
+        $bought = array_values(array_unique(array_filter($bought)));
+        $lots   = $this->referringTo($bought, 'lot_purchase', 'lot');
+        $lines  = $lots === null ? null : $this->referringTo($lots, 'line_lot', 'line');
+        $deals  = ! $s->hasField('transaction_order') ? [] : $this->referringTo($orders, 'transaction_order', 'transaction');
+
+        if ($lots === null || $lines === null || $deals === null) {
+            return null;
+        }
+
+        $dealTable = $this->recordsOf('transaction', $deals);
+        $ofDeals   = [];
+
+        foreach ($dealTable->ids() as $deal) {
+            array_push($ofDeals, ...array_map('intval', $dealTable->all($deal, $s->field('transaction_lines'))));
+        }
+
+        return [
+            'order'       => $order,
+            'purchase'    => $this->recordsOf('purchase', $bought),
+            'lot'         => $this->recordsOf('lot', $lots),
+            'line'        => $this->withStornoLines($this->recordsOf('line', array_values(array_unique(array_filter([...$lines, ...$ofDeals]))))),
+            'transaction' => $dealTable,
+        ];
+    }
+
+    /**
      * D-1644 S3: the records whose field `$field` points at one of these — read along the reference, not the whole node. Null
      * where the modeller cannot follow references, or the node holding `$field` was read whole already: the caller reads whole.
      *

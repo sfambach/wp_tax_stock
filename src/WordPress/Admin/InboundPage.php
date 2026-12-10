@@ -209,12 +209,12 @@ final class InboundPage
     {
         $s       = $this->inbound->stock()->structure();
         $today   = current_time('Y-m-d');
-        $orders  = $this->inbound->orders();
-        $labels  = $this->inbound->stock()->labels('order');
         $archive = $this->inbound->stock()->inboundArchive($today);
-        $stages  = array_map(static fn (InboundOrder $o): InboundStage => $o->stage($s, $archive), $orders);
+        // 10.12. (9,3 s on «Bestellt» for one row): stages and tabs of every order from the kept map, only the shown orders read.
+        $map     = $this->inbound->stageMap($today);
+        $stages  = array_map(static fn (array $at): InboundStage => $at[0], $map);
         // D-1411: every tab an order stands in through one of its purchases.
-        $tabsOf  = array_map(static fn (InboundOrder $o): array => $o->stages($s, $archive), $orders);
+        $tabsOf  = array_map(static fn (array $at): array => $at[1], $map);
         $tab     = sanitize_key((string) ($_GET['tab'] ?? InboundStage::Arrived->value));
         $tab     = in_array($tab, self::tabSlugs(), true) ? $tab : InboundStage::Arrived->value;
         $search  = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));
@@ -222,18 +222,22 @@ final class InboundPage
         $open    = absint($_GET['order'] ?? 0);
         $counts  = array_count_values(array_merge([], ...array_values(array_map(static fn (array $sts): array => array_map(static fn (InboundStage $st): string => $st->value, $sts), $tabsOf))));
         $testing = $this->inbound->tests()->isConfigured();
-        $toTest  = $testing ? $this->inbound->lotsToTest() : [];
 
         // His word 2026-11-09: «oben ist der blaue Pfeil ist immer noch bei bestellt» — an opened order stands at its own stage.
         if ($open > 0 && isset($stages[$open]) && in_array($stages[$open]->value, self::tabSlugs(), true) && ! in_array(InboundStage::tryFrom($tab), $tabsOf[$open], true)) {
             $tab = $stages[$open]->value;
         }
 
-        $bar = self::processBar($counts, $testing ? count($toTest) : null, $tab);
-
         if ($tab === self::TEST) {
-            return $bar . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
+            $toTest = $this->inbound->lotsToTest();
+
+            return self::processBar($counts, count($toTest), $tab) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
         }
+
+        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab);
+        $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
+        $orders  = $this->inbound->ordersOf($open > 0 && isset($stages[$open]) ? [...$inTab, $open] : $inTab);
+        $labels  = $this->inbound->labelsOf(array_keys($orders));
 
         // His word 2026-11-05: «man klickt auf das item und bekommt eine teilview des listeneintrags mit den postionen».
         if ($open > 0 && isset($orders[$open])) {
@@ -252,9 +256,7 @@ final class InboundPage
         $shown  = [];
 
         foreach ($orders as $id => $order) {
-            $inTab = $tab === self::ALL ? $stages[$id] !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true);
-
-            if (! $inTab) {
+            if (! in_array($id, $inTab, true)) {
                 continue;
             }
 

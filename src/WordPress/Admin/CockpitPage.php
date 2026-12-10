@@ -4,7 +4,6 @@ namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Tiles;
-use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\WordPress\InboundService;
@@ -188,12 +187,10 @@ final class CockpitPage
     /** @return array<string, int> */
     private function countStages(): array
     {
-        $s       = $this->inbound->stock()->structure();
-        $archive = $this->inbound->stock()->inboundArchive(current_time('Y-m-d'));
-        $counts  = array_count_values(array_merge([], ...array_values(array_map(static fn (InboundOrder $o): array => array_map(static fn (InboundStage $st): string => $st->value, $o->stages($s, $archive)), $this->inbound->orders()))));
+        $counts = array_count_values(array_merge([], ...array_values(array_map(static fn (array $at): array => array_map(static fn (InboundStage $st): string => $st->value, $at[1]), $this->inbound->stageMap(current_time('Y-m-d'))))));
 
         if ($this->inbound->tests()->isConfigured()) {
-            $counts['test'] = count($this->inbound->lotsToTest());
+            $counts['test'] = $this->inbound->toTestCount();
         }
 
         return $counts;

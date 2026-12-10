@@ -488,6 +488,17 @@ foreach (['shipped', 'arrived'] as $reiter) {
     $_GET = ['page' => InboundPage::PAGE, 'tab' => $reiter];
     $pruefe(str_contains((new InboundPage())->render(), 'Teillieferung'), 'D-1411: the list «' . $reiter . '» holds the order partly here');
 }
+// 10.12. (9,3 s on «Bestellt» for one row): the kept stage map and the orders read along their references answer as the whole read.
+$heute  = current_time('Y-m-d');
+$ganz   = new InboundService();
+$archiv = (new StockService())->inboundArchive($heute);
+$soll   = array_map(static fn ($o): array => [$o->stage($s, $archiv), $o->stages($s, $archiv)], $ganz->orders());
+$pruefe((new InboundService())->stageMap($heute) == $soll && (new InboundService())->stageMap($heute) == $soll, 'stage map: every order\'s stage and tabs as read whole, kept and read again alike');
+$einzeln = (new InboundService())->ordersOf([$r['o10'], 999999999]);
+$pruefe(array_keys($einzeln) === [$r['o10']] && $einzeln[$r['o10']] == $ganz->orders()[$r['o10']], 'ordersOf: one order read along its references is the order read whole; an unknown id is left out');
+$einer = new InboundService();
+$einer->ordersOf([$r['o10']]);
+$pruefe($einer->purchaseCounts($r['o10']) === $ganz->purchaseCounts($r['o10']) && $einer->about($r['o10']) === $ganz->about($r['o10']) && $einer->labelsOf([$r['o10']]) === [$r['o10'] => (new StockService())->labels('order')[$r['o10']]], 'ordersOf: counts, words and label of the order from the tables read along the references');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'shipped', 'order' => $r['o10']];
 $pruefe(str_contains((new InboundPage())->render(), 'data-stage="shipped"'), 'D-1411: opened under «Versendet», the order stays there');
 $_GET = [];

@@ -3102,15 +3102,15 @@ final class StockService
             $this->addSource($thing, $firm, $number);
             $added[$thing . '|' . SourcePack::key($number)] = true;
         }
-
     }
 
     /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
-    private function firmOfOrder(int $order): ?int
+    public function firmOfOrder(int $order): ?int
     {
         $s      = $this->structure();
         $orders = $this->table('order');
-        $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
+        // e2e 10.12.: asked once per purchase row of the material page — the register read once per service.
+        $names  = $this->firmNames ??= array_replace([], ...array_values($this->firms() ?: [[]]));
         $ref    = $s->hasField('order_platform') ? (int) ($orders->first($order, $s->field('order_platform')) ?? 0) : 0;
 
         if ($ref > 0 && isset($names[$ref])) {

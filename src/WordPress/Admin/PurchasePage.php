@@ -124,7 +124,8 @@ final class PurchasePage
         }
 
         if ($op === 'cart') {
-            $this->sendCart($order, absint($_POST['firm'] ?? 0));
+            $firms = array_values(array_filter(array_map('absint', (array) ($_POST['firms'] ?? []))));
+            $firms === [] ? $this->sendCart($order, absint($_POST['firm'] ?? 0)) : $this->sendCarts($order, $firms);
         }
 
         // «Warenkorb einlesen»: read and look up first, write only after the check (D-1027 his word: he orders at the shop).
@@ -1149,9 +1150,12 @@ final class PurchasePage
         $names   = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         natcasesort($names);
 
+        $asked   = $this->stock->askedFirms($demand);
+
         foreach ($names as $id => $name) {
             if ($this->stock->linkTemplates($name)['cart_line'] !== '') {
-                $options .= '<option value="' . esc_attr((string) $id) . '">' . esc_html($name) . '</option>';
+                // G20: the shops with a cart template to tick, not a model field — Lager (Stefan 10.12. «ich wähle welche shops»).
+                $options .= '<label class="taxmod-block"><input type="checkbox" name="firms[]" value="' . esc_attr((string) $id) . '"' . checked(in_array((int) $id, $asked, true), true, false) . '> ' . esc_html($name) . '</label>';
             }
         }
 
@@ -1159,13 +1163,12 @@ final class PurchasePage
             return '';
         }
 
-        // G20: the shops with a cart template, not a model field — Lager (Stefan 10.12.).
-        $body = '<label>' . esc_html__('Shop', 'taxmod-stock') . ' <select name="firm">' . $options . '</select></label>'
-            . '<p class="description">' . esc_html__('Die Datei im Shop hochladen, dort den Warenkorb exportieren und hier mit «Angebote zurückladen …» einlesen.', 'taxmod-stock') . '</p>';
+        $body = $options
+            . '<p class="description">' . esc_html__('Ein Shop: eine CSV-Datei, mehrere: eine ZIP-Datei mit einer Datei je Shop. Die Datei im Shop hochladen, dort den Warenkorb exportieren und hier mit «Angebote zurückladen …» einlesen.', 'taxmod-stock') . '</p>';
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('cart', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-ask-' . $demand, __('Angebote anfragen …', 'taxmod-stock'), __('Warenkorb-Datei für einen Shop', 'taxmod-stock'), $body, 'go', '1', __('Herunterladen', 'taxmod-stock'),
+            . ListPage::dialogAction('taxmod-ask-' . $demand, __('Angebote anfragen …', 'taxmod-stock'), __('Angebote anfragen: Warenkorb-Dateien', 'taxmod-stock'), $body, 'go', '1', __('Herunterladen', 'taxmod-stock'),
                 tooltip: __('Warenkorb-Datei der offenen Positionen für einen Shop herunterladen', 'taxmod-stock')) . '</form>';
     }
 
@@ -1177,6 +1180,10 @@ final class PurchasePage
     {
         $lines  = $this->stock->demandCartOffers($demand);
         $matrix = \TaxmodStock\Core\OfferMatrix::build($lines);
+        $names  = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        // «Angebot angefragt»: a shop asked has its column before its cart came back.
+        $asked  = array_values(array_diff(array_map(static fn (int $f): string => (string) ($names[$f] ?? ''), $this->stock->askedFirms($demand)), ['', ...$matrix['shops']]));
+        $matrix['shops'] = [...$matrix['shops'], ...$asked];
 
         if ($matrix['shops'] === []) {
             return '';
@@ -1193,7 +1200,7 @@ final class PurchasePage
                 $cell = $matrix['rows'][$line['purchase']][$shop] ?? null;
 
                 if ($cell === null) {
-                    $cells[] = '—';
+                    $cells[] = in_array($shop, $asked, true) ? '<span class="description">' . esc_html__('angefragt', 'taxmod-stock') . '</span>' : '—';
                     continue;
                 }
 
@@ -1229,7 +1236,10 @@ final class PurchasePage
         return '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('sourcepicked', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>'
             . ListPage::listHead(__('Angebote vergleichen', 'taxmod-stock'), count($lines), __('Je Zeile den Shop wählen (günstigster mit Lager ist vorgewählt). «Bestellungen erzeugen» legt je Shop einen Entwurf an; die Summen zeigen die Vorwahl.', 'taxmod-stock'))
-            . ListPage::grid($head, $rows);
+            . ListPage::grid($head, $rows)
+            // Stefan 10.12. «die Anzahl Positionen unter die Tabelle».
+            . '<p class="description">' . esc_html(sprintf(/* translators: 1: positions, 2: picked, 3: shops asked, 4: shops loaded */ __('%1$d Positionen · %2$d gewählt · %3$d Shops angefragt · %4$d geladen', 'taxmod-stock'),
+                count($lines), count($matrix['pick']), count($matrix['shops']), count($matrix['shops']) - count($asked))) . '</p>';
     }
 
     /** @return list<int> the orders ticked in a list */
@@ -1373,7 +1383,7 @@ final class PurchasePage
             return '<p class="description">' . esc_html__('Die Datei, die der Shop für den Warenkorb ausgibt, wird mit der Warenkorb-Zeile der Firma gelesen (Kontakte › Firma). Jede Nummer findet ihr Material über die Bezugsquelle.', 'taxmod-stock') . '</p>'
                 . '<form method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartread', 'einlesen')
                 . '<input type="hidden" name="bedarf" value="' . esc_attr((string) absint($_GET['bedarf'] ?? 0)) . '">'
-                . '<p><span class="taxmod-block">' . esc_html__('Firma', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), null) . '</p>'
+                . '<p><span class="taxmod-block">' . esc_html__('Firma (leer: an der Kopfzeile der Datei erkennen)', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), null) . '</p>'
                 . '<p><label>' . esc_html__('Datei', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label></p>'
                 . '<p><label>' . esc_html__('oder Inhalt einfügen', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::LongText, 'text', '', ['rows' => 6]) . '</label></p>'
                 . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('Einlesen', 'taxmod-stock'), icon: 'upload')], [$back]]) . '</form>';
@@ -1438,7 +1448,10 @@ final class PurchasePage
         }
 
         try {
-            $read = $this->stock->readCart($firm ?: throw StockError::noMerchant(), $text);
+            // Stefan 10.12.: the firm comes from the file's head line where the field was left empty (among the shops asked first).
+            $demand = absint($_POST['bedarf'] ?? 0);
+            $firm   = $firm ?: ($this->stock->cartFirmOf($text, $demand > 0 ? $this->stock->askedFirms($demand) : []) ?: $this->stock->cartFirmOf($text));
+            $read   = $this->stock->readCart($firm ?: throw StockError::noMerchant(), $text);
 
             if ($read['rows'] === []) {
                 Notice::remember('error', __('Keine Zeile gelesen. Passt die Warenkorb-Zeile der Firma zur Datei?', 'taxmod-stock'));
@@ -1446,7 +1459,6 @@ final class PurchasePage
                 exit;
             }
 
-            $demand = absint($_POST['bedarf'] ?? 0);
             set_transient(self::CART_READ . get_current_user_id(), $read + ['firm_id' => $firm, 'demand' => $demand], HOUR_IN_SECONDS);
             wp_safe_redirect(self::url(['tab' => 'einlesen', 'lesen' => 1] + ($demand > 0 ? ['bedarf' => $demand] : [])));
         } catch (StockError $e) {
@@ -1499,6 +1511,45 @@ final class PurchasePage
         }
 
         return $out;
+    }
+
+    /**
+     * Stefan 10.12. «ich wähle welche Shops und die Dateien werden gedownloaded»: one file per shop — one shop its CSV, several a
+     * ZIP (a browser takes one download per click); the shops are noted as asked (step «Angebot angefragt»).
+     *
+     * @param list<int> $firms
+     */
+    private function sendCarts(int $order, array $firms): never
+    {
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $firms = array_values(array_filter($firms, static fn (int $f): bool => isset($names[$f])));
+
+        try {
+            $this->stock->setAsked($order, $firms);
+        } catch (StockError $e) {
+            Notice::remember('error', Messages::of($e));
+        }
+
+        if (count($firms) < 2 || ! class_exists(\ZipArchive::class)) {
+            $this->sendCart($order, $firms[0] ?? 0);
+        }
+
+        $path = wp_tempnam('taxmod-warenkorb');
+        $zip  = new \ZipArchive();
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+
+        foreach ($firms as $firm) {
+            $tpl = $this->stock->linkTemplates($names[$firm]);
+            $zip->addFromString(CartFile::fileName($names[$firm], gmdate('Y-m-d')), CartFile::build($tpl['cart_head'], $tpl['cart_line'], $this->stock->cartRows($order, $firm))->text());
+        }
+
+        $zip->close();
+        nocache_headers();
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="warenkorb-angebote-' . gmdate('Ymd') . '.zip"');
+        readfile($path); // phpcs:ignore WordPress.WP.AlternativeFunctions -- the archive just written
+        wp_delete_file($path);
+        exit;
     }
 
     /** admin-post «cart»: the cart file of a supplier's draft as a download; nothing is written. */

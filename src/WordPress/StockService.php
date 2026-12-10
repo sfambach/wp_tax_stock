@@ -10283,6 +10283,63 @@ final class StockService
         });
     }
 
+    /**
+     * Stefan 10.12. «Angebot angefragt (BOM gedownloaded)»: the shops a demand's cart files were fetched for — the field with
+     * the role `order_asked` («Angefragt bei», firms 0..n); without that field none (the step then shows nothing).
+     *
+     * @return list<int> firm ids
+     */
+    public function askedFirms(int $demand): array
+    {
+        $s = $this->structure();
+
+        return $s->hasField('order_asked') ? array_values(array_filter(array_map('intval', $this->table('order')->all($demand, $s->field('order_asked'))))) : [];
+    }
+
+    /**
+     * The demand's «Angefragt bei» with these firms added (`$add`) or taken away (`$add` false, the way back D-1611).
+     *
+     * @param list<int> $firms
+     * @return array<string, mixed>
+     */
+    public function setAsked(int $demand, array $firms, bool $add = true): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('order_asked')) {
+            return [];
+        }
+
+        $now  = $this->askedFirms($demand);
+        $next = $add ? array_values(array_unique([...$now, ...$firms])) : array_values(array_diff($now, $firms));
+        sort($now);
+        sort($next);
+
+        return $next === $now ? [] : $this->modelWrite([['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_asked') => ['values' => array_map('strval', $next)]]]]);
+    }
+
+    /**
+     * Stefan 10.12. «weiß das Programm, von wem der Warenkorb kommt?»: the firm whose cart head is the file's first line, else 0.
+     *
+     * @param list<int> $among only these firms when given (the shops asked)
+     */
+    public function cartFirmOf(string $text, array $among = []): int
+    {
+        $first = strtolower(trim((string) preg_replace('/^\x{FEFF}/u', '', (string) strtok(ltrim($text), "\r\n"))));
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $hits  = [];
+
+        foreach ($names as $id => $name) {
+            $head = strtolower(trim(str_replace('\\t', "\t", $this->linkTemplates($name)['cart_head'])));
+
+            if ($first !== '' && $head !== '' && $head === $first && ($among === [] || in_array((int) $id, $among, true))) {
+                $hits[] = (int) $id;
+            }
+        }
+
+        return count($hits) === 1 ? $hits[0] : 0;
+    }
+
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
 
     /**

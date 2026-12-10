@@ -10319,6 +10319,25 @@ final class StockService
     }
 
     /**
+     * D-1743, bulk way back: the ticked demands without their asked shops, as one act.
+     *
+     * @param list<int> $demands
+     * @return array<string, mixed>
+     */
+    public function unaskDemands(array $demands): array
+    {
+        return $this->modelWhole(function () use ($demands): array {
+            $applied = [];
+
+            foreach ($demands as $demand) {
+                $applied = [...$applied, ...(array) ($this->setAsked($demand, $this->askedFirms($demand), false)['applied'] ?? [])];
+            }
+
+            return $applied === [] ? throw StockError::nothingToBook() : ['applied' => $applied];
+        });
+    }
+
+    /**
      * Stefan 10.12. «weiß das Programm, von wem der Warenkorb kommt?»: the firm whose cart head is the file's first line, else 0.
      *
      * @param list<int> $among only these firms when given (the shops asked)

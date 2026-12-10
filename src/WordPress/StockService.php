@@ -3050,18 +3050,52 @@ final class StockService
     {
         $wanted = $this->wantedFor(array_keys($choices));
 
-        if ($wanted === []) {
-            return $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
-        }
-
         // Stefan 07.12. «wenn die Bestellung reinkommt … können wir es gleich zuweisen»: a purchase wanted for a Bezug is
         // reserved for it as it comes in — one act with the receipt, so «Rückgängig» and the Storno chain see them together.
+        // Stefan 10.12. «wenn … das WE gebucht wird, kann doch auch die Bezugsquelle … übernommen werden»: in the same act each
+        // material received keeps the order's firm and the purchase's number as its «Bezugsquelle»; the price is read from the
+        // purchase anyway (D-1314).
         return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
             $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
-            $missed = (new self())->reserveReceived($wanted, $today, $title);
+            $fresh  = new self();
+            $fresh->sourcesFromReceipt($order, array_keys($choices));
+            $missed = $wanted === [] ? [] : $fresh->reserveReceived($wanted, $today, $title);
 
             return $missed === [] ? $result : $result + ['unreserved' => $missed];
         });
+    }
+
+    /**
+     * Stefan 10.12.: the received purchases' materials keep firm + number as «Bezugsquelle» — only where the order's «Händler» is a
+     * firm of the register and the purchase has an «Artikelnummer»; one the material already has stays as it is.
+     *
+     * @param list<int> $purchases
+     */
+    public function sourcesFromReceipt(int $order, array $purchases): void
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('source') || ! $s->hasField('lager_sources') || ! $s->hasField('order_merchant') || ! $s->hasField('purchase_number')) {
+            return;
+        }
+
+        $merchant = trim((string) ($this->table('order')->first($order, $s->field('order_merchant')) ?? ''));
+        $firm     = $merchant === '' ? false : array_search($merchant, array_replace([], ...array_values($this->firms() ?: [[]])), true);
+
+        if ($firm === false) {
+            return;
+        }
+
+        $rows = $this->table('purchase');
+
+        foreach ($purchases as $purchase) {
+            $thing  = (int) ($rows->first((int) $purchase, $s->field('purchase_model')) ?? 0);
+            $number = trim((string) ($rows->first((int) $purchase, $s->field('purchase_number')) ?? ''));
+
+            if ($thing > 0 && $number !== '' && $this->things()->lagerOf($thing) !== null) {
+                $this->addSource($thing, (int) $firm, $number);
+            }
+        }
     }
 
     /**

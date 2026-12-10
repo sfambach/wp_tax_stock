@@ -10607,6 +10607,18 @@ final class StockService
         return array_filter($out);
     }
 
+    /**
+     * Stefan 10.12.: «Bedarf zurücknehmen» of the Fertigung — what is announced or in a supplier's draft for this Bezug and
+     * these materials is removed as one act; ordered positions stay.
+     *
+     * @param list<int> $things
+     * @return array<string, mixed>
+     */
+    public function withdrawReorder(int $reference, array $things): array
+    {
+        return $this->modelWrite($this->purchasing()->withdraw($reference, array_values(array_unique(array_map('intval', $things))), $this->table('order'), $this->table('purchase')));
+    }
+
     /** @return array<string, mixed> */
     public function unsourcePosition(int $draft, int $purchase): array
     {

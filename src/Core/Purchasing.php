@@ -1011,6 +1011,41 @@ final class Purchasing
         return $out;
     }
 
+    /**
+     * Stefan 10.12. «solange noch nichts wirklich bestellt ist sollte das doch gehen»: the way back of «Bedarf anmelden» (D-1611)
+     * — the positions of these materials for this Bezug that sit in a demand or a supplier's draft are removed, per order in one
+     * go (an emptied draft is dropped as by «Position entfernen»). What is ordered stays; its way back is «Zurück zu Entwurf».
+     *
+     * @param list<int> $things
+     * @return list<array<string, mixed>>
+     */
+    public function withdraw(int $reference, array $things, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if ($reference <= 0 || $things === [] || ! $s->hasField('purchase_reference')) {
+            throw StockError::nothingToBook();
+        }
+
+        $wanted  = array_fill_keys(array_map('intval', $things), true);
+        $changes = [];
+
+        foreach ($orders->ids() as $order) {
+            if (! $this->isDemand($order, $orders) && ! $this->isSupplierDraft($order, $orders)) {
+                continue;
+            }
+
+            $picked = array_values(array_filter(array_map('intval', $orders->all($order, $s->field('order_lines'))),
+                fn (int $line): bool => $this->referenceOf($line, $purchases) === $reference && isset($wanted[(int) ($purchases->first($line, $s->field('purchase_model')) ?? 0)])));
+
+            if ($picked !== []) {
+                array_push($changes, ...$this->removeLines($order, $picked, $orders));
+            }
+        }
+
+        return $changes === [] ? throw StockError::nothingToBook() : $changes;
+    }
+
     /** The Bezug a position is wanted for; 0 for stock or while the field is missing. */
     public function referenceOf(int $purchase, Table $purchases): int
     {

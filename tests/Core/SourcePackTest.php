@@ -65,4 +65,36 @@ final class SourcePackTest extends TestCase
         self::assertSame(400, $whole->factor, 'ten strips of 40 in the base unit convert as D-1646 says');
         self::assertSame(10, SourcePack::find([$row], 46727, '1005005448414854')->inWholes(1)->factor, 'a material in single pieces keeps its content');
     }
+
+    #[Test]
+    public function without_a_source_the_purchase_text_names_the_pack(): void
+    {
+        $title = 'CHANZON Stiftleiste Buchsenleiste Pin Header 40 pin x 10 Stück weiblichennleisten Pins Gerade Einreihig';
+
+        foreach ([
+            $title                                       => 10,
+            '100Pcs JST XH2.54 2/3/4/5 Pin'              => 100,
+            'Widerstand 10k 1/4W 50 Stk.'                => 50,
+            'Elko 100uF 25V 20er Pack'                   => 20,
+            'Pack of 25 BC547 transistors'               => 25,
+            'Kondensatoren Packung mit 30'               => 30,
+            '5 x 10 Stück Taster 6x6'                    => 50,
+            "LED rot 5mm 100\u{00A0}St\u{00FC}ck"         => 100,
+            '1-10pcs D1 MINI ESP32 WiFi+Bl...'           => null,
+            'Arduino Nano 1 Stück'                       => null,
+            'Buchsenleiste 1x40 2,54 mm'                 => null,
+            '10 Stück Sockel, 20 Stück Brücken'          => null,
+        ] as $text => $count) {
+            self::assertSame($count, SourcePack::countInText((string) $text), (string) $text);
+        }
+
+        $pack = SourcePack::find([], 48999, 'Bestellung 028-3857592-1521141')->orFromText($title);
+        self::assertTrue($pack->converts());
+        self::assertTrue($pack->fromText);
+        self::assertSame(10, $pack->factor);
+        self::assertSame(400, SourcePack::find([], 48999, 'X')->orFromText($title, 40)->factor, 'a text «Stück» is one bought unit');
+        self::assertSame(10, SourcePack::find([new SourceRow(1, 48999, 'X', '')], 48999, 'X')->orFromText($title)->factor, 'a source without content');
+        self::assertSame(5, SourcePack::find([new SourceRow(1, 48999, 'X', '5')], 48999, 'X')->orFromText($title)->factor, 'the source wins');
+        self::assertFalse(SourcePack::find([new SourceRow(1, 48999, 'X', '10'), new SourceRow(2, 48999, 'X', '20')], 48999, 'X')->orFromText($title)->converts(), 'several sources stay unsaid');
+    }
 }

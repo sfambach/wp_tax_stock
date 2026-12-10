@@ -817,12 +817,21 @@ final class StockService
         [$firm, $number] = $this->sourceKeyOf($purchase, $order);
 
         if ($thing === null || $thing <= 0) {
-            return SourcePack::find([], $firm, $number);
+            return SourcePack::find([], $firm, $number)->orFromText($this->purchaseText($purchase));
         }
 
-        $unit = $this->boughtUnits([$thing])[$thing] ?? null;
+        $unit = ($this->boughtUnits([$thing])[$thing] ?? null)?->content ?? 1;
 
-        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit === null ? 1 : $unit->content);
+        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit)->orFromText($this->purchaseText($purchase), $unit);
+    }
+
+    /** Stefan 10.12.: the words a purchase was bought under — its name and description — where a pack content may stand. */
+    private function purchaseText(int $purchase): string
+    {
+        $s     = $this->structure();
+        $table = $this->table('purchase');
+
+        return implode(' ', array_map(static fn (string $key): string => $s->hasField($key) ? (string) ($table->first($purchase, $s->field($key)) ?? '') : '', ['label', 'description']));
     }
 
     private function firmName(int $firm): string
@@ -3364,7 +3373,7 @@ final class StockService
             $things[$purchase] = $thing !== null && $thing > 0 && $c->set === null ? $thing : null;
         }
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
-        [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money);
+        [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money, $this->correctedQuantities($quantities));
 
         $bookings = $this->bookings($today);
         $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
@@ -5323,6 +5332,29 @@ final class StockService
      * @param list<int>          $within
      * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table}
      */
+    /**
+     * Stefan 10.12.: the purchases whose quantity the receipt row changed — typed and not what the purchase holds.
+     *
+     * @param array<int, string> $quantities purchase → the quantity typed in its row
+     * @return array<int, true>
+     */
+    public function correctedQuantities(array $quantities): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+        $out       = [];
+
+        foreach ($quantities as $purchase => $typed) {
+            $typed = DecimalText::typed(trim((string) $typed));
+
+            if ($typed !== null && abs((float) $typed - (float) ($purchases->first((int) $purchase, $s->field('purchase_quantity')) ?? 0)) >= 0.0000001) {
+                $out[(int) $purchase] = true;
+            }
+        }
+
+        return $out;
+    }
+
     private function quantityChanges(array $quantities, array $within): array
     {
         $s         = $this->structure();
@@ -5395,16 +5427,19 @@ final class StockService
      * «Wert je Stück» per piece (D-1022, D-1627) as for the purchases corrected by hand on 2026-12-02. Without «Bemerkung» at the
      * lot the receipt could not mark what it did, so it converts nothing (D-1611: no step without its way back).
      *
-     * @param array<int, ?int> $things purchase → the material it goes in as; null for a new one
+     * Stefan 10.12.: a quantity he corrected in the row is counted in pieces already — no pack on top («10» stays 10, not 100).
+     *
+     * @param array<int, ?int> $things  purchase → the material it goes in as; null for a new one
+     * @param array<int, mixed> $counted purchases whose quantity was corrected in the receipt
      * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table, 3: array<int, string>} changes, tables after them, purchase → mark
      */
-    private function packChanges(int $order, array $things, Table $purchases, Table $money): array
+    private function packChanges(int $order, array $things, Table $purchases, Table $money, array $counted = []): array
     {
         $s       = $this->structure();
         $changes = [];
         $done    = [];
 
-        foreach ($s->hasField('description') ? $things : [] as $purchase => $thing) {
+        foreach ($s->hasField('description') ? array_diff_key($things, $counted) : [] as $purchase => $thing) {
             $pack = $this->sourcePack($purchase, $order, $thing);
             if (! $pack->converts()) {
                 continue;

@@ -10550,7 +10550,7 @@ final class StockService
                 $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
             }
 
-            $out[] = $row + ['maker' => $maker, 'ref' => CartFile::mark($thing)];
+            $out[] = $row + ['maker' => $maker, 'ref' => $thing > 0 ? (class_exists(\Taxmod\WordPress\Admin\ObjectNumber::class) ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : (string) $thing) : ''];
         }
 
         return $out;

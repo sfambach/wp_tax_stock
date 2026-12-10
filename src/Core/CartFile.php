@@ -24,7 +24,7 @@ final class CartFile
     public const QUANTITY = '{menge}';
     public const LABEL    = '{bezeichnung}';
     public const MAKER    = '{hnr}';
-    /** Stefan 10.12. «zurück laden … Daten in die Materialien schreiben»: the material's own mark («M-123»), so the shop's file finds it again. */
+    /** Stefan 10.12. «zurück laden … Daten in die Materialien schreiben»: the material's object number (D-1703), so the shop's file finds it again. */
     public const REF      = '{ref}';
     /** The shop's unit price, read back only (the shop fills it in); an upload file leaves it empty. */
     public const PRICE    = '{preis}';
@@ -169,16 +169,13 @@ final class CartFile
         return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity']), 'ref' => $row['ref'], 'maker' => $row['maker'], 'price' => $row['price'], 'stock' => $row['stock']], $sums)), 'unread' => $unread];
     }
 
-    /** The material's mark as the cart file carries it («M-123»), else null. */
-    public static function mark(int $thing): string
-    {
-        return $thing > 0 ? 'M-' . $thing : '';
-    }
-
-    /** The material a cell names by its mark «M-123» (anywhere in the cell, a note around it), else null. */
+    /**
+     * The material a cell names by its object number (D-1703: «M-123», or the bare id where no letter is registered) — anywhere
+     * in the cell, a note around it; the number itself is written by the one formatter (`ObjectNumber::text`), never here.
+     */
     private static function ref(string $cell): ?int
     {
-        return preg_match('/(?<![A-Za-z0-9])M-(\d+)(?![0-9])/', $cell, $m) === 1 && (int) $m[1] > 0 ? (int) $m[1] : null;
+        return preg_match('/(?<![A-Za-z0-9-])(?:[A-Z]-)?(\d+)(?![0-9])/', $cell, $m) === 1 && (int) $m[1] > 0 ? (int) $m[1] : null;
     }
 
     /** @return list<string> the cells of a line: CSV with the separator, or split at blanks where the pattern has none */

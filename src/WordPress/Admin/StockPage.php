@@ -135,6 +135,9 @@ final class StockPage
     private const MANUFACTURING = 'taxmod-fertigung';
     /** D-1377: the bookings that go back to where their form was opened. */
     /** The bookings of one order's receipt: they go back to that order (D-1001). */
+    /** e2e 10.12.: user transient — the purchases whose booking waited for «Preis stimmt», marked in their rows. */
+    private const PRICE_REFUSED = 'taxmod_stock_price_refused_';
+
     private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
@@ -656,6 +659,12 @@ final class StockPage
         } catch (StockError $e) {
             $failed = true;
             Notice::remember('error', Messages::of($e));
+            // e2e 10.12.: «Einlagern» refused for «Preis stimmt» came back without a word he could see — the row says it too.
+            if ($e->reason === 'price_unconfirmed' && preg_match_all('/#(\d+)/', $e->detail, $refused) > 0) {
+                set_transient(self::PRICE_REFUSED . get_current_user_id(), array_map('intval', $refused[1]), 5 * MINUTE_IN_SECONDS);
+                $open = 0;
+                $jump = '#taxmod-stock-purchase-' . $refused[1][0];
+            }
             $back = match ($kind) {
                 'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
@@ -718,7 +727,7 @@ final class StockPage
 
         // D-1440: the one table of «Angekommen» stays the list it was; no order's own view opens.
         if ($fromCockpit && $multi) {
-            wp_safe_redirect(InboundPage::url(['tab' => sanitize_key((string) ($_POST['stage'] ?? '')) ?: \TaxmodStock\Core\InboundStage::Arrived->value]));
+            wp_safe_redirect(InboundPage::url(['tab' => sanitize_key((string) ($_POST['stage'] ?? '')) ?: \TaxmodStock\Core\InboundStage::Arrived->value]) . ($jump ?? ''));
             exit;
         }
 
@@ -728,11 +737,11 @@ final class StockPage
             // notice says where the purchases went. Only an order with nothing left there moves to where it stands now.
             $stay = sanitize_key((string) ($_POST['stage'] ?? ''));
             $to   = InboundPage::orderUrl(absint($_POST['order'] ?? 0), \TaxmodStock\Core\InboundStage::tryFrom($stay) !== null ? $stay : \TaxmodStock\Core\InboundStage::Arrived->value);
-            wp_safe_redirect($open > 0 ? add_query_arg('material', $open, $to) : $to);
+            wp_safe_redirect(($open > 0 ? add_query_arg('material', $open, $to) : $to) . ($jump ?? ''));
             exit;
         }
 
-        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => $back[0]] + $back[1] + ($open > 0 ? ['material' => $open] : []), admin_url('admin.php')));
+        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => $back[0]] + $back[1] + ($open > 0 ? ['material' => $open] : []), admin_url('admin.php')) . ($jump ?? ''));
         exit;
     }
 
@@ -4417,10 +4426,12 @@ final class StockPage
      *
      * @param array<string, mixed>|null $warning
      */
-    private static function priceConfirm(int $purchase, ?array $compared, float $limit): string
+    private static function priceConfirm(int $purchase, ?array $compared, float $limit, bool $refused = false): string
     {
         return $compared === null ? '' : self::priceLive($purchase, $compared, $limit, InboundPage::priceWarning($compared, abs($compared['percent']) <= $limit)
-            . '<span class="taxmod-stock-price-ok"' . (abs($compared['percent']) > $limit ? '' : ' hidden') . '><br><label class="taxmod-nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label></span>');
+            . '<span class="taxmod-stock-price-ok"' . (abs($compared['percent']) > $limit ? '' : ' hidden') . '><br><label class="taxmod-nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label>'
+            // e2e 10.12.: a booking refused for this row says so beside the tick it waits for.
+            . ($refused ? '<br><strong class="taxmod-error taxmod-stock-price-refused" role="alert">' . esc_html__('Nicht eingelagert: Preis prüfen und «Preis stimmt» anhaken.', 'taxmod-stock') . '</strong>' : '') . '</span>');
     }
 
     /**
@@ -4681,6 +4692,8 @@ final class StockPage
             // D-1375 changed by his choice 2026-12-03: the warning also stands where a purchase is booked, and booking waits for «Preis stimmt».
             'warned'    => $inbound->priceComparisons(array_keys($plan)),
             'limit'     => (float) $this->stock->priceWarnPercent(),
+            // e2e 10.12.: the purchases whose booking just waited for «Preis stimmt».
+            'refused'   => array_flip((array) (get_transient(self::PRICE_REFUSED . get_current_user_id()) ?: [])),
             'takable'   => $assign ? $this->takablePictures(array_keys($plan), $plan) : [],
             // D-1440: where «Einlagern» of a row without a place puts it.
             'arrival'   => $this->stock->receiptInbound(),
@@ -4717,7 +4730,7 @@ final class StockPage
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
             . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
-                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit']) : '')) . '</td>';
+                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit'], isset($look['refused'][$purchase])) : '')) . '</td>';
 
         if ($lock !== null) {
             // Concept R3: a lot purchase is told apart first; its parts are then received like any purchase.

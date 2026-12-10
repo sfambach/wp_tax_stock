@@ -83,6 +83,12 @@ final class StockService
 {
     public const OPTION = 'taxmod_stock_structure';
 
+    /**
+     * Prüftor 10.12. (D-1611): purchase → the «Bezugsquelle» its receipt created, a key of its own beside the lot's D-1646 mark;
+     * the Storno of the receipt takes that source back ({@see self::receiptBack()}).
+     */
+    public const RECEIPT_SOURCES = 'taxmod_stock_receipt_sources';
+
     public const PLANNED_PLACES = 'taxmod_stock_planned_places';
 
     /** D-972: the place for a purchase without material; the place per group is a group property since D-1259. */
@@ -3068,8 +3074,8 @@ final class StockService
     /**
      * Stefan 10.12., Prüftor: the received purchases' materials keep the order's firm and the purchase's number as «Bezugsquelle».
      * The firm is the order's «Händler» reference (D-1739), its name in the register only where that is empty. A source the
-     * material had before stays as it is; one created here is marked on the purchase's lots, so the Storno of the receipt takes
-     * it back (D-1611). No price is stored (D-1314); the purchase holds no pack content to take over.
+     * material had before stays as it is; one created here is kept under its purchase in {@see self::RECEIPT_SOURCES}, so the
+     * Storno of the receipt takes it back (D-1611). No price is stored (D-1314); the purchase holds no pack content to take over.
      *
      * @param list<int> $purchases
      */
@@ -3102,28 +3108,22 @@ final class StockService
             $added[$thing . '|' . SourcePack::key($number)] = [(int) $purchase, $thing, $number];
         }
 
-        if ($added === [] || ! $s->hasField('description')) {
+        if ($added === []) {
             return;
         }
 
-        $fresh   = new self();
-        $lots    = $fresh->table('lot');
-        $changes = [];
+        $fresh = new self();
+        $made  = (array) get_option(self::RECEIPT_SOURCES, []);
 
         foreach ($added as [$purchase, $thing, $number]) {
             $part = $fresh->sourcePartOf($thing, $firm, $number);
 
-            foreach ($part === null ? [] : $lots->ids() as $lot) {
-                if ((int) $lots->first($lot, $s->field('lot_purchase')) === $purchase) {
-                    $note      = (string) ($lots->first($lot, $s->field('description')) ?? '');
-                    $changes[] = ['op' => 'set_values', 'record' => $lot, 'values' => [(string) $s->field('description') => SourcePack::withMark($note, SourcePack::sourceNote($part))]];
-                }
+            if ($part !== null) {
+                $made[$purchase] = $part;
             }
         }
 
-        if ($changes !== []) {
-            $fresh->modelWrite($changes);
-        }
+        update_option(self::RECEIPT_SOURCES, $made, false);
     }
 
     /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
@@ -3158,35 +3158,26 @@ final class StockService
 
     /**
      * Stefan 10.12., Prüftor (D-1611): the Storno of a receipt — its packs counted again (D-1646) and the sources it created
-     * removed, read from the marks on the purchases' lots.
+     * removed, as {@see self::RECEIPT_SOURCES} names them; one that is gone already (an undo) is left alone.
      *
      * @param list<int> $purchases
      * @return list<array<string, mixed>>
      */
     public function receiptBack(array $purchases): array
     {
-        $s = $this->structure();
+        $made  = (array) get_option(self::RECEIPT_SOURCES, []);
+        $known = $this->structure()->hasNode('source') ? $this->table('source') : null;
+        $gone  = [];
 
-        if ($purchases === [] || ! $s->hasField('description')) {
-            return [];
-        }
+        foreach ($purchases as $purchase) {
+            $part = (int) ($made[$purchase] ?? 0);
 
-        $lots  = $this->table('lot');
-        $parts = [];
-
-        foreach ($lots->ids() as $lot) {
-            if (in_array((int) $lots->first($lot, $s->field('lot_purchase')), $purchases, true)) {
-                foreach (SourcePack::sourcesFromNote((string) ($lots->first($lot, $s->field('description')) ?? '')) as $part) {
-                    $parts[$part] = true;
-                }
+            if ($part > 0 && $known !== null && $known->has($part)) {
+                $gone[$part] = ['op' => 'remove_record', 'record' => $part];
             }
         }
 
-        $known = $s->hasNode('source') ? $this->table('source') : null;
-        $gone  = array_map(static fn (int $part): array => ['op' => 'remove_record', 'record' => $part],
-            array_values(array_filter(array_keys($parts), static fn (int $part): bool => $known !== null && $known->has($part))));
-
-        return [...$this->packsBack($purchases), ...$gone];
+        return [...$this->packsBack($purchases), ...array_values($gone)];
     }
 
     /**

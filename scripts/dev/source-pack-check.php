@@ -165,8 +165,9 @@ foreach (['kOhne' => '3', 'kDoppelt' => '4', 'kLeer' => '5'] as $ref => $stueck)
 $quellen = array_map(static fn ($row): string => $row->firm . '|' . $row->number, (new StockService())->sourcesOf($m['reslager']));
 $pruefe(in_array($m['shop'] . '|X-1', $quellen, true) && count(array_keys($quellen, $m['shop'] . '|R-DUP', true)) === 2 && count($quellen) === 5,
     'Stefan 10.12.: the receipt adds X-1 at Reichelt as a source and no second R-DUP');
-$pruefe(SourcePack::sourcesFromNote(implode("\n", $posten($d['kOhne']))) !== [] && SourcePack::sourcesFromNote(implode("\n", $posten($d['kDoppelt']))) === [],
-    'Prüftor 10.12. (D-1611): only the lot of kOhne marks the source its receipt created');
+$gemacht = (array) get_option(StockService::RECEIPT_SOURCES, []);
+$pruefe(isset($gemacht[$d['kOhne']]) && ! isset($gemacht[$d['kDoppelt']]) && array_values($posten($d['kOhne'])) === [''],
+    'Prüftor 10.12. (D-1611): the source kOhne created is kept under its purchase, apart from the lot\'s D-1646 mark');
 (new InboundService())->unbookFree($d['oRest'], [$d['kOhne']]);
 $quellen = array_map(static fn ($row): string => $row->firm . '|' . $row->number, (new StockService())->sourcesOf($m['reslager']));
 $pruefe(! in_array($m['shop'] . '|X-1', $quellen, true) && count($quellen) === 4, 'Prüftor 10.12. (D-1611): the Storno of kOhne takes X-1 back and leaves the four sources from before');

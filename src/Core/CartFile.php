@@ -24,6 +24,10 @@ final class CartFile
     public const QUANTITY = '{menge}';
     public const LABEL    = '{bezeichnung}';
     public const MAKER    = '{hnr}';
+    /** Stefan 10.12. «zurück laden … Daten in die Materialien schreiben»: the material's own mark («M-123»), so the shop's file finds it again. */
+    public const REF      = '{ref}';
+    /** The shop's unit price, read back only (the shop fills it in); an upload file leaves it empty. */
+    public const PRICE    = '{preis}';
 
     private const DEFAULT_LINE = self::NUMBER . ' ' . self::QUANTITY;
     private const SEPARATORS   = [',', ';', "\t", '|'];
@@ -41,7 +45,7 @@ final class CartFile
      * the shop's BOM tool matches by description too — a position without any number still goes in by its label, and with
      * `$describe` every position goes in by its label alone (numbers left empty), so he picks the part in the shop.
      *
-     * @param list<array{number: string, quantity: float, label: string, maker?: string}> $rows the positions; `maker` the maker's number
+     * @param list<array{number: string, quantity: float, label: string, maker?: string, ref?: string}> $rows the positions; `maker` the maker's number, `ref` the material's mark
      */
     public static function build(string $head, string $pattern, array $rows, bool $describe = false): self
     {
@@ -69,6 +73,7 @@ final class CartFile
             }
 
             $label   = self::trimmed($row['label']);
+            $ref     = self::trimmed((string) ($row['ref'] ?? ''));
             // A placeholder the pattern already quotes («"{nr}"», as Reichelt gives it) only doubles inner quotes.
             $quoted  = static fn (string $value): string => str_replace('"', '""', str_replace(["\r", "\n"], ' ', $value));
             $lines[] = strtr($pattern, [
@@ -76,7 +81,11 @@ final class CartFile
                 '"' . self::QUANTITY . '"' => '"' . (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9) . '"',
                 '"' . self::LABEL . '"'    => '"' . $quoted($label) . '"',
                 '"' . self::MAKER . '"'    => '"' . $quoted($maker) . '"',
+                '"' . self::REF . '"'      => '"' . $quoted($ref) . '"',
+                '"' . self::PRICE . '"'    => '""',
+                self::PRICE    => '',
                 self::NUMBER   => self::cell($number, $separator),
+                self::REF      => self::cell($ref, $separator),
                 self::MAKER    => self::cell($maker, $separator),
                 // Shops sell whole units; a fraction asks for the next whole one.
                 self::QUANTITY => (string) (int) ceil(max(1.0, $row['quantity']) - 1e-9),
@@ -90,8 +99,12 @@ final class CartFile
     /**
      * The way back: a cart file the shop gave out, read with the same pattern — the columns of `{nr}` and `{menge}`, the
      * pattern's separator, quotes as CSV has them, a byte order mark and a head line left out. The same number twice adds up.
+     * Where the pattern has `{ref}` (also inside a note, «{ref} {bezeichnung}») the material's mark «M-123» is read from that
+     * column, and `{hnr}` the maker's number, so a cart filled in the shop finds its materials again (Stefan 10.12.).
      *
-     * @return array{rows: list<array{number: string, quantity: string}>, unread: list<string>} unread: lines without number or quantity
+     * `{preis}` the shop's unit price (null where the file has none).
+     *
+     * @return array{rows: list<array{number: string, quantity: string, ref: ?int, maker: string, price: ?float}>, unread: list<string>} unread: lines without number or quantity
      */
     public static function parse(string $head, string $pattern, string $text): array
     {
@@ -102,6 +115,9 @@ final class CartFile
         $at        = static fn (string $placeholder): ?int => array_key_first(array_filter($columns, static fn (string $cell): bool => str_contains($cell, $placeholder)));
         $number    = $at(self::NUMBER);
         $quantity  = $at(self::QUANTITY);
+        $refAt     = $at(self::REF);
+        $makerAt   = $at(self::MAKER);
+        $priceAt   = $at(self::PRICE);
         $head      = str_replace('\\t', "\t", self::trimmed($head));
         $text      = (string) preg_replace('/^\x{FEFF}/u', '', $text);
         $sums      = [];
@@ -131,10 +147,31 @@ final class CartFile
             }
 
             $key        = SourcePack::key($nr);
-            $sums[$key] = ['number' => $sums[$key]['number'] ?? $nr, 'quantity' => (float) ($sums[$key]['quantity'] ?? 0) + (float) $count];
+            $ref        = $refAt === null ? null : self::ref((string) ($cells[$refAt] ?? ''));
+            $maker      = $makerAt === null ? '' : self::trimmed((string) ($cells[$makerAt] ?? ''));
+            $price      = $priceAt === null ? null : \Taxmod\Core\Renderer\DecimalText::typed((string) preg_replace('/[^0-9,.\-]/', '', (string) ($cells[$priceAt] ?? '')));
+            $sums[$key] = [
+                'number'   => $sums[$key]['number'] ?? $nr,
+                'quantity' => (float) ($sums[$key]['quantity'] ?? 0) + (float) $count,
+                'ref'      => $sums[$key]['ref'] ?? $ref,
+                'maker'    => ($sums[$key]['maker'] ?? '') !== '' ? $sums[$key]['maker'] : $maker,
+                'price'    => $sums[$key]['price'] ?? ($price === null ? null : (float) $price),
+            ];
         }
 
-        return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity'])], $sums)), 'unread' => $unread];
+        return ['rows' => array_values(array_map(static fn (array $row): array => ['number' => $row['number'], 'quantity' => QuantityParts::text($row['quantity']), 'ref' => $row['ref'], 'maker' => $row['maker'], 'price' => $row['price']], $sums)), 'unread' => $unread];
+    }
+
+    /** The material's mark as the cart file carries it («M-123»), else null. */
+    public static function mark(int $thing): string
+    {
+        return $thing > 0 ? 'M-' . $thing : '';
+    }
+
+    /** The material a cell names by its mark «M-123» (anywhere in the cell, a note around it), else null. */
+    private static function ref(string $cell): ?int
+    {
+        return preg_match('/(?<![A-Za-z0-9])M-(\d+)(?![0-9])/', $cell, $m) === 1 && (int) $m[1] > 0 ? (int) $m[1] : null;
     }
 
     /** @return list<string> the cells of a line: CSV with the separator, or split at blanks where the pattern has none */
@@ -170,7 +207,7 @@ final class CartFile
     /** The first of «, ; Tab |» the pattern uses outside its placeholders; '' when it uses none (a space then). */
     public static function separator(string $pattern): string
     {
-        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL, self::MAKER], '', $pattern);
+        $rest = str_replace([self::NUMBER, self::QUANTITY, self::LABEL, self::MAKER, self::REF, self::PRICE], '', $pattern);
         $best = '';
         $at   = PHP_INT_MAX;
 

@@ -10163,7 +10163,10 @@ final class StockService
      * «Warenkorb einlesen»: a shop's cart file read with its firm's own pattern, each number looked up among the materials'
      * «Bezugsquellen» of that firm. Nothing is written.
      *
-     * @return array{firm: string, rows: list<array{number: string, quantity: string, thing: ?int, label: string}>, unread: list<string>}
+     * Stefan 10.12.: a number the firm's sources do not know yet finds its material by the mark «M-123» the file carries
+     * back (`{ref}`); such a line is `new` — taking it gives the material that number as a new «Bezugsquelle».
+     *
+     * @return array{firm: string, rows: list<array{number: string, quantity: string, thing: ?int, label: string, new: bool}>, unread: list<string>}
      */
     public function readCart(int $firm, string $text): array
     {
@@ -10172,13 +10175,16 @@ final class StockService
         $tpl   = $this->linkTemplates($name);
         $read  = CartFile::parse($tpl['cart_head'], $tpl['cart_line'], $text);
         $index = $this->sourceIndex($firm);
-        $found = array_values(array_filter(array_map(static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? null, $read['rows'])));
+        $marks = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => isset($index[SourcePack::key($row['number'])]) ? null : ($row['ref'] ?? null), $read['rows']))));
+        $known = $marks === [] ? [] : array_intersect_key(array_flip($marks), $this->modelNodesOf($marks));
+        $pick  = static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? (isset($row['ref'], $known[$row['ref']]) ? (int) $row['ref'] : null);
+        $found = array_values(array_unique(array_filter(array_map($pick, $read['rows']))));
         $label = $found === [] ? [] : $this->recordLabels($found);
         $rows  = [];
 
         foreach ($read['rows'] as $row) {
-            $thing  = $index[SourcePack::key($row['number'])] ?? null;
-            $rows[] = $row + ['thing' => $thing, 'label' => $thing === null ? '' : (string) ($label[$thing] ?? '#' . $thing)];
+            $thing  = $pick($row);
+            $rows[] = $row + ['thing' => $thing, 'label' => $thing === null ? '' : (string) ($label[$thing] ?? '#' . $thing), 'new' => $thing !== null && ! isset($index[SourcePack::key($row['number'])])];
         }
 
         return ['firm' => $name, 'rows' => $rows, 'unread' => $read['unread']];
@@ -10194,19 +10200,69 @@ final class StockService
      */
     public function importCart(int $firm, array $rows, array $chosen, string $label): array
     {
+        return $this->modelWhole(fn (): array => $this->importCartNow($firm, $rows, $chosen, $label));
+    }
+
+    /**
+     * Stefan 10.12. «die Daten in die Materialien schreiben … entscheide später»: the read lines give their materials the
+     * shop's numbers as «Bezugsquellen» — no draft, one act (its undo the way back, D-1611).
+     *
+     * @param list<array{number: string, quantity: string, thing: ?int, new?: bool}> $rows   as {@see self::readCart()} gave them
+     * @param array<int, int>                                                        $chosen row index → material for an unknown number
+     * @return array<string, mixed>
+     */
+    public function importCartSources(int $firm, array $rows, array $chosen): array
+    {
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $names[$firm] ?? throw StockError::notAFirm($firm);
+
+        return $this->modelWhole(function () use ($firm, $rows, $chosen): array {
+            $applied = [];
+
+            foreach ($this->newSources($rows, $chosen) as [$thing, $number]) {
+                $applied = [...$applied, ...(array) ($this->addSource($thing, $firm, $number)['applied'] ?? [])];
+            }
+
+            return $applied === [] ? throw StockError::nothingToBook() : ['applied' => $applied];
+        });
+    }
+
+    /**
+     * @param list<array{number: string, thing: ?int, new?: bool}> $rows
+     * @param array<int, int>                                      $chosen
+     * @return list<array{0: int, 1: string}> material and number of each line whose number is new to the material
+     */
+    private function newSources(array $rows, array $chosen): array
+    {
+        $out = [];
+
+        foreach ($rows as $i => $row) {
+            $thing = $row['thing'] ?? ($chosen[$i] ?? 0);
+
+            if ($thing > 0 && (($row['thing'] ?? null) === null || ! empty($row['new']))) {
+                $out[] = [(int) $thing, (string) $row['number']];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed> */
+    private function importCartNow(int $firm, array $rows, array $chosen, string $label): array
+    {
         $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
         $name   = $names[$firm] ?? throw StockError::notAFirm($firm);
         $things = [];
+
+        foreach ($this->newSources($rows, $chosen) as [$thing, $number]) {
+            $this->addSource($thing, $firm, $number);
+        }
 
         foreach ($rows as $i => $row) {
             $thing = $row['thing'] ?? ($chosen[$i] ?? 0);
 
             if ($thing < 1) {
                 continue;
-            }
-
-            if (($row['thing'] ?? null) === null) {
-                $this->addSource($thing, $firm, $row['number']);
             }
 
             $things[$thing] = ['label' => '', 'quantity' => isset($things[$thing]) ? QuantityParts::text((float) $things[$thing]['quantity'] + (float) $row['quantity']) : $row['quantity'], 'number' => $row['number']];
@@ -10282,9 +10338,12 @@ final class StockService
      * material knows — the supplier's number from its «Bezugsquelle» of that firm where the position has none, and the
      * maker's number (every field pointing at «Teilenummer», D-1695) for {@see CartFile}'s fallback. One read of the materials.
      *
-     * @return list<array{number: string, quantity: float, label: string, thing: int, maker: string}>
+     * Stefan 10.12. «eine BOM für verschiedene Anbieter»: with `$for` the same rows for another firm — its numbers from the
+     * «Bezugsquellen», else the maker's — so one draft gives each shop its file; `ref` the material's mark for the way back.
+     *
+     * @return list<array{number: string, quantity: float, label: string, thing: int, maker: string, ref: string}>
      */
-    public function cartRows(int $order): array
+    public function cartRows(int $order, int $for = 0): array
     {
         $orders = $this->table('order');
         $p      = $this->purchasing();
@@ -10292,14 +10351,14 @@ final class StockService
         $things = array_values(array_unique(array_filter(array_column($rows, 'thing'))));
 
         if ($things === []) {
-            return array_map(static fn (array $row): array => $row + ['maker' => ''], $rows);
+            return array_map(static fn (array $row): array => $row + ['maker' => '', 'ref' => ''], $rows);
         }
 
         $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
         $wanted = mb_strtolower(trim($p->merchantOf($order, $orders)));
-        $firm   = 0;
+        $firm   = $for > 0 && isset($names[$for]) ? $for : 0;
 
-        foreach ($names as $id => $name) {
+        foreach ($firm > 0 ? [] : $names as $id => $name) {
             if ($wanted !== '' && mb_strtolower(trim($name)) === $wanted) {
                 $firm = (int) $id;
                 break;
@@ -10330,14 +10389,18 @@ final class StockService
                 $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
             }
 
-            $out[] = $row + ['maker' => $maker];
+            $out[] = $row + ['maker' => $maker, 'ref' => CartFile::mark($thing)];
         }
 
         return $out;
     }
 
-    /** One more «Bezugsquelle» (firm + number) at a material, its other sources kept as they are. */
-    private function addSource(int $thing, int $firm, string $number): void
+    /**
+     * One more «Bezugsquelle» (firm + number) at a material, its other sources kept as they are.
+     *
+     * @return array<string, mixed> the modeller's answer, [] when the material had the number already
+     */
+    private function addSource(int $thing, int $firm, string $number): array
     {
         $this->checkThings([$thing]);
         $s     = $this->structure();
@@ -10346,7 +10409,7 @@ final class StockService
 
         foreach ($this->sourcesOf($lager) as $row) {
             if ($row->firm === $firm && SourcePack::key($row->number) === SourcePack::key($number)) {
-                return;
+                return [];
             }
 
             $parts[(string) $row->part] = array_filter([
@@ -10356,7 +10419,8 @@ final class StockService
         }
 
         $parts['new0'] = [(string) $s->field('source_firm') => (string) $firm, (string) $s->field('source_number') => trim($number)];
-        $this->modelWrite((new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []));
+
+        return $this->modelWrite((new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []));
     }
 
     /** @return array<string, int> number key → material, over the «Bezugsquellen» of one firm; the first material wins */

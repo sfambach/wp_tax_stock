@@ -1,0 +1,77 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodStock\Core;
+
+/**
+ * Stefan 10.12. «Bedarf → BOMs der Shops → Warenkörbe zurückladen → je Position entscheiden»: a shop's cart read back is one
+ * more source of offers (D-1027 E6, D-1711) — beside the API modules, under the same filter. Its prices are only shown,
+ * never stored in the model (D-1314): they stay as a short-lived cache, keyed by the shop's number and the maker's.
+ *
+ * ```mermaid
+ * flowchart LR
+ *   B["Bedarf"] -->|"Warenkorb-Datei je Shop"| S["Shop"]
+ *   S -->|"Warenkorb zurückladen"| C["Cache: Preis, Lager je Nr."]
+ *   C -->|"taxmod_supplier_offers"| A["Angebote je Position"]
+ *   A -->|"Bestellen bei …"| O["Bestellung je Händler"]
+ * ```
+ */
+final class CartOffers
+{
+    /** How long a read cart stands as an offer. */
+    public const DAYS = 14;
+
+    /**
+     * The kept offers with this read cart's lines added; a line of the same shop and number replaces the older one.
+     *
+     * @param array<string, array<string, mixed>>                                                                     $kept
+     * @param list<array{number: string, quantity: string, maker?: string, price?: ?float, stock?: ?int, thing?: ?int}> $rows
+     * @return array<string, array<string, mixed>>
+     */
+    public static function remember(array $kept, string $merchant, array $rows, string $date, int $now): array
+    {
+        $kept = array_filter($kept, static fn (array $offer): bool => (int) ($offer['until'] ?? 0) > $now);
+
+        foreach ($rows as $row) {
+            $number = trim($row['number']);
+
+            if ($number === '' || ! isset($row['price']) || ! is_numeric($row['price'])) {
+                continue;
+            }
+
+            $kept[mb_strtolower(trim($merchant)) . '|' . SourcePack::key($number)] = array_filter([
+                'merchant'     => trim($merchant),
+                'number'       => $number,
+                'maker_number' => trim((string) ($row['maker'] ?? '')),
+                'price'        => (string) $row['price'],
+                'currency'     => 'EUR',
+                'stock'        => isset($row['stock']) && is_int($row['stock']) ? $row['stock'] : null,
+                'description'  => sprintf('Warenkorb-Datei %s', $date),
+                'until'        => $now + self::DAYS * 86400,
+            ], static fn (mixed $v): bool => $v !== null && $v !== '');
+        }
+
+        return $kept;
+    }
+
+    /**
+     * The kept offers a search term finds: by the shop's number or the maker's.
+     *
+     * @param array<string, array<string, mixed>> $kept
+     * @return list<array<string, mixed>>
+     */
+    public static function find(array $kept, string $query, int $now): array
+    {
+        $key = SourcePack::key($query);
+        $out = [];
+
+        foreach ($kept as $offer) {
+            if ($key !== '' && (int) ($offer['until'] ?? 0) > $now
+                && (SourcePack::key((string) ($offer['number'] ?? '')) === $key || SourcePack::key((string) ($offer['maker_number'] ?? '')) === $key)) {
+                unset($offer['until']);
+                $out[] = $offer;
+            }
+        }
+
+        return $out;
+    }
+}

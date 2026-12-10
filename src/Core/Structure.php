@@ -82,6 +82,8 @@ final class Structure
         'order_number', 'purchase_number', 'purchase_demand',
         // Stefan 07.12. «Bestellprozess»: the Bezug a position is wanted for — a production order, project or sale; empty for stock.
         'purchase_reference',
+        // Stefan 10.12. «Angebot angefragt»: the shops a demand's cart files were fetched for (firms 0..n).
+        'order_asked',
         // D-1058: why a purchase was closed without going into stock.
         'purchase_not_stocked',
         // D-1411: the day one purchase arrived — its own status in the goods receipt.

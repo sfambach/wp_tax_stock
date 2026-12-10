@@ -59,14 +59,14 @@ final class SourcePack
         $counts = [];
 
         // «5 x 10 Stück»: five packs of ten.
-        $text = (string) preg_replace_callback('/(?<![\d.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
+        $text = (string) preg_replace_callback('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
             $counts[] = (int) $m[1] * (int) $m[2];
 
             return ' ';
         }, $text);
 
-        // A range like «1-10pcs» (a choice at AliExpress) names no count.
-        if (preg_match_all('/(?<![\d.,\-–])(\d{1,5})\s*-?\s*' . $piece . '/u', $text, $m, PREG_OFFSET_CAPTURE) > 0) {
+        // A range like «1-10pcs» (a choice at AliExpress) names no count; «2,5 Stück» is no count either, «Lampe,10 Stück» is (e2e 10.12.).
+        if (preg_match_all('/(?<![\d\-–])(?<!\d[.,])(\d{1,5})\s*-?\s*' . $piece . '/u', $text, $m, PREG_OFFSET_CAPTURE) > 0) {
             foreach ($m[1] as [$number, $at]) {
                 if (preg_match('/\d\s*[-–]\s*$/u', substr($text, max(0, $at - 6), min(6, $at))) !== 1) {
                     $counts[] = (int) $number;

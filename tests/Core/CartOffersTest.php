@@ -35,4 +35,14 @@ final class CartOffersTest extends TestCase
 
         self::assertSame(['1.5'], array_column(CartOffers::find($kept, 'A1', 1), 'price'));
     }
+
+    #[Test]
+    public function a_shop_taken_off_forgets_its_prices_and_keeps_the_others(): void
+    {
+        $kept = CartOffers::remember([], 'Mouser', [['number' => 'A1', 'quantity' => '1', 'price' => 1.5]], '10.12.2026', 1000);
+        $kept = CartOffers::remember($kept, 'LCSC', [['number' => 'A1', 'quantity' => '1', 'price' => 0.5]], '10.12.2026', 1000);
+        $left = CartOffers::forget($kept, 'mouser', ['a1']);
+
+        self::assertSame(['LCSC'], array_column(CartOffers::find($left, 'A1', 1000), 'merchant'));
+    }
 }

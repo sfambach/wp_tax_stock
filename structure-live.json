@@ -83,6 +83,7 @@
         "purchase_shipping_share": 149000110184,
         "purchase_fees_share": 149000110185,
         "order_merchant": 149000110057,
+        "order_asked": 149000111848,
         "order_platform": 149000110056,
         "order_date": 149000110058,
         "purchase_total_price": 149000110049,

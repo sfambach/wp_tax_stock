@@ -1773,7 +1773,8 @@ final class StockPage
         $linked  = static fn (string $text, ?string $url): string => $text === '' ? '—' : ($url === null ? esc_html($text)
             : \Taxmod\WordPress\Admin\Link::to($url, $text));
 
-        $rows = [];
+        $rows   = [];
+        $firmOf = [];
 
         foreach ($about as $id) {
             $order    = $orderOf[$id] ?? null;
@@ -1802,7 +1803,8 @@ final class StockPage
             // Prüftor 09.12. (e2e 0.64.347): without an article number the linked «#Id», never a bare word.
             $word     = $same ? ($article !== '' ? $article : '#' . $id) : $word;
             $below    = $same ? '' : $article;
-            $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each];
+            $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each,
+                'firm' => $order === null ? null : ($firmOf[$order] ??= $this->stock->firmOfOrder($order))];
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
                 . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>'),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))

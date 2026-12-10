@@ -4417,10 +4417,29 @@ final class StockPage
      *
      * @param array<string, mixed>|null $warning
      */
-    private static function priceConfirm(int $purchase, ?array $warning): string
+    private static function priceConfirm(int $purchase, ?array $compared, float $limit): string
     {
-        return $warning === null ? '' : InboundPage::priceWarning($warning)
-            . '<br><label class="taxmod-nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label>';
+        return $compared === null ? '' : self::priceLive($purchase, $compared, $limit, InboundPage::priceWarning($compared, abs($compared['percent']) <= $limit)
+            . '<span class="taxmod-stock-price-ok"' . (abs($compared['percent']) > $limit ? '' : ' hidden') . '><br><label class="taxmod-nowrap">' . ListPage::field(InputKind::Tick, 'price_ok[' . (string) $purchase . ']', '1') . ' ' . esc_html__('Preis stimmt', 'taxmod-stock') . '</label></span>');
+    }
+
+    /**
+     * Stefan 10.12. «wenn ich die Menge ändere, dann wird 'n Event geschickt … mit 'n bisschen Verzögerung … dass entweder die
+     * Nachricht verschwindet oder auftaucht»: what the page needs to weigh the price per piece again as the quantity is typed.
+     *
+     * @param array{previous_unit: float, unit: float, pack: int, was: float} $compared
+     */
+    private static function priceLive(int $purchase, array $compared, float $limit, string $inner): string
+    {
+        $before = ListPage::money($compared['previous_unit'], 'EUR');
+
+        return '<span class="taxmod-stock-price-live" data-purchase="' . esc_attr((string) $purchase) . '"'
+            . ' data-unit="' . esc_attr((string) ($compared['unit'] * $compared['pack'])) . '" data-pack="' . esc_attr((string) $compared['pack']) . '"'
+            . ' data-was="' . esc_attr((string) $compared['was']) . '" data-before="' . esc_attr((string) $compared['previous_unit']) . '" data-limit="' . esc_attr((string) $limit) . '"'
+            /* translators: 1: percent above, 2: the earlier unit price with its currency */
+            . ' data-above="' . esc_attr(sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), '{p}', $before)) . '"'
+            /* translators: 1: percent below, 2: the earlier unit price with its currency */
+            . ' data-below="' . esc_attr(sprintf(__('%1$s %% unter dem letzten Kauf (%2$s)', 'taxmod-stock'), '{p}', $before)) . '">' . $inner . '</span>';
     }
 
     /**
@@ -4431,7 +4450,8 @@ final class StockPage
     private function requirePriceConfirmed(array $purchases): void
     {
         $confirmed = array_map('absint', array_keys(array_filter((array) ($_POST['price_ok'] ?? []))));
-        $open      = array_diff(array_keys((new \TaxmodStock\WordPress\InboundService($this->stock))->priceWarnings($purchases)), $confirmed);
+        // Stefan 10.12.: a quantity corrected in the row counts — «10» for «x 10 Stück» brings the price per piece back in line.
+        $open      = array_diff(array_keys((new \TaxmodStock\WordPress\InboundService($this->stock))->priceWarnings($purchases, $this->receiptQuantities())), $confirmed);
 
         if ($open !== []) {
             throw StockError::priceUnconfirmed(array_values($open));
@@ -4442,14 +4462,17 @@ final class StockPage
      * @param array<string, array<int, string>> $prices the modeller's words for the prices, per field and purchase
      * @param array<int, array<string, mixed>>  $warned D-1375 warnings per purchase
      */
-    private function priceLine(int $purchase, array $prices, array $warned): string
+    private function priceLine(int $purchase, array $prices, array $warned, float $limit): string
     {
         $parts = array_filter([
             ($prices['purchase_unit_price'][$purchase] ?? '') === '' ? '' : __('je Stück', 'taxmod-stock') . ' ' . $prices['purchase_unit_price'][$purchase],
             ($prices['purchase_total_price'][$purchase] ?? '') === '' ? '' : __('gesamt', 'taxmod-stock') . ' ' . $prices['purchase_total_price'][$purchase],
         ]);
 
-        return ($parts === [] ? '' : '<br><span class="description">' . esc_html(implode(' · ', $parts)) . '</span>') . InboundPage::priceWarning($warned[$purchase] ?? null);
+        $compared = $warned[$purchase] ?? null;
+
+        return ($parts === [] ? '' : '<br><span class="description">' . esc_html(implode(' · ', $parts)) . '</span>')
+            . ($compared === null ? '' : self::priceLive($purchase, $compared, $limit, InboundPage::priceWarning($compared, abs($compared['percent']) <= $limit)));
     }
 
     /**
@@ -4656,7 +4679,8 @@ final class StockPage
             'prices'    => $assign ? $this->stock->fieldWords(array_keys($plan), ['purchase_unit_price', 'purchase_total_price']) : [],
             'inbound'   => $inbound,
             // D-1375 changed by his choice 2026-12-03: the warning also stands where a purchase is booked, and booking waits for «Preis stimmt».
-            'warned'    => $inbound->priceWarnings(array_keys($plan)),
+            'warned'    => $inbound->priceComparisons(array_keys($plan)),
+            'limit'     => (float) $this->stock->priceWarnPercent(),
             'takable'   => $assign ? $this->takablePictures(array_keys($plan), $plan) : [],
             // D-1440: where «Einlagern» of a row without a place puts it.
             'arrival'   => $this->stock->receiptInbound(),
@@ -4691,9 +4715,9 @@ final class StockPage
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
             . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
-            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'])
+            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
-                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null) : '')) . '</td>';
+                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit']) : '')) . '</td>';
 
         if ($lock !== null) {
             // Concept R3: a lot purchase is told apart first; its parts are then received like any purchase.
@@ -4765,7 +4789,11 @@ final class StockPage
         $text = match ($pack->missing) {
             '' => $pack->converts()
                 /* translators: %d: pieces in one pack, from the purchase's source */
-                ? sprintf(__('× %d Stück je Packung (Bezugsquelle)', 'taxmod-stock'), $pack->factor) : '',
+                ? ($pack->fromText
+                    /* translators: %d: pieces in one pack, read from the purchase's own words */
+                    ? sprintf(__('× %d Stück je Packung (aus Artikeltext)', 'taxmod-stock'), $pack->factor)
+                    /* translators: %d: pieces in one pack, from the purchase's source */
+                    : sprintf(__('× %d Stück je Packung (Bezugsquelle)', 'taxmod-stock'), $pack->factor)) : '',
             SourcePack::SEVERAL_SOURCES => __('Mehrere passende Bezugsquellen: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NO_CONTENT      => __('Bezugsquelle ohne Packungsinhalt: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NOT_WHOLE       => __('Packungsinhalt keine ganze Zahl: nicht in Stück umgerechnet', 'taxmod-stock'),
@@ -7015,6 +7043,14 @@ final class StockPage
             . '(function(){var mo=(new URLSearchParams(location.search).get("material")||"").replace(/\\D/g,""),n=0;if(!mo){return;}'
             // The rows of an order arrive after the page (lazy details), so the switch is looked for until it is there.
             . 'var t=setInterval(function(){var ms=document.getElementById("taxmod-stock-material-"+mo);if(ms){clearInterval(t);ms.checked=true;ms.dispatchEvent(new Event("change",{bubbles:true}));}else if(++n>40){clearInterval(t);}},250);})();'
+            // Stefan 10.12.: typing the row's quantity weighs the price per piece again, a moment after the last key — the warning
+            // and «Preis stimmt» come or go; a quantity left as the purchase holds it counts by the pack, as the booking will.
+            . 'var wait={};document.addEventListener("input",function(e){var q=e.target,m=q&&q.name&&/^quantity\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
+            . 'clearTimeout(wait[m[1]]);wait[m[1]]=setTimeout(function(){document.querySelectorAll(".taxmod-stock-price-live[data-purchase=\\""+m[1]+"\\"]").forEach(function(w){'
+            . 'var d=w.dataset,n=parseFloat(String(q.value).replace(/\\s/g,"").replace(",",".")),was=parseFloat(d.was),u=parseFloat(d.unit),b=parseFloat(d.before);if(!(b>0)||!(u>0)){return;}'
+            . 'var each=n>0&&was>0&&Math.abs(n-was)>1e-7?u*was/n:u/(parseFloat(d.pack)||1),r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
+            . 'var line=w.querySelector(".taxmod-stock-price-warning-line"),ok=w.querySelector(".taxmod-stock-price-ok"),tx=w.querySelector(".taxmod-stock-price-warning a,.taxmod-stock-price-text");'
+            . 'if(line){line.hidden=!on;}if(ok){ok.hidden=!on;}if(tx){tx.textContent=(r<0?d.below:d.above).replace("{p}",Math.round(Math.abs(r)).toLocaleString("de-DE"));}});},400);});'
             . '})();</script>';
     }
 

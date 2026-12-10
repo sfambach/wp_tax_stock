@@ -29,8 +29,58 @@ final class SourcePack
      * @param string $missing why nothing is converted; '' when the factor comes from the source
      * @param int    $unit    with NOT_WHOLE_UNITS: the pieces of the material's bought unit the content does not fill whole
      */
-    private function __construct(public readonly int $factor, public readonly string $missing, public readonly int $unit = 0)
+    private function __construct(public readonly int $factor, public readonly string $missing, public readonly int $unit = 0, public readonly bool $fromText = false)
     {
+    }
+
+    /**
+     * Stefan 10.12. «menge nicht richtig erkannt» («Pin Header 40 pin x 10 Stück» booked as 1): where no source says the pack
+     * content, the purchase's own words do — «10 Stück», «10 pcs», «10er Pack», «Packung mit 10», «5 x 10 Stück». Shown on the
+     * row, so it is never guessed silently; with several different counts in the text nothing is taken.
+     *
+     * @param int $unit the pieces of the material's bought unit (a «Stück» of the text is one such unit)
+     */
+    public function orFromText(string $text, int $unit = 1): self
+    {
+        if (! in_array($this->missing, [self::NO_SOURCE, self::NO_CONTENT], true)) {
+            return $this;
+        }
+
+        $count = self::countInText($text);
+
+        return $count === null ? $this : new self($count * max(1, $unit), '', 0, true);
+    }
+
+    /** The one count of pieces the text names, more than one; null where it names none or several different ones. */
+    public static function countInText(string $text): ?int
+    {
+        $text   = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+        $piece  = '(?:stück|stueck|stk\.?|st\.|pcs?\.?|pieces?|er[\s-]*(?:packung|pack|set|beutel))(?!\p{L})';
+        $counts = [];
+
+        // «5 x 10 Stück»: five packs of ten.
+        $text = (string) preg_replace_callback('/(?<![\d.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
+            $counts[] = (int) $m[1] * (int) $m[2];
+
+            return ' ';
+        }, $text);
+
+        // A range like «1-10pcs» (a choice at AliExpress) names no count.
+        if (preg_match_all('/(?<![\d.,\-–])(\d{1,5})\s*-?\s*' . $piece . '/u', $text, $m, PREG_OFFSET_CAPTURE) > 0) {
+            foreach ($m[1] as [$number, $at]) {
+                if (preg_match('/\d\s*[-–]\s*$/u', substr($text, max(0, $at - 6), min(6, $at))) !== 1) {
+                    $counts[] = (int) $number;
+                }
+            }
+        }
+
+        if (preg_match_all('/(?:packung|pack|set|beutel|lot)\s+(?:mit|of|von|à)\s+(\d{1,5})(?![\d.,])/u', $text, $m) > 0) {
+            array_push($counts, ...array_map('intval', $m[1]));
+        }
+
+        $counts = array_values(array_unique(array_filter($counts, static fn (int $n): bool => $n > 1)));
+
+        return count($counts) === 1 ? $counts[0] : null;
     }
 
     /** A model without «Packungsinhalt» at its sources: nothing to convert, nothing to say. */

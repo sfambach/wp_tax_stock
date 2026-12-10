@@ -538,7 +538,22 @@ final class InboundService
      * @param list<int> $checked
      * @return array<int, array{previous: int, previous_unit: float, unit: float, percent: float, previous_order: ?int}>
      */
-    public function priceWarnings(array $checked): array
+    public function priceWarnings(array $checked, array $typed = []): array
+    {
+        $limit = (float) $this->stock->priceWarnPercent();
+
+        return array_map(static fn (array $w): array => array_diff_key($w, ['pack' => 0, 'was' => 0]), array_filter($this->priceComparisons($checked, $typed), static fn (array $w): bool => abs($w['percent']) > $limit));
+    }
+
+    /**
+     * Stefan 10.12. («wenn ich die Menge ändere … dass die Nachricht verschwindet oder auftaucht»): every checked purchase with an
+     * earlier one to compare with, warned or not — what the row needs to say the warning anew while its quantity is typed.
+     *
+     * @param list<int>          $checked
+     * @param array<int, string> $typed purchase → the quantity typed in its row
+     * @return array<int, array{previous: int, previous_unit: float, unit: float, percent: float, previous_order: ?int, pack: int, was: float}>
+     */
+    public function priceComparisons(array $checked, array $typed = []): array
     {
         $stock     = $this->stock;
         $s         = $stock->structure();
@@ -558,9 +573,62 @@ final class InboundService
         }
 
         $orderOf = $this->orderOfPurchase();
-        $facts   = $this->purchaseFacts(array_keys($wanted), $orderOf);
+        $packs   = [];
+        $facts   = $this->inPieces($this->purchaseFacts(array_keys($wanted), $orderOf), $checked, $orderOf, $typed, $packs);
 
-        return array_map(static fn (array $w): array => $w + ['previous_order' => $orderOf[$w['previous']] ?? null], PriceCheck::warnings($checked, $facts, (float) $stock->priceWarnPercent()));
+        $out = [];
+
+        foreach (PriceCheck::warnings($checked, $facts, -1.0) as $id => $w) {
+            $out[$id] = $w + [
+                'previous_order' => $orderOf[$w['previous']] ?? null,
+                'pack'           => $packs[$id] ?? 1,
+                'was'            => (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 10.12. «bei der preisschranke stimmt was nicht» (10 € for «x 10 Stück» against 0,29 € a piece): a purchase not yet
+     * received is compared per piece as the receipt will count it — by the quantity typed in its row, else by its pack (D-1646).
+     *
+     * @param array<int, array{material: int, date: string, unit: float|null}> $facts
+     * @param list<int>                                                       $checked
+     * @param array<int, int>                                                 $orderOf purchase → order
+     * @param array<int, string>                                              $typed   purchase → the quantity typed in its row
+     * @param array<int, int>                                                 $packs   filled: purchase → the pack it was divided by
+     * @return array<int, array{material: int, date: string, unit: float|null}>
+     */
+    private function inPieces(array $facts, array $checked, array $orderOf, array $typed, array &$packs = []): array
+    {
+        $stock     = $this->stock;
+        $s         = $stock->structure();
+        $purchases = $stock->table('purchase');
+        $received  = $stock->receivedPurchases();
+        $corrected = $stock->correctedQuantities($typed);
+
+        foreach ($checked as $id) {
+            if (! isset($facts[$id]) || $facts[$id]['unit'] === null || isset($received[$id])) {
+                continue;
+            }
+
+            $was = (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0);
+
+            if (isset($corrected[$id])) {
+                $now = (float) \Taxmod\Core\Renderer\DecimalText::typed(trim($typed[$id]));
+                $facts[$id]['unit'] = $was > 0 && $now > 0 ? $facts[$id]['unit'] * $was / $now : $facts[$id]['unit'];
+                continue;
+            }
+
+            $pack = $stock->sourcePack($id, $orderOf[$id] ?? 0, $facts[$id]['material']);
+            if ($pack->converts()) {
+                $facts[$id]['unit'] /= $pack->factor;
+                $packs[$id]          = $pack->factor;
+            }
+        }
+
+        return $facts;
     }
 
     /**

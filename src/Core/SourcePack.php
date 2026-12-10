@@ -84,7 +84,31 @@ final class SourcePack
     /** @return array{0: int, 1: int}|null packs and content as the receipt wrote them; null where the lot says nothing of it */
     public static function fromNote(string $note): ?array
     {
-        return preg_match('/^D-1646: (\d+) × (\d+)$/u', trim($note), $m) === 1 && (int) $m[1] > 0 && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : null;
+        // Stefan 10.12.: a lot may carry the mark of a new source as a line of its own ({@see self::sourceNote()}).
+        return preg_match('/^D-1646: (\d+) × (\d+)$/um', trim($note), $m) === 1 && (int) $m[1] > 0 && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : null;
+    }
+
+    /**
+     * Stefan 10.12., Prüftor (D-1611): the receipt's own lot says which «Bezugsquelle» this receipt created, so its Storno takes
+     * back that one and no source that stood before. A mark, read back by {@see self::sourcesFromNote()}.
+     */
+    public static function sourceNote(int $part): string
+    {
+        return sprintf('Bezugsquelle neu: #%d', $part);
+    }
+
+    /** @return list<int> the source parts the lot's receipt created */
+    public static function sourcesFromNote(string $note): array
+    {
+        preg_match_all('/^Bezugsquelle neu: #(\d+)$/um', $note, $m);
+
+        return array_values(array_unique(array_filter(array_map('intval', $m[1]))));
+    }
+
+    /** The lot's note with one more mark on a line of its own. */
+    public static function withMark(string $note, string $mark): string
+    {
+        return trim($note) === '' ? $mark : rtrim($note) . "\n" . $mark;
     }
 
     /**

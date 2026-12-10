@@ -3066,8 +3066,10 @@ final class StockService
     }
 
     /**
-     * Stefan 10.12.: the received purchases' materials keep firm + number as «Bezugsquelle» — only where the order's «Händler» is a
-     * firm of the register and the purchase has an «Artikelnummer»; one the material already has stays as it is.
+     * Stefan 10.12., Prüftor: the received purchases' materials keep the order's firm and the purchase's number as «Bezugsquelle».
+     * The firm is the order's «Händler» reference (D-1739), its name in the register only where that is empty. A source the
+     * material had before stays as it is; one created here is marked on the purchase's lots, so the Storno of the receipt takes
+     * it back (D-1611). No price is stored (D-1314); the purchase holds no pack content to take over.
      *
      * @param list<int> $purchases
      */
@@ -3075,27 +3077,116 @@ final class StockService
     {
         $s = $this->structure();
 
-        if (! $s->hasNode('source') || ! $s->hasField('lager_sources') || ! $s->hasField('order_merchant') || ! $s->hasField('purchase_number')) {
+        if (! $s->hasNode('source') || ! $s->hasField('lager_sources') || ! $s->hasField('purchase_number')) {
             return;
         }
 
-        $merchant = trim((string) ($this->table('order')->first($order, $s->field('order_merchant')) ?? ''));
-        $firm     = $merchant === '' ? false : array_search($merchant, array_replace([], ...array_values($this->firms() ?: [[]])), true);
+        $firm = $this->firmOfOrder($order);
 
-        if ($firm === false) {
+        if ($firm === null) {
             return;
         }
 
-        $rows = $this->table('purchase');
+        $rows  = $this->table('purchase');
+        $added = [];
 
         foreach ($purchases as $purchase) {
             $thing  = (int) ($rows->first((int) $purchase, $s->field('purchase_model')) ?? 0);
             $number = trim((string) ($rows->first((int) $purchase, $s->field('purchase_number')) ?? ''));
 
-            if ($thing > 0 && $number !== '' && $this->things()->lagerOf($thing) !== null) {
-                $this->addSource($thing, (int) $firm, $number);
+            if ($thing < 1 || $number === '' || $this->sourcePartOf($thing, $firm, $number) !== null || isset($added[$thing . '|' . SourcePack::key($number)])) {
+                continue;
+            }
+
+            $this->addSource($thing, $firm, $number);
+            $added[$thing . '|' . SourcePack::key($number)] = [(int) $purchase, $thing, $number];
+        }
+
+        if ($added === [] || ! $s->hasField('description')) {
+            return;
+        }
+
+        $fresh   = new self();
+        $lots    = $fresh->table('lot');
+        $changes = [];
+
+        foreach ($added as [$purchase, $thing, $number]) {
+            $part = $fresh->sourcePartOf($thing, $firm, $number);
+
+            foreach ($part === null ? [] : $lots->ids() as $lot) {
+                if ((int) $lots->first($lot, $s->field('lot_purchase')) === $purchase) {
+                    $note      = (string) ($lots->first($lot, $s->field('description')) ?? '');
+                    $changes[] = ['op' => 'set_values', 'record' => $lot, 'values' => [(string) $s->field('description') => SourcePack::withMark($note, SourcePack::sourceNote($part))]];
+                }
             }
         }
+
+        if ($changes !== []) {
+            $fresh->modelWrite($changes);
+        }
+    }
+
+    /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
+    private function firmOfOrder(int $order): ?int
+    {
+        $s      = $this->structure();
+        $orders = $this->table('order');
+        $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $ref    = $s->hasField('order_platform') ? (int) ($orders->first($order, $s->field('order_platform')) ?? 0) : 0;
+
+        if ($ref > 0 && isset($names[$ref])) {
+            return $ref;
+        }
+
+        $merchant = $s->hasField('order_merchant') ? trim((string) ($orders->first($order, $s->field('order_merchant')) ?? '')) : '';
+        $found    = $merchant === '' ? false : array_search($merchant, $names, true);
+
+        return $found === false ? null : (int) $found;
+    }
+
+    /** The source part of a material with this firm and number, null where it has none. */
+    private function sourcePartOf(int $thing, int $firm, string $number): ?int
+    {
+        foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
+            if ($row->firm === $firm && $row->part !== null && SourcePack::key($row->number) === SourcePack::key($number)) {
+                return $row->part;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Stefan 10.12., Prüftor (D-1611): the Storno of a receipt — its packs counted again (D-1646) and the sources it created
+     * removed, read from the marks on the purchases' lots.
+     *
+     * @param list<int> $purchases
+     * @return list<array<string, mixed>>
+     */
+    public function receiptBack(array $purchases): array
+    {
+        $s = $this->structure();
+
+        if ($purchases === [] || ! $s->hasField('description')) {
+            return [];
+        }
+
+        $lots  = $this->table('lot');
+        $parts = [];
+
+        foreach ($lots->ids() as $lot) {
+            if (in_array((int) $lots->first($lot, $s->field('lot_purchase')), $purchases, true)) {
+                foreach (SourcePack::sourcesFromNote((string) ($lots->first($lot, $s->field('description')) ?? '')) as $part) {
+                    $parts[$part] = true;
+                }
+            }
+        }
+
+        $known = $s->hasNode('source') ? $this->table('source') : null;
+        $gone  = array_map(static fn (int $part): array => ['op' => 'remove_record', 'record' => $part],
+            array_values(array_filter(array_keys($parts), static fn (int $part): bool => $known !== null && $known->has($part))));
+
+        return [...$this->packsBack($purchases), ...$gone];
     }
 
     /**

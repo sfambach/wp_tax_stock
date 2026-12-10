@@ -65,4 +65,16 @@ final class SourcePackTest extends TestCase
         self::assertSame(400, $whole->factor, 'ten strips of 40 in the base unit convert as D-1646 says');
         self::assertSame(10, SourcePack::find([$row], 46727, '1005005448414854')->inWholes(1)->factor, 'a material in single pieces keeps its content');
     }
+
+    #[Test]
+    public function a_lot_carries_the_sources_its_receipt_created_beside_its_pack_mark(): void
+    {
+        $note = SourcePack::withMark(SourcePack::note(2, 10), SourcePack::sourceNote(4711));
+
+        self::assertSame([2, 10], SourcePack::fromNote($note), 'Stefan 10.12.: the pack mark still reads with a source mark below it');
+        self::assertSame([4711], SourcePack::sourcesFromNote($note));
+        self::assertSame([4711, 815], SourcePack::sourcesFromNote(SourcePack::withMark($note, SourcePack::sourceNote(815))));
+        self::assertSame(SourcePack::sourceNote(5), SourcePack::withMark('', SourcePack::sourceNote(5)));
+        self::assertSame([], SourcePack::sourcesFromNote('Fach 3 Bezugsquelle neu: #12'), 'only a line of its own is a mark');
+    }
 }

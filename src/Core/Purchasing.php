@@ -793,7 +793,7 @@ final class Purchasing
      *
      * @return list<array<string, mixed>>
      */
-    public function discard(int $order, Table $orders): array
+    public function discard(int $order, Table $orders, ?Table $purchases = null): array
     {
         $s = $this->structure;
 
@@ -801,7 +801,60 @@ final class Purchasing
             throw StockError::notADraft($order);
         }
 
-        return [['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]]];
+        $cancel = ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+
+        return $purchases === null ? [$cancel] : [...$this->recalled($order, $orders, $purchases), $cancel];
+    }
+
+    /**
+     * Stefan 10.12. «wenn der bedarf gelöscht wird muss auch die zuordnung verschwinden»: a demand discarded takes back what it
+     * passed to suppliers' drafts — those positions return into it, so it holds them while cancelled and «Wiederherstellen»
+     * brings all back. What is ordered already stays; its way back is «Zurück zu Entwurf».
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function recalled(int $demand, Table $orders, Table $purchases): array
+    {
+        $s = $this->structure;
+
+        if (! $this->isDemand($demand, $orders) || ! $s->hasField('purchase_demand')) {
+            return [];
+        }
+
+        $byDraft = [];
+
+        foreach ($orders->ids() as $draft) {
+            if ($draft === $demand || ! $this->isSupplierDraft($draft, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
+                if ((int) $purchases->first((int) $line, $s->field('purchase_demand')) === $demand) {
+                    $byDraft[$draft][] = (int) $line;
+                }
+            }
+        }
+
+        $changes = [];
+        $lines   = $orders->all($demand, $s->field('order_lines'));
+
+        foreach ($byDraft as $draft => $picked) {
+            foreach ($this->unsourceMany($draft, $picked, $orders, $purchases) as $change) {
+                // Several drafts fill the same demand: its list grows across them instead of each overwriting the last.
+                if (! $s->composes('order_lines') && $change['op'] === 'set_values' && $change['record'] === (string) $demand) {
+                    $lines = array_values(array_unique([...$lines, ...array_map('strval', $picked)]));
+                    continue;
+                }
+
+                $changes[] = $change;
+            }
+        }
+
+        if (! $s->composes('order_lines') && $byDraft !== []) {
+            $changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => $lines]]];
+        }
+
+        return $changes;
     }
 
     /** @return list<array<string, mixed>> */

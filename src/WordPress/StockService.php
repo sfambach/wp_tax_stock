@@ -10877,7 +10877,7 @@ final class StockService
     /** @return array<string, mixed> */
     public function discardOrder(int $order): array
     {
-        return $this->modelWrite($this->purchasing()->discard($order, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->discard($order, $this->table('order'), $this->table('purchase')));
     }
 
     /** @return array<string, mixed> */
@@ -10895,7 +10895,9 @@ final class StockService
      */
     public function discardOrders(array $orders): array
     {
-        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table));
+        $purchases = $this->table('purchase');
+
+        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table, $purchases));
     }
 
     /**

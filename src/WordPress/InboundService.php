@@ -8,6 +8,8 @@ use TaxmodStock\Core\CostRecalculation;
 use TaxmodStock\Core\TestTime;
 use TaxmodStock\Core\InboundChanges;
 use TaxmodStock\Core\InboundOrder;
+use TaxmodStock\Core\InboundStage;
+use TaxmodStock\Core\Ledger;
 use TaxmodStock\Core\NotStocked;
 use TaxmodStock\Core\PlatformLink;
 use TaxmodStock\Core\PriceCheck;
@@ -51,6 +53,12 @@ final class InboundService
     /** @var array<int, list<int>>|null purchase → its lots, read once per request */
     private ?array $lotsOfPurchase = null;
 
+    /** @var array{order: Table, purchase: Table, received: array<int, true>}|null the tables {@see self::ordersOf()} read last */
+    private ?array $scope = null;
+
+    /** @var array{0: list<int>, 1: array<int, InboundOrder>}|null the ids {@see self::ordersOf()} read last and their orders */
+    private ?array $built = null;
+
     /** @var array<string, array<string, mixed>> tracking number → the first carrier's last answer plus `carrier`; `mixed`: its summary */
     private array $answers = [];
 
@@ -70,14 +78,144 @@ final class InboundService
             return $this->orders;
         }
 
+        return $this->orders = $this->build(
+            $this->stock->table('order'),
+            $this->stock->table('purchase'),
+            $this->stock->receivedPurchases(),
+            $this->bookedOn($this->stock->table('transaction'), $this->stock->table('line'))
+        );
+    }
+
+    /**
+     * Every order's stage and the tabs it stands in, for the bar's counts and to pick a tab's rows. Kept until a record of the
+     * orders, purchases, lots, lines or Vorgänge changes (D-1738) or the day turns; the open orders are asked afresh each time,
+     * since a carrier's answer (outside the model) moves them. Measured 10.12.: building every order took most of 9,3 s.
+     *
+     * @return array<int, array{0: InboundStage, 1: list<InboundStage>}> order → [stage, tabs]
+     */
+    public function stageMap(string $today): array
+    {
+        $s       = $this->stock->structure();
+        $archive = $this->stock->inboundArchive($today);
+        $cases   = InboundStage::cases();
+        $build   = function () use ($s, $archive, $cases): array {
+            $out = [];
+
+            foreach ($this->orders() as $id => $order) {
+                $out[(string) $id] = self::encode($order->stage($s, $archive), $order->stages($s, $archive), $cases);
+            }
+
+            return $out;
+        };
+        $tiles   = \Taxmod\WordPress\Admin\Tiles::class;
+        $nodes   = array_map(static fn (string $node): int => $s->node($node), ['order', 'purchase', 'lot', 'line', 'transaction']);
+        $source  = 'inbound-stages|' . TAXMOD_STOCK_VERSION . '|' . $archive->since . '|' . $archive->days . '|' . $today;
+        $coded   = class_exists($tiles) && method_exists($tiles, 'cachedCountsOf') ? $tiles::cachedCountsOf($nodes, $source, $build) : $build();
+        $out     = [];
+
+        foreach ($coded as $id => $code) {
+            $out[(int) $id] = self::decode((int) $code, $cases);
+        }
+
+        $open = array_keys(array_filter($out, static fn (array $at): bool => in_array($at[0], [InboundStage::Ordered, InboundStage::Shipped, InboundStage::Arrived], true)));
+
+        foreach ($this->ordersOf($open) as $id => $order) {
+            $out[$id] = [$order->stage($s, $archive), $order->stages($s, $archive)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * How many lots wait for their test ({@see self::lotsToTest()} reads the whole book), kept until a lot, line, Vorgang or
+     * test rule changes or the model does (D-1738). ⚠️ *INFERRED: a material's own fields that a rule asks for are not watched;
+     * such a change shows in the count after the next booking, under «Test» itself at once.*
+     */
+    public function toTestCount(): int
+    {
+        $s     = $this->stock->structure();
+        $tiles = \Taxmod\WordPress\Admin\Tiles::class;
+        $count = fn (): array => ['n' => count($this->lotsToTest())];
+        $nodes = array_map(static fn (string $node): int => $s->node($node), array_values(array_filter(['lot', 'line', 'transaction', 'test_rule', 'test_rule_filter'], static fn (string $node): bool => $s->hasNode($node))));
+
+        return (int) ((class_exists($tiles) && method_exists($tiles, 'cachedCountsOf') ? $tiles::cachedCountsOf($nodes, 'inbound-to-test|' . TAXMOD_STOCK_VERSION, $count) : $count())['n'] ?? 0);
+    }
+
+    /**
+     * @param list<InboundStage> $tabs
+     * @param list<InboundStage> $cases
+     */
+    private static function encode(InboundStage $stage, array $tabs, array $cases): int
+    {
+        $code = (int) array_search($stage, $cases, true);
+
+        foreach ($tabs as $tab) {
+            $code |= 1 << (4 + (int) array_search($tab, $cases, true));
+        }
+
+        return $code;
+    }
+
+    /**
+     * @param list<InboundStage> $cases
+     * @return array{0: InboundStage, 1: list<InboundStage>}
+     */
+    private static function decode(int $code, array $cases): array
+    {
+        $tabs = array_values(array_filter($cases, static fn (InboundStage $c, int $i): bool => ($code & (1 << (4 + $i))) !== 0, ARRAY_FILTER_USE_BOTH));
+
+        return [$cases[$code & 15] ?? InboundStage::None, $tabs];
+    }
+
+    /**
+     * These orders only, read along their references ({@see StockService::inboundTablesOf()}): a list shows a handful of
+     * orders, and reading every order with every purchase, lot and line cost 9,3 s (measured 10.12. on «Bestellt»). Whole
+     * where the modeller cannot read along the references or the orders were read whole already.
+     *
+     * @param list<int> $ids
+     * @return array<int, InboundOrder> record id → order; an id that is no order is left out
+     */
+    public function ordersOf(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        if ($this->built !== null && array_diff($ids, $this->built[0]) === []) {
+            return array_intersect_key($this->built[1], array_flip($ids));
+        }
+
+        $tables = $this->orders === null ? $this->stock->inboundTablesOf($ids) : null;
+
+        if ($tables === null) {
+            return array_intersect_key($this->orders(), array_flip($ids));
+        }
+
+        $received    = Ledger::receivedPurchases($this->stock->structure(), $tables['lot'], $tables['line']);
+        $this->scope = ['order' => $tables['order'], 'purchase' => $tables['purchase'], 'received' => $received];
+
+        $built       = $this->build($tables['order'], $tables['purchase'], $received, $this->bookedOn($tables['transaction'], $tables['line']));
+        $this->built = [$ids, $built];
+
+        return $built;
+    }
+
+    /**
+     * The orders of this table, each with its purchases' statuses.
+     *
+     * @param array<int, true>   $booked   purchase → in stock
+     * @param array<int, string> $bookedOn order → its latest receipt day
+     * @return array<int, InboundOrder>
+     */
+    private function build(Table $table, Table $purchaseTable, array $booked, array $bookedOn): array
+    {
         $s      = $this->stock->structure();
-        $table  = $this->stock->table('order');
         $fields = $this->fields();
         $out    = [];
-        $booked = $this->stock->receivedPurchases();
-        $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
-        $arrivedOn = $this->arrivedOn();
-        $bookedOn  = $this->bookedOn();
+        $closed = NotStocked::purchases($s, $purchaseTable);
+        $arrivedOn = $this->arrivedOn($purchaseTable);
 
         foreach ($table->ids() as $id) {
             $tracking = array_values(array_filter(array_map('trim', $table->all($id, $fields['tracking'])), static fn (string $n): bool => $n !== ''));
@@ -111,7 +249,7 @@ final class InboundService
             $out[$id] = $make(PurchaseStatus::of($s, $make([]), $lines, $arrivedOn, $booked, $closed));
         }
 
-        return $this->orders = $out;
+        return $out;
     }
 
     /**
@@ -120,7 +258,7 @@ final class InboundService
      *
      * @return array<int, string>
      */
-    private function bookedOn(): array
+    private function bookedOn(Table $deals, Table $lines): array
     {
         $s = $this->stock->structureWithKinds();
 
@@ -128,8 +266,7 @@ final class InboundService
             return [];
         }
 
-        $deals  = $this->stock->table('transaction');
-        $paired = (new Storno($s))->pairedLines($this->stock->table('line'));
+        $paired = (new Storno($s))->pairedLines($lines);
         $out    = [];
         // A receipt whose every line a Storno paired off was taken back: it books nothing, so it dates nothing.
         $active = static function (int $deal) use ($deals, $paired, $s): bool {
@@ -151,7 +288,7 @@ final class InboundService
     }
 
     /** @return array<int, string> purchase → its own «Angekommen am» (D-1411); empty without the field */
-    private function arrivedOn(): array
+    private function arrivedOn(Table $purchases): array
     {
         $s = $this->stock->structure();
 
@@ -159,8 +296,7 @@ final class InboundService
             return [];
         }
 
-        $purchases = $this->stock->table('purchase');
-        $out       = [];
+        $out = [];
 
         foreach ($purchases->ids() as $id) {
             $on = trim((string) ($purchases->first($id, $s->field('purchase_arrived_on')) ?? ''));
@@ -173,10 +309,39 @@ final class InboundService
         return $out;
     }
 
+    /**
+     * The orders' labels, from the tables {@see self::ordersOf()} read where it read these orders.
+     *
+     * @param list<int> $ids
+     * @return array<int, string> record id → its label
+     */
+    public function labelsOf(array $ids): array
+    {
+        $field = $this->stock->structure()->field('label');
+        $out   = [];
+
+        foreach ($ids as $id) {
+            $out[$id] = (string) ($this->orderTable($id)->first($id, $field) ?? '#' . $id);
+        }
+
+        return $out;
+    }
+
+    /** The order table {@see self::ordersOf()} read where it holds this order, else the whole one. */
+    private function orderTable(int $order): Table
+    {
+        return $this->scopeHas($order) ? $this->scope['order'] : $this->stock->table('order');
+    }
+
+    private function scopeHas(int $order): bool
+    {
+        return $this->scope !== null && $this->scope['order']->has($order);
+    }
+
     /** The order's own text fields the list shows: platform, seller, number. */
     public function about(int $order): string
     {
-        $table  = $this->stock->table('order');
+        $table  = $this->orderTable($order);
         $fields = $this->fields();
 
         $stock  = $this->stock;
@@ -191,13 +356,13 @@ final class InboundService
     /** The order's number as its platform gave it, '' without one. */
     public function orderNumber(int $order): string
     {
-        return trim((string) ($this->stock->table('order')->first($order, $this->fields()['order_number']) ?? ''));
+        return trim((string) ($this->orderTable($order)->first($order, $this->fields()['order_number']) ?? ''));
     }
 
     /** D-1249: the link to the order at its platform, built from the firm's template and the order number; null without either. */
     public function orderLink(int $order): ?string
     {
-        $table  = $this->stock->table('order');
+        $table  = $this->orderTable($order);
         $fields = $this->fields();
 
         return PlatformLink::filled($this->templates($order)['order'], (string) ($table->first($order, $fields['order_number']) ?? ''));
@@ -211,7 +376,7 @@ final class InboundService
      */
     public function orderFacts(int $order): array
     {
-        $table = $this->stock->table('order');
+        $table = $this->orderTable($order);
 
         return [
             'platform' => $this->stock->platformWord((string) ($table->first($order, $this->fields()['platform']) ?? '')),
@@ -229,7 +394,7 @@ final class InboundService
     /** @return array{order: string, product: string} the templates of the firm named in the order's «Plattform» */
     private function templates(int $order): array
     {
-        return $this->stock->linkTemplates($this->stock->platformWord((string) ($this->stock->table('order')->first($order, $this->fields()['platform']) ?? '')));
+        return $this->stock->linkTemplates($this->stock->platformWord((string) ($this->orderTable($order)->first($order, $this->fields()['platform']) ?? '')));
     }
 
     /**
@@ -240,9 +405,9 @@ final class InboundService
     public function purchaseCounts(int $order): array
     {
         $s         = $this->stock->structure();
-        $purchases = $this->stock->table('purchase');
-        $received  = $this->stock->receivedPurchases();
-        $ids       = array_map('intval', $this->stock->table('order')->all($order, $s->field('order_lines')));
+        $purchases = $this->scopeHas($order) ? $this->scope['purchase'] : $this->stock->table('purchase');
+        $received  = $this->scopeHas($order) ? $this->scope['received'] : $this->stock->receivedPurchases();
+        $ids       = array_map('intval', $this->orderTable($order)->all($order, $s->field('order_lines')));
 
         return [
             'total'        => count($ids),
@@ -321,7 +486,7 @@ final class InboundService
     public function markPurchasesNotArrived(int $id, array $purchases): array
     {
         $order   = $this->pick([$id])[0];
-        $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn(), $this->isHistory($order));
+        $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order));
         $this->orders = null;
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
@@ -331,7 +496,7 @@ final class InboundService
     public function markNotArrived(int $id): array
     {
         $order   = $this->pick([$id])[0];
-        $changes = $this->changes()->notArrived($order, $this->purchaseCounts($id)['booked'], $this->arrivedOn(), $this->isHistory($order));
+        $changes = $this->changes()->notArrived($order, $this->purchaseCounts($id)['booked'], $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order));
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
     }
@@ -401,7 +566,7 @@ final class InboundService
         $stock    = $this->stock;
         $reversal = new ReceiptReversal($stock->structureWithKinds());
         $tables   = [$stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction')];
-        $arrived  = $this->arrivedOn();
+        $arrived  = $this->arrivedOn($this->stock->table('purchase'));
         $changes  = [];
         $plans    = [];
         $out      = ['done' => [], 'skipped' => []];

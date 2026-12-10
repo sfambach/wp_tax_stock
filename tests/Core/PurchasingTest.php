@@ -471,6 +471,35 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function a_demand_discarded_takes_its_positions_back_from_the_drafts(): void
+    {
+        $s       = self::structure();
+        $p       = new Purchasing($s, '2026-12-10');
+        $changes = $p->discard(self::DEMAND, $this->orders(), $this->purchases());
+
+        self::assertSame((string) $s->value('status_cancelled'), end($changes)['values'][(string) $s->field('order_status')], 'demand cancelled last');
+        self::assertContains(['op' => 'set_values', 'record' => (string) self::DEMAND, 'values' => [(string) $s->field('order_lines') => ['values' => ['70', '71', '72']]]], $changes, '72 back in the demand');
+        self::assertCount(1, $p->discard(self::DRAFT, $this->orders(), $this->purchases()), 'a supplier draft only cancels');
+    }
+
+    #[Test]
+    public function withdrawing_a_bezug_removes_its_announced_and_drafted_positions_but_not_the_ordered(): void
+    {
+        $s = self::structure();
+        $p = new Purchasing($s, '2026-12-10');
+
+        $changes = $p->withdraw(902, [4100, 4200], $this->orders(), $this->purchases());
+
+        self::assertContains(['op' => 'remove_record', 'record' => '72'], $changes, 'drafted position removed');
+        self::assertNotContains(['op' => 'remove_record', 'record' => '73'], $changes, 'ordered stays');
+        self::assertContains($p->discard(self::DRAFT, $this->orders())[0], $changes, 'emptied draft dropped');
+        self::assertContains(['op' => 'remove_record', 'record' => '71'], $p->withdraw(901, [4000], $this->orders(), $this->purchases()));
+
+        $this->expectException(StockError::class);
+        $p->withdraw(902, [4200], $this->orders(), $this->purchases());
+    }
+
+    #[Test]
     public function an_order_placed_takes_a_new_quantity_until_its_position_is_received(): void
     {
         $s       = self::structure();

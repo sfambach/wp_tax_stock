@@ -355,7 +355,7 @@ final class InboundService
         }
 
         // D-1646: a purchase counted in pieces at the receipt counts its packs again.
-        return $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->packsBack($plan['done'])]);
+        return $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->receiptBack($plan['done'])]);
     }
 
     /**
@@ -370,7 +370,7 @@ final class InboundService
         $stock = $this->stock;
         $this->pick([$id]);
         $plan  = (new ReceiptReversal($stock->structureWithKinds()))->reverseFree($id, $stock->table('order'), $stock->table('lot'), $stock->table('line'), $stock->table('transaction'), $only);
-        $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->packsBack($plan['done'])]);
+        $stock->write([...$stock->receiptStornos([$id => $plan], ...$this->stamp()), ...$stock->receiptBack($plan['done'])]);
 
         return ['done' => $plan['done'], 'skipped' => $plan['skipped']];
     }
@@ -435,7 +435,7 @@ final class InboundService
                 $plans[(int) $id] = $plan;
             }
 
-            $changes = [...$changes, ...$stock->packsBack($plan['done']), ...$dates];
+            $changes = [...$changes, ...$stock->receiptBack($plan['done']), ...$dates];
             $out     = ['done' => [...$out['done'], ...$done], 'skipped' => $out['skipped'] + $plan['skipped']];
         }
 

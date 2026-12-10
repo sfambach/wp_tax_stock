@@ -161,6 +161,16 @@ foreach (['kOhne' => '3', 'kDoppelt' => '4', 'kLeer' => '5'] as $ref => $stueck)
     $pruefe($menge((int) array_key_first($lotsRest)) === (float) $stueck && $anzahl($d[$ref]) === $stueck && abs($preis($d[$ref]) - 5.0) < 1e-9
         && array_values($lotsRest) === [''], "D-1646: {$ref} goes in as {$stueck} pieces at the price as bought, without a mark");
 }
+// Stefan 10.12.: the receipt leaves the order's firm with the purchase's number as «Bezugsquelle» — once, the known ones as they were.
+$quellen = array_map(static fn ($row): string => $row->firm . '|' . $row->number, (new StockService())->sourcesOf($m['reslager']));
+$pruefe(in_array($m['shop'] . '|X-1', $quellen, true) && count(array_keys($quellen, $m['shop'] . '|R-DUP', true)) === 2 && count($quellen) === 5,
+    'Stefan 10.12.: the receipt adds X-1 at Reichelt as a source and no second R-DUP');
+// Prüftor 10.12. (D-1611): no mark of its own — the lot keeps only what D-1646 writes; the source is known by its act.
+$pruefe(array_values($posten($d['kOhne'])) === [''], 'Prüftor 10.12.: the lot of kOhne carries no mark for the source');
+(new InboundService())->unbookFree($d['oRest'], [$d['kOhne']]);
+$quellen = array_map(static fn ($row): string => $row->firm . '|' . $row->number, (new StockService())->sourcesOf($m['reslager']));
+$pruefe(! in_array($m['shop'] . '|X-1', $quellen, true) && count($quellen) === 4, 'Prüftor 10.12. (D-1611): the Storno of kOhne takes X-1 back and leaves the four sources from before');
+$buche($d['oRest'], [$d['kOhne']]);
 
 // 3. Taking the converted receipt back counts the purchase in packs again; a second receipt converts once, not twice.
 (new InboundService())->unbook($d['oPack']);

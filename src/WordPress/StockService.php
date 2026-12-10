@@ -83,6 +83,7 @@ final class StockService
 {
     public const OPTION = 'taxmod_stock_structure';
 
+
     public const PLANNED_PLACES = 'taxmod_stock_planned_places';
 
     /** D-972: the place for a purchase without material; the place per group is a group property since D-1259. */
@@ -3050,18 +3051,164 @@ final class StockService
     {
         $wanted = $this->wantedFor(array_keys($choices));
 
-        if ($wanted === []) {
-            return $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
-        }
-
         // Stefan 07.12. «wenn die Bestellung reinkommt … können wir es gleich zuweisen»: a purchase wanted for a Bezug is
         // reserved for it as it comes in — one act with the receipt, so «Rückgängig» and the Storno chain see them together.
+        // Stefan 10.12. «wenn … das WE gebucht wird, kann doch auch die Bezugsquelle … übernommen werden»: in the same act each
+        // material received keeps the order's firm and the purchase's number as its «Bezugsquelle»; the price is read from the
+        // purchase anyway (D-1314).
         return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
             $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
-            $missed = (new self())->reserveReceived($wanted, $today, $title);
+            $fresh  = new self();
+            $fresh->sourcesFromReceipt($order, array_keys($choices));
+            $missed = $wanted === [] ? [] : $fresh->reserveReceived($wanted, $today, $title);
 
             return $missed === [] ? $result : $result + ['unreserved' => $missed];
         });
+    }
+
+    /**
+     * Stefan 10.12., Prüftor: the received purchases' materials keep the order's firm and the purchase's number as «Bezugsquelle».
+     * The firm is the order's «Händler» reference (D-1739), its name in the register only where that is empty. A source the
+     * material had before stays as it is; one created here is created in the receipt's act, so the Storno of the receipt takes
+     * it back ({@see self::receiptBack()}, D-1611) — no mark, no key of its own. No price is stored (D-1314); the purchase holds no pack content to take over.
+     *
+     * @param list<int> $purchases
+     */
+    public function sourcesFromReceipt(int $order, array $purchases): void
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('source') || ! $s->hasField('lager_sources') || ! $s->hasField('purchase_number')) {
+            return;
+        }
+
+        $firm = $this->firmOfOrder($order);
+
+        if ($firm === null) {
+            return;
+        }
+
+        $rows  = $this->table('purchase');
+        $added = [];
+
+        foreach ($purchases as $purchase) {
+            $thing  = (int) ($rows->first((int) $purchase, $s->field('purchase_model')) ?? 0);
+            $number = trim((string) ($rows->first((int) $purchase, $s->field('purchase_number')) ?? ''));
+
+            if ($thing < 1 || $number === '' || $this->sourcePartOf($thing, $firm, $number) !== null || isset($added[$thing . '|' . SourcePack::key($number)])) {
+                continue;
+            }
+
+            $this->addSource($thing, $firm, $number);
+            $added[$thing . '|' . SourcePack::key($number)] = true;
+        }
+
+    }
+
+    /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
+    private function firmOfOrder(int $order): ?int
+    {
+        $s      = $this->structure();
+        $orders = $this->table('order');
+        $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $ref    = $s->hasField('order_platform') ? (int) ($orders->first($order, $s->field('order_platform')) ?? 0) : 0;
+
+        if ($ref > 0 && isset($names[$ref])) {
+            return $ref;
+        }
+
+        $merchant = $s->hasField('order_merchant') ? trim((string) ($orders->first($order, $s->field('order_merchant')) ?? '')) : '';
+        $found    = $merchant === '' ? false : array_search($merchant, $names, true);
+
+        return $found === false ? null : (int) $found;
+    }
+
+    /** The source part of a material with this firm and number, null where it has none. */
+    private function sourcePartOf(int $thing, int $firm, string $number): ?int
+    {
+        foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
+            if ($row->firm === $firm && $row->part !== null && SourcePack::key($row->number) === SourcePack::key($number)) {
+                return $row->part;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Stefan 10.12., Prüftor (D-1611): the Storno of a receipt — its packs counted again (D-1646) and the sources it created
+     * removed ({@see self::sourcesBack()}), known by the act that created them.
+     *
+     * @param list<int> $purchases
+     * @return list<array<string, mixed>>
+     */
+    public function receiptBack(array $purchases): array
+    {
+        return [...$this->packsBack($purchases), ...$this->sourcesBack($purchases)];
+    }
+
+    /**
+     * Prüftor 10.12. (D-1611, D-1701): the «Bezugsquellen» the receipt of these purchases created — firm + number of the purchase
+     * at its material, created in the same act as the purchase's lot. One that stood before, or came later, stays.
+     *
+     * @param list<int> $purchases
+     * @return list<array<string, mixed>>
+     */
+    private function sourcesBack(array $purchases): array
+    {
+        $s = $this->structure();
+
+        if ($purchases === [] || ! method_exists(ModelDoor::class, 'createdInAct') || ! $s->hasNode('source') || ! $s->hasField('purchase_number')) {
+            return [];
+        }
+
+        $orders  = $this->table('order');
+        $orderOf = [];
+
+        foreach ($orders->ids() as $order) {
+            foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                $orderOf[(int) $line] = $order;
+            }
+        }
+
+        $lots   = $this->table('lot');
+        $lotsOf = [];
+
+        foreach ($lots->ids() as $lot) {
+            $purchase = (int) $lots->first($lot, $s->field('lot_purchase'));
+
+            if (in_array($purchase, $purchases, true)) {
+                $lotsOf[$purchase][] = $lot;
+            }
+        }
+
+        $rows      = $this->table('purchase');
+        $candidate = [];
+
+        foreach ($purchases as $purchase) {
+            $firm   = isset($orderOf[$purchase]) ? $this->firmOfOrder($orderOf[$purchase]) : null;
+            $thing  = (int) ($rows->first($purchase, $s->field('purchase_model')) ?? 0);
+            $number = trim((string) ($rows->first($purchase, $s->field('purchase_number')) ?? ''));
+            $part   = $firm === null || $thing < 1 || $number === '' ? null : $this->sourcePartOf($thing, $firm, $number);
+
+            if ($part !== null && isset($lotsOf[$purchase])) {
+                $candidate[$part] = $lotsOf[$purchase];
+            }
+        }
+
+        $acts = $candidate === [] ? [] : ModelDoor::createdInAct([...array_keys($candidate), ...array_merge(...array_values($candidate))]);
+        $gone = [];
+
+        foreach ($candidate as $part => $lotIds) {
+            foreach ($lotIds as $lot) {
+                if (isset($acts[$part], $acts[$lot]) && $acts[$part] === $acts[$lot]) {
+                    $gone[] = ['op' => 'remove_record', 'record' => $part];
+                    break;
+                }
+            }
+        }
+
+        return $gone;
     }
 
     /**

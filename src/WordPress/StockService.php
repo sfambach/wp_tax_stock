@@ -10230,6 +10230,59 @@ final class StockService
         });
     }
 
+    /**
+     * Stefan 10.12.: the open positions of a demand with the offers of the carts read back, for {@see \TaxmodStock\Core\OfferMatrix}.
+     * Searched by the material's numbers (sources, maker numbers), never by its name.
+     *
+     * @return list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, thing: int, label: string}>
+     */
+    public function demandCartOffers(int $demand): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+        $out       = [];
+
+        foreach (array_map('intval', $this->table('order')->all($demand, $s->field('order_lines'))) as $line) {
+            $thing  = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
+            $label  = trim((string) $purchases->first($line, $s->field('label')));
+            $offers = [];
+
+            foreach ($thing > 0 ? $this->offerQueries($thing, $label) : [] as $term) {
+                if (! $term['name']) {
+                    $offers = [...$offers, ...$this->cartOffers($term['query'])];
+                }
+            }
+
+            $out[] = ['purchase' => $line, 'quantity' => (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1), 'offers' => $offers, 'thing' => $thing, 'label' => $label];
+        }
+
+        return $out;
+    }
+
+    /**
+     * «Bestellungen erzeugen»: each picked position to its shop's draft (D-1027: one order per merchant), as one act; the way
+     * back is the existing «Bestellung → Bedarf» (D-1611).
+     *
+     * @param array<int, array{merchant: string, number: string, price: string}> $picks purchase → the chosen offer
+     * @return array<string, mixed>
+     */
+    public function sourcePicked(int $demand, array $picks): array
+    {
+        if ($picks === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->modelWhole(function () use ($demand, $picks): array {
+            $applied = [];
+
+            foreach ($picks as $purchase => $pick) {
+                $applied = [...$applied, ...(array) ($this->sourcePosition($demand, (int) $purchase, null, $pick['merchant'], $pick['number'], $pick['price'] === '' ? null : $pick['price'])['applied'] ?? [])];
+            }
+
+            return ['applied' => $applied];
+        });
+    }
+
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
 
     /**

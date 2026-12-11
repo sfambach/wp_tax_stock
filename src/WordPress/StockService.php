@@ -832,6 +832,21 @@ final class StockService
         return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit);
     }
 
+    /**
+     * Stefan 11.12. (E8): the pack the goods receipt converts a purchase by — none for a position from a demand, which is typed
+     * in pieces. The consistency check still reads {@see self::sourcePack()}: older receipts counted such positions in packs.
+     */
+    public function receiptPack(int $purchase, int $order, ?int $thing): SourcePack
+    {
+        $s = $this->structure();
+
+        if ($s->hasField('purchase_demand') && (int) ($this->table('purchase')->first($purchase, $s->field('purchase_demand')) ?? 0) > 0) {
+            return SourcePack::fromDemand();
+        }
+
+        return $this->sourcePack($purchase, $order, $thing);
+    }
+
     /** @var array<int, true>|null purchases whose pack from the article text the receipt row ticked; null while only drawing */
     private ?array $textPacksAccepted = null;
 
@@ -5482,7 +5497,7 @@ final class StockService
         $done    = [];
 
         foreach ($s->hasField('description') ? array_diff_key($things, $counted) : [] as $purchase => $thing) {
-            $pack = $this->sourcePack($purchase, $order, $thing);
+            $pack = $this->receiptPack($purchase, $order, $thing);
             if (! $pack->converts()) {
                 continue;
             }

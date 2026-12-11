@@ -4791,7 +4791,7 @@ final class StockPage
             ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
-                . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model), $purchase)) . '</td>'
+                . ($assign ? '' : $this->packHint($this->stock->receiptPack($purchase, $order, $model), $purchase)) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
             . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
@@ -4822,6 +4822,7 @@ final class StockPage
             SourcePack::SEVERAL_SOURCES => __('Mehrere passende Bezugsquellen: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NO_CONTENT      => __('Bezugsquelle ohne Packungsinhalt: nicht in Stück umgerechnet', 'taxmod-stock'),
             SourcePack::NOT_WHOLE       => __('Packungsinhalt keine ganze Zahl: nicht in Stück umgerechnet', 'taxmod-stock'),
+            SourcePack::FROM_DEMAND     => '',
             /* translators: %d: pieces in one bought unit of the material, e.g. 40 pins of a strip */
             SourcePack::NOT_WHOLE_UNITS => sprintf(__('Packungsinhalt kein Vielfaches von %d: als ganze Leisten gezählt', 'taxmod-stock'), $pack->unit),
             default                     => __('Keine Bezugsquelle zu Händler und Artikelnummer: nicht in Stück umgerechnet', 'taxmod-stock'),

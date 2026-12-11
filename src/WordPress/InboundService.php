@@ -786,7 +786,7 @@ final class InboundService
                 continue;
             }
 
-            $pack = $stock->sourcePack($id, $orderOf[$id] ?? 0, $facts[$id]['material']);
+            $pack = $stock->receiptPack($id, $orderOf[$id] ?? 0, $facts[$id]['material']);
             if ($pack->converts()) {
                 $facts[$id]['unit'] /= $pack->factor;
                 $packs[$id]          = $pack->factor;

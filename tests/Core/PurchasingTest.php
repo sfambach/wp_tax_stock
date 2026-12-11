@@ -489,6 +489,27 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function sourcing_more_than_a_bezug_wants_leaves_the_surplus_without_bezug(): void
+    {
+        $s       = self::structure();
+        $q       = (string) $s->field('purchase_quantity');
+        $changes = (new Purchasing($s, '2026-12-11'))->source(self::DEMAND, 71, 'LCSC', 'C5', null, $this->orders(), $this->purchases(), '10');
+
+        self::assertSame('71', $changes[0]['record']);
+        self::assertArrayNotHasKey($q, $changes[0]['values'], 'the Bezug keeps the 2 it wants');
+        self::assertSame('create_record', $changes[1]['op']);
+        $part = $changes[2]['values'];
+        self::assertSame('8', $part[$q]);
+        self::assertArrayNotHasKey((string) $s->field('purchase_reference'), $part, 'the surplus fills the stock');
+        self::assertSame('60', $part[(string) $s->field('purchase_demand')], '«Zurück in Bedarf» takes it back');
+        self::assertSame(['values' => ['72', '71', '@t1']], end($changes)['values'][(string) $s->field('order_lines')]);
+
+        $orders = new Table([self::DRAFT => [$s->field('order_lines') => ['72', '71', '80']]]);
+        $rows   = (new Purchasing($s, '2026-12-11'))->cartRows(self::DRAFT, $orders, $this->purchases()->with(71, $s->field('purchase_number'), 'C5')->with(80, $s->field('purchase_number'), 'C5')->with(80, (int) $q, '8'));
+        self::assertSame(10.0, array_values(array_filter($rows, static fn (array $r): bool => $r['number'] === 'C5'))[0]['quantity'], 'one cart line per article');
+    }
+
+    #[Test]
     public function the_supply_of_a_bezug_counts_announced_drafted_and_ordered(): void
     {
         $s      = self::structure();

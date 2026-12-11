@@ -178,8 +178,8 @@ final class PurchasePage
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
                 // C5 (D-1320): ticked positions of the demand into another demand or a new one.
-                // Stefan 08.12.: ticked drafts of one supplier into the oldest of them.
-                'merge'     => $this->stock->mergeDrafts($this->selectedOrders()),
+                // Stefan 08.12./11.12.: ticked demands, or drafts of one supplier, into the oldest of them.
+                'merge'     => $this->stock->mergeOrders($this->selectedOrders()),
                 'move'      => $this->stock->moveDemandLines($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? $_POST['selected'] ?? [])))), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 default     => throw StockError::nothingToBook(),
             };
@@ -215,7 +215,8 @@ final class PurchasePage
                 'backorders'    => ['tab' => 'bestellen'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
-                'merge'   => ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
+                // Stefan 11.12.: one merge for demands and drafts; back to the list it was ticked in, at the oldest.
+                'merge'   => $tab === 'bedarf' ? ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])] : ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 default   => $back,
             };
@@ -241,7 +242,7 @@ final class PurchasePage
             }
 
             if ($op === 'merge') {
-                $back = ['tab' => 'bestellen'];
+                $back = ['tab' => $tab === 'bedarf' ? 'bedarf' : 'bestellen'];
             }
         }
 
@@ -457,8 +458,8 @@ final class PurchasePage
             // («mehfachaktion oder alles zurück gibts nicht», D-1611).
             // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
             . (($bulk = match ($tab) {
-                'bedarf'    => ['discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
-                'bestellen' => ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
+                'bedarf'    => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
+                'bestellen' => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
                 'bestellt'  => ['backorders' => __('Zurück zu Entwurf', 'taxmod-stock')],
                 'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],
                 default     => [],
@@ -782,6 +783,12 @@ final class PurchasePage
         // D-1692: the sources of these positions' materials in one read, not every Lager record and the whole book.
         $sources  = $matrix !== null ? [] : $this->stock->sourcesOfThings(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), [...$lines, ...$sourced]));
 
+        // Stefan 11.12. «ein bild am anfang würde helfen unnötige positionen schnell zu erkennen»: the material's picture (D-1204)
+        // first in the position cell, as in the goods receipt — one read for all positions.
+        $models  = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), $lines))));
+        $thumbs  = $models === [] ? [] : ListPage::thumbnails($this->stock->titleImages($models));
+        $picture = static fn (int $thing): string => ($thumbs[$thing] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $thumbs[$thing] . '</span>';
+
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
             $number = $s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '';
@@ -817,7 +824,7 @@ final class PurchasePage
             $tick   = $pick === '' ? '' : ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]);
             if ($matrix !== null) {
                 // D-1743: in a demand the shops are the columns; the position's number and sources live in its material.
-                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                     . '<br><span class="description">' . esc_html($thing > 0 ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : '#' . $line) . '</span>' . ($bezug[$line] ?? ''),
                     ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'size' => '5', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]),
                     ...$this->shopCells($order, $line, $matrix),
@@ -827,7 +834,7 @@ final class PurchasePage
                 continue;
             }
 
-            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? ''),
                 ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
                 . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s ist die Nummer einer anderen Firma, gilt nicht bei %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')

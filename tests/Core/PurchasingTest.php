@@ -262,7 +262,7 @@ final class PurchasingTest extends TestCase
     public function drafts_of_one_supplier_merge_into_the_oldest_and_the_emptied_ones_are_dropped(): void
     {
         $s       = self::structure();
-        $changes = (new Purchasing($s, '2026-12-08'))->mergeDrafts([64, self::DRAFT], $this->ordersWithSecondDraft());
+        $changes = (new Purchasing($s, '2026-12-08'))->merge([64, self::DRAFT], $this->ordersWithSecondDraft());
 
         self::assertSame([
             ['op' => 'set_values', 'record' => '64', 'values' => [(string) $s->field('order_lines') => ['values' => []]]],
@@ -270,9 +270,39 @@ final class PurchasingTest extends TestCase
             ['op' => 'set_values', 'record' => (string) self::DRAFT, 'values' => [(string) $s->field('order_lines') => ['values' => ['72', '74']]]],
         ], $changes);
 
-        $parts = (new Purchasing(self::structure(true), '2026-12-08'))->mergeDrafts([self::DRAFT, 64], $this->ordersWithSecondDraft());
+        $parts = (new Purchasing(self::structure(true), '2026-12-08'))->merge([self::DRAFT, 64], $this->ordersWithSecondDraft());
         self::assertSame(['op' => 'move_part', 'part' => '74', 'to' => (string) self::DRAFT, 'field' => (string) $s->field('order_lines')], $parts[0]);
         self::assertSame('211', $parts[1]['values'][(string) $s->field('order_status')]);
+    }
+
+    #[Test]
+    public function demands_merge_into_the_oldest_and_one_still_named_as_bracket_is_kept(): void
+    {
+        $s      = self::structure();
+        [$label, $status, $lines] = [$s->field('label'), $s->field('order_status'), $s->field('order_lines')];
+        $orders = new Table([
+            self::DEMAND => [$label => ['Kiselev'], $status => ['209'], $lines => ['70', '71']],
+            66           => [$label => ['Sammelbestellung'], $status => ['209'], $lines => ['76']],
+            self::DRAFT  => [$label => ['LCSC · Kiselev'], $status => ['209'], $s->field('order_merchant') => ['LCSC'], $lines => ['72']],
+        ]);
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '66', 'values' => [(string) $lines => ['values' => []]]],
+            ['op' => 'set_values', 'record' => '66', 'values' => [(string) $status => '211']],
+            ['op' => 'set_values', 'record' => (string) self::DEMAND, 'values' => [(string) $lines => ['values' => ['70', '71', '76']]]],
+        ], (new Purchasing($s, '2026-12-11'))->merge([66, self::DEMAND], $orders, []));
+
+        $kept = (new Purchasing($s, '2026-12-11'))->merge([66, self::DEMAND], $orders, [66 => true]);
+        self::assertCount(2, $kept, 'a demand purchases still name stays as their bracket');
+
+        foreach ([[self::DEMAND, self::DRAFT], [self::DEMAND]] as $demands) {
+            try {
+                (new Purchasing($s, '2026-12-11'))->merge($demands, $orders, []);
+                self::fail('refused: ' . implode(',', $demands));
+            } catch (StockError) {
+                self::addToAssertionCount(1);
+            }
+        }
     }
 
     #[Test]
@@ -280,7 +310,7 @@ final class PurchasingTest extends TestCase
     {
         foreach ([[self::DRAFT, 65], [self::DRAFT, self::DEMAND], [self::DRAFT, self::ORDER], [self::DRAFT]] as $drafts) {
             try {
-                (new Purchasing(self::structure(), '2026-12-08'))->mergeDrafts($drafts, $this->ordersWithSecondDraft());
+                (new Purchasing(self::structure(), '2026-12-08'))->merge($drafts, $this->ordersWithSecondDraft());
                 self::fail('refused: ' . implode(',', $drafts));
             } catch (StockError) {
                 self::addToAssertionCount(1);

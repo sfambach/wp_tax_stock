@@ -11088,14 +11088,14 @@ final class StockService
     }
 
     /**
-     * Stefan 08.12.: supplier's drafts of one supplier into the oldest; the emptied ones dropped.
+     * Stefan 08.12./11.12.: ticked demands, or drafts of one supplier, into the oldest ({@see Purchasing::merge()}).
      *
-     * @param list<int> $drafts
+     * @param list<int> $orders
      * @return array<string, mixed>
      */
-    public function mergeDrafts(array $drafts): array
+    public function mergeOrders(array $orders): array
     {
-        return $this->modelWrite($this->purchasing()->mergeDrafts($drafts, $this->table('order')));
+        return $this->modelWrite($this->purchasing()->merge($orders, $this->table('order'), $this->purchasing()->brackets($this->table('purchase'))));
     }
 
     /** @return array<string, mixed> */

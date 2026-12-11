@@ -175,7 +175,9 @@ final class CartFile
      */
     private static function ref(string $cell): ?int
     {
-        return preg_match('/(?<![A-Za-z0-9-])(?:[A-Z]-)?(\d+)(?![0-9])/', $cell, $m) === 1 && (int) $m[1] > 0 ? (int) $m[1] : null;
+        // Review 10.12.: the mark with its letter anywhere in the cell, or a cell that is the bare id — never the first digits of
+        // a description («10k 0805» is no material 10).
+        return (preg_match('/(?<![A-Za-z0-9-])[A-Z]-(\d+)(?![0-9])/', $cell, $m) === 1 || preg_match('/^\s*(\d+)\s*$/', $cell, $m) === 1) && (int) $m[1] > 0 ? (int) $m[1] : null;
     }
 
     /** @return list<string> the cells of a line: CSV with the separator, or split at blanks where the pattern has none */

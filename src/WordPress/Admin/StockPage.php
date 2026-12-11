@@ -278,6 +278,8 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
+        // Review 10.12. (H1): only rows that sent their tick «aus Artikeltext» are converted and price-checked by the text's count.
+        $this->stock->acceptTextPacks(array_map('absint', array_keys(array_filter((array) ($_POST['pack_text'] ?? [])))));
         $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
 
@@ -4346,7 +4348,7 @@ final class StockPage
      * then saving, booking and the order's own acts, all in one row. The bar stands before the form; its buttons join the form
      * through `form=`, its dialogs' fields too.
      */
-    private function receiptBar(int $order, int $count, string $formId, bool $assign, bool $canClose, bool $canUnbook, string $back, bool $unbookOnly = false, string $search = ''): string
+    private function receiptBar(int $order, int $count, string $formId, bool $assign, bool $canClose, bool $canUnbook, string $back, bool $unbookOnly = false, string $search = '', string $pages = ''): string
     {
         $place = 'taxmod-stock-place-all-' . $order;
         $body  = self::actForm([['label' => __('Lagerort', 'taxmod-stock'), 'control' => $this->stock->placeChooser('fill_location'),
@@ -4417,7 +4419,8 @@ final class StockPage
             $buttons,
             false,
             $asks,
-            $search
+            $search,
+            $pages
         );
     }
 
@@ -4563,7 +4566,7 @@ final class StockPage
      * @param \Closure|null      $went  D-1452, on «Eingebucht»: purchase → its escaped cells material, place, date
      * @param string             $search D-1500: the page's search box, on the right of the list's one bar
      */
-    public function receiptTable(array $heads, string $back, string $stage, ?\Closure $went = null, string $search = ''): string
+    public function receiptTable(array $heads, string $back, string $stage, ?\Closure $went = null, string $search = '', string $pages = ''): string
     {
         $tab    = \TaxmodStock\Core\InboundStage::tryFrom($stage);
         $orders = $tab === null ? [] : (new \TaxmodStock\WordPress\InboundService($this->stock))->ordersOf(array_keys($heads));
@@ -4588,8 +4591,8 @@ final class StockPage
         // D-1452: on «Eingebucht» the booked purchases are ticked for «Wareneingang rückgängig …», the only act there.
         $look['booked_stage'] = $tab === \TaxmodStock\Core\InboundStage::Booked;
         $look['went']         = $went;
-        $html   = ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search)
-                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search))
+        $html   = ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
+                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages))
             . $this->receiptFormStart($formId, 'wareneingang', false)
             . '<input type="hidden" name="multi" value="1">'
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
@@ -4788,7 +4791,7 @@ final class StockPage
             ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
-                . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model))) . '</td>'
+                . ($assign ? '' : $this->packHint($this->stock->sourcePack($purchase, $order, $model), $purchase)) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
             . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
@@ -4797,8 +4800,17 @@ final class StockPage
     }
 
     /** D-1646: what the receipt does with the row's packs — converted by its source, or why not («nie still geraten»). */
-    private function packHint(SourcePack $pack): string
+    private function packHint(SourcePack $pack, int $purchase = 0): string
     {
+        // Review 10.12. (H1): a count read from the article text is offered with a tick — unticked, the quantity stays as typed
+        // (a purchase already counted in pieces: «10» with «10 Stück» is 10, not 100).
+        if ($pack->fromText && $pack->converts() && $purchase > 0) {
+            return '<br><label class="description taxmod-stock-pack-hint taxmod-nowrap">'
+                . ListPage::field(InputKind::Tick, 'pack_text[' . (string) $purchase . ']', '1', ['checked' => true]) . ' '
+                /* translators: %d: pieces in one pack, read from the purchase's own words */
+                . esc_html(sprintf(__('× %d Stück je Packung (aus Artikeltext)', 'taxmod-stock'), $pack->factor)) . '</label>';
+        }
+
         $text = match ($pack->missing) {
             '' => $pack->converts()
                 /* translators: %d: pieces in one pack, from the purchase's source */
@@ -7061,12 +7073,14 @@ final class StockPage
             . 'var t=setInterval(function(){var ms=document.getElementById("taxmod-stock-material-"+mo);if(ms){clearInterval(t);ms.checked=true;ms.dispatchEvent(new Event("change",{bubbles:true}));}else if(++n>40){clearInterval(t);}},250);})();'
             // Stefan 10.12.: typing the row's quantity weighs the price per piece again, a moment after the last key — the warning
             // and «Preis stimmt» come or go; a quantity left as the purchase holds it counts by the pack, as the booking will.
-            . 'var wait={};document.addEventListener("input",function(e){var q=e.target,m=q&&q.name&&/^quantity\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
+            . 'var wait={};var weigh=function(e){var q=e.target,m=q&&q.name&&/^(?:quantity|pack_text)\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
+            // Review 10.12. (H1/H2): the tick «aus Artikeltext» counts like the server does, and so does a quantity typed over an empty one.
+            . 'var f=q.form||document,pt=f.querySelector("input[type=checkbox][name=\\"pack_text["+m[1]+"]\\"]");q=f.querySelector("input[name=\\"quantity["+m[1]+"]\\"]")||q;'
             . 'clearTimeout(wait[m[1]]);wait[m[1]]=setTimeout(function(){document.querySelectorAll(".taxmod-stock-price-live[data-purchase=\\""+m[1]+"\\"]").forEach(function(w){'
             . 'var d=w.dataset,n=parseFloat(String(q.value).replace(/\\s/g,"").replace(",",".")),was=parseFloat(d.was),u=parseFloat(d.unit),b=parseFloat(d.before);if(!(b>0)||!(u>0)){return;}'
-            . 'var each=n>0&&was>0&&Math.abs(n-was)>1e-7?u*was/n:u/(parseFloat(d.pack)||1),r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
+            . 'var pk=pt&&!pt.checked&&pt.closest(".taxmod-stock-pack-hint")?1:(parseFloat(d.pack)||1),typed=!isNaN(n)&&Math.abs(n-(was||0))>1e-7,each=typed?(n>0&&was>0?u*was/n:u):u/pk,r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
             . 'var line=w.querySelector(".taxmod-stock-price-warning-line"),ok=w.querySelector(".taxmod-stock-price-ok"),tx=w.querySelector(".taxmod-stock-price-warning a,.taxmod-stock-price-text");'
-            . 'if(line){line.hidden=!on;}if(ok){ok.hidden=!on;}if(tx){tx.textContent=(r<0?d.below:d.above).replace("{p}",Math.round(Math.abs(r)).toLocaleString("de-DE"));}});},400);});'
+            . 'if(line){line.hidden=!on;}if(ok){ok.hidden=!on;}if(tx){tx.textContent=(r<0?d.below:d.above).replace("{p}",Math.round(Math.abs(r)).toLocaleString("de-DE"));}});},400);};document.addEventListener("input",weigh);document.addEventListener("change",weigh);'
             . '})();</script>';
     }
 

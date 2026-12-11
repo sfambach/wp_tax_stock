@@ -137,5 +137,8 @@ final class CartFileTest extends TestCase
         self::assertSame(1200, CartFile::parse('', '{nr},{menge},{lager}', "C1,1,1.200 St.")['rows'][0]['stock']);
         self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,XM-12')['rows'][0]['ref']);
         self::assertSame(77, CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,77')['rows'][0]['ref']);
+        // Review 10.12.: the first digits of a description are no mark.
+        self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,10k 0805 Widerstand')['rows'][0]['ref']);
+        self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,74HC245 SOIC')['rows'][0]['ref']);
     }
 }

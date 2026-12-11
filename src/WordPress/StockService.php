@@ -816,13 +816,31 @@ final class StockService
 
         [$firm, $number] = $this->sourceKeyOf($purchase, $order);
 
+        // Review 10.12. (H1): a count read from the purchase's words is an offer — a booking converts by it only where the
+        // receipt row sent its tick; a page drawn (no booking) shows what the ticked row would do.
+        $text = $this->textPacksAccepted === null || isset($this->textPacksAccepted[$purchase]) ? $this->purchaseText($purchase) : '';
+
         if ($thing === null || $thing <= 0) {
-            return SourcePack::find([], $firm, $number)->orFromText($this->purchaseText($purchase));
+            return SourcePack::find([], $firm, $number)->orFromText($text);
         }
 
         $unit = ($this->boughtUnits([$thing])[$thing] ?? null)?->content ?? 1;
 
-        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit)->orFromText($this->purchaseText($purchase), $unit);
+        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit);
+    }
+
+    /** @var array<int, true>|null purchases whose pack from the article text the receipt row ticked; null while only drawing */
+    private ?array $textPacksAccepted = null;
+
+    /**
+     * Review 10.12. (H1, «10 Stück» already counted in pieces booked as 100): a booking names the purchases whose
+     * «aus Artikeltext» pack was ticked in their row — every other is neither converted nor price-checked by its words.
+     *
+     * @param list<int> $purchases
+     */
+    public function acceptTextPacks(array $purchases): void
+    {
+        $this->textPacksAccepted = array_fill_keys(array_filter(array_map('intval', $purchases)), true);
     }
 
     /** Stefan 10.12.: the words a purchase was bought under — its name and description — where a pack content may stand. */
@@ -10131,7 +10149,12 @@ final class StockService
      */
     public function supplyOf(array $references): array
     {
-        $supply = $this->purchasing()->supplyOf($references, $this->table('order'), $this->table('purchase'), $this->receivedPurchases());
+        // Review 10.12. (order page of the Fertigung, live 5–13 s): only the purchases wanted for these Bezüge are read, along
+        // the reference — the whole purchase node was 36 000 value rows for a handful of positions. Whole where it is read already
+        // or the modeller cannot follow references; a position of another Bezug reads as «no Bezug» and is left out, as before.
+        $bought    = $this->structure()->hasField('purchase_reference') ? $this->referringTo($references, 'purchase_reference', 'purchase') : null;
+        $purchases = $bought === null ? $this->table('purchase') : $this->recordsOf('purchase', $bought);
+        $supply    = $bought === [] ? [] : $this->purchasing()->supplyOf($references, $this->table('order'), $purchases, $this->receivedPurchases());
         $things = [];
 
         foreach ($supply as $rows) {
@@ -10260,7 +10283,9 @@ final class StockService
         $read  = CartFile::parse($tpl['cart_head'], $tpl['cart_line'], $text);
         $index = $this->sourceIndex($firm);
         $marks = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => isset($index[SourcePack::key($row['number'])]) ? null : ($row['ref'] ?? null), $read['rows']))));
-        $known = $marks === [] ? [] : array_intersect_key(array_flip($marks), $this->modelNodesOf($marks));
+        // Review 10.12.: a mark counts only where it names a material (a record under the things' root), not any record.
+        $tree  = $marks === [] ? [] : $this->tree();
+        $known = $marks === [] ? [] : array_intersect_key(array_flip($marks), array_filter($this->modelNodesOf($marks), static fn (int|string $node): bool => isset($tree[$node])));
         $pick  = static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? (isset($row['ref'], $known[$row['ref']]) ? (int) $row['ref'] : null);
         $found = array_values(array_unique(array_filter(array_map($pick, $read['rows']))));
         $label = $found === [] ? [] : $this->recordLabels($found);
@@ -10289,7 +10314,7 @@ final class StockService
 
     /**
      * Stefan 10.12. «die Daten in die Materialien schreiben … entscheide später»: the read lines give their materials the
-     * shop's numbers as «Bezugsquellen» — no draft, one act (its undo the way back, D-1611).
+     * shop's numbers as «Bezugsquellen» — no draft, one act (the way back: {@see self::undoSourceTakes()}, D-1611).
      *
      * @param list<array{number: string, quantity: string, thing: ?int, new?: bool}> $rows   as {@see self::readCart()} gave them
      * @param array<int, int>                                                        $chosen row index → material for an unknown number
@@ -10300,18 +10325,32 @@ final class StockService
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
         $names[$firm] ?? throw StockError::notAFirm($firm);
 
-        // Stefan 10.12.: the shop's prices stand as offers of each position (shown only, D-1314), the numbers go to the materials.
-        $offers = $this->rememberCartOffers($names[$firm], $rows);
-
-        return $this->modelWhole(function () use ($firm, $rows, $chosen, $offers): array {
+        $applied = $this->modelWhole(function () use ($firm, $rows, $chosen): array {
             $applied = [];
+            $given   = [];
 
             foreach ($this->newSources($rows, $chosen) as [$thing, $number]) {
-                $applied = [...$applied, ...(array) ($this->addSource($thing, $firm, $number)['applied'] ?? [])];
+                // Review 10.12.: a material named twice in the file keeps both numbers — its sources are read again.
+                if (isset($given[$thing])) {
+                    $this->forgetTables('lager', 'source');
+                }
+
+                $applied       = [...$applied, ...(array) ($this->addSource($thing, $firm, $number)['applied'] ?? [])];
+                $given[$thing] = true;
             }
 
-            return $applied === [] && $offers === 0 ? throw StockError::nothingToBook() : ['applied' => $applied, 'offers' => $offers];
+            return $applied;
         });
+        // Stefan 10.12.: the shop's prices stand as offers of each position (shown only, D-1314), the numbers go to the materials.
+        // Review 10.12. (M5): kept only after the numbers are written.
+        $offers = $this->rememberCartOffers($names[$firm], $rows);
+
+        if ($applied === [] && $offers === 0) {
+            throw StockError::nothingToBook();
+        }
+
+        // D-1611 (Prüftor 11.12.): its way back is read from the changelog — {@see self::sourceTakes()}; nothing is kept beside the model.
+        return ['applied' => $applied, 'offers' => $offers];
     }
 
     /**
@@ -10343,7 +10382,9 @@ final class StockService
 
             foreach ($any && $thing > 0 ? $this->offerQueries($thing, $label, $records) : [] as $term) {
                 if (! $term['name']) {
-                    $offers = [...$offers, ...$this->cartOffers($term['query'])];
+                    // Review 10.12. (M3): a shop's own number finds that shop's offers only — the same digits at another shop are another part.
+                    $offers = [...$offers, ...array_values(array_filter($this->cartOffers($term['query']), static fn (array $offer): bool => $term['firm'] === ''
+                        || mb_strtolower(trim((string) ($offer['merchant'] ?? ''))) === mb_strtolower(trim($term['firm']))))];
                 }
             }
 
@@ -10351,6 +10392,22 @@ final class StockService
         }
 
         return $this->demandOffers[$demand] = $out;
+    }
+
+    /** Tables written within one act are read again by its next step. */
+    private function forgetTables(string ...$nodes): void
+    {
+        $s = $this->structure();
+
+        foreach ($nodes as $node) {
+            if ($s->hasNode($node)) {
+                unset($this->tables[$s->node($node)]);
+            }
+        }
+
+        if (in_array('lager', $nodes, true)) {
+            $this->things = null;
+        }
     }
 
     /** @var array<int, list<array<string, mixed>>> demandCartOffers per demand, for one request (steps and matrix read it both) */
@@ -10372,8 +10429,18 @@ final class StockService
         return $this->modelWhole(function () use ($demand, $picks): array {
             $applied = [];
 
+            $made = [];
+
             foreach ($picks as $purchase => $pick) {
                 $applied = [...$applied, ...(array) ($this->sourcePosition($demand, (int) $purchase, null, $pick['merchant'], $pick['number'], $pick['price'] === '' ? null : $pick['price'])['applied'] ?? [])];
+                // Review 10.12.: the next pick of a shop reads the draft its first one made — else every position opens a draft of its own.
+                $shop = mb_strtolower(trim($pick['merchant']));
+
+                if (! isset($made[$shop]) || ! $this->structure()->composes('order_lines')) {
+                    $this->forgetTables('order');
+                }
+
+                $made[$shop] = true;
             }
 
             return ['applied' => $applied];
@@ -10439,7 +10506,18 @@ final class StockService
             return;
         }
 
-        foreach ($firms as $firm) {
+        // Review 10.12. (M2): the cache is one for all demands — a shop another demand still compares keeps its prices.
+        $s       = $this->structure();
+        $orders  = $this->table('order');
+        $elsewhere = [];
+
+        foreach ($orders->ids() as $other) {
+            if ((int) $other !== $demand && $this->purchasing()->isDemand((int) $other, $orders)) {
+                $elsewhere += array_fill_keys(array_map('intval', $orders->all((int) $other, $s->field('order_asked'))), true);
+            }
+        }
+
+        foreach (array_filter($firms, static fn (int $firm): bool => ! isset($elsewhere[$firm])) as $firm) {
             $name    = mb_strtolower(trim((string) ($names[$firm] ?? '')));
             $numbers = [];
 
@@ -10500,6 +10578,105 @@ final class StockService
     }
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
+
+    /**
+     * D-1611 (review 10.12.; Prüftor 11.12., AR-1): the steps that gave materials new «Bezugsquellen», newest first — read from
+     * the changelog (the act each source was created in), never from a store beside the model: the way back stands as long as
+     * the numbers do. One entry per act and firm.
+     *
+     * @param list<int>|null $things only the sources of these materials (a scoped read); null for all
+     * @param int            $limit  the newest entries only; 0 for all
+     * @return array<string, array{act: int, firm: int, name: string, things: list<int>, parts: list<int>, numbers: list<string>}> id → step
+     */
+    public function sourceTakes(?array $things = null, int $limit = 0): array
+    {
+        $s = $this->structure();
+
+        if (! method_exists(ModelDoor::class, 'createdInAct') || ! $s->hasNode('source') || ! $s->hasField('lager_sources')) {
+            return [];
+        }
+
+        $of = [];
+
+        if ($things !== null) {
+            $of = $this->sourcesOfThings($things);
+        } else {
+            $lager = $this->table('lager');
+
+            foreach ($lager->ids() as $record) {
+                $thing = (int) $lager->first($record, $s->field('lager_thing'));
+
+                foreach ($this->sourcesOf($record) as $row) {
+                    $of[$thing][] = $row;
+                }
+            }
+        }
+
+        $parts = [];
+
+        foreach ($of as $thing => $rows) {
+            foreach ($rows as $row) {
+                if ($row->part !== null && $row->firm !== null && trim($row->number) !== '') {
+                    $parts[$row->part] = [(int) $thing, $row];
+                }
+            }
+        }
+
+        $acts  = $parts === [] ? [] : ModelDoor::createdInAct(array_keys($parts));
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $out   = [];
+
+        foreach ($acts as $part => $act) {
+            [$thing, $row] = $parts[$part];
+            $id            = 'a' . $act . 'f' . $row->firm;
+            $out[$id]    ??= ['act' => $act, 'firm' => (int) $row->firm, 'name' => (string) ($names[$row->firm] ?? '#' . $row->firm), 'things' => [], 'parts' => [], 'numbers' => []];
+            $out[$id]['parts'][]   = (int) $part;
+            $out[$id]['numbers'][] = trim($row->number);
+
+            if (! in_array($thing, $out[$id]['things'], true)) {
+                $out[$id]['things'][] = $thing;
+            }
+        }
+
+        uasort($out, static fn (array $a, array $b): int => [$b['act'], $a['name']] <=> [$a['act'], $b['name']]);
+
+        return $limit > 0 ? array_slice($out, 0, $limit, true) : $out;
+    }
+
+    /**
+     * D-1611 (review 10.12., M5; Prüftor 11.12.): the way back of «Als Angebote übernehmen» — the «Bezugsquellen» the step
+     * created leave their materials again, in one act; their prices leave the offers (a cache only, D-1314).
+     *
+     * @param list<string> $ids as {@see self::sourceTakes()} names them
+     * @return array<string, mixed>
+     */
+    public function undoSourceTakes(array $ids): array
+    {
+        $picked = array_intersect_key($this->sourceTakes(), array_flip($ids));
+
+        if ($picked === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $applied = (array) ($this->modelWrite(array_map(
+            static fn (int $part): array => ['op' => 'remove_record', 'record' => $part],
+            array_values(array_unique(array_merge([], ...array_map(static fn (array $take): array => $take['parts'], array_values($picked)))))
+        ))['applied'] ?? []);
+        $offers  = get_transient(self::CART_OFFERS);
+
+        if (is_array($offers)) {
+            foreach ($picked as $take) {
+                $offers = \TaxmodStock\Core\CartOffers::forget($offers, $take['name'], $take['numbers']);
+            }
+
+            set_transient(self::CART_OFFERS, $offers, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        }
+
+        $this->forgetTables('lager', 'source');
+        $this->demandOffers = [];
+
+        return ['applied' => $applied, 'taken' => count($picked)];
+    }
 
     /**
      * A read cart's priced lines as offers for {@see \TaxmodStock\Core\CartOffers::DAYS} days.
@@ -10588,19 +10765,19 @@ final class StockService
      * its suppliers («Bezugsquellen»), its maker numbers (every field pointing at «Teilenummer», D-1695), then its name made
      * searchable («10 kΩ · ±1 % · 0207» → «10k 1% 0207»). Each term once.
      *
-     * @return list<array{query: string, why: string, name: bool}>
+     * @return list<array{query: string, why: string, name: bool, firm: string}> `firm`: the firm whose own number the term is, '' for a maker's number or the name
      */
     public function offerQueries(int $thing, string $label, ?Table $records = null): array
     {
         $out  = [];
         $seen = [];
-        $add  = static function (string $query, string $why, bool $name = false) use (&$out, &$seen): void {
+        $add  = static function (string $query, string $why, bool $name = false, string $firm = '') use (&$out, &$seen): void {
             $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
             $key   = mb_strtolower($query);
 
             if ($query !== '' && ! isset($seen[$key])) {
                 $seen[$key] = true;
-                $out[]      = ['query' => $query, 'why' => $why, 'name' => $name];
+                $out[]      = ['query' => $query, 'why' => $why, 'name' => $name, 'firm' => $firm];
             }
         };
 
@@ -10608,7 +10785,7 @@ final class StockService
             $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
             foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
-                $add($row->number, $row->firm === null ? __('Bezugsquelle', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Bezugsquelle', 'taxmod-stock')));
+                $add($row->number, $row->firm === null ? __('Bezugsquelle', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Bezugsquelle', 'taxmod-stock')), false, $row->firm === null ? '' : (string) ($names[$row->firm] ?? ''));
             }
 
             $fields = $this->partNumberFields();
@@ -11036,9 +11213,26 @@ final class StockService
      */
     public function discardOrders(array $orders): array
     {
-        $purchases = $this->table('purchase');
+        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
 
-        return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table, $purchases));
+        if (count($orders) < 2) {
+            $purchases = $this->table('purchase');
+
+            return $this->ordersAtOnce($orders, fn (int $order, Table $table): array => $this->purchasing()->discard($order, $table, $purchases));
+        }
+
+        // Review 10.12. (M8): demands sharing a supplier's draft are discarded one after the other, each reading what the one
+        // before left — the draft emptied by the last is dropped; still one act.
+        return $this->modelWhole(function () use ($orders): array {
+            $applied = [];
+
+            foreach ($orders as $order) {
+                $applied = [...$applied, ...(array) ($this->discardOrder($order)['applied'] ?? [])];
+                $this->forgetTables('order', 'purchase');
+            }
+
+            return ['applied' => $applied];
+        });
     }
 
     /**

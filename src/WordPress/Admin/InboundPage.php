@@ -285,6 +285,19 @@ final class InboundPage
         // archiviert würde ich dann wieder nur die Aufträge anzeigen» — «Eingebucht» is the same list of purchases.
         if (in_array(InboundStage::tryFrom($tab), self::POSITION_STAGES, true)) {
             $heads = [];
+            $pages = '';
+
+            // Review 10.12. (M9, live 11,4 s and a page 60 000 px high): «Eingebucht» holds every order ever booked — it is
+            // shown page by page (D-1545); an order opened by a link stands first, so its rows are on the page it lands on.
+            if ($tab === InboundStage::Booked->value) {
+                if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
+                    $shown = [$open => $shown[$open]] + $shown;
+                }
+
+                $page  = ListPage::paged('stock-inbound-booked', array_keys($shown), static fn (array $query): string => add_query_arg($query, self::url(array_filter(['tab' => $tab, 's' => $search]))));
+                $shown = array_intersect_key($shown, array_flip($page['rows']));
+                $pages = $page['pages'];
+            }
 
             foreach ($shown as $id => $order) {
                 $heads[$id] = $this->orderCell($order, $labels[$id] ?? '#' . $id);
@@ -292,7 +305,7 @@ final class InboundPage
 
             $went = $tab === InboundStage::Booked->value ? $this->wentWithPictures(array_keys($heads)) : null;
 
-            return $html . (new StockPage($this->inbound->stock()))->receiptTable($heads, self::BACK, $tab, $went, $searchBox) . (new StockPage($this->inbound->stock()))->script(true);
+            return $html . (new StockPage($this->inbound->stock()))->receiptTable($heads, self::BACK, $tab, $went, $searchBox, $pages) . (new StockPage($this->inbound->stock()))->script(true);
         }
 
         $html .= $this->bulkBar($tab, $filter, count($shown), $searchBox);

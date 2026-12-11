@@ -164,6 +164,9 @@ final class StockService
 
     private ?Things $things = null;
 
+    /** @var array{0: Ledger, 1: array<int, array{project: int, label: string, pieces: float}>}|null {@see self::projectBoxSummary()} for the book it was read from */
+    private ?array $boxSummary = null;
+
     /** @var array<string, array{order: string, product: string, cart_head: string, cart_line: string, cart_link: string}>|null firm name (lower case) → its link templates (D-1249), read once per request */
     private ?array $linkTemplates = null;
 
@@ -4064,12 +4067,33 @@ final class StockService
         }
 
         $ledger = $this->ledger();
-        $tree   = $this->locationTree();
-        $out    = [];
+
+        // Profiled 11.12. (order page «Bereitstellung», 4 s, 69 %): asked once per material row, each time walking the whole book
+        // per box. Now the pieces per place in one pass, summed per box, and held for the book it was read from.
+        if ($this->boxSummary !== null && $this->boxSummary[0] === $ledger) {
+            return $this->boxSummary[1];
+        }
+
+        $tree    = $this->locationTree();
+        $byPlace = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $at) {
+            if ($ledger->thingOf($lot) === null) {
+                continue;
+            }
+
+            foreach ($at as $place => $quantity) {
+                $byPlace[$place] = ($byPlace[$place] ?? 0.0) + $quantity;
+            }
+        }
+
+        $out = [];
 
         foreach ($boxes as $place => $project) {
-            $out[$place] = ['project' => $project, 'label' => $tree->pathOf($place), 'pieces' => array_sum(ProjectBill::present($ledger, $tree->withAllBelow($place)))];
+            $out[$place] = ['project' => $project, 'label' => $tree->pathOf($place), 'pieces' => array_sum(array_intersect_key($byPlace, array_flip($tree->withAllBelow($place))))];
         }
+
+        $this->boxSummary = [$ledger, $out];
 
         return $out;
     }

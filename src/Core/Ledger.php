@@ -44,6 +44,9 @@ final class Ledger
     /** @var array<int, array<int, float>> lot id → place id → quantity there */
     private array $at = [];
 
+    /** @var array<int, array<int, float>>|null {@see self::stockByPlace()}, built once */
+    private ?array $byPlace = null;
+
     /** @param Table|null $transactions the Vorgänge, to leave out the lines of reservations; without them every line counts */
     public function __construct(Structure $structure, Table $lots, Table $lines, ?Table $transactions = null)
     {
@@ -160,6 +163,11 @@ final class Ledger
      */
     public function stockByPlace(): array
     {
+        // Profiled 11.12. (order page «Bereitstellung», 4 s): asked 821 times per request; the book does not change after it is built.
+        if ($this->byPlace !== null) {
+            return $this->byPlace;
+        }
+
         $out = [];
 
         foreach (array_keys($this->at) as $lot) {
@@ -170,7 +178,7 @@ final class Ledger
             }
         }
 
-        return $out;
+        return $this->byPlace = $out;
     }
 
     public function restOf(int $lot): float

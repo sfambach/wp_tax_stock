@@ -10149,7 +10149,12 @@ final class StockService
      */
     public function supplyOf(array $references): array
     {
-        $supply = $this->purchasing()->supplyOf($references, $this->table('order'), $this->table('purchase'), $this->receivedPurchases());
+        // Review 10.12. (order page of the Fertigung, live 5–13 s): only the purchases wanted for these Bezüge are read, along
+        // the reference — the whole purchase node was 36 000 value rows for a handful of positions. Whole where it is read already
+        // or the modeller cannot follow references; a position of another Bezug reads as «no Bezug» and is left out, as before.
+        $bought    = $this->structure()->hasField('purchase_reference') ? $this->referringTo($references, 'purchase_reference', 'purchase') : null;
+        $purchases = $bought === null ? $this->table('purchase') : $this->recordsOf('purchase', $bought);
+        $supply    = $bought === [] ? [] : $this->purchasing()->supplyOf($references, $this->table('order'), $purchases, $this->receivedPurchases());
         $things = [];
 
         foreach ($supply as $rows) {

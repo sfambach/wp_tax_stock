@@ -549,6 +549,18 @@ final class StockService
     }
 
     /** D-995: the things the stock knows, named by their own label — one read per node they live in (CD-7). */
+    /** A thing's Lager record (the oldest) — without reading the book and every name, as {@see self::things()} does. */
+    public function lagerRecordOf(int $thing): ?int
+    {
+        if ($this->things !== null) {
+            return $this->things->lagerOf($thing);
+        }
+
+        $this->lagerByThing ??= Things::lagerRecords($this->structure(), $this->table('lager'));
+
+        return $this->lagerByThing[$thing] ?? null;
+    }
+
     public function things(): Things
     {
         if ($this->things !== null) {
@@ -829,7 +841,7 @@ final class StockService
 
         $unit = ($this->boughtUnits([$thing])[$thing] ?? null)?->content ?? 1;
 
-        return SourcePack::find($this->sourcesOf($this->things()->lagerOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit);
+        return SourcePack::find($this->sourcesOf($this->lagerRecordOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit);
     }
 
     /**
@@ -1269,7 +1281,7 @@ final class StockService
         $out    = [];
 
         foreach ($things as $thing) {
-            $record = $this->things()->lagerOf($thing);
+            $record = $this->lagerRecordOf($thing);
             $unit   = $record === null || $named['units'] === [] ? 0 : (int) $lager->first($record, $s->field('lager_unit'));
             $prefix = $record === null || ! $s->hasField('lager_prefix') ? 0 : (int) $lager->first($record, $s->field('lager_prefix'));
             $out[$thing] = isset($named['units'][$unit])
@@ -2993,7 +3005,6 @@ final class StockService
         // D-1259: every group carries its place already resolved, so the nearest one is its own.
         $rules    = new LocationRules($settings->branches, array_map(static fn (int $place): array => [], $settings->branches), $settings->unreferenced, $s->value('location_default'));
         $lager    = $this->table('lager');
-        $things   = $this->things();
         $out      = [];
         $planned  = $this->plannedPlaces();
         // D-1503: the test place inside the goods receipt, else D-1111's «Lagerort für Test» (none when it is no place any
@@ -3004,7 +3015,7 @@ final class StockService
 
         foreach ($plan as $purchase => $row) {
             $thing  = $row['model'];
-            $record = $thing === null ? null : $things->lagerOf($thing);
+            $record = $thing === null ? null : $this->lagerRecordOf($thing);
             $own    = $record !== null && $s->hasField('lager_location') ? (int) $lager->first($record, $s->field('lager_location')) : 0;
             $node   = $thing === null ? null : ($nodes[$thing] ?? 0);
             $usual  = $rules->propose($own > 0 ? $own : null, $node);
@@ -3269,7 +3280,7 @@ final class StockService
     /** The source part of a material with this firm and number, null where it has none. */
     private function sourcePartOf(int $thing, int $firm, string $number): ?int
     {
-        foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
+        foreach ($this->sourcesOf($this->lagerRecordOf($thing)) as $row) {
             if ($row->firm === $firm && $row->part !== null && SourcePack::key($row->number) === SourcePack::key($number)) {
                 return $row->part;
             }
@@ -3503,7 +3514,7 @@ final class StockService
             $this->checkGroups(array_values(array_filter(array_map(static fn (SplitRow $r): ?NewThing => $r->new, $choice->set->rows))));
 
             $head   = $choice->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : (int) ($choice->thing ?? 0);
-            $record = $head > 0 ? $this->things()->lagerOf($head) : null;
+            $record = $head > 0 ? $this->lagerRecordOf($head) : null;
             $old    = $record !== null && $s->hasField('lager_set_content') ? array_map('intval', $this->table('lager')->all($record, $s->field('lager_set_content'))) : [];
 
             $choices[$purchase] = $choice->asSet($choice->set->on($record, $old));
@@ -4651,7 +4662,7 @@ final class StockService
         $this->checkThings([$thing]);
 
         $s      = $this->structure();
-        $lager  = $this->things()->lagerOf($thing);
+        $lager  = $this->lagerRecordOf($thing);
         $node   = (int) ($this->nodesOf([$thing])[$thing] ?? 0);
         $own    = $node > 0 ? $this->tableOf($node)->first($thing, $s->field('label')) : null;
         $label  = $own === null || trim($own) === '' ? null : sprintf(/* translators: %s: the name of the original */ __('%s (Kopie)', 'taxmod-stock'), $own);
@@ -6262,7 +6273,7 @@ final class StockService
     public function setContentOf(int $thing): array
     {
         $s      = $this->structure();
-        $record = $this->things()->lagerOf($thing);
+        $record = $this->lagerRecordOf($thing);
 
         if ($record === null || ! $s->hasNode('set_content') || ! $s->hasField('lager_set_content') || ! $s->hasField('set_content_thing')) {
             return [];
@@ -6435,7 +6446,7 @@ final class StockService
         }
 
         $fields = array_values(array_filter([$s->field('source_firm'), $s->field('source_number'), $s->hasField('source_content') ? $s->field('source_content') : 0]));
-        $rows   = [...$this->sourcesOf($this->things()->lagerOf($thing)), ...array_fill(0, max(0, $blank), new SourceRow(null, null, ''))];
+        $rows   = [...$this->sourcesOf($this->lagerRecordOf($thing)), ...array_fill(0, max(0, $blank), new SourceRow(null, null, ''))];
         $out    = [];
 
         foreach ($rows as $i => $row) {
@@ -6461,7 +6472,7 @@ final class StockService
             throw StockError::notConfigured('fields.lager_sources');
         }
 
-        $known   = array_map(static fn (SourceRow $row): int => (int) $row->part, $this->sourcesOf($this->things()->lagerOf($thing)));
+        $known   = array_map(static fn (SourceRow $row): int => (int) $row->part, $this->sourcesOf($this->lagerRecordOf($thing)));
         $parts   = [];
         $removed = [];
 
@@ -6485,7 +6496,7 @@ final class StockService
             $parts[$part > 0 ? (string) $part : 'new' . (int) $i] = array_map('strval', $values);
         }
 
-        return $this->modelWrite((new LagerChanges($s))->sourceLines($thing, $this->things()->lagerOf($thing), $parts, $removed));
+        return $this->modelWrite((new LagerChanges($s))->sourceLines($thing, $this->lagerRecordOf($thing), $parts, $removed));
     }
 
     /** @return array<string, mixed> the modeller's answer */
@@ -6515,7 +6526,7 @@ final class StockService
             throw StockError::notAUnit((int) ($input->unit ?? $input->prefix));
         }
 
-        $changes = (new LagerChanges($this->structure()))->save($thing, $this->things()->lagerOf($thing), $input);
+        $changes = (new LagerChanges($this->structure()))->save($thing, $this->lagerRecordOf($thing), $input);
 
         // A22 (D-1148): a record somebody saved since the form read it refuses the save — ConcurrentChange, nothing written.
         if ($stamp !== '' && method_exists(ModelDoor::class, 'writeExpecting')) {
@@ -8887,7 +8898,7 @@ final class StockService
             return true;
         }
 
-        $record = $this->things()->lagerOf($thing);
+        $record = $this->lagerRecordOf($thing);
         $by     = $record === null ? '' : trim((string) $this->table('lager')->first($record, $s->field('lager_split_by')));
 
         return $by !== '' && $by === (string) $s->field('connector_poles');
@@ -8897,7 +8908,7 @@ final class StockService
     private function cutLossOf(int $thing): int
     {
         $s      = $this->structure();
-        $record = $this->things()->lagerOf($thing);
+        $record = $this->lagerRecordOf($thing);
 
         return $s->hasField('lager_cut_loss') && $record !== null ? max(0, (int) $this->table('lager')->first($record, $s->field('lager_cut_loss'))) : 0;
     }
@@ -9083,7 +9094,7 @@ final class StockService
             return $places->has($given) ? $given : throw StockError::notALocation($given);
         }
 
-        $record = $this->things()->lagerOf($thing);
+        $record = $this->lagerRecordOf($thing);
         $own    = $record !== null && $s->hasField('lager_location') ? (int) $this->table('lager')->first($record, $s->field('lager_location')) : 0;
         $node   = $this->modelNodesOf([$thing])[$thing] ?? 0;
         $group  = $node > 0 ? ($this->groupProperty(self::PLACE_PROPERTY, [$node])[$node] ?? null) : null;
@@ -10530,7 +10541,8 @@ final class StockService
         }
 
         if (in_array('lager', $nodes, true)) {
-            $this->things = null;
+            $this->things       = null;
+            $this->lagerByThing = null;
         }
     }
 
@@ -10971,7 +10983,7 @@ final class StockService
         if ($thing > 0) {
             $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
-            foreach ($this->sourcesOf($this->things()->lagerOf($thing)) as $row) {
+            foreach ($this->sourcesOf($this->lagerRecordOf($thing)) as $row) {
                 $add($row->number, $row->firm === null ? __('Bezugsquelle', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Bezugsquelle', 'taxmod-stock')), false, $row->firm === null ? '' : (string) ($names[$row->firm] ?? ''));
             }
 
@@ -11070,7 +11082,7 @@ final class StockService
     {
         $this->checkThings([$thing]);
         $s     = $this->structure();
-        $lager = $this->things()->lagerOf($thing);
+        $lager = $this->lagerRecordOf($thing);
         $parts = [];
 
         foreach ($this->sourcesOf($lager) as $row) {
@@ -11637,15 +11649,7 @@ final class StockService
 
         $lager = $this->table('lager');
 
-        if ($this->lagerByThing === null) {
-            $this->lagerByThing = [];
-
-            foreach ($lager->ids() as $record) {
-                $this->lagerByThing[(int) $lager->first($record, $s->field('lager_thing'))] ??= $record;
-            }
-        }
-
-        $record = $this->lagerByThing[$thing] ?? null;
+        $record = $this->lagerRecordOf($thing);
 
         return $record === null ? ['unit' => 0, 'prefix' => 0] : [
             'unit'   => (int) $lager->first($record, $s->field('lager_unit')),

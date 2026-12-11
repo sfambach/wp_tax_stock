@@ -2,6 +2,8 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodStock\Core\Consistency;
 use TaxmodStock\WordPress\ConsistencyWatch;
@@ -139,8 +141,8 @@ final class ConsistencyPage
         }
 
         $html = '<p>' . implode(' · ', $counts) . '</p>'
-            . ListPage::listBar(sprintf(/* translators: %d: findings */ _n('%d Befund', '%d Befunde', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
-            . ListPage::table([[__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '9em']], $body, '', $page['complete'], '10em');
+            . Bar::list(sprintf(/* translators: %d: findings */ _n('%d Befund', '%d Befunde', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
+            . Table::list([[__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '9em']], $body, '', $page['complete'], '10em');
 
         // D-1611: what one row does, ticked rows do in one Vorgang.
         $bulk = $any ? '<p>' . ListPage::dialogAction('taxmod-stock-findings-bulk', __('Ausgewählte korrigieren …', 'taxmod-stock'), __('Korrektur für die ausgewählten Befunde buchen', 'taxmod-stock'),

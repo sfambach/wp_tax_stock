@@ -243,7 +243,7 @@ final class StockPage
                 'inventuroffen' => $this->inventoryOpenList() . $this->inventoryClosedList(),
                 'lagerstruktur' => $this->locationSplit(true),
                 'platzarten' => $this->placeTypesPage(absint($_GET['typ'] ?? 0)),
-                'fertigung' => self::boxesInModule() === null ? $this->projectBoxList() : ListPage::toolbar([[ListPage::button(__('Projekt-Gebinde in der Fertigung öffnen', 'taxmod-stock'), (string) self::boxesInModule(), true)]]),
+                'fertigung' => self::boxesInModule() === null ? $this->projectBoxList() : Bar::buttons([[ListPage::button(__('Projekt-Gebinde in der Fertigung öffnen', 'taxmod-stock'), (string) self::boxesInModule(), true)]]),
                 default     => absint($_GET['split'] ?? 0) > 0
                     ? $this->splitForm(absint($_GET['order'] ?? 0), absint($_GET['split']), sanitize_key((string) ($_GET['back'] ?? '')))
                     : (absint($_GET['set'] ?? 0) > 0 ? $this->setForm(absint($_GET['order'] ?? 0), absint($_GET['set']), sanitize_key((string) ($_GET['back'] ?? ''))) 
@@ -941,7 +941,7 @@ final class StockPage
         // D-1462: every hit on this page — the head narrows and sorts it without asking again.
         // His screenshot 2026-11-21 17:14: four icon squares at most (open details, Umbuchen, print, open), not the 21em default;
         // Live-Check 7: all four are squares now, 10.5em holds them.
-        return $html . ListPage::table(ListPage::heads($view, $url), $body, ListPage::filterRow(self::FILTER_FORM, $view), ! $waits && ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)
+        return $html . \Taxmod\WordPress\Admin\Table::list(ListPage::heads($view, $url), $body, ListPage::filterRow(self::FILTER_FORM, $view), ! $waits && ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)
             . ListPage::pagination(count($units), $paged, self::PER_PAGE, $url);
     }
 
@@ -1085,7 +1085,7 @@ final class StockPage
 
         $newGroup = $group > 0 ? $this->newGroupDialog($group) : '';
 
-        return ($group > 0 ? '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($newGroup === '' ? '' : ListPage::toolbar([[$newGroup]])) . $this->groupProperties($group) : '') . $this->materialList($list, true, $group);
+        return ($group > 0 ? '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($newGroup === '' ? '' : Bar::buttons([[$newGroup]])) . $this->groupProperties($group) : '') . $this->materialList($list, true, $group);
     }
 
     /**
@@ -1827,7 +1827,7 @@ final class StockPage
         }
 
         return $this->sourcesSection($thing, $priced) . '<h3>' . esc_html__('Käufe', 'taxmod-stock') . '</h3>'
-            . ListPage::grid([[__('Kauf', 'taxmod-stock')], [__('Bestellung', 'taxmod-stock')], [__('Lieferant', 'taxmod-stock')], [__('Datum', 'taxmod-stock')],
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Kauf', 'taxmod-stock')], [__('Bestellung', 'taxmod-stock')], [__('Lieferant', 'taxmod-stock')], [__('Datum', 'taxmod-stock')],
                 [__('Menge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Einstandspreis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamtpreis', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 
@@ -1909,7 +1909,7 @@ final class StockPage
             . '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="booking" value="quellen">'
             . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . ListPage::toolbar([[self::saveButton()], [ListPage::button(__('+ Zeile', 'taxmod-stock'), $more)],
+            . Bar::buttons([[self::saveButton()], [ListPage::button(__('+ Zeile', 'taxmod-stock'), $more)],
                 ...($asking ? [[ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch)]] : [])])
             . ($offers === null ? '' : implode('', array_map(static fn (string $e): string => '<div class="notice notice-warning inline"><p>' . esc_html($e) . '</p></div>', $offers['errors'])))
             . '<table class="widefat striped"><thead><tr><th>' . esc_html__('Firma', 'taxmod-stock') . '</th><th>' . esc_html__('Nummer', 'taxmod-stock') . '</th>'
@@ -1948,7 +1948,7 @@ final class StockPage
             . $this->formStart('lager') . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
             // A22 (D-1148): what the form read, so a save over somebody else's is refused instead of overwriting it.
             . '<input type="hidden" name="' . esc_attr(self::VERSIONS) . '" value="' . esc_attr($this->stock->stampOf($record === null ? [] : [$record])) . '">'
-            . ListPage::toolbar([[self::saveButton()]])
+            . Bar::buttons([[self::saveButton()]])
             . '<table class="form-table" role="presentation"><tbody>';
 
         if ($s->hasField('lager_location')) {
@@ -2065,7 +2065,7 @@ final class StockPage
                 . ListPage::listHead(__('Bestände', 'taxmod-stock'), $shown) . $this->splitLabels()
                 // D-1462: one bar — the bulk choice and the filter of empty lots in the same row.
                 . ($rows === '' ? $this->emptyLotsFilter($thing, count($empties), $showAll) : $this->lotsBar($thing, $this->emptyLotsFilter($thing, count($empties), $showAll, true), $ticks))
-                . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : ListPage::table([
+                . ($rows === '' ? '<p>' . esc_html__('Kein Bestandsposten.', 'taxmod-stock') . '</p>' : \Taxmod\WordPress\Admin\Table::list([
                     [__('Posten', 'taxmod-stock'), '6em'], [__('Kauf', 'taxmod-stock'), '7em'], [__('Ort', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'],
                     [__('Wert je Stück', 'taxmod-stock'), '8em'], [__('Buchungsdatum', 'taxmod-stock'), '8em'],
                 ], $rows))
@@ -2137,7 +2137,7 @@ final class StockPage
             '1' => sprintf(__('Auch leere Posten zeigen (%d)', 'taxmod-stock'), $empty),
         ], $showAll ? '1' : '', __('Leere Posten', 'taxmod-stock')]]);
 
-        return $form . '</form>' . ($inBar ? $filters : ListPage::toolbar([[$filters]]));
+        return $form . '</form>' . ($inBar ? $filters : Bar::buttons([[$filters]]));
     }
 
     /**
@@ -2207,7 +2207,7 @@ final class StockPage
             $title = sprintf(__('Kalkulation Auftrag #%1$d vom %2$s (%3$s)', 'taxmod-stock'), $b['order'], ListPage::date(substr((string) $b['date'], 0, 10)), $lotsShown);
 
             $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>'
-                . ListPage::grid([[__('Material', 'taxmod-stock')], [__('Posten', 'taxmod-stock')], [__('Menge je Platine', 'taxmod-stock'), GridMarkup::NUMBER],
+                . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Posten', 'taxmod-stock')], [__('Menge je Platine', 'taxmod-stock'), GridMarkup::NUMBER],
                     [__('Stückpreis', 'taxmod-stock'), GridMarkup::NUMBER], [__('Quelle', 'taxmod-stock')], [__('Betrag', 'taxmod-stock'), GridMarkup::NUMBER]], $rows)
                 . ($scrap === [] ? '' : '<p class="description">' . esc_html__('Ausschuss, nicht eingerechnet:', 'taxmod-stock') . ' ' . implode(', ', $scrap) . '</p>')
                 . '</section>';
@@ -2276,7 +2276,7 @@ final class StockPage
                 /* translators: %s: the set lot's code (P-123) */
                 ? sprintf(__('Inhalt von Set-Posten %s', 'taxmod-stock'), LabelKind::Lot->code($head))
                 : __('Set-Inhalt (Soll)', 'taxmod-stock');
-            $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . ListPage::table([
+            $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . \Taxmod\WordPress\Admin\Table::list([
                 [__('Material', 'taxmod-stock'), ''], [__('Posten und Ort', 'taxmod-stock'), ''], [__('Ist', 'taxmod-stock'), '6em'], [__('Soll', 'taxmod-stock'), '6em'], [__('Stand', 'taxmod-stock'), '8em'],
             ], $rows) . '</section>';
         }
@@ -3018,12 +3018,12 @@ final class StockPage
             ['name="action" id="' . self::BULK_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::BULK_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"></form>'],
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neue Reservierung» stands in the bulk bar's row.
-            self::bulkBar(self::BULK_FORM, $count, '<div class="alignleft actions">' . ListPage::toolbar([[$this->reserveFormDialog(0, 'reservierungen')]]) . '</div>', $storno)
+            self::bulkBar(self::BULK_FORM, $count, '<div class="alignleft actions">' . Bar::buttons([[$this->reserveFormDialog(0, 'reservierungen')]]) . '</div>', $storno)
         );
 
         return '<p>' . esc_html__('Eine Reservierung je Bezug: Projekt oder Verkauf. Ein für die Produktion reservierter Lagerort hat genau eine Reservierung, gerechnet aus dem, was dort liegt.', 'taxmod-stock') . '</p>'
             . $bar
-            . ListPage::table([[__('Reservierung', 'taxmod-stock'), ''], [__('Bezug', 'taxmod-stock'), '14em'], [__('Datum', 'taxmod-stock'), '7em'], [__('Frist', 'taxmod-stock'), '7em'], [__('Positionen', 'taxmod-stock'), '6em']],
+            . \Taxmod\WordPress\Admin\Table::list([[__('Reservierung', 'taxmod-stock'), ''], [__('Bezug', 'taxmod-stock'), '14em'], [__('Datum', 'taxmod-stock'), '7em'], [__('Frist', 'taxmod-stock'), '7em'], [__('Positionen', 'taxmod-stock'), '6em']],
                 $body === '' ? $this->noItems(5) : $body);
     }
 
@@ -3099,8 +3099,8 @@ final class StockPage
         }
 
         return '<h2>' . esc_html__('Projekt-Gebinde', 'taxmod-stock') . '</h2><p>' . esc_html__('Jeder Lagerort mit Projekt gegen die Stückliste seines Projekts: was da ist, was fehlt, was zu viel ist. Gezählt wird alles im Gebinde und in den Orten darin.', 'taxmod-stock') . '</p>'
-            . ListPage::listBar(sprintf(/* translators: %d: boxes */ _n('%d Gebinde', '%d Gebinde', count($boxes), 'taxmod-stock'), count($boxes)), '', '', true)
-            . ListPage::table([[__('Gebinde', 'taxmod-stock'), ''], [__('Projekt', 'taxmod-stock'), '14em'], [__('Teile', 'taxmod-stock'), '5em'], [__('Stand', 'taxmod-stock'), '10em'], [__('Zu viel', 'taxmod-stock'), '6em']],
+            . Bar::list(sprintf(/* translators: %d: boxes */ _n('%d Gebinde', '%d Gebinde', count($boxes), 'taxmod-stock'), count($boxes)), '', '', true)
+            . \Taxmod\WordPress\Admin\Table::list([[__('Gebinde', 'taxmod-stock'), ''], [__('Projekt', 'taxmod-stock'), '14em'], [__('Teile', 'taxmod-stock'), '5em'], [__('Stand', 'taxmod-stock'), '10em'], [__('Zu viel', 'taxmod-stock'), '6em']],
                 $body === '' ? $this->noItems(5) : $body);
     }
 
@@ -3688,7 +3688,7 @@ final class StockPage
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . ($back === InboundPage::BACK ? '<input type="hidden" name="back" value="' . esc_attr($back) . '">' : '')
             // D-1308: the acts in the toolbar above the form.
-            . ListPage::toolbar([[ListPage::button(__('Aufteilen', 'taxmod-stock'), '', true, 'submit', __('Aufteilen', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]])
+            . Bar::buttons([[ListPage::button(__('Aufteilen', 'taxmod-stock'), '', true, 'submit', __('Aufteilen', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]])
             . '<h2>' . esc_html(sprintf(
                 /* translators: %s: the lot purchase */
                 __('Konvolut aufteilen: %s', 'taxmod-stock'),
@@ -3788,7 +3788,7 @@ final class StockPage
         $html    = $this->formStart('seteinlagern')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . ($back === InboundPage::BACK ? '<input type="hidden" name="back" value="' . esc_attr($back) . '">' : '');
-        $bar     = ListPage::toolbar([[ListPage::button(__('Set einlagern', 'taxmod-stock'), '', true, 'submit', __('Set einlagern', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]]);
+        $bar     = Bar::buttons([[ListPage::button(__('Set einlagern', 'taxmod-stock'), '', true, 'submit', __('Set einlagern', 'taxmod-stock'))], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $cancel)]]);
         $intro   = '<p>' . esc_html(sprintf(
             /* translators: 1: number of sets bought, 2: the purchase's total price */
             __('%1$s Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.', 'taxmod-stock'),
@@ -3910,14 +3910,14 @@ final class StockPage
 
         $intro  = '<p>' . esc_html__('Gezählter Bestand ohne Kauf. Jede Zeile wird ein Bestandsposten. Wert je Stück oder Gesamtwert; der Gesamtwert wird auf die Menge umgerechnet.', 'taxmod-stock') . '</p>';
         $submit = ListPage::button(__('Inventur buchen', 'taxmod-stock'), '', true, 'submit', __('Inventur buchen', 'taxmod-stock'));
-        $table  = ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '7em'], [__('Wert je Stück', 'taxmod-stock'), '7em'],
+        $table  = \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '7em'], [__('Wert je Stück', 'taxmod-stock'), '7em'],
             [__('oder Gesamtwert', 'taxmod-stock'), '7em'], [__('Hinweis', 'taxmod-stock'), '']], $rows);
 
         // The architecture thread 2026-11-09: the repeated rows in the list table, the act's button through the shared form block (modeller 0.2.33).
         // D-1308: the act in the toolbar above the rows.
         // D-1500: the one bar over the rows, as over every list.
-        return $this->formStart('inventur') . ListPage::toolbar([[$submit]]) . $intro
-            . ListPage::listBar(sprintf(/* translators: %d: rows */ _n('%d Zeile', '%d Zeilen', self::ROWS, 'taxmod-stock'), self::ROWS)) . $table . '</form>';
+        return $this->formStart('inventur') . Bar::buttons([[$submit]]) . $intro
+            . Bar::list(sprintf(/* translators: %d: rows */ _n('%d Zeile', '%d Zeilen', self::ROWS, 'taxmod-stock'), self::ROWS)) . $table . '</form>';
     }
 
     /**
@@ -4403,12 +4403,12 @@ final class StockPage
                     : __('Nimmt die gebuchten Käufe der Bestellungen der angehakten Käufe wieder aus dem Bestand; ein Kauf, dessen Posten schon umgebucht oder verbraucht ist, bleibt und wird genannt.', 'taxmod-stock')) . '</p>', 'wareneingangzurueck', __('Rückgängig', 'taxmod-stock'));
         }
 
-        $buttons = '<div class="alignleft actions">' . ListPage::toolbar([
+        $buttons = '<div class="alignleft actions">' . Bar::buttons([
             [\Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('booking', 'zuordnen', __('Zuordnung speichern', 'taxmod-stock'), __('Zuordnung speichern', 'taxmod-stock'), true, $formId))],
             [$back === InboundPage::BACK && $order > 0 ? (new InboundPage(new \TaxmodStock\WordPress\InboundService($this->stock)))->orderActs($order) : ''],
         ]) . '</div>';
 
-        return ListPage::bulkBar(
+        return Bar::bulk(
             'taxmod-stock-receipt-bulk-' . $order,
             self::ACTION,
             [],
@@ -4859,7 +4859,7 @@ final class StockPage
                 . implode(', ', array_map(fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing), $rows[0]['things'])) . '</td><td></td></tr>';
         }
 
-        $table = ListPage::table([[__('Lagerort', 'taxmod-stock'), '22em'], [__('Projekt', 'taxmod-stock'), '9em'], [__('Posten', 'taxmod-stock'), '8em'],
+        $table = \Taxmod\WordPress\Admin\Table::list([[__('Lagerort', 'taxmod-stock'), '22em'], [__('Projekt', 'taxmod-stock'), '9em'], [__('Posten', 'taxmod-stock'), '8em'],
             [$edit ? __('Liegt in', 'taxmod-stock') : __('Was dort liegt', 'taxmod-stock'), '']], $body === '' ? $this->noItems(5) : $body);
 
         if (! $edit) {
@@ -4870,7 +4870,7 @@ final class StockPage
 
             return '<p>' . esc_html__('Jeder Lagerort mit den Posten, die dort Bestand haben; eine Kiste gehört mit allem darin zu ihrem Projekt.', 'taxmod-stock')
                 . ' <a href="' . esc_url($structure) . '">' . esc_html__('Lagerstruktur bearbeiten', 'taxmod-stock') . '</a></p>'
-                . ListPage::bulkBar(self::PLACE_FORM, self::ACTION, [], $count, '', false) . $table;
+                . Bar::bulk(self::PLACE_FORM, self::ACTION, [], $count, '', false) . $table;
         }
 
         if (! $s->hasField('location_parent')) {
@@ -5074,7 +5074,7 @@ final class StockPage
         ];
         $form = (string) apply_filters('taxmod_record_editor', '', $place, $back, $groups);
         $html = $this->placeHead($place, $tree, 'lagerstruktur')
-            . ($form === '' ? ListPage::toolbar([[self::editorMissing()], ...$groups])
+            . ($form === '' ? Bar::buttons([[self::editorMissing()], ...$groups])
                 . '<table class="widefat striped taxmod-max-40em">' . $table . '</table>' : $form)
             . $this->childList($place, $tree, $rows);
 
@@ -5203,7 +5203,7 @@ final class StockPage
         );
 
         return '<h3 class="taxmod-space-above-1-5em">' . esc_html__('Unterorte', 'taxmod-stock') . '</h3>' . $bar
-            . ListPage::table([[__('Bezeichnung', 'taxmod-stock')], [__('Platzart', 'taxmod-stock'), '12em'], [__('Beweglich', 'taxmod-stock'), '7em'],
+            . \Taxmod\WordPress\Admin\Table::list([[__('Bezeichnung', 'taxmod-stock')], [__('Platzart', 'taxmod-stock'), '12em'], [__('Beweglich', 'taxmod-stock'), '7em'],
                 [__('Unterorte', 'taxmod-stock'), '7em'], [__('Posten', 'taxmod-stock'), '6em']], $body);
     }
 
@@ -5517,9 +5517,18 @@ final class StockPage
             $copy = [[$this->copyTypeDialog($chosen, $types->nameOf($chosen))]];
             $form = (string) apply_filters('taxmod_record_editor', '', $chosen, $back, $copy);
 
-            // D7, his word «Kopf in einer Zeile»: «Platzarten – Name».
-            return ListPage::recordHead(__('Platzart', 'taxmod-stock'), $types->nameOf($chosen), $list, __('Alle Platzarten', 'taxmod-stock'))
-                . ($form === '' ? ListPage::toolbar($copy) . self::editorMissing() : $form);
+            // D7, his word «Kopf in einer Zeile»: «Platzart – Name», drawn as the modeller's record page (D-1665, D-1675).
+            $this->opened = [
+                'kind'      => __('Platzart', 'taxmod-stock'),
+                'name'      => $types->nameOf($chosen),
+                'back'      => $list,
+                'backLabel' => __('Alle Platzarten', 'taxmod-stock'),
+                'summary'   => '',
+                'bar'       => $form === '' ? Bar::buttons($copy) : '',
+                'details'   => $form === '' ? self::editorMissing() : $form,
+            ];
+
+            return '';
         }
 
         $places = $this->stock->table('location');
@@ -5561,8 +5570,8 @@ final class StockPage
                 __('Anlegen', 'taxmod-stock')
             ) . '</form>';
 
-        return $html . ListPage::toolbar([[$dialog]])
-            . ListPage::table([...($images ? [[__('Bild', 'taxmod-stock'), '52px']] : []), [__('Platzart', 'taxmod-stock'), ''], [__('Beweglich', 'taxmod-stock'), '7em'], [__('Teile', 'taxmod-stock'), ''], [__('Plätze', 'taxmod-stock'), '5em']], $body === '' ? $this->noItems($images ? 6 : 5) : $body);
+        return $html . Bar::buttons([[$dialog]])
+            . \Taxmod\WordPress\Admin\Table::list([...($images ? [[__('Bild', 'taxmod-stock'), '52px']] : []), [__('Platzart', 'taxmod-stock'), ''], [__('Beweglich', 'taxmod-stock'), '7em'], [__('Teile', 'taxmod-stock'), ''], [__('Plätze', 'taxmod-stock'), '5em']], $body === '' ? $this->noItems($images ? 6 : 5) : $body);
     }
 
     /** D-1130: «Kopieren» of a kind of place — its name proposed with «(Kopie)», in the shared dialog. */
@@ -5652,7 +5661,7 @@ final class StockPage
             // His word 2026-11-14: «in Lagerplatzbestand … sieht irgendwie die Leiste oben noch anders aus als in anderen» — the
             // count stands in the list's bar like everywhere, and the bar stands also when nothing lies here.
             . $this->placeLotsBar($place, $count, ListPage::button(__('Zur Layout-Sicht', 'taxmod-stock'), $structure) . ' ' . $this->inventoryOpenButton($place, 'lagerorte') . $this->inventoryOpenLink())
-            . ListPage::table([[__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Unterort', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em'], [__('Buchungsdatum', 'taxmod-stock'), '8em']], $body === '' ? $this->noItems(5) : $body)
+            . \Taxmod\WordPress\Admin\Table::list([[__('Posten', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Unterort', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em'], [__('Buchungsdatum', 'taxmod-stock'), '8em']], $body === '' ? $this->noItems(5) : $body)
             . ListPage::pagination($count, $paged, self::PER_PAGE, static fn (array $args): string => add_query_arg($args + ['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')));
     }
 
@@ -7347,7 +7356,7 @@ final class StockPage
             ['name="bulk" id="' . self::BULK_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
                 . ($this->host === [] ? '' : '<input type="hidden" name="' . self::HOST_RETURN . '" value="' . esc_attr(rawurlencode($this->listUrl($tab, $list, []))) . '">') . '</form>'],
             // D-1462: the search stands in the bar's row, on the right — put in after, so its GET form keeps no «action».
-            ListPage::bulkBar(self::BULK_FORM, self::ACTION, [], $count, ListPage::filters(self::FILTER_FORM, $filters) . $more, true, $asking, self::SEARCH_SPOT)
+            Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, ListPage::filters(self::FILTER_FORM, $filters) . $more, true, $asking, self::SEARCH_SPOT)
         );
 
         return str_replace(self::SEARCH_SPOT, ListPage::searchBox(self::FILTER_FORM, $list->search, $placeholder, $hidden, __('Suchen', 'taxmod-stock')), $bar);
@@ -7362,10 +7371,10 @@ final class StockPage
     private static function bulkBar(string $form, string $count, string $beside, array $asking): string
     {
         if ((new \ReflectionMethod(ListPage::class, 'bulkBar'))->getNumberOfParameters() >= 7) {
-            return ListPage::bulkBar($form, self::ACTION, [], $count, $beside, true, $asking);
+            return Bar::bulk($form, self::ACTION, [], $count, $beside, true, $asking);
         }
 
-        return ListPage::bulkBar($form, self::ACTION, [], $count, implode('', array_column($asking, 1)) . $beside);
+        return Bar::bulk($form, self::ACTION, [], $count, implode('', array_column($asking, 1)) . $beside);
     }
 
     /** @return array<string, string> */

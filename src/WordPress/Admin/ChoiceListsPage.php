@@ -3,7 +3,10 @@
 namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\Core\Description\InputKind;
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\WordPress\Admin\Tiles;
 use TaxmodStock\Core\StockError;
@@ -56,7 +59,14 @@ final class ChoiceListsPage
             $node = absint($_GET['tab'] ?? 0);
             $node = isset($tree[$node]) ? $node : $root;
 
-            return $page($this->title($tree, $root, $node), $html . ($node === $root ? ListPage::toolbar([[$this->undoButton($node)]]) . $this->tiles($tree, $root) : $this->list($tree, $root, $node)));
+            if ($node === $root) {
+                return $page($this->title($tree, $root, $node), $html . Bar::buttons([[$this->undoButton($node)]]) . $this->tiles($tree, $root));
+            }
+
+            $record            = $this->list($tree, $root, $node);
+            $record['summary'] = $html;
+
+            return Screen::record($this->title($tree, $root, $node), $record, (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'));
         } catch (StockError $e) {
             return $page(__('Auswahllisten', 'taxmod-stock'), $html . '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>');
         }
@@ -148,15 +158,18 @@ final class ChoiceListsPage
     /**
      * A node's children as rows: a child with values of its own opens as a list, every row says how often it is chosen.
      *
+     * Drawn as the modeller's record page (D-1665, D-1675): «← Zurück» first in the bar, the values as its list.
+     *
      * @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree
+     * @return array<string, mixed>
      */
-    private function list(array $tree, int $root, int $node): string
+    private function list(array $tree, int $root, int $node): array
     {
         $children = $this->childrenOf($tree, $node);
         $uses     = $this->stock->choiceUses(array_keys($children));
         $up       = $tree[$node]['parent'];
         $count    = sprintf(/* translators: %d: number of values */ _n('%d Wert', '%d Werte', count($children), 'taxmod-stock'), count($children));
-        $toolbar  = '<div class="alignleft actions">' . ListPage::toolbar([[$this->newDialog($node, $tree[$node]['name']), $this->undoButton($node)]]) . '</div>';
+        $toolbar  = '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name']), $this->undoButton($node)]]) . '</div>';
         $body     = '';
 
         foreach ($children as $child => $name) {
@@ -168,17 +181,21 @@ final class ChoiceListsPage
                 $label,
                 esc_html($below > 0 ? sprintf(/* translators: %d: number of values */ _n('%d Wert', '%d Werte', $below, 'taxmod-stock'), $below) : '—'),
                 esc_html(ListPage::number($used, 0)),
-            ], ListPage::toolbar([[$this->renameDialog($node, $child, $name), $this->mergeDialog($node, $child, $name, $children), $this->trashButton($node, $child, $name, $used, $below)]]), '');
+            ], Bar::buttons([[$this->renameDialog($node, $child, $name), $this->mergeDialog($node, $child, $name, $children), $this->trashButton($node, $child, $name, $used, $below)]]), '');
         }
 
         if ($body === '') {
             $body = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('Diese Liste hat noch keinen Wert.', 'taxmod-stock') . '</td></tr>';
         }
 
-        // D-1521: the way back stands before the list's name in the one head.
-        return ListPage::recordHead(__('Auswahlliste', 'taxmod-stock'), $tree[$node]['name'], self::url(['tab' => $up === $root ? '' : (string) $up]), __('Zurück', 'taxmod-stock'))
-            . ListPage::bulkBar(self::BULK_FORM, self::ACTION, [], $count, $toolbar, false)
-            . ListPage::table([[__('Wert', 'taxmod-stock'), ''], [__('Darunter', 'taxmod-stock'), '8em'], [__('Verwendet', 'taxmod-stock'), '8em']], $body);
+        return [
+            'kind'      => __('Auswahlliste', 'taxmod-stock'),
+            'name'      => $tree[$node]['name'],
+            'back'      => self::url(['tab' => $up === $root ? '' : (string) $up]),
+            'backLabel' => __('Zurück', 'taxmod-stock'),
+            'details'   => Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $toolbar, false)
+                . Table::list([[__('Wert', 'taxmod-stock'), ''], [__('Darunter', 'taxmod-stock'), '8em'], [__('Verwendet', 'taxmod-stock'), '8em']], $body),
+        ];
     }
 
     /**

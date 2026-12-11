@@ -2,6 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Listing\Wildcard;
 use Taxmod\WordPress\Admin\ListPage;
@@ -310,7 +311,7 @@ final class InboundPage
 
         $rows = $rows !== '' ? $rows : '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($columns) + 2)) . '">' . esc_html__('Nichts gefunden.', 'taxmod-stock') . '</td></tr>';
 
-        return $html . ListPage::table($columns, $rows) . (new StockPage($this->inbound->stock()))->script(true);
+        return $html . \Taxmod\WordPress\Admin\Table::list($columns, $rows) . (new StockPage($this->inbound->stock()))->script(true);
     }
 
     /** @return list<string> */
@@ -379,7 +380,7 @@ final class InboundPage
         return '<p>' . esc_html__('Bestandsposten, für die eine Testregel passt (Einstellungen › Testregeln), noch ohne Ergebnis, und alles «ungetestet». Neuware geht ohne Test durch. Ungetestet wird nicht verkauft.', 'taxmod-stock') . '</p>'
             // His word 2026-11-20 «massen aktionen fehlen»: the ticked lots get one result together (D-1403: in the bulk choice).
             . $this->testBulkBar(count($lots), $choices, $place, $search)
-            . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Bestellung', 'taxmod-stock'), ''], [__('Eingegangen am', 'taxmod-stock'), '9em'],
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Bestellung', 'taxmod-stock'), ''], [__('Eingegangen am', 'taxmod-stock'), '9em'],
                 [__('Lagerort', 'taxmod-stock'), '10em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
     }
 
@@ -399,7 +400,7 @@ final class InboundPage
 
         $filters = count($choices) < 2 ? '' : ListPage::filters(self::FILTER_FORM, [['ort', $options, $place > 0 ? (string) $place : '', __('Testplatz', 'taxmod-stock')]]);
         $search  = ListPage::searchBox(self::FILTER_FORM, $search, __('Material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => self::TEST], __('Suchen', 'taxmod-stock'));
-        $bar     = ListPage::bulkBar(self::BULK_FORM, self::ACTION, [
+        $bar     = Bar::bulk(self::BULK_FORM, self::ACTION, [
             TestResult::Ok->value     => __('Ergebnis: OK', 'taxmod-stock'),
             TestResult::Defect->value => __('Ergebnis: Defekt', 'taxmod-stock'),
         ], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count), $filters, true, [], $search);
@@ -457,7 +458,7 @@ final class InboundPage
         }
 
         // D-1611: «Zurück in Test» is the way back of the result, per row and ticked.
-        $bar = ListPage::bulkBar(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock'), 'retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = Bar::bulk(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock'), 'retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
         $bar = str_replace(
             ['name="action" id="' . self::STORE_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::STORE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
@@ -467,7 +468,7 @@ final class InboundPage
         return '<h2>' . esc_html__('Getestet – einlagern', 'taxmod-stock') . '</h2>'
             . '<p>' . esc_html__('Getestet und noch am Testplatz im Wareneingang. «Einlagern» bucht per Umbuchen an den Lagerort des Materials (sonst den seiner Warengruppe). Defekt und Teilweise OK gehen beim Ergebnis gleich zur Klärung.', 'taxmod-stock') . '</p>'
             . $bar
-            . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Ziel', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Ziel', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
     }
 
     /**
@@ -500,7 +501,7 @@ final class InboundPage
             ], $this->retestButton($lot), '');
         }
 
-        $bar = ListPage::bulkBar(self::FINDING_FORM, self::ACTION, ['retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = Bar::bulk(self::FINDING_FORM, self::ACTION, ['retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
         $bar = str_replace(
             ['name="action" id="' . self::FINDING_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::FINDING_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
@@ -510,7 +511,7 @@ final class InboundPage
         return '<h2>' . esc_html__('Mit Befund', 'taxmod-stock') . '</h2>'
             . '<p>' . esc_html__('Defekt, Teilweise OK oder Wartung nötig, noch am Testplatz oder in der Klärung. «Zurück in Test» macht das Ergebnis rückgängig: der Posten ist wieder ungetestet, die Umbuchung zur Klärung wird storniert.', 'taxmod-stock') . '</p>'
             . $bar
-            . ListPage::table([[__('Material', 'taxmod-stock'), ''], [__('Befund', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Befund', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
     }
 
     /** D-1611: «Zurück in Test» of one lot, an icon square with its word as tooltip. */
@@ -565,7 +566,7 @@ final class InboundPage
             $actions['refresh'] = __('Sendungsstatus aktualisieren', 'taxmod-stock');
         }
 
-        $bar = ListPage::bulkBar(self::BULK_FORM, self::ACTION, $actions, sprintf(
+        $bar = Bar::bulk(self::BULK_FORM, self::ACTION, $actions, sprintf(
             /* translators: %d: number of orders */
             _n('%d Bestellung', '%d Bestellungen', $count, 'taxmod-stock'),
             $count
@@ -658,7 +659,7 @@ final class InboundPage
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).
             // Earth 2026-12-03 (order 88525): with the one table the whole-order «privat» stands here, drawn with the page and not
             // only once the positions have loaded.
-            . (self::oneTable($stage, $counts['total']) ? ListPage::toolbar([$this->privateButtons($order, $tab)]) : ListPage::toolbar([$this->buttons($order, $stage, $counts['booked'], $tab)]))
+            . (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)]))
             . '<div class="taxmod-order-overview">'
             . '<table class="widefat taxmod-max-40em"><tbody>'
             . $fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage)))
@@ -1096,7 +1097,7 @@ final class InboundPage
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
         // it keeps the choice and books nothing. His word 2026-11-16 «eine bitte nur mit beiden funktionen»: then it is the one table.
         $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Käufe', 'taxmod-stock') . '</h4>'
-            . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : ListPage::table($columns, $rows));
+            . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : \Taxmod\WordPress\Admin\Table::list($columns, $rows));
 
         $html .= $this->events($order);
 

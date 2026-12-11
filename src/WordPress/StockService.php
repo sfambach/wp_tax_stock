@@ -7327,7 +7327,7 @@ final class StockService
 
     /**
      * D-1146, the pick list of a build order: where the things lie free — not in the box `$except` or below it, not in a
-     * reserved area (D-1082), not in a lot a reservation names (D-1083).
+     * reserved area (D-1082), less what reservations name of a lot (D-1083; E6 11.12.: no longer the whole lot).
      *
      * D-1582: with `$within` (the project of an order) its boxes count too, with what no order was given there.
      *
@@ -7341,8 +7341,9 @@ final class StockService
         $skip     = ($except > 0 ? array_flip($this->locationTree()->withAllBelow($except)) : []) + array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
         $ledger   = $this->ledger();
         $reserved = $this->reservedPlaces();
-        $bound    = $this->boundLots();
-        $named    = $within > 0 ? $this->reservations()->boundLots() : [];
+        // E6 (e2e 11.12.): what reservations name of a lot is kept back, the rest of the lot is free — before, a lot with a single
+        // reserved piece vanished from every place (live: 13 DIN sockets shown as missing, 100 of 200 resistors shown).
+        $named    = $this->reservations()->boundLots();
         $out      = [];
 
         foreach ($ledger->stockByPlace() as $lot => $at) {
@@ -7361,13 +7362,13 @@ final class StockService
                     continue;
                 }
 
-                if ($within > 0 && ($area === null || $reserved->subjectAt($area) === $within)) {
-                    $kept     = min($given, $quantity);
-                    $given   -= $kept;
-                    $quantity -= $kept;
-                } elseif (isset($bound[$lot]) || $area !== null) {
+                if ($area !== null && ($within <= 0 || $reserved->subjectAt($area) !== $within)) {
                     continue;
                 }
+
+                $kept      = min($given, $quantity);
+                $given    -= $kept;
+                $quantity -= $kept;
 
                 if ($quantity > 0.000001) {
                     $out[$thing][$place] = ($out[$thing][$place] ?? 0.0) + $quantity;

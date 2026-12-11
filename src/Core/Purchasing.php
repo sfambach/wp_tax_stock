@@ -557,112 +557,59 @@ final class Purchasing
     }
 
     /**
-     * Stefan 08.12.: supplier's drafts of one supplier merged — every position into the oldest, each keeping its id; the drafts
-     * left empty are dropped («Verworfen», not deleted). The way back: «Wiederherstellen» and «Verschieben nach …» (D-1611).
+     * One merge for every list of orders still open (Stefan 08.12. drafts, 11.12. «hat ja da nix mit händler zu tun ist einfach
+     * ne gruppierung»): every position into the oldest, each keeping its id (so demand and Bezug stay); «Angefragt bei» firms are
+     * added to it. Only what is one kind merges: demands with demands, a supplier's drafts only with drafts of the same supplier,
+     * since a draft is what goes to that shop. An order left empty is dropped («Verworfen», not deleted), unless purchases still
+     * name it as their bracket (D-1320): then it stays, passed on. The way back: «Wiederherstellen» and «Verschieben nach …» (D-1611).
      *
-     * @param list<int> $drafts
-     * @return list<array<string, mixed>>
-     */
-    public function mergeDrafts(array $drafts, Table $orders): array
-    {
-        $s      = $this->structure;
-        $drafts = array_values(array_unique(array_map('intval', $drafts)));
-        sort($drafts);
-
-        if (count($drafts) < 2) {
-            throw StockError::nothingToBook();
-        }
-
-        $into     = $drafts[0];
-        $merchant = '';
-
-        foreach ($drafts as $draft) {
-            if (! $orders->has($draft) || ! $this->isSupplierDraft($draft, $orders)) {
-                throw StockError::notADraft($draft);
-            }
-
-            $merchant = $merchant === '' ? $this->merchantOf($draft, $orders) : $merchant;
-
-            if (mb_strtolower($this->merchantOf($draft, $orders)) !== mb_strtolower($merchant)) {
-                throw StockError::otherMerchant($draft);
-            }
-        }
-
-        $this->start();
-        $all = $orders->all($into, $s->field('order_lines'));
-
-        foreach (array_slice($drafts, 1) as $draft) {
-            $lines = $orders->all($draft, $s->field('order_lines'));
-
-            if ($s->composes('order_lines')) {
-                foreach ($lines as $line) {
-                    $this->changes[] = $this->movePart((int) $line, (string) $into);
-                }
-            } else {
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => [(string) $s->field('order_lines') => ['values' => []]]];
-                $all             = [...$all, ...$lines];
-            }
-
-            $this->changes[] = ['op' => 'set_values', 'record' => (string) $draft, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
-        }
-
-        if (! $s->composes('order_lines')) {
-            $this->changes[] = ['op' => 'set_values', 'record' => (string) $into, 'values' => [(string) $s->field('order_lines') => ['values' => $all]]];
-        }
-
-        return $this->changes;
-    }
-
-    /**
-     * Stefan 11.12. («zusammenführen klappt bei bedarf nicht»): demands merged like a supplier's drafts — every position into the
-     * oldest, each keeping its id, the «Angefragt bei» firms added to it. A demand left empty is dropped («Verworfen», not
-     * deleted), unless purchases still name it as their bracket (D-1320): then it stays, passed on. The way back:
-     * «Wiederherstellen» and «Verschieben nach …» (D-1611).
-     *
-     * @param list<int>       $demands
+     * @param list<int>        $merged
      * @param array<int, true> $brackets demands that purchases name as theirs, from {@see self::brackets()}
      * @return list<array<string, mixed>>
      */
-    public function mergeDemands(array $demands, Table $orders, array $brackets): array
+    public function merge(array $merged, Table $orders, array $brackets = []): array
     {
-        $s       = $this->structure;
-        $demands = array_values(array_unique(array_map('intval', $demands)));
-        sort($demands);
+        $s      = $this->structure;
+        $merged = array_values(array_unique(array_map('intval', $merged)));
+        sort($merged);
 
-        if (count($demands) < 2) {
+        if (count($merged) < 2) {
             throw StockError::nothingToBook();
         }
 
-        foreach ($demands as $demand) {
-            if (! $orders->has($demand) || ! $this->isDemand($demand, $orders)) {
-                throw StockError::notADraft($demand);
+        $into = $merged[0];
+
+        foreach ($merged as $order) {
+            if (! $orders->has($order) || ! $this->isDraft($order, $orders)) {
+                throw StockError::notADraft($order);
             }
+
+            $this->sameKind($order, $this->merchantOf($into, $orders), $orders);
         }
 
-        $into  = $demands[0];
         $asked = $s->hasField('order_asked') ? array_map('intval', $orders->all($into, $s->field('order_asked'))) : [];
         $more  = $asked;
         $this->start();
         $all = $orders->all($into, $s->field('order_lines'));
 
-        foreach (array_slice($demands, 1) as $demand) {
-            $lines = $orders->all($demand, $s->field('order_lines'));
+        foreach (array_slice($merged, 1) as $order) {
+            $lines = $orders->all($order, $s->field('order_lines'));
 
             if ($s->composes('order_lines')) {
                 foreach ($lines as $line) {
                     $this->changes[] = $this->movePart((int) $line, (string) $into);
                 }
             } else {
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => []]]];
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_lines') => ['values' => []]]];
                 $all             = [...$all, ...$lines];
             }
 
             if ($s->hasField('order_asked')) {
-                $more = [...$more, ...array_map('intval', $orders->all($demand, $s->field('order_asked')))];
+                $more = [...$more, ...array_map('intval', $orders->all($order, $s->field('order_asked')))];
             }
 
-            if (! isset($brackets[$demand])) {
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+            if (! isset($brackets[$order])) {
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
             }
         }
 

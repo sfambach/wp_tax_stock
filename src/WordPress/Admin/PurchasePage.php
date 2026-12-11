@@ -178,10 +178,8 @@ final class PurchasePage
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
                 // C5 (D-1320): ticked positions of the demand into another demand or a new one.
-                // Stefan 08.12.: ticked drafts of one supplier into the oldest of them.
-                'merge'     => $this->stock->mergeDrafts($this->selectedOrders()),
-                // Stefan 11.12.: ticked demands into the oldest of them.
-                'mergedemands' => $this->stock->mergeDemands($this->selectedOrders()),
+                // Stefan 08.12./11.12.: ticked demands, or drafts of one supplier, into the oldest of them.
+                'merge'     => $this->stock->mergeOrders($this->selectedOrders()),
                 'move'      => $this->stock->moveDemandLines($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? $_POST['selected'] ?? [])))), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 default     => throw StockError::nothingToBook(),
             };
@@ -217,8 +215,8 @@ final class PurchasePage
                 'backorders'    => ['tab' => 'bestellen'],
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
-                'merge'   => ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
-                'mergedemands' => ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
+                // Stefan 11.12.: one merge for demands and drafts; back to the list it was ticked in, at the oldest.
+                'merge'   => $tab === 'bedarf' ? ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])] : ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 default   => $back,
             };
@@ -244,7 +242,7 @@ final class PurchasePage
             }
 
             if ($op === 'merge') {
-                $back = ['tab' => 'bestellen'];
+                $back = ['tab' => $tab === 'bedarf' ? 'bedarf' : 'bestellen'];
             }
         }
 
@@ -460,8 +458,8 @@ final class PurchasePage
             // («mehfachaktion oder alles zurück gibts nicht», D-1611).
             // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
             . (($bulk = match ($tab) {
-                'bedarf'    => ['mergedemands' => __('Zusammenführen', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
-                'bestellen' => ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
+                'bedarf'    => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
+                'bestellen' => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
                 'bestellt'  => ['backorders' => __('Zurück zu Entwurf', 'taxmod-stock')],
                 'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],
                 default     => [],

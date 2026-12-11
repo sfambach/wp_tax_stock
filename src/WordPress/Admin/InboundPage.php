@@ -191,11 +191,11 @@ final class InboundPage
     private function fetchedText(array $fetched): string
     {
         /* translators: %d: number of purchases */
-        $text = sprintf(_n('%d Kauf steht wieder unter «Angekommen».', '%d Käufe stehen wieder unter «Angekommen».', count($fetched['done']), 'taxmod-stock'), count($fetched['done']));
+        $text = sprintf(_n('%d Bestellposition steht wieder unter «Angekommen».', '%d Bestellpositionen stehen wieder unter «Angekommen».', count($fetched['done']), 'taxmod-stock'), count($fetched['done']));
 
         foreach ($fetched['skipped'] as $purchase => $lot) {
             /* translators: 1: purchase id, 2: lot id */
-            $text .= ' ' . sprintf(__('Kauf #%1$d bleibt: von seinem Posten #%2$d wurde schon verbraucht oder gezählt. Erst diese Buchung zurücknehmen.', 'taxmod-stock'), $purchase, $lot);
+            $text .= ' ' . sprintf(__('Bestellposition #%1$d bleibt: von ihrem Posten #%2$d wurde schon verbraucht oder gezählt. Erst diese Buchung zurücknehmen.', 'taxmod-stock'), $purchase, $lot);
         }
 
         return $text;
@@ -316,7 +316,7 @@ final class InboundPage
         }
 
         $columns = [[__('Bestellung', 'taxmod-stock'), ''], [__('Bestellt am', 'taxmod-stock'), '8em'], [__('Sendung', 'taxmod-stock'), '22%'],
-            [__('Angekommen', 'taxmod-stock'), '8em'], [__('Käufe', 'taxmod-stock'), '10em']];
+            [__('Angekommen', 'taxmod-stock'), '8em'], [__('Bestellpositionen', 'taxmod-stock'), '10em']];
 
         if ($tab === self::ALL) {
             $columns[] = [__('Stufe', 'taxmod-stock'), '8em'];
@@ -681,7 +681,7 @@ final class InboundPage
             . $fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Bei der Plattform öffnen', 'taxmod-stock')))
             . $fact(__('Sendung', 'taxmod-stock'), $this->trackingCell($order))
             . $fact(__('Angekommen', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10))))
-            . $fact(__('Käufe', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked'])))
+            . $fact(__('Bestellpositionen', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked'])))
             . '</tbody></table>'
             . (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) ? $this->materialPictures($order->id) : '') . '</div>'
             . $this->details($order, $stage, $tab, true)
@@ -767,7 +767,7 @@ final class InboundPage
         // booked is brought back the same way.
         if (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) && ($booked > 0 || $this->fetchable($order) !== [])) {
             $html .= $this->button($order->id, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, false, $booked > 0
-                ? __('Der Wareneingang dieser Bestellung wird wieder ausgebucht: Bestandsposten und Buchung werden gelöscht, die Käufe stehen wieder unter «Angekommen». Ein Kauf, von dessen Posten schon verbraucht wurde, bleibt. Fortfahren?', 'taxmod-stock')
+                ? __('Der Wareneingang dieser Bestellung wird wieder ausgebucht: Bestandsposten und Buchung werden gelöscht, die Bestellpositionen stehen wieder unter «Angekommen». Eine Bestellposition, von deren Posten schon verbraucht wurde, bleibt. Fortfahren?', 'taxmod-stock')
                 : '');
         }
 
@@ -1002,9 +1002,9 @@ final class InboundPage
         $before  = ListPage::money($warning['previous_unit'], 'EUR');
         $text    = $warning['percent'] < 0
             /* translators: 1: percent below, 2: the earlier unit price with its currency */
-            ? sprintf(__('%1$s %% unter dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before)
+            ? sprintf(__('%1$s %% unter der letzten Bestellposition (%2$s)', 'taxmod-stock'), $share, $before)
             /* translators: 1: percent above, 2: the earlier unit price with its currency */
-            : sprintf(__('%1$s %% über dem letzten Kauf (%2$s)', 'taxmod-stock'), $share, $before);
+            : sprintf(__('%1$s %% über der letzten Bestellposition (%2$s)', 'taxmod-stock'), $share, $before);
         $shown   = $order === null ? '<span class="taxmod-stock-price-text">' . esc_html($text) . '</span>' : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
 
         // Stefan 10.12.: drawn hidden where the row's quantity may still bring it up ({@see StockPage::priceLive()}).
@@ -1075,7 +1075,7 @@ final class InboundPage
             // D-1638: each purchase of a done order back under «Angekommen» on its own — a booked one out of stock first.
             if ($done && (isset($booked[$purchase]) || isset($fetchable[$purchase]))) {
                 $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, isset($booked[$purchase])
-                    ? __('Der Bestandsposten dieses Kaufs wird mit seiner Buchung gelöscht, der Kauf steht wieder unter «Angekommen». Wurde schon davon verbraucht, wird abgelehnt. Fortfahren?', 'taxmod-stock')
+                    ? __('Der Bestandsposten dieser Bestellposition wird mit seiner Buchung gelöscht, die Bestellposition steht wieder unter «Angekommen». Wurde schon davon verbraucht, wird abgelehnt. Fortfahren?', 'taxmod-stock')
                     : '');
             }
 
@@ -1103,13 +1103,13 @@ final class InboundPage
 
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
         $columns = array_merge(
-            [[__('Kauf', 'taxmod-stock')]],
+            [[__('Bestellposition', 'taxmod-stock')]],
             $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Lagerort', 'taxmod-stock'), '12em'], [__('Eingebucht am', 'taxmod-stock'), '8em']] : [],
             [[__('Menge', 'taxmod-stock'), '5em'], [__('Preis je Stück', 'taxmod-stock'), '7em'], [__('Gesamt', 'taxmod-stock'), '7em']]
         );
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
         // it keeps the choice and books nothing. His word 2026-11-16 «eine bitte nur mit beiden funktionen»: then it is the one table.
-        $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Käufe', 'taxmod-stock') . '</h4>'
+        $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Bestellpositionen', 'taxmod-stock') . '</h4>'
             . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : \Taxmod\WordPress\Admin\Table::list($columns, $rows));
 
         $html .= $this->events($order);

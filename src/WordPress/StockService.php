@@ -4384,7 +4384,7 @@ final class StockService
 
         $refused = match (true) {
             $parent <= 0 && ($lots !== [] || $lager !== [] || $groups !== []) => __('ein Ort der obersten Ebene, an dem etwas liegt oder der als Standard-Lagerort gilt, hat keinen übergeordneten Ort, in den es wandern kann', 'taxmod-stock'),
-            array_intersect($gone, $settings) !== [] => __('er ist in den Grundeinstellungen gewählt (Käufe ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
+            array_intersect($gone, $settings) !== [] => __('er ist in den Grundeinstellungen gewählt (Bestellpositionen ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
             default => '',
         };
 
@@ -4486,7 +4486,7 @@ final class StockService
             'old'     => $old,
             'new'     => $new,
             'ways'    => PlaceKindChange::ways($old),
-            'refused' => $taken === [] ? '' : __('ein Unterplatz ist in den Grundeinstellungen gewählt (Käufe ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
+            'refused' => $taken === [] ? '' : __('ein Unterplatz ist in den Grundeinstellungen gewählt (Bestellpositionen ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
         ];
     }
 

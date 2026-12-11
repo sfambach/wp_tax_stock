@@ -262,7 +262,7 @@ final class PurchasePage
         $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
 
         return [
-            'kind'      => __('Kauf', 'taxmod-stock'),
+            'kind'      => __('Bestellposition', 'taxmod-stock'),
             'name'      => $word,
             'back'      => self::url(),
             'backLabel' => __('Zum Einkauf', 'taxmod-stock'),

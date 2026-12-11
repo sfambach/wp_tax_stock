@@ -13,21 +13,21 @@ final class Messages
     {
         // A structure pasted before 0.1.2 lacks the purchase's «Modell»; only the goods receipt needs it.
         if ($error->reason === 'not_configured' && $error->detail === 'fields.purchase_model') {
-            return __('Der Wareneingang braucht fields.purchase_model (das Feld «Modell» der Käufe) in der Lager-Struktur. Bitte die Struktur aus structure-live.json neu einfügen (Taxonomy Modeller › Configuration › Lager).', 'taxmod-stock');
+            return __('Der Wareneingang braucht fields.purchase_model (das Feld «Modell» der Bestellpositionen) in der Lager-Struktur. Bitte die Struktur aus structure-live.json neu einfügen (Taxonomy Modeller › Configuration › Lager).', 'taxmod-stock');
         }
 
         return match ($error->reason) {
             /* translators: %s: key of the missing id, e.g. nodes.lager */
             'not_configured'            => sprintf(__('Die Lager-Struktur ist nicht vollständig eingestellt: %s fehlt (Taxonomy Modeller › Configuration › Lager).', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the purchase */
-            'purchase_undetermined'     => sprintf(__('Kauf #%s ist noch nicht näher bestimmt — erst bestimmen, dann einbuchen.', 'taxmod-stock'), $error->detail),
+            'purchase_undetermined'     => sprintf(__('Bestellposition #%s ist noch nicht näher bestimmt — erst bestimmen, dann einbuchen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the purchase */
-            'purchase_without_thing'    => sprintf(__('Kauf #%s hat kein Material — eines wählen, suchen oder «neu anlegen».', 'taxmod-stock'), $error->detail),
+            'purchase_without_thing'    => sprintf(__('Bestellposition #%s hat kein Material — eines wählen, suchen oder «neu anlegen».', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the purchase */
             /* translators: %s: record id of the purchase */
-            'not_stocked_without_reason' => sprintf(__('Kauf #%s: Bitte einen Grund angeben, warum er nicht eingelagert wird.', 'taxmod-stock'), $error->detail),
+            'not_stocked_without_reason' => sprintf(__('Bestellposition #%s: Bitte einen Grund angeben, warum sie nicht eingelagert wird.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the purchase */
-            'not_closed_without_stock'  => sprintf(__('Kauf #%s ist nicht als «nicht eingelagert» abgeschlossen.', 'taxmod-stock'), $error->detail),
+            'not_closed_without_stock'  => sprintf(__('Bestellposition #%s ist nicht als «nicht eingelagert» abgeschlossen.', 'taxmod-stock'), $error->detail),
             'contact_without_name'      => __('Ein neuer Kontakt braucht einen Namen.', 'taxmod-stock'),
             'choice_without_name'       => __('Ein Wert einer Auswahlliste braucht einen Namen.', 'taxmod-stock'),
             /* translators: %s: node id */
@@ -44,7 +44,7 @@ final class Messages
             /* translators: %s: record id of the place */
             'place_type_loop'           => sprintf(__('Platzart #%s enthält sich über ihre Teile selbst.', 'taxmod-stock'), $error->detail),
             'place_into_itself'         => sprintf(__('Lagerort #%s kann nicht in sich selbst oder in etwas liegen, das in ihm liegt.', 'taxmod-stock'), $error->detail),
-            'already_received'          => sprintf(__('Kauf #%s ist schon eingegangen.', 'taxmod-stock'), $error->detail),
+            'already_received'          => sprintf(__('Bestellposition #%s ist schon eingegangen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id */
             'not_a_thing'               => sprintf(__('#%s ist kein Material im Baum.', 'taxmod-stock'), $error->detail),
             /* translators: %s: node id */
@@ -70,23 +70,23 @@ final class Messages
             'set_without_content'       => __('Ein Set braucht mindestens eine Zeile Inhalt (Material und Menge).', 'taxmod-stock'),
             /* translators: %s: the lot already used */
             'set_already_used'          => sprintf(__('Set kann nicht geändert werden: aus Posten %s ist schon etwas ausgebucht oder verbraucht.', 'taxmod-stock'), \TaxmodStock\Core\LabelKind::Lot->code((int) $error->detail)),
-            'not_a_lot'                 => sprintf(__('Kauf #%s ist kein Konvolut: Aufteilen geht nur bei «noch nicht näher bestimmt», und es braucht mindestens eine Zeile.', 'taxmod-stock'), $error->detail),
+            'not_a_lot'                 => sprintf(__('Bestellposition #%s ist kein Konvolut: Aufteilen geht nur bei «noch nicht näher bestimmt», und es braucht mindestens eine Zeile.', 'taxmod-stock'), $error->detail),
             'thing_without_name'        => __('Ein neues Material braucht eine Bezeichnung.', 'taxmod-stock'),
             'thing_without_group'       => __('Ein neues Material braucht eine Materialgruppe im Baum.', 'taxmod-stock'),
             /* translators: %s: record id of the purchase */
-            'not_in_order'              => sprintf(__('Kauf #%s gehört nicht zu dieser Bestellung.', 'taxmod-stock'), $error->detail),
+            'not_in_order'              => sprintf(__('Bestellposition #%s gehört nicht zu dieser Bestellung.', 'taxmod-stock'), $error->detail),
             /* translators: %s: what was typed */
             'not_a_quantity'            => sprintf(__('«%s» ist keine gültige Menge.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
             'lot_blocked'               => sprintf(__('Posten #%s ist gesperrt: er muss noch getestet werden. Erst ein Testergebnis gibt ihn frei.', 'taxmod-stock'), $error->detail),
             'no_way_chosen'             => __('Bitte wählen, wohin der Bestand der bisherigen Unterplätze geht.', 'taxmod-stock'),
             /* translators: %s: the material and its variants */
-            'choose_variant'            => sprintf(__('Das Material hat Varianten; eingelagert wird eine Variante. Bitte beim Kauf eine Variante zuordnen — %s', 'taxmod-stock'), $error->detail),
+            'choose_variant'            => sprintf(__('Das Material hat Varianten; eingelagert wird eine Variante. Bitte bei der Bestellposition eine Variante zuordnen — %s', 'taxmod-stock'), $error->detail),
             'variants_need_two'         => __('Mindestens zwei Materialien anhaken, um sie als Varianten zusammenzufassen.', 'taxmod-stock'),
             /* translators: %s: lot numbers */
             'no_standard_place'         => sprintf(__('Ohne Standard-Lagerort: %s. Für diese Posten das Ziel mit «Umbuchen nach …» wählen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: purchase numbers */
-            'price_unconfirmed'         => sprintf(__('Nicht eingebucht: der Stückpreis von %s weicht stark vom letzten Kauf ab. Bitte prüfen und «Preis stimmt» anhaken.', 'taxmod-stock'), $error->detail),
+            'price_unconfirmed'         => sprintf(__('Nicht eingebucht: der Stückpreis von %s weicht stark von der letzten Bestellposition ab. Bitte prüfen und «Preis stimmt» anhaken.', 'taxmod-stock'), $error->detail),
             'nothing_to_book'           => __('Nichts zu buchen: keine Zeile ausgefüllt.', 'taxmod-stock'),
             'lot_has_value'             => __('Der Posten hat schon einen Wert je Stück.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
@@ -157,7 +157,7 @@ final class Messages
             'loss_too_large'            => sprintf(__('Posten #%s hat nicht so viel Rest — mehr kann nicht verloren gegangen sein.', 'taxmod-stock'), $error->detail),
             'not_enough_free'           => sprintf(__('Posten #%s hat nicht so viel frei — ein Teil liegt in einem reservierten Bereich oder ist schon reserviert.', 'taxmod-stock'), $error->detail),
             'sale_too_large'            => sprintf(__('Posten #%s hat nicht so viel Rest für diesen Verkauf.', 'taxmod-stock'), $error->detail),
-            'no_backfill_place'         => sprintf(__('Kein Lagerort für die Nacherfassung von Material #%s: weder angegeben noch am Material, an seiner Gruppe oder als «Lagerort für Käufe ohne Material» eingestellt.', 'taxmod-stock'), $error->detail),
+            'no_backfill_place'         => sprintf(__('Kein Lagerort für die Nacherfassung von Material #%s: weder angegeben noch am Material, an seiner Gruppe oder als «Lagerort für Bestellpositionen ohne Material» eingestellt.', 'taxmod-stock'), $error->detail),
             'place_in_use'              => sprintf(__('Dieser Lagerort wird noch gebraucht: %s', 'taxmod-stock'), $error->detail),
             'no_subject'                => __('Kein gültiger Bezug: ein Projekt oder ein Verkauf.', 'taxmod-stock'),
             'not_an_order_of_project'   => __('Aus einem Projekt-Gebinde bekommt nur ein Auftrag dieses Projekts etwas zugewiesen.', 'taxmod-stock'),

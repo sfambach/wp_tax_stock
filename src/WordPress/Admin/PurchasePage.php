@@ -180,7 +180,10 @@ final class PurchasePage
                 default     => throw StockError::nothingToBook(),
             };
             /* translators: %d: number of changes the modeller applied */
-            Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
+            if ($op !== 'cartsources' || ($result['applied'] ?? []) !== []) {
+                Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
                 /* translators: %d: lines with a price */
                 Notice::remember('success', sprintf(__('%d Preise stehen jetzt als Angebote an den Positionen (Angebote je Position).', 'taxmod-stock'), (int) $result['offers']));
@@ -821,7 +824,7 @@ final class PurchasePage
         }
 
         $columns = $matrix !== null
-            ? [[__('Position', 'taxmod-stock'), ''], [__('Bedarf', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Nicht jetzt', 'taxmod-stock'), ListPage::FIT]])]
+            ? [[__('Position', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Nicht jetzt', 'taxmod-stock'), ListPage::FIT]])]
             : [[__('Position', 'taxmod-stock'), '30%'], [__('Art.-Nr.', 'taxmod-stock'), '15%'], [__('Menge', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Bezugsquelle', 'taxmod-stock'), '']] : [])];
         $count   = count($lines) + count($sourced);
         $rows   .= $count === 0 ? '<tr class="no-items"><td colspan="' . (count($columns) + 2) . '">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '';
@@ -830,7 +833,7 @@ final class PurchasePage
         if ($matrix !== null && $matrix['shops'] !== []) {
             // D-1743: the column's own acts (cart file, cart back, remove) above it, the chosen sums below it.
             $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="2" class="description">' . esc_html__('Shop', 'taxmod-stock') . '</td>';
-            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="2"><strong>' . esc_html__('Gewählt (Warenwert, ohne Versand)', 'taxmod-stock') . '</strong></td>';
+            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="2"><strong>' . esc_html__('Vorauswahl (Warenwert, ohne Versand)', 'taxmod-stock') . '</strong></td>';
 
             foreach ($matrix['shops'] as $shop) {
                 $sum   = $matrix['sums'][$shop] ?? ['total' => 0.0, 'count' => 0];
@@ -845,7 +848,7 @@ final class PurchasePage
             // Stefan 10.12. «die Anzahl Positionen unter die Tabelle»; «Verschieben nach …» acts on the ticked rows, so it stands in the list's bar.
             return $html . \Taxmod\WordPress\Admin\Bar::list('', '', '', false, $bulk)
                 . \Taxmod\WordPress\Admin\Table::list($columns, $rows, '', true)
-                . '<p class="description">' . esc_html($matrix['shops'] === [] ? $label : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ __('%1$s · %2$d gewählt · %3$d Shops · %4$d geladen', 'taxmod-stock'),
+                . '<p class="description">' . esc_html($matrix['shops'] === [] ? $label : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ __('%1$s · %2$d vorgewählt · %3$d Shops · %4$d geladen', 'taxmod-stock'),
                     $label, count($matrix['pick']), count($matrix['shops']), count($matrix['shops']) - count($matrix['asked']))) . '</p>';
         }
 
@@ -1210,7 +1213,7 @@ final class PurchasePage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('＋ Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'),
+            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'), icon: 'plus',
                 tooltip: __('Eine Spalte für diesen Shop: Warenkorb-Datei herunterladen, Warenkorb zurückladen, Preise vergleichen', 'taxmod-stock')) . '</form>';
     }
 
@@ -1239,7 +1242,8 @@ final class PurchasePage
                 }
             }
         }
-        $ordered = count(array_filter($sourced, fn (int $pu): bool => isset($in[$pu]) && $this->stock->purchasing()->isOrdered($in[$pu], $orders)));
+        // Review 10.12. (M7): what came in was ordered — only a position still in a supplier's draft counts as «Ausgewählt».
+        $ordered = count(array_filter($sourced, fn (int $pu): bool => isset($in[$pu]) && ! $this->stock->purchasing()->isSupplierDraft($in[$pu], $orders)));
         $active  = match (true) {
             $lines === [] && $sourced !== [] => $ordered === count($sourced) ? 'bestellt' : 'gewaehlt',
             $sourced !== []                  => 'gewaehlt',
@@ -1284,8 +1288,6 @@ final class PurchasePage
      */
     private function offerMatrix(int $demand): array
     {
-        $lines  = $this->stock->demandCartOffers($demand);
-        $matrix = \TaxmodStock\Core\OfferMatrix::build($lines);
         $names  = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         $ids    = $this->stock->structure()->hasField('order_asked') ? $this->stock->askedFirms($demand) : [];
         $byName = [];
@@ -1296,7 +1298,11 @@ final class PurchasePage
             }
         }
 
-        $keep            = static fn (string $shop): bool => isset($byName[mb_strtolower($shop)]);
+        $keep   = static fn (string $shop): bool => isset($byName[mb_strtolower(trim($shop))]);
+        // Review 10.12. (M1): the pick and the sums weigh the asked shops only — a cheaper offer of a shop without a column
+        // must not leave the row at «nicht jetzt».
+        $lines  = array_map(static fn (array $line): array => ['offers' => array_values(array_filter($line['offers'], static fn (array $offer): bool => $keep((string) ($offer['merchant'] ?? ''))))] + $line, $this->stock->demandCartOffers($demand));
+        $matrix = \TaxmodStock\Core\OfferMatrix::build($lines);
         $matrix['shops'] = array_values(array_map(static fn (array $f): string => $f[1], $byName));
         $matrix['pick']  = array_filter($matrix['pick'], $keep);
         $matrix['sums']  = array_filter($matrix['sums'], $keep, ARRAY_FILTER_USE_KEY);
@@ -1530,7 +1536,7 @@ final class PurchasePage
             $first = $first && $thing !== null;
             $fresh += empty($row['new']) ? 0 : 1;
             $price = isset($row['price']) && is_numeric($row['price']) ? (float) $row['price'] : null;
-            $line  = $price === null ? null : $price * (float) $row['quantity'];
+            $line  = $price === null ? null : $price * (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) $row['quantity']) ?? 0);
             $sum  += $line ?? 0.0;
             $priced = $priced || $price !== null;
             $rows[] = [esc_html($row['number']), esc_html($row['quantity']), esc_html($price === null ? '' : ListPage::number($price, 4)), esc_html($line === null ? '' : ListPage::number($line, 2)), $cell];

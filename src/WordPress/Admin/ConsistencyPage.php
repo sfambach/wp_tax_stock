@@ -55,7 +55,7 @@ final class ConsistencyPage
             'orphans'           => __('Position ohne Posten oder Vorgang', 'taxmod-stock'),
             'overbooked'        => __('Mehr eingegangen als gekauft', 'taxmod-stock'),
             'import_and_stored' => __('Noch im Wareneingang und schon eingelagert', 'taxmod-stock'),
-            'same_purchase'     => __('Kauf doppelt erfasst (Verdacht)', 'taxmod-stock'),
+            'same_purchase'     => __('Bestellposition doppelt erfasst (Verdacht)', 'taxmod-stock'),
         ];
     }
 
@@ -127,9 +127,9 @@ final class ConsistencyPage
                 'unbalanced'        => $this->unbalancedRow($row, $thing((int) $row['lot']), $deals, $s),
                 'doubles'           => $this->doublesRow($row, $deals, $s),
                 'orphans'           => [sprintf(/* translators: %s: link to the line */ __('Position %s', 'taxmod-stock'), self::record((int) $row['line'])) . ' · ' . esc_html($row['reason'] === 'no_lot' ? __('ihr Posten fehlt', 'taxmod-stock') : __('gehört zu keinem Vorgang', 'taxmod-stock')), 0, '', ''],
-                'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Kauf %1$s: %2$s eingegangen, %3$s gekauft · Posten %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
+                'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Bestellposition %1$s: %2$s eingegangen, %3$s gekauft · Posten %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
                 'import_and_stored' => $this->importRow($row, $places),
-                'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Käufe %1$s am %2$s, je %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
+                'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Bestellpositionen %1$s am %2$s, je %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';
@@ -177,7 +177,7 @@ final class ConsistencyPage
         $lot      = (int) $row['lot'];
         $place    = (int) $row['place'];
         $quantity = (float) $row['quantity'];
-        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity, 4: link to the purchase, 5: links to the stored lots */ __('Posten %1$s liegt mit %3$s noch an %2$s (Kauf %4$s); eingelagert als %5$s', 'taxmod-stock'),
+        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity, 4: link to the purchase, 5: links to the stored lots */ __('Posten %1$s liegt mit %3$s noch an %2$s (Bestellposition %4$s); eingelagert als %5$s', 'taxmod-stock'),
             self::record($lot), esc_html($places[$place] ?? '#' . $place), esc_html(ListPage::number($quantity)), self::record((int) $row['purchase']), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['stored']))));
 
         return [$what, (int) $row['thing'], $this->correction($lot, $place, -$quantity, __('Wareneingang ausbuchen', 'taxmod-stock')), self::pick($lot, $place)];

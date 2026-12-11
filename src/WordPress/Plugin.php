@@ -605,7 +605,7 @@ final class Plugin
             LabelKind::Copy->value     => __('Exemplar', 'taxmod-stock'),
             LabelKind::Lot->value      => __('Posten', 'taxmod-stock'),
             LabelKind::Order->value    => __('Wareneingang', 'taxmod-stock'),
-            LabelKind::Purchase->value => __('Kauf', 'taxmod-stock'),
+            LabelKind::Purchase->value => __('Bestellposition', 'taxmod-stock'),
         ];
     }
 
@@ -658,7 +658,7 @@ final class Plugin
             return [];
         }
 
-        return $order === null ? [] : [__('Kauf im Wareneingang öffnen', 'taxmod-stock') => InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $purchase];
+        return $order === null ? [] : [__('Bestellposition im Wareneingang öffnen', 'taxmod-stock') => InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $purchase];
     }
 
     /** @return array<string, string> */

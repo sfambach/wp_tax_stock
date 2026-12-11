@@ -340,8 +340,12 @@ final class Purchasing
             return $this->sourcePart($demand, $purchase, $target, $draftLines, $values, $held, $taken, $purchases);
         }
 
+        // Stefan 11.12. (E9): more than a Bezug wants is bought as asked, but only what was wanted stays for the Bezug — the rest is
+        // its own position without Bezug, so the receipt reserves the 2 and leaves the 8 free. «Zurück in Bedarf» takes both back.
+        $surplus = $taken !== null && $held > 0.0 && $taken > $held + 1e-9 && $this->referenceOf($purchase, $purchases) > 0 ? $taken - $held : 0.0;
+
         // Stefan 07.12. «um die Menge richtig zu bestimmen»: more than wanted (a minimum, a pack, a reel) is bought as asked.
-        if ($taken !== null && $taken > $held + 1e-9) {
+        if ($surplus === 0.0 && $taken !== null && $taken > $held + 1e-9) {
             $field                  = $s->field('purchase_quantity');
             $thing                  = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
             $values[(string) $field] = $purchases->first($purchase, $field) !== null
@@ -351,17 +355,53 @@ final class Purchasing
 
         $this->changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => $values];
 
+        $part = $surplus > 0.0 ? $this->surplusPart($purchase, $surplus, $values, $purchases) : null;
+
         // D-1098, his word «f2 wecheln erlauben»: the part is re-hung, its id stays — no list is rewritten.
         if ($s->composes('order_lines')) {
             $this->changes[] = $this->movePart($purchase, $target);
 
+            if ($part !== null) {
+                $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => [$this->ref('t') => $part]]];
+            }
+
             return $this->changes;
         }
 
+        $added = [(string) $purchase];
+
+        if ($part !== null) {
+            $ref             = $this->ref('t');
+            $added[]         = '@' . $ref;
+            $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+            $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $part];
+        }
+
         $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => array_values(array_diff($lines, [(string) $purchase]))]]];
-        $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => ['values' => [...$draftLines, (string) $purchase]]]];
+        $this->changes[] = ['op' => 'set_values', 'record' => $target, 'values' => [(string) $s->field('order_lines') => ['values' => [...$draftLines, ...$added]]]];
 
         return $this->changes;
+    }
+
+    /**
+     * Stefan 11.12. (E9): the part of a sourced quantity beyond what its Bezug wants — same material, label, number, price and
+     * demand, no Bezug: it fills the stock.
+     *
+     * @param array<string, mixed> $values number, price and demand of the sourced position
+     * @return array<string, mixed>
+     */
+    private function surplusPart(int $purchase, float $surplus, array $values, Table $purchases): array
+    {
+        $s     = $this->structure;
+        $thing = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+        $field = $s->field('purchase_quantity');
+
+        return [
+            (string) $s->field('label')                 => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
+            (string) $s->field('purchase_model')        => (string) $thing,
+            (string) $field                             => $this->quantities->written($field, QuantityParts::text($surplus), $thing > 0 ? $thing : null),
+            (string) $s->field('purchase_undetermined') => '0',
+        ] + $values;
     }
 
     /**
@@ -904,7 +944,15 @@ final class Purchasing
         $out = [];
 
         foreach ($orders->all($draft, $s->field('order_lines')) as $line) {
-            $out[] = [
+            $number = $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '';
+
+            // Stefan 11.12. (E9): a surplus beside its Bezug's part is one line of the shop's cart, not two.
+            if ($number !== '' && isset($out['#' . $number])) {
+                $out['#' . $number]['quantity'] += (float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1);
+                continue;
+            }
+
+            $out[$number !== '' ? '#' . $number : count($out)] = [
                 'number'   => $s->hasField('purchase_number') ? trim((string) $purchases->first((int) $line, $s->field('purchase_number'))) : '',
                 'quantity' => (float) ($purchases->first((int) $line, $s->field('purchase_quantity')) ?? 1),
                 'label'    => trim((string) $purchases->first((int) $line, $s->field('label'))),
@@ -912,7 +960,7 @@ final class Purchasing
             ];
         }
 
-        return $out;
+        return array_values($out);
     }
 
     /**

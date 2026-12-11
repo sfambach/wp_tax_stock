@@ -190,7 +190,7 @@ final class SettingsPage
         $stock = new StockService();
 
         return '<h2>' . esc_html__('Einlagerung', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_places_sent" value="1">'
-            . ListPage::settings([['label' => __('Lagerort für Käufe ohne Material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
+            . ListPage::settings([['label' => __('Lagerort für Bestellpositionen ohne Material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
                 'hint' => __('Der Wareneingang schlägt den Lagerort des Materials vor, sonst den Standard-Lagerort seiner Gruppe (gesetzt in der Lager-Ansicht der Gruppe, vererbt nach unten), sonst den Standard-Ort der Struktur, sonst diesen.', 'taxmod-stock')],
                 // His word 2026-11-22: «mach sie schaltbar und nimm sie standardmäßig raus».
                 ['label' => __('Umbuchen zwischen reservierten Bereichen sperren', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'taxmod_stock_area_lock', '1', ['checked' => $stock->locksBetweenAreas()]),
@@ -239,14 +239,14 @@ final class SettingsPage
                 ['label' => __('Beendeten Bedarf archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),
                     'hint' => __('Ein Bedarf, der ganz in Bestellungen übergegangen ist, steht unter «Beendet» und so viele Tage nach seiner letzten Bestellung unter «Archiviert».', 'taxmod-stock')],
                 // D-1375, his wish 2026-11-15 «prozentsatz in den einstellungen festlegbar»; his choice 2026-12-03: 50 %, both ways, one setting for all.
-                ['label' => __('Preiswarnung ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% Abweichung vom letzten Kauf', 'taxmod-stock'),
-                    'hint' => __('Der Wareneingang warnt, wenn der Stückpreis so viel über oder unter dem letzten Kauf desselben Materials liegt; einbuchen geht dann erst nach «Preis stimmt».', 'taxmod-stock')],
+                ['label' => __('Preiswarnung ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% Abweichung von der letzten Bestellposition', 'taxmod-stock'),
+                    'hint' => __('Der Wareneingang warnt, wenn der Stückpreis so viel über oder unter der letzten Bestellposition desselben Materials liegt; einbuchen geht dann erst nach «Preis stimmt».', 'taxmod-stock')],
                 // D-1111: an ordinary place the setting names, never a name in code.
                 ['label' => __('Lagerort für Test', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_test_place', (int) $settings->place),
                     'hint' => __('Der Wareneingang schlägt diesen Ort für Gebrauchtware aus diesen Gruppen vor (nicht für Neuware); leer: der übliche Vorschlag.', 'taxmod-stock')],
                 // D-1440: where «Einlagern» puts a purchase without a place.
                 ['label' => __('Lagerort Wareneingang', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
-                    'hint' => __('Hierhin legt «Einlagern» einen Kauf ohne Lagerort; von dort geht er per Umbuchen an seinen Platz. Leer: «Einlagern» braucht einen Lagerort in der Zeile.', 'taxmod-stock')],
+                    'hint' => __('Hierhin legt «Einlagern» eine Bestellposition ohne Lagerort; von dort geht sie per Umbuchen an ihren Platz. Leer: «Einlagern» braucht einen Lagerort in der Zeile.', 'taxmod-stock')],
                 // D-1303: where finished boards come in, an ordinary place the setting names.
                 ['label' => __('Lagerort Wareneingang Produktion', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
                     'hint' => __('Hier kommen fertige Platinen aus der Fertigung an.', 'taxmod-stock')],

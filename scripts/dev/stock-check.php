@@ -652,7 +652,7 @@ $tabs = (new StockPage())->render();
 $pruefe(! str_contains($tabs, 'nav-tab-wrapper') && array_diff(['material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'lagerorte'], $links) === [], 'D-1243: «Bestand» has no tabs; Material, Gruppenbestand, Inventur, Verbrauch, Reservierungen, Platzbestand stand in the navigation');
 $html = (new StockPage())->receiptTable([$r['best'] => 'Bestellung 1', $r['best2'] => 'Bestellung 2'], InboundPage::BACK, '');
 $pruefe(substr_count($html, 'taxmod-stock-order-head') === 0 && str_contains($html, '<td>Bestellung 1</td>') && str_contains($html, '<td>Bestellung 2</td>') && substr_count($html, 'id="taxmod-stock-receipt-all"') === 1 && substr_count($html, 'taxmod-stock-receipt-bulk-0') >= 1
-    && substr_count($html, 'Je Kauf das Material:') === 1 && ! str_contains($html, 'taxmod-list-details') && str_contains($html, 'name="order_of[' . $r['kaufC'] . ']" value="' . $r['best2'] . '"'),
+    && substr_count($html, 'Je Bestellposition das Material:') === 1 && ! str_contains($html, 'taxmod-list-details') && str_contains($html, 'name="order_of[' . $r['kaufC'] . ']" value="' . $r['best2'] . '"'),
     'D-1448 (changes D-1440): the purchases of several orders stand in one table, each naming its order in its own column, with one bar, one form and the explanation once');
 $pruefe(str_contains($html, 'Angehakte einlagern …') && str_contains($html, 'Lagerort für alle …') && str_contains($html, 'value="zuordnen"'), 'D-1440: the one bar has «Angehakte einlagern …», «Lagerort für alle …» and saving');
 // An open row drawn on its own: by now the fixture's purchases are booked, so the row is given as open (lock none, no material).
@@ -890,7 +890,7 @@ $bestandHtml = (new StockPage())->render();
 $pruefe(str_contains($bestandHtml, 'id="taxmod-stock-lot-' . $posten . '"'), 'the material\'s Bestand marks each lot\'s line, so the link lands on it');
 // Stefan 09.12. replaces his wish of 2026-11-08: «Link zum Material brauchen wir nicht, weil wir im Material uns befinden … warum nochmal
 // auflisten?» — the lot's line does not repeat the material of the page; the purchase follows the lot, before the place.
-$pruefe(preg_match('~>#' . $posten . '</td><td>(?!BC547C)~', $bestandHtml) === 1 && preg_match('~<th[^>]*>Posten.*?<th[^>]*>Kauf.*?<th[^>]*>Ort~s', $bestandHtml) === 1, 'the material\'s Bestand does not repeat the material; «Kauf» stands between «Posten» and «Ort» (his word 2026-12-09)');
+$pruefe(preg_match('~>#' . $posten . '</td><td>(?!BC547C)~', $bestandHtml) === 1 && preg_match('~<th[^>]*>Posten.*?<th[^>]*>Bestellposition.*?<th[^>]*>Ort~s', $bestandHtml) === 1, 'the material\'s Bestand does not repeat the material; «Bestellposition» stands between «Posten» and «Ort» (his word 2026-12-09)');
 // D-1230, his word «drucken knopf durch icon drucker … umbuchen zwei gegenläufige pfeile … ein icon für ausbuchen».
 if (defined(Taxmod\WordPress\Admin\ListPage::class . '::ICON_TRANSFER')) {
     $pruefe(str_contains($bestandHtml, 'dashicons-leftright') && str_contains($bestandHtml, 'dashicons-migrate') && (str_contains($bestandHtml, '<span class="screen-reader-text">Ausbuchen</span>') || str_contains($bestandHtml, 'aria-label="Ausbuchen"')), 'D-1230: Umbuchen and Ausbuchen of a lot are drawn as their icons, the word kept for the screen reader');
@@ -1347,7 +1347,7 @@ $einKauf = (int) ((new StockService())->table('purchase')->ids()[0] ?? 0);
 $_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'kauf' => (string) $einKauf];
 $kauf   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET   = [];
-$pruefe($hinaus === [] && str_contains($kauf, 'Kauf – ') && str_contains($kauf, 'taxmod-back'), 'no link leads into the modeller; a purchase opens in «Einkauf» with its editor and the way back' . ($hinaus === [] ? '' : ': ' . implode(', ', $hinaus)));
+$pruefe($hinaus === [] && str_contains($kauf, 'Bestellposition – ') && str_contains($kauf, 'taxmod-back'), 'no link leads into the modeller; a purchase opens in «Einkauf» with its editor and the way back' . ($hinaus === [] ? '' : ': ' . implode(', ', $hinaus)));
 
 // D-1301: the manufacturing module reserves, reads and releases for its order in one call each.
 $t1Ledger  = (new StockService())->ledger();
@@ -1873,7 +1873,7 @@ $pruefe(str_contains($html, ':target>*{background:') && str_contains($html, 'add
 // D-1310: Material › Einkauf links purchase and order to the order's own view in the Wareneingang.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf'];
 $html = (new StockPage())->render();
-$pruefe(! str_contains($html, '<table class="widefat striped"><thead><tr><th>Kauf') || str_contains($html, '#taxmod-stock-purchase-'), 'D-1310: Material › Einkauf links to the internal order view');
+$pruefe(! str_contains($html, '<table class="widefat striped"><thead><tr><th>Bestellposition') || str_contains($html, '#taxmod-stock-purchase-'), 'D-1310: Material › Einkauf links to the internal order view');
 
 // D-1309 (S14): the receipt's «Material» dialog is the modeller's one view dialog; the module draws no frame of its own.
 $quelle = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');

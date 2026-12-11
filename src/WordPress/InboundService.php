@@ -406,8 +406,8 @@ final class InboundService
     {
         $s         = $this->stock->structure();
         $purchases = $this->scopeHas($order) ? $this->scope['purchase'] : $this->stock->table('purchase');
-        $received  = $this->scopeHas($order) ? $this->scope['received'] : $this->stock->receivedPurchases();
         $ids       = array_map('intval', $this->orderTable($order)->all($order, $s->field('order_lines')));
+        $received  = $this->scopeHas($order) ? $this->scope['received'] : $this->stock->receivedAmong($ids);
 
         return [
             'total'        => count($ids),
@@ -681,14 +681,23 @@ final class InboundService
     {
         $stock   = $this->stock;
         $ledger  = $stock->ledger();
-        $thingOf = [];
+        $s       = $stock->structure();
+        $open    = [];
 
-        foreach ($stock->table('lot')->ids() as $lot) {
-            $thingOf[$lot] = (int) $ledger->thingOf($lot);
+        // Load time 11.12. (WE Test 5,4 s live, 244 MB; profile: the test rules were decided for every lot): only a lot that is
+        // there and has no condition yet can wait by its rule — a tested one never, an «ungetestet» one always (TestQueue).
+        if ($this->tests()->isConfigured()) {
+            $condition = $s->field('lot_condition');
+
+            foreach ($stock->table('lot')->ids() as $lot) {
+                if ((string) ($stock->table('lot')->first($lot, $condition) ?? '') === '' && $ledger->restOf($lot) > 0.0) {
+                    $open[] = $lot;
+                }
+            }
         }
 
         // D-1541, D-1552: one decision per lot — its material, itself, its purchase, its process — read once for all (CD-7).
-        $required = $stock->testRequiredForLots(array_keys($thingOf));
+        $required = $open === [] ? [] : $stock->testRequiredForLots($open);
         $lots     = $this->tests()->waiting($ledger, $stock->table('lot'), $required);
         $date = $stock->structure()->field('lot_date');
         usort($lots, static fn (int $a, int $b): int => strcmp((string) $stock->table('lot')->first($b, $date), (string) $stock->table('lot')->first($a, $date)) ?: $b <=> $a);
@@ -770,7 +779,7 @@ final class InboundService
         $stock     = $this->stock;
         $s         = $stock->structure();
         $purchases = $stock->table('purchase');
-        $received  = $stock->receivedPurchases();
+        $received  = $stock->receivedAmong(array_map('intval', $checked));
         $corrected = $stock->correctedQuantities($typed);
 
         foreach ($checked as $id) {
@@ -786,7 +795,7 @@ final class InboundService
                 continue;
             }
 
-            $pack = $stock->sourcePack($id, $orderOf[$id] ?? 0, $facts[$id]['material']);
+            $pack = $stock->receiptPack($id, $orderOf[$id] ?? 0, $facts[$id]['material']);
             if ($pack->converts()) {
                 $facts[$id]['unit'] /= $pack->factor;
                 $packs[$id]          = $pack->factor;

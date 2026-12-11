@@ -24,6 +24,7 @@ final class SourcePack
     public const NO_CONTENT      = 'no_content';
     public const NOT_WHOLE       = 'not_whole';
     public const NOT_WHOLE_UNITS = 'not_whole_units';
+    public const FROM_DEMAND     = 'from_demand';
 
     /**
      * @param string $missing why nothing is converted; '' when the factor comes from the source
@@ -81,6 +82,15 @@ final class SourcePack
         $counts = array_values(array_unique(array_filter($counts, static fn (int $n): bool => $n > 1)));
 
         return count($counts) === 1 ? $counts[0] : null;
+    }
+
+    /**
+     * Stefan 11.12. (E8): a position that came from a demand counts in pieces — «bedarf ist ja schon 2 stück»; a pack of 10 is
+     * ordered as 10, not as 1. Nothing is converted, and the row says why.
+     */
+    public static function fromDemand(): self
+    {
+        return new self(1, self::FROM_DEMAND);
     }
 
     /** A model without «Packungsinhalt» at its sources: nothing to convert, nothing to say. */

@@ -6727,7 +6727,24 @@ final class StockService
             $others[$lot] = max(0.0, $quantity - ($own[$lot] ?? 0.0));
         }
 
-        return BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, $this->takenFor($reference), $reserved, $others);
+        // E4 (e2e 11.12.): places of another reserved area (a project's box beside this one) are the last a reserved lot is taken from.
+        $areas  = $this->reservedPlaces();
+        $own    = $areas->reservingPlaceOf($place);
+        $fenced = [];
+
+        foreach ($reserved as $positions) {
+            foreach ($positions as $position) {
+                foreach ($position['lot'] === null ? [] : array_keys($this->ledger()->placesOf((int) $position['lot'])) as $at) {
+                    $area = $areas->reservingPlaceOf((int) $at);
+
+                    if ($area !== null && $area !== $own) {
+                        $fenced[(int) $at] = true;
+                    }
+                }
+            }
+        }
+
+        return BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, $this->takenFor($reference), $reserved, $others, $fenced);
     }
 
     /**
@@ -7310,7 +7327,7 @@ final class StockService
 
     /**
      * D-1146, the pick list of a build order: where the things lie free — not in the box `$except` or below it, not in a
-     * reserved area (D-1082), not in a lot a reservation names (D-1083).
+     * reserved area (D-1082), less what reservations name of a lot (D-1083; E6 11.12.: no longer the whole lot).
      *
      * D-1582: with `$within` (the project of an order) its boxes count too, with what no order was given there.
      *
@@ -7324,8 +7341,9 @@ final class StockService
         $skip     = ($except > 0 ? array_flip($this->locationTree()->withAllBelow($except)) : []) + array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
         $ledger   = $this->ledger();
         $reserved = $this->reservedPlaces();
-        $bound    = $this->boundLots();
-        $named    = $within > 0 ? $this->reservations()->boundLots() : [];
+        // E6 (e2e 11.12.): what reservations name of a lot is kept back, the rest of the lot is free — before, a lot with a single
+        // reserved piece vanished from every place (live: 13 DIN sockets shown as missing, 100 of 200 resistors shown).
+        $named    = $this->reservations()->boundLots();
         $out      = [];
 
         foreach ($ledger->stockByPlace() as $lot => $at) {
@@ -7344,13 +7362,13 @@ final class StockService
                     continue;
                 }
 
-                if ($within > 0 && ($area === null || $reserved->subjectAt($area) === $within)) {
-                    $kept     = min($given, $quantity);
-                    $given   -= $kept;
-                    $quantity -= $kept;
-                } elseif (isset($bound[$lot]) || $area !== null) {
+                if ($area !== null && ($within <= 0 || $reserved->subjectAt($area) !== $within)) {
                     continue;
                 }
+
+                $kept      = min($given, $quantity);
+                $given    -= $kept;
+                $quantity -= $kept;
 
                 if ($quantity > 0.000001) {
                     $out[$thing][$place] = ($out[$thing][$place] ?? 0.0) + $quantity;
@@ -7383,6 +7401,16 @@ final class StockService
             // D-1387: what the order itself reserved is taken first and redeems its reservation; others' stays untouched.
             $own    = $this->reservations()->boundLotsOf($reference);
             $bound  = array_diff_key($this->boundLots(), $own);
+            // E2 (e2e 11.12.): what other reservations name of a lot is left at the place; the rest of the lot is free to pick.
+            $others = [];
+
+            foreach ($this->reservations()->boundLots() as $lot => $quantity) {
+                if (! isset($own[$lot]) && $quantity > 0.000001) {
+                    $others[$lot] = $quantity;
+                }
+            }
+
+            $plain  = [];
             $rows   = [];
             $moved  = [];
             $cuts   = [];
@@ -7406,12 +7434,13 @@ final class StockService
                 usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
 
                 foreach ($lots as $lot) {
-                    $there = isset($bound[$lot]) ? 0.0 : $ledger->restAt($lot, $line['from']);
+                    $there = max(0.0, $ledger->restAt($lot, $line['from']) - ($others[$lot] ?? 0.0) - ($plain[$lot] ?? 0.0));
 
                     if ($left > 0.000001 && $there > 0.000001) {
                         $part        = min($there, $left);
                         $rows[]      = new TransferRow($lot, $line['from'], $box, DecimalText::stored($part));
                         $moved[$lot] = ($moved[$lot] ?? 0.0) + $part;
+                        $plain[$lot] = ($plain[$lot] ?? 0.0) + $part;
                         $left       -= $part;
                     }
                 }
@@ -7424,7 +7453,9 @@ final class StockService
             $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite(($this->bookings($today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
 
             if ($rows !== []) {
-                $deal = $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $bound, $reference, $this->reservations())));
+                // E2: a lot picked only from its free part leaves the reservation's pieces where they lie — not «reserved» for this move.
+                $cutLots = array_flip(array_merge([], ...array_map(static fn (array $cut): array => [$cut['lot'], ...array_column($cut['more'], 'lot')], $cuts)));
+                $deal    = $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), array_diff_key($bound, array_diff_key($plain, $cutLots)), $reference, $this->reservations())));
             }
 
             $redeem = [];
@@ -10307,9 +10338,9 @@ final class StockService
      * @param array<int, int>                                            $chosen row index → material for an unknown number
      * @return array<string, mixed>
      */
-    public function importCart(int $firm, array $rows, array $chosen, string $label): array
+    public function importCart(int $firm, array $rows, array $chosen, string $label, int $demand = 0): array
     {
-        return $this->modelWhole(fn (): array => $this->importCartNow($firm, $rows, $chosen, $label));
+        return $this->modelWhole(fn (): array => $this->importCartNow($firm, $rows, $chosen, $label, $demand));
     }
 
     /**
@@ -10727,7 +10758,7 @@ final class StockService
     }
 
     /** @return array<string, mixed> */
-    private function importCartNow(int $firm, array $rows, array $chosen, string $label): array
+    private function importCartNow(int $firm, array $rows, array $chosen, string $label, int $demand = 0): array
     {
         $names  = array_replace([], ...array_values($this->firms() ?: [[]]));
         $name   = $names[$firm] ?? throw StockError::notAFirm($firm);
@@ -10736,6 +10767,9 @@ final class StockService
         foreach ($this->newSources($rows, $chosen) as [$thing, $number]) {
             $this->addSource($thing, $firm, $number);
         }
+
+        // The tables are kept per request: the sources just written are read again, so sourcing a demand adds none twice.
+        $this->forgetTables('lager', 'source');
 
         foreach ($rows as $i => $row) {
             $thing = $row['thing'] ?? ($chosen[$i] ?? 0);
@@ -10757,7 +10791,67 @@ final class StockService
             $things[$thing]['label'] = (string) $text;
         }
 
-        return $this->modelWrite($this->purchasing()->cartImport($name, $label, $things, $this->table('order'), $this->table('purchase')));
+        // E7 (e2e 11.12.): what an open demand asks for goes into the draft as that demand's position, with its Bezug — else
+        // the demand stays open beside the draft and is ordered twice. Only the rest of a line comes in without a Bezug.
+        [$things, $applied] = $this->cartFromDemands($firm, $name, $things, $demand);
+
+        if ($things === []) {
+            return ['applied' => $applied];
+        }
+
+        $done = $this->modelWrite($this->purchasing()->cartImport($name, $label, $things, $this->table('order'), $this->table('purchase')));
+
+        return ['applied' => [...$applied, ...(array) ($done['applied'] ?? [])]] + $done;
+    }
+
+    /**
+     * E7: the cart's lines taken from open demand positions of the same material — the demand the file was read for first,
+     * then the demands that asked this firm («Angefragt bei»), oldest first. A position larger than the line is split
+     * ({@see Purchasing::source()}), so its rest stays in the demand.
+     *
+     * @param array<int, array{label: string, quantity: string, number: string}> $things
+     * @return array{0: array<int, array{label: string, quantity: string, number: string}>, 1: list<mixed>} the rest, and what was written
+     */
+    private function cartFromDemands(int $firm, string $merchant, array $things, int $demand): array
+    {
+        $s       = $this->structure();
+        $orders  = $this->table('order');
+        $demands = [];
+
+        foreach ($orders->ids() as $order) {
+            if ($this->purchasing()->isDemand((int) $order, $orders) && ((int) $order === $demand || in_array($firm, $this->askedFirms((int) $order), true))) {
+                $demands[] = (int) $order;
+            }
+        }
+
+        usort($demands, static fn (int $a, int $b): int => [$a !== $demand, $a] <=> [$b !== $demand, $b]);
+        $applied = [];
+
+        foreach ($demands as $order) {
+            foreach (array_map('intval', $this->table('order')->all($order, $s->field('order_lines'))) as $purchase) {
+                $purchases = $this->table('purchase');
+                $thing     = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+                $wanted    = (float) ($things[$thing]['quantity'] ?? 0);
+                $there     = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+
+                if ($wanted <= 0.0 || $there <= 0.0) {
+                    continue;
+                }
+
+                $part      = min($wanted, $there);
+                $applied   = [...$applied, ...(array) ($this->sourcePosition($order, $purchase, $firm, $merchant, $things[$thing]['number'], null, $part < $there ? QuantityParts::text($part) : null)['applied'] ?? [])];
+                $rest      = $wanted - $part;
+                $this->forgetTables('order', 'purchase');
+
+                if ($rest > 0.0) {
+                    $things[$thing]['quantity'] = QuantityParts::text($rest);
+                } else {
+                    unset($things[$thing]);
+                }
+            }
+        }
+
+        return [$things, $applied];
     }
 
     /**

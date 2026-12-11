@@ -10315,12 +10315,13 @@ final class StockService
      * @param array<int, int>                                                        $chosen row index → material for an unknown number
      * @return array<string, mixed>
      */
-    public function importCartSources(int $firm, array $rows, array $chosen): array
+    public function importCartSources(int $firm, array $rows, array $chosen, int $demand = 0): array
     {
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
         $names[$firm] ?? throw StockError::notAFirm($firm);
 
-        $applied = $this->modelWhole(function () use ($firm, $rows, $chosen): array {
+        $act     = null;
+        $applied = $this->modelWholeAct(function () use ($firm, $rows, $chosen): array {
             $applied = [];
             $given   = [];
 
@@ -10335,12 +10336,26 @@ final class StockService
             }
 
             return $applied;
-        });
+        }, $act);
         // Stefan 10.12.: the shop's prices stand as offers of each position (shown only, D-1314), the numbers go to the materials.
         // Review 10.12. (M5): kept only after the numbers are written.
         $offers = $this->rememberCartOffers($names[$firm], $rows);
 
-        return $applied === [] && $offers === 0 ? throw StockError::nothingToBook() : ['applied' => $applied, 'offers' => $offers];
+        if ($applied === [] && $offers === 0) {
+            throw StockError::nothingToBook();
+        }
+
+        // D-1611 (review 10.12., M5): what this step took is kept, so it can be taken back — row, bulk action and demand column.
+        $this->rememberCartTake([
+            'firm'    => $firm,
+            'name'    => (string) $names[$firm],
+            'demand'  => $demand,
+            'act'     => $applied === [] ? 0 : (int) $act,
+            'sources' => count($applied) === 0 ? 0 : count($this->newSources($rows, $chosen)),
+            'numbers' => array_values(array_map(static fn (array $row): string => (string) $row['number'], array_filter($rows, static fn (array $row): bool => isset($row['price']) && is_numeric($row['price'])))),
+        ]);
+
+        return ['applied' => $applied, 'offers' => $offers];
     }
 
     /**
@@ -10568,6 +10583,68 @@ final class StockService
     }
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
+    private const CART_TAKES  = 'taxmod_stock_cart_takes';
+
+    /**
+     * D-1611 (review 10.12.): the carts taken as offers, newest first — each as long as its prices stand
+     * ({@see \TaxmodStock\Core\CartOffers::DAYS}).
+     *
+     * @return array<string, array{at: int, firm: int, name: string, demand: int, act: int, sources: int, numbers: list<string>}> id → take
+     */
+    public function cartTakes(): array
+    {
+        $kept = get_transient(self::CART_TAKES);
+        $kept = array_filter(is_array($kept) ? $kept : [], static fn (mixed $take): bool => is_array($take) && (int) ($take['at'] ?? 0) > time() - \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        uasort($kept, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
+
+        return $kept;
+    }
+
+    /** @param array{firm: int, name: string, demand: int, act: int, sources: int, numbers: list<string>} $take */
+    private function rememberCartTake(array $take): void
+    {
+        $kept = $this->cartTakes();
+        $kept[uniqid('t', false)] = ['at' => time()] + $take;
+        set_transient(self::CART_TAKES, $kept, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+    }
+
+    /**
+     * D-1611 (review 10.12., M5): the way back of «Als Angebote übernehmen» — the numbers it gave the materials are taken back
+     * by undoing its act (refused by the modeller where those materials were written since), its prices leave the offers.
+     *
+     * @param list<string> $ids
+     * @return array<string, mixed>
+     */
+    public function undoCartTakes(array $ids): array
+    {
+        $kept    = $this->cartTakes();
+        $picked  = array_intersect_key($kept, array_flip($ids));
+        $applied = [];
+
+        if ($picked === []) {
+            throw StockError::nothingToBook();
+        }
+
+        foreach ($picked as $id => $take) {
+            if ((int) $take['act'] > 0) {
+                $applied = [...$applied, ...(array) ($this->modelAsk(static fn (): array => ModelDoor::shared()->undo((int) $take['act']))['applied'] ?? [])];
+            }
+
+            $offers = get_transient(self::CART_OFFERS);
+
+            if (is_array($offers)) {
+                set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::forget($offers, (string) $take['name'], (array) $take['numbers']), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+            }
+
+            // Each take leaves the list as it is done: a later one refused keeps only what is still to take back.
+            unset($kept[$id]);
+            set_transient(self::CART_TAKES, $kept, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        }
+
+        $this->demandOffers = [];
+
+        return ['applied' => $applied, 'taken' => count($picked)];
+    }
 
     /**
      * A read cart's priced lines as offers for {@see \TaxmodStock\Core\CartOffers::DAYS} days.
@@ -11656,6 +11733,25 @@ final class StockService
      * @param callable(): T $work
      * @return T
      */
+    /**
+     * {@see self::modelWhole()}, naming the act it wrote (null when nothing was written or the modeller has no bracket).
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private function modelWholeAct(callable $work, ?int &$act): mixed
+    {
+        if (! method_exists(ModelDoor::class, 'inAct')) {
+            return $work();
+        }
+
+        $done = ModelDoor::inAct($work);
+        $act  = $done['act'] ?? null;
+
+        return $done['result'];
+    }
+
     private function modelWhole(callable $work): mixed
     {
         // ⚠️ *An older modeller without the bracket: the writes stand one by one, as before.*

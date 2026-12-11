@@ -1048,7 +1048,7 @@ final class InboundPage
 
         $stock   = $this->inbound->stock();
         $closing = $stock->canCloseWithoutStock();
-        $booked  = $stock->receivedPurchases();
+        $booked  = $stock->receivedAmong(array_map('intval', $purchases));
         $fetchable = array_fill_keys($this->fetchable($order), true);
         // His wish 2026-11-09 (INF-116): «um zu entscheiden ob etwas angekommen ist ist das wenig info» — the picture (D-1204),
         // and what the purchase already says, read from the one table of this order's purchases (CD-7).

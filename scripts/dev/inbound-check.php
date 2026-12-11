@@ -606,8 +606,13 @@ $pruefe(substr_count($stockPage, "</tbody></table></form>' . \$this->stock->shar
 // and each answer walked every lot — 38 % of the page. The answer is held for the table it was read from.*
 $einmal = new StockService();
 $lose   = (string) file_get_contents(__DIR__ . '/../../src/WordPress/StockService.php');
-$pruefe($einmal->receivedPurchases() === $einmal->receivedPurchases() && substr_count($lose, 'Ledger::receivedPurchases(') === 1 && str_contains($lose, '$this->received[0] !== $lots'),
+$pruefe($einmal->receivedPurchases() === $einmal->receivedPurchases() && substr_count($lose, 'Ledger::receivedPurchases(') === 2 && str_contains($lose, '$this->received[0] !== $lots'),
     'the booked purchases are worked out once per table of lots, not once per order row');
+// Load time 11.12.: an order's purchases asked along the references give the same answer as the whole book.
+$alle    = (new StockService())->receivedPurchases();
+$gefragt = (new StockService())->table('purchase')->ids();
+$pruefe((new StockService())->receivedAmong($gefragt) == array_intersect_key($alle, array_flip($gefragt)) && (new StockService())->receivedAmong([]) === [],
+    'receivedAmong reads only the asked purchases and agrees with the whole book');
 // 2026-11-18: the row's chooser names the receipt form, so the rows can share one tree of places ({@see StockService::sharedTrees()}).
 $pruefe(preg_match('/name="location\[' . $r['kaufT'] . '\]" form="taxmod-stock-receipt-all"[^>]*>(.*?)<\/select>/s', $html, $select) === 1
     && str_contains($select[1], 'value="' . $r['ortTest'] . '" selected') && str_contains($select[1], 'value="' . $r['ortRegal'] . '"'), 'the Einlagern row preselects the test place and still offers the others');

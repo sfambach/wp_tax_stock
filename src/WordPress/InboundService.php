@@ -406,8 +406,8 @@ final class InboundService
     {
         $s         = $this->stock->structure();
         $purchases = $this->scopeHas($order) ? $this->scope['purchase'] : $this->stock->table('purchase');
-        $received  = $this->scopeHas($order) ? $this->scope['received'] : $this->stock->receivedPurchases();
         $ids       = array_map('intval', $this->orderTable($order)->all($order, $s->field('order_lines')));
+        $received  = $this->scopeHas($order) ? $this->scope['received'] : $this->stock->receivedAmong($ids);
 
         return [
             'total'        => count($ids),
@@ -770,7 +770,7 @@ final class InboundService
         $stock     = $this->stock;
         $s         = $stock->structure();
         $purchases = $stock->table('purchase');
-        $received  = $stock->receivedPurchases();
+        $received  = $stock->receivedAmong(array_map('intval', $checked));
         $corrected = $stock->correctedQuantities($typed);
 
         foreach ($checked as $id) {

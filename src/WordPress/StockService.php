@@ -2322,7 +2322,9 @@ final class StockService
     {
         $s = $this->structure();
 
-        return (new ReceiptPlan($s))->of($order, $this->table('order'), $this->table('purchase'), $this->receivedPurchases(), NotStocked::purchases($s, $this->table('purchase')));
+        $orders = $this->table('order');
+
+        return (new ReceiptPlan($s))->of($order, $orders, $this->table('purchase'), $this->receivedAmong(array_map('intval', $orders->all($order, $s->field('order_lines')))), NotStocked::purchases($s, $this->table('purchase')));
     }
 
     /**
@@ -2366,6 +2368,53 @@ final class StockService
         }
 
         return $this->received[1];
+    }
+
+    /**
+     * Load time 11.12. (WE-Bestellung 7,7 s live; profile: receivedPurchases read every lot and line, ≈ 140 000 values, 27 %):
+     * which of these purchases a lot names, read along the references — their lots, the lines of those lots and the Stornos of
+     * those lines. The whole answer of {@see self::receivedPurchases()} where the book was read whole already.
+     *
+     * @param list<int> $purchases
+     * @return array<int, true>
+     */
+    public function receivedAmong(array $purchases): array
+    {
+        $purchases = array_values(array_unique(array_filter(array_map('intval', $purchases))));
+        $s         = $this->structure();
+        $whole     = fn (): array => array_intersect_key($this->receivedPurchases(), array_flip($purchases));
+
+        if ($purchases === [] || ! $s->hasField('line_lot')) {
+            return $purchases === [] ? [] : $whole();
+        }
+
+        $lots = $this->referringTo($purchases, 'lot_purchase', 'lot');
+        if ($lots === null) {
+            return $whole();
+        }
+        if ($lots === []) {
+            return [];
+        }
+
+        $lines = $this->referringTo($lots, 'line_lot', 'line');
+        if ($lines === null) {
+            return $whole();
+        }
+
+        $back = $lines !== [] && $s->hasField('line_reverses') ? $this->referringTo($lines, 'line_reverses', 'line') : [];
+        if ($back === null) {
+            return $whole();
+        }
+
+        $lotTable  = $this->modelRecords($lots);
+        $all       = array_values(array_unique([...$lines, ...$back]));
+        $lineTable = $all === [] ? new Table([]) : $this->modelRecords($all);
+
+        if ($lotTable === null || $lineTable === null) {
+            return $whole();
+        }
+
+        return array_intersect_key(Ledger::receivedPurchases($s, $lotTable, $lineTable), array_flip($purchases));
     }
 
     /**

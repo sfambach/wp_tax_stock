@@ -2,10 +2,13 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Listing\ListView;
 use Taxmod\Core\Listing\Wildcard;
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Tiles;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\StockError;
@@ -66,7 +69,14 @@ final class ContactsPage
             $node    = isset($tree[$node]) ? $node : $root;
             $contact = absint($_GET['kontakt'] ?? 0);
 
-            return ['side' => '', 'main' => $page($html . ($contact > 0 ? $this->editor($contact, $node) : $this->list($tree, $root, $node)))];
+            if ($contact > 0) {
+                $record            = $this->editor($contact, $node);
+                $record['summary'] = $html;
+
+                return ['side' => '', 'main' => Screen::record(__('Kontakte', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'))];
+            }
+
+            return ['side' => '', 'main' => $page($html . $this->list($tree, $root, $node))];
         } catch (StockError $e) {
             return ['side' => '', 'main' => $page($html . '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>')];
         }
@@ -158,7 +168,7 @@ final class ContactsPage
             . $this->tiles($tree, $node, $all)
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neu» stands in the bulk bar's row; D-1500: the
             // search on the right of the same row.
-            . ListPage::bulkBar(self::BULK_FORM, self::ACTION, [], $count, $node === $root ? '' : '<div class="alignleft actions">' . ListPage::toolbar([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>',
+            . Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $node === $root ? '' : '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>',
                 true, [], ListPage::searchBox(self::SEARCH, $search, __('Name, Gruppe, Nummer …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
         $body   = '';
 
@@ -176,7 +186,7 @@ final class ContactsPage
             $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Kein Kontakt in dieser Gruppe.', 'taxmod-stock') . '</td></tr>';
         }
 
-        return $html . ListPage::table([[__('Nr.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Gruppe', 'taxmod-stock'), '16em'], [__('Bezugsquellen', 'taxmod-stock'), '9em']], $body)
+        return $html . Table::list([[__('Nr.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Gruppe', 'taxmod-stock'), '16em'], [__('Bezugsquellen', 'taxmod-stock'), '9em']], $body)
             . ListPage::pagination(count($rows), $paged, self::PER_PAGE, $url);
     }
 
@@ -205,18 +215,27 @@ final class ContactsPage
         return Tiles::grid($tiles);
     }
 
-    /** D-1025: the contact in the modeller's record editor; saving comes back here. */
-    private function editor(int $contact, int $node): string
+    /**
+     * D-1025: the contact in the modeller's record editor as the modeller's record page (D-1665, D-1675); saving comes back here.
+     *
+     * @return array<string, mixed>
+     */
+    private function editor(int $contact, int $node): array
     {
         $back   = self::url(['tab' => (string) $node, 'kontakt' => (string) $contact]);
-        $list   = self::url(['tab' => (string) $node]);
-        // D-1521: the way back stands before the title in the one head; D-1308: «Anlegen zurücknehmen» in the toolbar.
+        // D-1308: «Anlegen zurücknehmen» in the bar.
         $undo   = [[$this->undoForm($contact, $node)]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $contact, $back, $undo);
         $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Kontakt', 'taxmod-stock'));
 
-        return ListPage::recordHead(__('Kontakt', 'taxmod-stock'), $word, $list, __('Zur Liste', 'taxmod-stock'))
-            . ($form === '' ? ListPage::toolbar([[StockPage::editorMissing()], ...$undo]) : $form);
+        return [
+            'kind'      => __('Kontakt', 'taxmod-stock'),
+            'name'      => $word,
+            'back'      => self::url(['tab' => (string) $node]),
+            'backLabel' => __('Zur Liste', 'taxmod-stock'),
+            'bar'       => $form === '' ? Bar::buttons($undo) : '',
+            'details'   => $form === '' ? StockPage::editorMissing() : $form,
+        ];
     }
 
     /** «+ Neuer Kontakt» in the chosen node: the name (and a person's first name) only. */

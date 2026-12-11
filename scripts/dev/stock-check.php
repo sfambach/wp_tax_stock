@@ -620,7 +620,7 @@ $pruefe(str_contains($html, 'Material in andere Gruppe …') && str_contains($ht
 $pruefe(str_contains($html, 'id="taxmod-stock-row-' . $bc . '"'), 'D-1470: each material row is an anchor');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $bc, 'view' => 'daten'];
 $zurueck = (new StockPage())->render();
-$pruefe((bool) preg_match('/class="button taxmod-button" href="[^"]*tab=gruppenbestand(&#038;|&amp;|&)group=' . $r['teile'] . '[^"]*#taxmod-stock-row-' . $bc . '"/', $zurueck), 'D-1470: back from a material opened in «Gruppenbestand» leads to that group, at its row');
+$pruefe((bool) preg_match('/class="button taxmod-button[^"]*" href="[^"]*tab=gruppenbestand(&#038;|&amp;|&)group=' . $r['teile'] . '[^"]*#taxmod-stock-row-' . $bc . '"/', $zurueck), 'D-1470: back from a material opened in «Gruppenbestand» leads to that group, at its row');
 $pruefe(str_contains(LogisticsShell::wrap(StockPage::PAGE, '<p>x</p>', '<p>side</p>'), 'id="taxmod-shell-side" data-taxmod-morph'), 'D-1470: the side column is redrawn with the page after an act (data-taxmod-morph)');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 // D-1259, his word «wir müssen einstellungen auch an der material gruppe ermöglichen»: the group's Lager view sets its properties.

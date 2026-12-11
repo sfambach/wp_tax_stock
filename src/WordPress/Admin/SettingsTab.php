@@ -2,6 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
@@ -65,7 +66,7 @@ final class SettingsTab
             }
         }
 
-        $html .= ListPage::grid([[__('Schlüssel', 'taxmod-stock')], ['Id']], $rows);
+        $html .= Table::plain([[__('Schlüssel', 'taxmod-stock')], ['Id']], $rows);
 
         // D-1085: the business settings live in Logistik › Einstellungen; this tab keeps only the technical structure.
         return $html . '<p>' . esc_html__('Zweige ohne Material, Einlagerung nach Typ, Test nach dem Wareneingang und die Ansicht der Reiter stehen jetzt unter Logistik › Einstellungen › Grundeinstellungen.', 'taxmod-stock')

@@ -2,6 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Draw\SelectMarkup;
@@ -51,7 +52,7 @@ final class SettingsPage
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             // D-1308: «Speichern» in the toolbar above the form.
-            . ListPage::toolbar([[StockPage::saveButton()]])
+            . Bar::buttons([[StockPage::saveButton()]])
             . $this->materialInSection() . $this->placesSection() . $this->testsSection() . $this->viewsSection()
             . '</form>']], (string) TAXMOD_STOCK_VERSION);
     }
@@ -84,7 +85,7 @@ final class SettingsPage
         return ListPage::page(sprintf(/* translators: %s: the user's display name */ __('Benutzereinstellungen für %s', 'taxmod-stock'), wp_get_current_user()->display_name), [], [['html' => Notice::take()
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::USER_ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::USER_ACTION) . '">'
-            . ListPage::toolbar([[StockPage::saveButton()]])
+            . Bar::buttons([[StockPage::saveButton()]])
             . '<table class="form-table" role="presentation"><tbody>'
             . '<tr><th scope="row">' . esc_html__('Vollbild', 'taxmod-stock') . '</th><td><label>' . ListPage::field(InputKind::Tick, 'fullscreen', '1', ['checked' => (string) (LogisticsShell::isFullscreen()) === '1']) . ' '
             . esc_html__('Logistik ohne WordPress-Leisten zeigen', 'taxmod-stock') . '</label></td></tr>'

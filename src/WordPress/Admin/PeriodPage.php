@@ -2,6 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\Core\Tile\Period;
 use Taxmod\Core\Tile\PeriodChart;
@@ -154,7 +155,7 @@ final class PeriodPage
 
         return '<h2 class="taxmod-tiles-heading">' . esc_html__('Verbrauch nach Art und Jahr', 'taxmod-stock') . '</h2>'
             . '<p class="description">' . esc_html__('Wert: ausgebuchte Menge mal Wert je Stück des Postens. Zeilen ohne Wert je Stück zählen nicht mit und stehen als «ohne Wert» daneben.', 'taxmod-stock') . '</p>'
-            . ListPage::grid($columns, $rows);
+            . Table::plain($columns, $rows);
     }
 
     /** A count against the one before: grey when both are nothing, the trend as ▲ or ▼. */
@@ -244,7 +245,7 @@ final class PeriodPage
             ? '<p class="description">' . esc_html(sprintf(__('Die letzten %1$d von %2$d Vorgängen.', 'taxmod-stock'), self::LIST_LIMIT, count($events))) . '</p>'
             : '';
 
-        return ListPage::grid([[__('Datum', 'taxmod-stock')], [__('Art', 'taxmod-stock')], [__('Material', 'taxmod-stock')],
+        return Table::plain([[__('Datum', 'taxmod-stock')], [__('Art', 'taxmod-stock')], [__('Material', 'taxmod-stock')],
             [__('Zugang', 'taxmod-stock'), GridMarkup::NUMBER], [__('Abgang', 'taxmod-stock'), GridMarkup::NUMBER]], $rows) . $more;
     }
 
@@ -264,6 +265,6 @@ final class PeriodPage
                 esc_html(ListPage::number(round($quantity, 2), 2))];
         }
 
-        return ListPage::grid([[__('Material', 'taxmod-stock')], [__('Bewegt', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
+        return Table::plain([[__('Material', 'taxmod-stock')], [__('Bewegt', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 }

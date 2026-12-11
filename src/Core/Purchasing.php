@@ -613,6 +613,72 @@ final class Purchasing
         return $this->changes;
     }
 
+    /**
+     * Stefan 11.12. («zusammenführen klappt bei bedarf nicht»): demands merged like a supplier's drafts — every position into the
+     * oldest, each keeping its id, the «Angefragt bei» firms added to it. A demand left empty is dropped («Verworfen», not
+     * deleted), unless purchases still name it as their bracket (D-1320): then it stays, passed on. The way back:
+     * «Wiederherstellen» and «Verschieben nach …» (D-1611).
+     *
+     * @param list<int>       $demands
+     * @param array<int, true> $brackets demands that purchases name as theirs, from {@see self::brackets()}
+     * @return list<array<string, mixed>>
+     */
+    public function mergeDemands(array $demands, Table $orders, array $brackets): array
+    {
+        $s       = $this->structure;
+        $demands = array_values(array_unique(array_map('intval', $demands)));
+        sort($demands);
+
+        if (count($demands) < 2) {
+            throw StockError::nothingToBook();
+        }
+
+        foreach ($demands as $demand) {
+            if (! $orders->has($demand) || ! $this->isDemand($demand, $orders)) {
+                throw StockError::notADraft($demand);
+            }
+        }
+
+        $into  = $demands[0];
+        $asked = $s->hasField('order_asked') ? array_map('intval', $orders->all($into, $s->field('order_asked'))) : [];
+        $more  = $asked;
+        $this->start();
+        $all = $orders->all($into, $s->field('order_lines'));
+
+        foreach (array_slice($demands, 1) as $demand) {
+            $lines = $orders->all($demand, $s->field('order_lines'));
+
+            if ($s->composes('order_lines')) {
+                foreach ($lines as $line) {
+                    $this->changes[] = $this->movePart((int) $line, (string) $into);
+                }
+            } else {
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_lines') => ['values' => []]]];
+                $all             = [...$all, ...$lines];
+            }
+
+            if ($s->hasField('order_asked')) {
+                $more = [...$more, ...array_map('intval', $orders->all($demand, $s->field('order_asked')))];
+            }
+
+            if (! isset($brackets[$demand])) {
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $demand, 'values' => [(string) $s->field('order_status') => (string) $s->value('status_cancelled')]];
+            }
+        }
+
+        if (! $s->composes('order_lines')) {
+            $this->changes[] = ['op' => 'set_values', 'record' => (string) $into, 'values' => [(string) $s->field('order_lines') => ['values' => $all]]];
+        }
+
+        $more = array_values(array_unique(array_filter($more)));
+
+        if ($s->hasField('order_asked') && array_diff($more, $asked) !== []) {
+            $this->changes[] = ['op' => 'set_values', 'record' => (string) $into, 'values' => [(string) $s->field('order_asked') => ['values' => array_map('strval', $more)]]];
+        }
+
+        return $this->changes;
+    }
+
     /** A move's target: a demand for a demand, a draft of the same supplier for a supplier's draft. */
     private function sameKind(int $to, string $merchant, Table $orders): void
     {

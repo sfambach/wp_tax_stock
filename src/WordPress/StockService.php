@@ -11098,6 +11098,17 @@ final class StockService
         return $this->modelWrite($this->purchasing()->mergeDrafts($drafts, $this->table('order')));
     }
 
+    /**
+     * Stefan 11.12.: ticked demands into the oldest of them ({@see Purchasing::mergeDemands()}).
+     *
+     * @param list<int> $demands
+     * @return array<string, mixed>
+     */
+    public function mergeDemands(array $demands): array
+    {
+        return $this->modelWrite($this->purchasing()->mergeDemands($demands, $this->table('order'), $this->purchasing()->brackets($this->table('purchase'))));
+    }
+
     /** @return array<string, mixed> */
     public function setPositionQuantity(int $order, int $purchase, string $quantity): array
     {

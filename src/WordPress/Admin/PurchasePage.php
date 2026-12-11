@@ -180,6 +180,8 @@ final class PurchasePage
                 // C5 (D-1320): ticked positions of the demand into another demand or a new one.
                 // Stefan 08.12.: ticked drafts of one supplier into the oldest of them.
                 'merge'     => $this->stock->mergeDrafts($this->selectedOrders()),
+                // Stefan 11.12.: ticked demands into the oldest of them.
+                'mergedemands' => $this->stock->mergeDemands($this->selectedOrders()),
                 'move'      => $this->stock->moveDemandLines($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? $_POST['selected'] ?? [])))), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 default     => throw StockError::nothingToBook(),
             };
@@ -216,6 +218,7 @@ final class PurchasePage
                 'back'    => ['tab' => 'bestellen', 'order' => $order],
                 'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 'merge'   => ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
+                'mergedemands' => ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 default   => $back,
             };
@@ -457,7 +460,7 @@ final class PurchasePage
             // («mehfachaktion oder alles zurück gibts nicht», D-1611).
             // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
             . (($bulk = match ($tab) {
-                'bedarf'    => ['discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
+                'bedarf'    => ['mergedemands' => __('Zusammenführen', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')],
                 'bestellen' => ['merge' => __('Zusammenführen (gleicher Händler)', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')],
                 'bestellt'  => ['backorders' => __('Zurück zu Entwurf', 'taxmod-stock')],
                 'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],

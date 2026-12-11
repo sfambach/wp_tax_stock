@@ -6723,8 +6723,13 @@ final class StockService
         $own    = $list->boundLotsOf($reference);
         $others = [];
 
+        // e2e 11.12. (after E2): a reservation names no place, and a lot's free part may now be picked into the box while the
+        // reserved pieces stay where they lie — so only what the lot's places outside the box cannot hold is kept in the box.
+        $inside = array_flip($this->locationTree()->withAllBelow($place));
+
         foreach ($list->boundLots() as $lot => $quantity) {
-            $others[$lot] = max(0.0, $quantity - ($own[$lot] ?? 0.0));
+            $outside      = array_sum(array_diff_key($this->ledger()->placesOf((int) $lot), $inside));
+            $others[$lot] = max(0.0, $quantity - ($own[$lot] ?? 0.0) - max(0.0, $outside));
         }
 
         // E4 (e2e 11.12.): places of another reserved area (a project's box beside this one) are the last a reserved lot is taken from.

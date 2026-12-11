@@ -308,7 +308,22 @@ final class InboundPage
             return $html . (new StockPage($this->inbound->stock()))->receiptTable($heads, self::BACK, $tab, $went, $searchBox, $pages) . (new StockPage($this->inbound->stock()))->script(true);
         }
 
-        $html .= $this->bulkBar($tab, $filter, count($shown), $searchBox);
+        // Load time 11.12. («Archiviert» 2018 rows, 3,6 s on the server and 20 s in the browser): the archive is shown page by page
+        // (D-1545), like «Eingebucht»; an order opened by a link stands first.
+        $pages = '';
+        $count = count($shown);
+
+        if ($tab === InboundStage::Archived->value) {
+            if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
+                $shown = [$open => $shown[$open]] + $shown;
+            }
+
+            $page  = ListPage::paged('stock-inbound-archived', array_keys($shown), static fn (array $query): string => add_query_arg($query, self::url(array_filter(['tab' => $tab, 's' => $search, 'filter' => $filter]))));
+            $shown = array_intersect_key($shown, array_flip($page['rows']));
+            $pages = $page['pages'];
+        }
+
+        $html .= $this->bulkBar($tab, $filter, $count, $searchBox, $pages);
         $rows = '';
 
         foreach ($shown as $id => $order) {
@@ -568,7 +583,7 @@ final class InboundPage
         ], StockPage::saveButton(__('Ergebnis speichern', 'taxmod-stock'))) . '</form>';
     }
 
-    private function bulkBar(string $tab, string $filter, int $count, string $search = ''): string
+    private function bulkBar(string $tab, string $filter, int $count, string $search = '', string $pages = ''): string
     {
         // D-1638: done orders go back under «Angekommen» together, as each does on its own.
         $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
@@ -583,7 +598,7 @@ final class InboundPage
             /* translators: %d: number of orders */
             _n('%d Bestellung', '%d Bestellungen', $count, 'taxmod-stock'),
             $count
-        ), ListPage::filters(self::FILTER_FORM, [['filter', ['' => __('Alle Bestellungen', 'taxmod-stock'), self::OVERDUE => __('Überfällig', 'taxmod-stock')], $filter, __('Filter', 'taxmod-stock')]]), false, [], $search);
+        ), ListPage::filters(self::FILTER_FORM, [['filter', ['' => __('Alle Bestellungen', 'taxmod-stock'), self::OVERDUE => __('Überfällig', 'taxmod-stock')], $filter, __('Filter', 'taxmod-stock')]]), false, [], $search, $pages);
 
         // The shared bar posts its choice as «action», which admin-post routes on: the handler's name goes in its place,
         // the choice travels as «bulk».

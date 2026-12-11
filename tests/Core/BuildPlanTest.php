@@ -77,6 +77,21 @@ final class BuildPlanTest extends TestCase
         self::assertSame(['-2', '0.5'], array_map(static fn (array $c): string => $c['values'][(string) $s->field('line_quantity')], $lines));
     }
 
+    #[Test]
+    public function a_reserved_lot_is_taken_from_its_free_place_before_another_projects_box(): void
+    {
+        // E4 (e2e 11.12.): lot 62 lies 9 at place 9 (another project's box) and 3 at place 12 (a free shelf).
+        $s      = Fixture::structure();
+        $ledger = new Ledger($s, new Table([62 => [$s->field('lot_thing') => ['30'], $s->field('lot_location') => ['9'], $s->field('lot_date') => ['2026-09-01']]]), new Table([
+            82 => [$s->field('line_lot') => ['62'], $s->field('line_quantity') => ['9'], $s->field('line_location') => ['9']],
+            83 => [$s->field('line_lot') => ['62'], $s->field('line_quantity') => ['3'], $s->field('line_location') => ['12']],
+        ]));
+
+        $rows = BuildPlan::rows($ledger, 3, [3, 4], [30 => 3.0], [], [30 => [['lot' => 62, 'quantity' => 3.0]]], [], [9 => true]);
+
+        self::assertSame([['lot' => 62, 'place' => 12, 'quantity' => -3.0]], $rows);
+    }
+
     private function ledger(): Ledger
     {
         $s    = Fixture::structure();

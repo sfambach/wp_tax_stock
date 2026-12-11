@@ -223,7 +223,9 @@ final class PurchasePage
             Notice::remember('error', Messages::of($e));
 
             if ($op === 'cartimport' || $op === 'cartsources') {
-                $back = ['tab' => 'einlesen', 'lesen' => 1];
+                // E7 (e2e 11.12.): the read stays bound to its demand and firm when a step is refused.
+                $read = get_transient(self::CART_READ . get_current_user_id());
+                $back = ['tab' => 'einlesen', 'lesen' => 1] + (is_array($read) ? array_filter(['bedarf' => (int) ($read['demand'] ?? 0), 'firm' => (int) ($read['firm_id'] ?? 0)]) : []);
             }
 
             if ($op === 'cartundo' || $op === 'cartundomany') {
@@ -1752,7 +1754,7 @@ final class PurchasePage
             return $result + ['demand' => (int) ($read['demand'] ?? 0)];
         }
 
-        $result = $this->stock->importCart((int) $read['firm_id'], $read['rows'], array_filter(array_map('intval', $chosen)), sprintf(/* translators: %s: date */ __('Warenkorb %s', 'taxmod-stock'), current_time('d.m.Y')));
+        $result = $this->stock->importCart((int) $read['firm_id'], $read['rows'], array_filter(array_map('intval', $chosen)), sprintf(/* translators: %s: date */ __('Warenkorb %s', 'taxmod-stock'), current_time('d.m.Y')), (int) ($read['demand'] ?? 0));
         delete_transient($key);
 
         return $result;

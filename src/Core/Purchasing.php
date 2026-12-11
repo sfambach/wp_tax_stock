@@ -949,7 +949,7 @@ final class Purchasing
             if (isset($held[$thing])) {
                 $was             = $purchases->first($held[$thing], $s->field('purchase_quantity'));
                 $sum             = QuantityParts::text((float) ($was ?? 0) + (float) $quantity);
-                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$key], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
+                $this->changes[] = ['op' => 'set_values', 'record' => (string) $held[$thing], 'values' => [(string) $s->field('purchase_quantity') => $was !== null
                     ? $this->quantities->rewritten($s->field('purchase_quantity'), $sum)
                     : $this->quantities->written($s->field('purchase_quantity'), $sum, $thing)]];
                 continue;

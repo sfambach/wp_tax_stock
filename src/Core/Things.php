@@ -32,16 +32,30 @@ final class Things
         private readonly array $labels,
         private readonly array $nodes,
     ) {
+        $this->lager = self::lagerRecords($structure, $lagerRecords);
+    }
+
+    /**
+     * Each thing's Lager record — the oldest when there are more. Its own step, so a page that needs only this does not read the
+     * whole book and every name for it (load time 11.12., «Angekommen»).
+     *
+     * @return array<int, int> thing → Lager record
+     */
+    public static function lagerRecords(Structure $structure, Table $lagerRecords): array
+    {
         $ids = $lagerRecords->ids();
         sort($ids);
+        $out = [];
 
         foreach ($ids as $record) {
             $thing = (int) $lagerRecords->first($record, $structure->field('lager_thing'));
 
             if ($thing > 0) {
-                $this->lager[$thing] ??= $record;
+                $out[$thing] ??= $record;
             }
         }
+
+        return $out;
     }
 
     /**

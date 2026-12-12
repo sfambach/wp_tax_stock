@@ -27,4 +27,10 @@ final class TitlePictureTest extends TestCase
     {
         self::assertSame(0, TitlePicture::of(null, []));
     }
+
+    public function testAllPicturesComeInTheirOrderTheTitlePictureFirstAndEachOnce(): void
+    {
+        self::assertSame([20001, 15685, 15686], TitlePicture::all('media:20001', ['media:15685', 'https://example.org/a.jpg', 'media:20001', 'media:15686']));
+        self::assertSame([], TitlePicture::all(null, []));
+    }
 }

@@ -145,7 +145,7 @@ final class PeriodPage
             $row = [esc_html($names[$kind] ?? '#' . $kind)];
             foreach ($years as $year) {
                 $cell  = $byYear[$year] ?? null;
-                $row[] = ($cell === null ? '' : esc_html(ListPage::number(round($cell['value'], 2), 2)
+                $row[] = ($cell === null ? '' : esc_html(ListPage::money(round($cell['value'], 2)) // Nacht-Review 12.12. (D-1715): money with two decimals and its currency, as the «Wert» tile.
                     /* translators: %d: lines whose lot has no value */
                     . ($cell['unvalued'] > 0 ? ' · ' . sprintf(_n('%d ohne Wert', '%d ohne Wert', $cell['unvalued'], 'taxmod-stock'), $cell['unvalued']) : '')));
             }

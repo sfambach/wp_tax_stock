@@ -661,6 +661,27 @@ final class StockService
     }
 
     /**
+     * Every picture of one record, the title picture first ({@see TitlePicture::all()}) — the head of a material shows them
+     * side by side.
+     *
+     * @return list<int> attachment ids
+     */
+    public function pictures(int $record): array
+    {
+        $s      = $this->structure();
+        $title  = $s->hasField('title_image') ? $s->field('title_image') : 0;
+        $images = $s->hasField('images') ? $s->field('images') : 0;
+
+        if ($title === 0 && $images === 0) {
+            return [];
+        }
+
+        $table = $this->modelRecords([$record]) ?? new Table([]);
+
+        return TitlePicture::all($title === 0 ? null : $table->first($record, $title), $images === 0 ? [] : $table->all($record, $images));
+    }
+
+    /**
      * D-1264: the picture fields of some records, in one read.
      *
      * @param list<int> $records
@@ -1256,7 +1277,8 @@ final class StockService
                 $out[] = ['id' => $lot, 'word' => implode(' · ', array_filter([
                     ($labels[$thing] ?? '') === '' ? '#' . $thing : $labels[$thing],
                     implode('; ', $at),
-                    substr((string) $lots->first($lot, $date), 0, 10),
+                    // Nacht-Review 12.12. (Datum): the day as the site writes it, not the stored ISO text.
+                    ListPage::date(substr((string) $lots->first($lot, $date), 0, 10)),
                     /* translators: 1: the rest of a lot, 2: its unit */
                     sprintf(__('Rest %1$s %2$s', 'taxmod-stock'), ListPage::number($rest), $units[$thing]),
                 ], static fn (string $part): bool => $part !== '')), 'node' => ''];
@@ -8476,7 +8498,7 @@ final class StockService
 
                 if ($rest > 0.0) {
                     // Live-Check 57: a lot without a date leaves the date out, not an empty «· ·».
-                    $day       = substr((string) $lots->first($lot, $date), 0, 10);
+                    $day       = ListPage::date(substr((string) $lots->first($lot, $date), 0, 10));
                     $out[$lot] = $label . ($day === '' ? '' : ' · ' . $day) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . ListPage::number($rest);
                 }
             }
@@ -9844,7 +9866,8 @@ final class StockService
 
         if ($rows === []) {
             // e2e 12.12.: say why — every lot already lies at the place chosen.
-            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
+            // Nacht-Review 12.12.: this method has no `$lotsAt` (the line came from {@see moveLotsHome()}); its lots are `$lots`.
+            throw $lots !== [] ? StockError::samePlace($lots[0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));

@@ -33,7 +33,8 @@ final class MaterialGroupsPage
         try {
             $roots = $this->stock->materialRoots();
         } catch (StockError $e) {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html($e->getMessage()) . '</p></div>');
+            // Nacht-Review 12.12. (lager-stockpage Nr. 27): the German sentence, not the code of the error.
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html(Messages::of($e)) . '</p></div>');
         }
 
         if ($roots === []) {

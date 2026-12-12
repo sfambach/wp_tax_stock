@@ -253,13 +253,67 @@ final class CockpitPage
         $lines = array_map(static fn (array $page): string => sprintf(
             /* translators: 1: page, 2: median ms, 3: target ms, 4: calls */
             __('%1$s: %2$s ms (Ziel %3$s) · %4$s×', 'taxmod-stock'),
-            $page['page'],
+            self::slowPageName((string) $page['page']),
             ListPage::number($page['median_ms'], 0),
             ListPage::number($page['target_ms'], 0),
             ListPage::number($page['calls'], 0)
         ), array_slice($slow, 0, self::SLOW_LINES));
 
         return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
+    }
+
+    /**
+     * Nacht-Review 12.12. (Abschnitt 3, «action:taxmod_node:save_record»): what was measured (`page/tab:area`, `action:name:do`,
+     * {@see \Taxmod\WordPress\Admin\PageTimesLog::subject()}) worded as the menu says it; an unknown one keeps its words, without the signs.
+     */
+    private static function slowPageName(string $subject): string
+    {
+        if (str_starts_with($subject, 'action:')) {
+            [, $action, $do] = explode(':', $subject) + ['', '', ''];
+            $forms = [
+                'taxmod_node'                => __('Satz-Formular', 'taxmod-stock'),
+                StockPage::ACTION            => __('Lager buchen', 'taxmod-stock'),
+                InboundPage::ACTION          => __('Wareneingang', 'taxmod-stock'),
+                PurchasePage::ACTION         => __('Einkauf', 'taxmod-stock'),
+                ContactsPage::ACTION         => __('Kontakte', 'taxmod-stock'),
+                ChoiceListsPage::ACTION      => __('Auswahllisten', 'taxmod-stock'),
+                SettingsPage::ACTION         => __('Grundeinstellungen', 'taxmod-stock'),
+                ConsistencyPage::ACTION      => __('Konsistenz', 'taxmod-stock'),
+            ];
+            $steps = [
+                'save_record'        => __('Satz speichern', 'taxmod-stock'),
+                'save_record_anyway' => __('Satz trotzdem speichern', 'taxmod-stock'),
+                'add_record'         => __('Satz anlegen', 'taxmod-stock'),
+                'filter_records'     => __('Sätze filtern', 'taxmod-stock'),
+            ];
+            $form  = $forms[$action] ?? ucfirst(str_replace(['taxmod_', '_'], ['', ' '], $action));
+
+            if (isset($steps[$do])) {
+                return $steps[$do];
+            }
+
+            return $do === ''
+                ? sprintf(/* translators: %s: the form or module */ __('Aktion «%s»', 'taxmod-stock'), $form)
+                : sprintf(/* translators: 1: the form or module, 2: what it was sent for */ __('Aktion «%1$s»: %2$s', 'taxmod-stock'), $form, str_replace('_', ' ', $do));
+        }
+
+        [$path, $area] = explode(':', $subject, 2) + ['', ''];
+        [$page, $tab]  = explode('/', $path, 2) + ['', ''];
+
+        foreach (LogisticsShell::navigation()->areas() as $one) {
+            // An area's overview is the cockpit page with `area`.
+            if ($page === self::PAGE && $area !== '' && $one['key'] === $area) {
+                return (string) $one['label'];
+            }
+
+            foreach ($area !== '' ? [] : $one['items'] as $item) {
+                if ($item['page'] === $page && (string) $item['tab'] === $tab && ($item['module'] ?? '') === '') {
+                    return $one['label'] === $item['label'] ? (string) $item['label'] : $one['label'] . ' › ' . $item['label'];
+                }
+            }
+        }
+
+        return $subject;
     }
 
     /**

@@ -504,6 +504,25 @@ final class InboundService
     }
 
     /**
+     * Nacht-Review 12.12. (Rückwege, D-1611): «Angekommen → zurück» for every ticked order, planned from one read and written
+     * in one act (CD-7); an order that has not arrived adds nothing, a booked one refuses the whole act with its reason.
+     *
+     * @param list<int> $ids
+     * @return array<string, mixed>
+     */
+    public function markNotArrivedMany(array $ids): array
+    {
+        $arrivedOn = $this->arrivedOn($this->stock->table('purchase'));
+        $changes   = [];
+
+        foreach ($this->pick($ids) as $order) {
+            $changes = [...$changes, ...$this->changes()->notArrived($order, $this->purchaseCounts($order->id)['booked'], $arrivedOn, $this->isHistory($order)), ...$this->deliveredBack($order, null)];
+        }
+
+        return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
+    }
+
+    /**
      * «Eingebucht» → «Angekommen», the receipt goes back out of stock as a Storno (W1-01, D-1036 instead of D-1009).
      *
      * @return array<string, mixed>
@@ -636,6 +655,24 @@ final class InboundService
     public function removeTracking(int $id, string $number): array
     {
         $changes = $this->changes()->untrack($this->pick([$id])[0], $number);
+
+        return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
+    }
+
+    /**
+     * Nacht-Review 12.12. (Rückwege, D-1611): «Versendet → Bestellt» for a list row and for the ticked orders — every tracking
+     * number of each taken off, in one act.
+     *
+     * @param list<int> $ids
+     * @return array<string, mixed>
+     */
+    public function removeAllTracking(array $ids): array
+    {
+        $changes = [];
+
+        foreach ($this->pick($ids) as $order) {
+            $changes = [...$changes, ...$this->changes()->untrackAll($order)];
+        }
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
     }

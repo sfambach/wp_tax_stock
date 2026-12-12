@@ -236,7 +236,7 @@ final class SettingsPage
             . '<p>' . esc_html__('Gebrauchte Bestandsposten, für die eine Testregel passt (Einstellungen › Testregeln), stehen nach dem Wareneingang unter Logistik › Wareneingang › Test; Neuware nicht. Solange es keine Regel gibt, gilt noch «Nach Wareneingang testen» an der Gruppe.', 'taxmod-stock') . '</p>'
             . ListPage::settings([
                 ['label' => __('Wareneingang ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Moment, 'taxmod_stock_inbound_since', (string) $stock->inboundSince(), ['note' => 'date']),
-                    'hint' => __('Ältere Bestellungen gelten als Kaufhistorie und stehen gleich unter «Archiviert».', 'taxmod-stock')],
+                    'hint' => __('Ältere Bestellungen gelten als Bestellhistorie und stehen gleich unter «Archiviert».', 'taxmod-stock')],
                 ['label' => __('Archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_inbound_archive_days', (string) $stock->inboundArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),
                     'hint' => __('Eingebuchte Bestellungen wandern so viele Tage nach «Eingegangen am» unter «Archiviert».', 'taxmod-stock')],
                 ['label' => __('Beendeten Bedarf archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),

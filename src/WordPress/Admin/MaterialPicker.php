@@ -166,7 +166,7 @@ final class MaterialPicker
         $hits = add_query_arg(array_filter(['action' => StockPage::THING_SEARCH, '_ajax_nonce' => wp_create_nonce(StockPage::THING_SEARCH), 'stock' => '1',
             'preferred' => implode(',', $preferred)] + $where), admin_url('admin-post.php'));
 
-        return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('St.', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
+        return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('Stück', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
             . ' data-preferred-label="' . esc_attr__('Bevorzugt', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"'
             // Stefan 01.12. 08:29 «sollte eigentlich eine ganze Menge Suchergebnisse finden»: a search the server refused looked like an
             // empty one; it now says so and offers to ask again.

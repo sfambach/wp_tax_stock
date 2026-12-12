@@ -226,6 +226,17 @@ final class InboundChanges
     }
 
     /**
+     * Nacht-Review 12.12. (Rückwege, D-1611): every tracking number of the order taken off at once — the way back
+     * «Versendet → Bestellt» for a list row and for the ticked orders; nothing for an order without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function untrackAll(InboundOrder $order): array
+    {
+        return $order->tracking === [] ? [] : [$this->set($order->id, $this->trackingField, ['values' => []])];
+    }
+
+    /**
      * @param string|array{values: list<string>} $value
      * @return array<string, mixed>
      */

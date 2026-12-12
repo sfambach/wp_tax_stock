@@ -298,6 +298,68 @@ final class Bookings
     }
 
     /**
+     * E42 (e2e 12.12., Teillieferung): what did not come of a purchase stays open — a new purchase of the order with the rest,
+     * its material, name, number, Bezug and price per piece; the purchase itself is counted with what came (its price per
+     * piece kept, {@see StockService::receive()}). Not arrived, so it waits under «Versendet»/«Bestellt» like any other.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function rest(int $order, int $purchase, float $rest, Table $orders, Table $purchases, Table $money): array
+    {
+        $s       = $this->structure;
+        $inOrder = $orders->all($order, $s->field('order_lines'));
+
+        if (! in_array((string) $purchase, $inOrder, true)) {
+            throw StockError::notInOrder($purchase);
+        }
+
+        $this->start();
+        $thing  = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+        $values = [
+            (string) $s->field('label')             => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
+            (string) $s->field('purchase_quantity') => $this->quantities->written($s->field('purchase_quantity'), QuantityParts::text($rest), $thing > 0 ? $thing : null),
+        ];
+        if ($thing > 0) {
+            $values[(string) $s->field('purchase_model')] = (string) $thing;
+        }
+        foreach (['purchase_number', 'purchase_demand'] as $key) {
+            $all = $s->hasField($key) ? $purchases->all($purchase, $s->field($key)) : [];
+            if ($all !== []) {
+                $values[(string) $s->field($key)] = ['values' => array_map('strval', $all)];
+            }
+        }
+        $unit   = $s->hasField('purchase_unit_price') ? $purchases->first($purchase, $s->field('purchase_unit_price')) : null;
+        $amount = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
+        if (is_numeric($amount)) {
+            $part = $this->moneyPart((string) $amount, $s->hasField('money_unit') ? (($u = $money->first((int) $unit, $s->field('money_unit'))) === null ? null : (string) $u) : null);
+            $values[(string) $s->field('purchase_unit_price')] = $part;
+        }
+
+        // The rest has no day of its own; the order's other purchases that came get theirs, else «Teilweise» would count the
+        // rest as arrived too ({@see PurchaseStatus::of()}).
+        $status = (string) ($orders->first($order, $s->field('order_status')) ?? '');
+        $came   = array_filter(['status_partial', 'status_delivered', 'status_received'], static fn (string $v): bool => $s->hasValue($v) && (string) $s->value($v) === $status) !== [];
+        foreach ($came && $s->hasField('purchase_arrived_on') ? $inOrder : [] as $other) {
+            if (trim((string) ($purchases->first((int) $other, $s->field('purchase_arrived_on')) ?? '')) === '') {
+                $this->changes[] = ['op' => 'set_values', 'record' => (int) $other, 'values' => [(string) $s->field('purchase_arrived_on') => $this->today]];
+            }
+        }
+
+        $ref = $this->ref('k');
+        if ($s->composes('order_lines')) {
+            $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => [$ref => $values]]];
+
+            return $this->changes;
+        }
+
+        $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
+        $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => ['values' => [...$inOrder, '@' . $ref]]]];
+
+        return $this->changes;
+    }
+
+    /**
      * The material chosen for some purchases of an order, kept without a receipt — his word 2026-10-28: «zwischenstände
      * speichern also wenn ich was zugeordnet habe will ich das auch speichern können ohne we». Only the purchase's «Modell»
      * changes; nothing is booked.

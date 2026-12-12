@@ -50,4 +50,13 @@ final class Table
 
         return new self($records);
     }
+
+    /** The same records with one value more — E42: a purchase the booking adds to an order in the same step. */
+    public function withAdded(int $recordId, int $relationId, string $value): self
+    {
+        $records                           = $this->records;
+        $records[$recordId][$relationId][] = $value;
+
+        return new self($records);
+    }
 }

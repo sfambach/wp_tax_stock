@@ -250,7 +250,11 @@ $pruefe($neu > 0 && $s->tableOf($r['teile'])->first($neu, $r['label']) === 'MPSA
 $pruefe($s->table('purchase')->first($r['kaufD'], $r['k_mod']) === (string) $neu, 'the receipt writes the new thing into the purchase\'s Modell');
 $pruefe($s->ledger()->stockOf($r['t1']) === 3.0 && $s->ledger()->stockOf($neu) === 2.0, 'both purchases are in stock');
 $pruefe($s->table('purchase')->first($r['kaufD'], $r['k_anz']) === '2', 'the quantity typed at the receipt is written and counted in the same step');
-$pruefe($s->table('order')->first($r['best2'], $r['o_stat']) === (string) $r['s_ganz'], 'the order is received');
+// E42 (e2e 12.12., Teillieferung): 4 bought, 2 came — the other 2 stay open as a purchase of the order, so it is received in part.
+$restD = array_values(array_diff(array_map('intval', $s->table('order')->all($r['best2'], $r['o_pos'])), [$r['kaufC'], $r['kaufD']]));
+$pruefe(count($restD) === 1 && $s->table('purchase')->first($restD[0], $r['k_anz']) === '2' && $s->table('purchase')->first($restD[0], $r['k_mod']) === (string) $neu,
+    'E42: the rest of a partial delivery is an open purchase of the order with its material');
+$pruefe($s->table('order')->first($r['best2'], $r['o_stat']) === (string) $r['s_teil'], 'E42: with a rest open the order is received in part');
 $platz = $s->table('lot');
 $pruefe(array_filter($s->ledger()->lotsOf($r['t1']), static fn (int $l): bool => $platz->first($l, $r['l_lo']) === (string) $r['platz']) !== [], 'the lot lies at the chosen place');
 $pruefe($s->table('lot')->first($lot, $r['l_lo']) === (string) $r['lager'], 'a receipt without a choice stays at the default place');

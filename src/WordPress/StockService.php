@@ -3461,7 +3461,16 @@ final class StockService
 
         // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — a quantity corrected in the receipt is written to the purchase
         // in the same step, and the receipt counts it.
-        [$fix, $purchases, $money] = $this->quantityChanges($quantities, array_map('intval', $this->table('order')->all($order, $s->field('order_lines'))));
+        $inOrder  = array_map('intval', $this->table('order')->all($order, $s->field('order_lines')));
+        // E42 (e2e 12.12.): fewer came than were bought — the rest stays open as a purchase of its own, the price per piece kept.
+        $rests    = $this->partialRests($order, $quantities, $choices, $inOrder);
+        [$fix, $purchases, $money] = $this->quantityChanges($quantities, $inOrder, array_keys($rests));
+        $bookings = $this->bookings($today);
+        $orders   = $this->table('order');
+        foreach ($rests as $purchase => $rest) {
+            $fix    = [...$fix, ...$bookings->rest($order, $purchase, $rest, $this->table('order'), $this->table('purchase'), $this->table('money'))];
+            $orders = $orders->withAdded($order, $s->field('order_lines'), '0');
+        }
         $things = [];
         foreach ($choices as $purchase => $c) {
             $thing             = $c->keep ? (int) $this->table('purchase')->first($purchase, $s->field('purchase_model')) : $c->thing;
@@ -3471,11 +3480,10 @@ final class StockService
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
         [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money, $this->correctedQuantities($quantities));
 
-        $bookings = $this->bookings($today);
         $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
             $order,
             $choices,
-            $this->table('order'),
+            $orders,
             $purchases,
             $money,
             // D-1058: a purchase closed without stock counts as done for the order's status.
@@ -5438,6 +5446,41 @@ final class StockService
     }
 
     /**
+     * E42 (e2e 12.12., 8 bought, 4 stored): the purchases booked now with fewer typed than bought — purchase → the rest. Not a lot
+     * purchase, a set or one counted in packs (there the typed count is pieces, D-1646).
+     *
+     * @param array<int, string>        $quantities purchase → typed quantity
+     * @param array<int, ReceiptChoice> $choices
+     * @param list<int>                 $inOrder
+     * @return array<int, float>
+     */
+    private function partialRests(int $order, array $quantities, array $choices, array $inOrder): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+        $out       = [];
+
+        foreach ($choices as $purchase => $choice) {
+            $typed = DecimalText::typed(trim((string) ($quantities[$purchase] ?? '')));
+            $was   = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+
+            if ($typed === null || (float) $typed <= 0.0 || (float) $typed >= $was - 0.0000001 || ! in_array($purchase, $inOrder, true)
+                || $choice->set !== null || $purchases->first($purchase, $s->field('purchase_undetermined')) === '1') {
+                continue;
+            }
+
+            $thing = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+            if ($this->receiptPack($purchase, $order, $thing > 0 ? $thing : null)->converts()) {
+                continue;
+            }
+
+            $out[$purchase] = $was - (float) $typed;
+        }
+
+        return $out;
+    }
+
+    /**
      * The purchase quantities typed in the receipt that differ from the stored ones: their writes, and the purchases and
      * amounts as the booking should read them. Only purchases of $within count; a quantity below 1 is refused.
      *
@@ -5472,7 +5515,7 @@ final class StockService
         return $out;
     }
 
-    private function quantityChanges(array $quantities, array $within): array
+    private function quantityChanges(array $quantities, array $within, array $keepPrice = []): array
     {
         $s         = $this->structure();
         $purchases = $this->table('purchase');
@@ -5495,7 +5538,8 @@ final class StockService
             }
 
             $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
-            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null);
+            // E42: a partial delivery keeps the price per piece; the rest is a purchase of its own.
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! in_array($purchase, $keepPrice, true));
             $changes[] = $change;
         }
 

@@ -393,6 +393,24 @@ final class BookingsTest extends TestCase
     }
 
     #[Test]
+    public function the_rest_of_a_partial_delivery_stays_open_as_a_purchase_of_the_order(): void
+    {
+        $s                    = Fixture::structure();
+        [$orders, $purchases] = $this->order(['0', '0']);
+        $money                = new Table([80 => [$s->field('money_amount') => ['0.25'], $s->field('money_unit') => ['208']]]);
+
+        $changes = (new Bookings($s, '2026-12-12'))->rest(70, 72, 4.0, $orders, $purchases, $money);
+        $added   = $this->valuesByNode($changes)[$s->node('purchase')];
+        $order   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && $c['record'] === 70))[0]['values'];
+
+        self::assertSame('Kauf B', $added[(string) $s->field('label')]);
+        self::assertSame('43101', $added[(string) $s->field('purchase_model')]);
+        self::assertSame('4', $added[(string) $s->field('purchase_quantity')]);
+        self::assertSame(['neu' => [(string) $s->field('money_amount') => '0.25', (string) $s->field('money_unit') => '208']], $added[(string) $s->field('purchase_unit_price')], 'the price per piece stays');
+        self::assertSame(['values' => ['71', '72', '@k1']], $order[(string) $s->field('order_lines')]);
+    }
+
+    #[Test]
     public function as_a_composition_a_split_writes_the_further_purchases_as_parts_of_the_order(): void
     {
         $s                    = Fixture::composed();

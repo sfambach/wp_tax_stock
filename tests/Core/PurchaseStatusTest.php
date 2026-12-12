@@ -68,6 +68,33 @@ final class PurchaseStatusTest extends TestCase
         self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => ['50' => '2026-11-16']]], (new InboundChanges(50, 51))->purchasesArrived($order, [1], '2026-11-16'), 'without the field: the order as before');
     }
 
+    /** e2e 12.12.: «Nicht angekommen» on the last arrived purchase of a partly booked order stayed under «Angekommen». */
+    #[Test]
+    public function stepping_back_beside_a_booked_purchase_leaves_the_status_no_word(): void
+    {
+        $order = new InboundOrder(7, 99, null, null, [], [], false, false, [1 => PurchaseStatus::Arrived, 2 => PurchaseStatus::Booked, 3 => PurchaseStatus::Shipped]);
+        $c     = new InboundChanges(50, 51, 60);
+
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '1', 'values' => ['60' => '']],
+            ['op' => 'set_values', 'record' => '2', 'values' => ['60' => '2026-12-12']],
+        ], $c->purchasesNotArrived($order, [1], [1 => '2026-12-10'], false, '2026-12-12'), 'the booked one carries the day, the status «teilweise» no longer speaks');
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '2', 'values' => ['60' => '2026-12-12']],
+        ], $c->purchasesNotArrived($order, [1], [], false, '2026-12-12'), 'only the status spoke: the same');
+
+        $two = new InboundOrder(7, 99, null, null, [], [], false, false, [1 => PurchaseStatus::Arrived, 4 => PurchaseStatus::Arrived, 2 => PurchaseStatus::Booked]);
+        self::assertSame([
+            ['op' => 'set_values', 'record' => '1', 'values' => ['60' => '']],
+            ['op' => 'set_values', 'record' => '4', 'values' => ['60' => '2026-12-12']],
+        ], $c->purchasesNotArrived($two, [1], [], false, '2026-12-12'), 'the status alone spoke: the other one gets a day, not an empty one');
+
+        $s       = Fixture::structure();
+        $partial = new InboundOrder(7, $s->value('status_partial'), null, null, [], [], false, false, []);
+        self::assertSame(PurchaseStatus::Arrived, PurchaseStatus::of($s, $partial, [1, 2], [], [2 => true], [])[1], 'before: «teilweise» spoke for it');
+        self::assertSame(PurchaseStatus::Shipped, PurchaseStatus::of($s, $partial, [1, 2], [2 => '2026-12-12'], [2 => true], [])[1], 'afterwards it stands under «Versendet» again');
+    }
+
     #[Test]
     public function stepping_back_leaves_the_other_purchases_arrived(): void
     {

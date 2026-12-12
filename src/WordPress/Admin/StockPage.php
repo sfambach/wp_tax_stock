@@ -5369,7 +5369,7 @@ final class StockPage
             }
         }
 
-        return $out ?: throw StockError::nothingToBook();
+        return $out ?: throw StockError::purchaseLiesNowhere($purchase);
     }
 
     private static function lotsAt(): array

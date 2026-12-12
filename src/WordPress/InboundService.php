@@ -486,7 +486,7 @@ final class InboundService
     public function markPurchasesNotArrived(int $id, array $purchases): array
     {
         $order   = $this->pick([$id])[0];
-        $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order));
+        $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order), current_time('Y-m-d'));
         $this->orders = null;
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);

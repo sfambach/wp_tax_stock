@@ -380,6 +380,12 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1039: an Umbuchung needs another place than the one the goods lie at. */
+    /** e2e 12.12.: «Umbuchen» on «Eingebucht» of a purchase whose lots lie nowhere any more (used, counted out). */
+    public static function purchaseLiesNowhere(int $purchase): self
+    {
+        return new self('purchase_lies_nowhere', (string) $purchase);
+    }
+
     public static function samePlace(int $lot): self
     {
         return new self('same_place', (string) $lot);

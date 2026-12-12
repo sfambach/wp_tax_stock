@@ -9742,7 +9742,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10080,7 +10081,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10141,7 +10143,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));

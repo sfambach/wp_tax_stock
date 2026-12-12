@@ -130,6 +130,7 @@ final class Messages
             /* translators: %s: the modeller's message */
             'would_drop'                => sprintf(__('Nicht verschoben: in der neuen Gruppe fehlen Felder, deren Werte dabei verloren gingen: %s. Erst die Werte leeren oder die Felder an der Gruppe anlegen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
+            'purchase_lies_nowhere'     => sprintf(__('Von Bestellposition #%s liegt nichts mehr im Lager (verbraucht oder ausgebucht) — nichts umzubuchen.', 'taxmod-stock'), $error->detail),
             'same_place'                => sprintf(__('Posten #%s liegt schon dort — bitte einen anderen Ort wählen.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
             'same_material'             => sprintf(__('Posten #%s gehört schon zu diesem Material — bitte das richtige wählen.', 'taxmod-stock'), $error->detail),

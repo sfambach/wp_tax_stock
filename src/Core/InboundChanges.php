@@ -125,7 +125,7 @@ final class InboundChanges
      * @param array<int, string> $arrivedOn purchase → its own «Angekommen am»
      * @return list<array<string, mixed>>
      */
-    public function purchasesNotArrived(InboundOrder $order, array $purchases, array $arrivedOn, bool $history = false): array
+    public function purchasesNotArrived(InboundOrder $order, array $purchases, array $arrivedOn, bool $history = false, string $today = ''): array
     {
         if ($this->arrivedField === null) {
             throw StockError::notConfigured('fields.purchase_arrived_on');
@@ -139,26 +139,37 @@ final class InboundChanges
 
         $arrived = array_keys(array_filter($order->purchases, static fn (PurchaseStatus $p): bool => $p === PurchaseStatus::Arrived));
         $own     = array_filter($arrived, static fn (int $p): bool => trim((string) ($arrivedOn[$p] ?? '')) !== '') !== [];
+        // e2e 12.12.: where the order's status («teilweise», «zugestellt») spoke and not its date, the date is still a day.
+        $day     = substr((string) ($order->receivedOn ?: $today), 0, 10);
         $changes = [];
 
         foreach ($arrived as $purchase) {
             if (in_array($purchase, $purchases, true)) {
                 $changes[] = $this->set($purchase, $this->arrivedField, '');
             } elseif (! $own) {
-                $changes[] = $this->set($purchase, $this->arrivedField, substr((string) $order->receivedOn, 0, 10));
+                $changes[] = $this->set($purchase, $this->arrivedField, $day);
             }
         }
 
-        // Every arrived purchase ticked while the order's date spoke for them: the order steps back as a whole.
-        if (! $own && array_diff($arrived, $purchases) === [] && ($order->receivedOn ?? '') !== '') {
-            return [$this->set($order->id, $this->receivedField, '')];
+        $kept = array_filter($arrived, static fn (int $p): bool => ! in_array($p, $purchases, true) && ($own ? trim((string) ($arrivedOn[$p] ?? '')) !== '' : true));
+
+        if ($kept !== []) {
+            return $changes;
         }
 
-        $kept = array_filter($arrived, static fn (int $p): bool => ! in_array($p, $purchases, true) && trim((string) ($arrivedOn[$p] ?? '')) !== '');
+        // No arrived purchase keeps a day of its own: the order would speak for the ticked ones again — by its date, which goes,
+        // and by its status, which a booked purchase set to «teilweise» (e2e 12.12., «Nicht angekommen» stayed under «Angekommen»).
+        // The purchases already done carry the day as their own instead, so the order's word no longer counts.
+        $changes = $own ? $changes : [];
 
-        // No purchase keeps a day of its own: the order's date would speak for all of them again, so it goes too.
-        if ($own && $kept === [] && ($order->receivedOn ?? '') !== '') {
+        if (($order->receivedOn ?? '') !== '') {
             $changes[] = $this->set($order->id, $this->receivedField, '');
+        }
+
+        foreach ($order->purchases as $purchase => $status) {
+            if (! $status->isOpen() && ! in_array($purchase, $purchases, true) && trim((string) ($arrivedOn[$purchase] ?? '')) === '' && $day !== '') {
+                $changes[] = $this->set($purchase, $this->arrivedField, $day);
+            }
         }
 
         return $changes;

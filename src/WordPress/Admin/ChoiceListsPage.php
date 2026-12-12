@@ -93,6 +93,9 @@ final class ChoiceListsPage
                 'umbenennen'     => ['undo' => ['undo', $this->stock->renameChoice($node, $name)], 'text' => sprintf(/* translators: %s: new name */ __('Umbenannt in «%s».', 'taxmod-stock'), $name)],
                 'zusammenfuehren' => ['undo' => ['undo', $this->stock->mergeChoice($node, absint($_POST['in'] ?? 0))], 'text' => __('Zusammengeführt: alle Materialien wählen jetzt den anderen Wert, der doppelte liegt im Papierkorb.', 'taxmod-stock')],
                 'loeschen'       => ['undo' => ['undo', $this->stock->trashChoice($node)], 'text' => __('Gelöscht (Papierkorb).', 'taxmod-stock')],
+                // D-1755 (Stefan 12.12. «da muss 'n Schalter da sein … das ist erweiterbar und das ist nicht erweiterbar»).
+                'erweiterbar'    => ['undo' => ['undo', $this->stock->setExtendable($list, ! empty($_POST['an']))], 'text' => empty($_POST['an'])
+                    ? __('«+» im Formular für diese Liste ausgeschaltet.', 'taxmod-stock') : __('«+» im Formular für diese Liste eingeschaltet.', 'taxmod-stock')],
                 'zuruecknehmen'  => ['undo' => null, 'text' => $this->takeBack($user)],
                 default          => throw StockError::nothingToBook(),
             };
@@ -169,7 +172,11 @@ final class ChoiceListsPage
         $uses     = $this->stock->choiceUses(array_keys($children));
         $up       = $tree[$node]['parent'];
         $count    = sprintf(/* translators: %d: number of values */ _n('%d Wert', '%d Werte', count($children), 'taxmod-stock'), count($children));
-        $toolbar  = '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name']), $this->undoButton($node)]]) . '</div>';
+        // D-1755: the state of the switch stands in words beside the count, not only in the button's tooltip.
+        if (($tree[$node]['class'] ?? '') === 'Choice' && $this->stock->canSwitchExtendable()) {
+            $count .= ' · ' . (($this->stock->extendableLists([$node])[$node] ?? true) ? __('«+» im Formular: an', 'taxmod-stock') : __('«+» im Formular: aus (Liste fest)', 'taxmod-stock'));
+        }
+        $toolbar  = '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name']), $this->extendableButton($tree, $node), $this->undoButton($node)]]) . '</div>';
         $body     = '';
 
         foreach ($children as $child => $name) {
@@ -285,6 +292,27 @@ final class ChoiceListsPage
         /* translators: %s: value */
         return $this->formStart($list, $value, sprintf(__('«%s» löschen? Er liegt danach im Papierkorb und lässt sich zurücknehmen.', 'taxmod-stock'), $name))
             . ListPage::iconButton('trash', __('Löschen', 'taxmod-stock'), name: 'booking', value: 'loeschen') . '</form>';
+    }
+
+    /**
+     * D-1755: the switch «+ im Formular» of a choice list — on: beside its select in a form a new value can be added; off: the list is
+     * fixed there (values the software knows, units …). Only a list of class Auswahl holds it.
+     *
+     * @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree
+     */
+    private function extendableButton(array $tree, int $node): string
+    {
+        if (($tree[$node]['class'] ?? '') !== 'Choice' || ! $this->stock->canSwitchExtendable()) {
+            return '';
+        }
+
+        $on    = $this->stock->extendableLists([$node])[$node] ?? true;
+        $label = $on
+            ? __('«+» im Formular: an – neue Werte direkt am Auswahlfeld. Klick schaltet aus (Liste fest).', 'taxmod-stock')
+            : __('«+» im Formular: aus – Liste fest. Klick schaltet ein.', 'taxmod-stock');
+
+        return $this->formStart($node) . '<input type="hidden" name="an" value="' . ($on ? '' : '1') . '">'
+            . ListPage::iconButton($on ? 'unlock' : 'lock', $label, name: 'booking', value: 'erweiterbar') . '</form>';
     }
 
     /** D-1474: «Rückgängig» for this user's last change on this page, while it is fresh. */

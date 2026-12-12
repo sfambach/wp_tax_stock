@@ -65,6 +65,21 @@ final class BuildPlanTest extends TestCase
     }
 
     #[Test]
+    public function a_piece_cut_into_the_box_for_the_order_does_not_cancel_its_consumption(): void
+    {
+        // Pi1541 12.12.: «Ablängen» put 2 pieces (lot 70) into the box with the order as Bezug; then the build took both.
+        $taken = BuildPlan::taken([
+            ['thing' => 40, 'lot' => 69, 'quantity' => -1.0],
+            ['thing' => 41, 'lot' => 70, 'quantity' => 2.0],
+            ['thing' => 41, 'lot' => 70, 'quantity' => -2.0],
+        ]);
+
+        self::assertSame([40 => [69 => 1.0], 41 => [70 => 2.0]], $taken);
+        self::assertSame([['lot' => 70, 'place' => 3, 'quantity' => 2.0]], BuildPlan::rows($this->ledger(), 3, [3], [41 => -2.0], $taken));
+        self::assertSame([41 => [70 => 0.5]], BuildPlan::taken([['thing' => 41, 'lot' => 70, 'quantity' => -2.0], ['thing' => 41, 'lot' => 70, 'quantity' => 1.5]]), 'a give-back still counts');
+    }
+
+    #[Test]
     public function the_vorgang_is_a_consumption_naming_the_order(): void
     {
         $s       = Fixture::structure();

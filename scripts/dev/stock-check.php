@@ -2706,6 +2706,8 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(str_contains($leerSeite, 'id="' . $leerForm . '"') && str_contains($leerSeite, 'title="Bei ' . esc_attr($apiShop) . ' bestellen: Position in die Einkaufsliste dieses Shops"')
         && (bool) preg_match('~name="number"[^>]*form="' . $leerForm . '"|form="' . $leerForm . '"[^>]*name="number"~', $leerSeite) && str_contains($leerSeite, 'kein Treffer'),
         'D-1758: a shop of the demand without a hit stands in 🔍 as a row with Art.-Nr., price and «Bestellen» (' . $apiShop . ')');
+    $pruefe((bool) preg_match('~<input[^>]*name="number"[^>]*form="' . $leerForm . '"[^>]*>|<input[^>]*form="' . $leerForm . '"[^>]*name="number"[^>]*>~', $leerSeite, $leerNr) && str_contains($leerNr[0], 'value="' . esc_attr($apiNr) . '"'),
+        'e2e 12.12. (0.64.392): that row\'s Art.-Nr. is the material\'s «Bezugsquelle» at the shop (' . $apiNr . ')');
 
     // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit taken in 🔍 only assigns — number to the material, the shop
     // a column with the price in euro; the position stays in the demand, no draft is made.

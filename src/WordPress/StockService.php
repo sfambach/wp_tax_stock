@@ -661,6 +661,27 @@ final class StockService
     }
 
     /**
+     * Every picture of one record, the title picture first ({@see TitlePicture::all()}) — the head of a material shows them
+     * side by side.
+     *
+     * @return list<int> attachment ids
+     */
+    public function pictures(int $record): array
+    {
+        $s      = $this->structure();
+        $title  = $s->hasField('title_image') ? $s->field('title_image') : 0;
+        $images = $s->hasField('images') ? $s->field('images') : 0;
+
+        if ($title === 0 && $images === 0) {
+            return [];
+        }
+
+        $table = $this->modelRecords([$record]) ?? new Table([]);
+
+        return TitlePicture::all($title === 0 ? null : $table->first($record, $title), $images === 0 ? [] : $table->all($record, $images));
+    }
+
+    /**
      * D-1264: the picture fields of some records, in one read.
      *
      * @param list<int> $records
@@ -1256,7 +1277,8 @@ final class StockService
                 $out[] = ['id' => $lot, 'word' => implode(' · ', array_filter([
                     ($labels[$thing] ?? '') === '' ? '#' . $thing : $labels[$thing],
                     implode('; ', $at),
-                    substr((string) $lots->first($lot, $date), 0, 10),
+                    // Nacht-Review 12.12. (Datum): the day as the site writes it, not the stored ISO text.
+                    ListPage::date(substr((string) $lots->first($lot, $date), 0, 10)),
                     /* translators: 1: the rest of a lot, 2: its unit */
                     sprintf(__('Rest %1$s %2$s', 'taxmod-stock'), ListPage::number($rest), $units[$thing]),
                 ], static fn (string $part): bool => $part !== '')), 'node' => ''];
@@ -5542,7 +5564,15 @@ final class StockService
 
             $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
             // E42: a partial delivery keeps the price per piece; the rest is a purchase of its own.
-            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! in_array($purchase, $keepPrice, true));
+            $keep  = in_array($purchase, $keepPrice, true);
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! $keep);
+            // E42 (e2e 12.12.): the part that came keeps its share of «Preis gesamt»; the rest takes the other ({@see Bookings::rests()}).
+            $sum = $keep && $total !== null ? $money->first((int) $total, $s->field('money_amount')) : null;
+            if (is_numeric($sum) && $was > 0) {
+                $share = DecimalText::stored((float) $sum * $to / $was);
+                $change['values'][(string) $s->field('purchase_total_price')] = ['0' => [(string) $s->field('money_amount') => $share]];
+                $money = $money->with((int) $total, $s->field('money_amount'), $share);
+            }
             $changes[] = $change;
         }
 
@@ -6260,6 +6290,35 @@ final class StockService
         $this->choiceInTree($node);
 
         return $this->modelKeepChoiceList('trash', [$node]);
+    }
+
+    /** D-1755: whether the modeller knows the switch «+ im Formular» of a choice list (0.2.383). */
+    public function canSwitchExtendable(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'extendableLists');
+    }
+
+    /**
+     * D-1755: list id → whether «+» beside its select may add values (unset = yes).
+     *
+     * @param list<int> $lists
+     * @return array<int, bool>
+     */
+    public function extendableLists(array $lists): array
+    {
+        return $this->canSwitchExtendable() && $lists !== [] ? $this->modelAsk(fn (): array => ModelDoor::shared()->extendableLists($lists)) : [];
+    }
+
+    /** D-1755: switch «+» for a list on or off; the change number. */
+    public function setExtendable(int $list, bool $on): int
+    {
+        $this->choiceInTree($list);
+
+        if (! $this->canSwitchExtendable()) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old for the switch «+» of a choice list (0.2.383).');
+        }
+
+        return (int) ($this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->setExtendable($list, $on)])['act'] ?? 0);
     }
 
     /** D-1474: take one of the changes above back by its number. */
@@ -8439,7 +8498,7 @@ final class StockService
 
                 if ($rest > 0.0) {
                     // Live-Check 57: a lot without a date leaves the date out, not an empty «· ·».
-                    $day       = substr((string) $lots->first($lot, $date), 0, 10);
+                    $day       = ListPage::date(substr((string) $lots->first($lot, $date), 0, 10));
                     $out[$lot] = $label . ($day === '' ? '' : ' · ' . $day) . ' · ' . __('Rest', 'taxmod-stock') . ' ' . ListPage::number($rest);
                 }
             }
@@ -9807,7 +9866,8 @@ final class StockService
 
         if ($rows === []) {
             // e2e 12.12.: say why — every lot already lies at the place chosen.
-            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
+            // Nacht-Review 12.12.: this method has no `$lotsAt` (the line came from {@see moveLotsHome()}); its lots are `$lots`.
+            throw $lots !== [] ? StockError::samePlace($lots[0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10979,7 +11039,6 @@ final class StockService
                 $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
                 $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
                 $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
-                $out['asked']++;
 
                 if ($said !== []) {
                     // No key, a refusal or the call limit: said once, the rest waits.
@@ -10989,6 +11048,8 @@ final class StockService
                     break 2;
                 }
 
+                // e2e 12.12. (0.64.382): a refusal («kein Schlüssel») asked nothing — only an answered search counts.
+                $out['asked']++;
                 $out['api'] = $out['api'] || array_filter($list, static fn (array $o): bool => isset($o['breaks']) && \TaxmodStock\Core\ApiOffers::sameShop($name, (string) ($o['merchant'] ?? ''))) !== [];
 
                 if (! $out['api'] && $out['asked'] >= 5) {

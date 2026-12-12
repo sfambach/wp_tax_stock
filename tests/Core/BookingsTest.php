@@ -395,9 +395,10 @@ final class BookingsTest extends TestCase
     #[Test]
     public function the_rest_of_a_partial_delivery_stays_open_as_a_purchase_of_the_order(): void
     {
-        $s                    = Fixture::structure();
+        $s                    = Fixture::with(['fields' => ['purchase_total_price' => 900]]);
         [$orders, $purchases] = $this->order(['0', '0']);
-        $money                = new Table([80 => [$s->field('money_amount') => ['0.25'], $s->field('money_unit') => ['208']]]);
+        $money                = new Table([80 => [$s->field('money_amount') => ['0.25'], $s->field('money_unit') => ['208']], 81 => [$s->field('money_amount') => ['1.25'], $s->field('money_unit') => ['208']]]);
+        $purchases            = $purchases->with(72, $s->field('purchase_total_price'), '81');
 
         $changes = (new Bookings($s, '2026-12-12'))->rests(70, [72 => 4.0], [72 => '43101'], $orders, $purchases, $money);
         $added   = $this->valuesByNode($changes)[$s->node('purchase')];
@@ -407,6 +408,7 @@ final class BookingsTest extends TestCase
         self::assertSame('43101', $added[(string) $s->field('purchase_model')]);
         self::assertSame('4', $added[(string) $s->field('purchase_quantity')]);
         self::assertSame(['neu' => [(string) $s->field('money_amount') => '0.25', (string) $s->field('money_unit') => '208']], $added[(string) $s->field('purchase_unit_price')], 'the price per piece stays');
+        self::assertSame(['neu' => [(string) $s->field('money_amount') => '1', (string) $s->field('money_unit') => '208']], $added[(string) $s->field('purchase_total_price')], 'E42: the rest takes its share of the total, 4 of 5');
         self::assertSame(['values' => ['71', '72', '@k1']], $order[(string) $s->field('order_lines')]);
     }
 

@@ -74,6 +74,9 @@ final class InboundOrderTest extends TestCase
 
         self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => ['51' => ['values' => ['00340434BB']]]]], (new InboundChanges(50, 51))->untrack($order, '0034 0434-aa'));
         self::assertSame([], (new InboundChanges(50, 51))->untrack($order, 'X'));
+        // Nacht-Review 12.12. (Rückwege): all numbers at once, for the list row and the ticked orders.
+        self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => ['51' => ['values' => []]]]], (new InboundChanges(50, 51))->untrackAll($order));
+        self::assertSame([], (new InboundChanges(50, 51))->untrackAll(new InboundOrder(8, null, null, null, [])));
     }
 
     #[Test]

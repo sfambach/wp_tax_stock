@@ -3,7 +3,7 @@
 namespace TaxmodStock\Core;
 
 /**
- * Stefan 12.12. «wir haben ja 'ne API-Anbindung bei Mouser … warum guckt er nicht selbst»: a shop with an API fills its
+ * D-1749, Stefan 12.12. «wir haben ja 'ne API-Anbindung bei Mouser … warum guckt er nicht selbst»: a shop with an API fills its
  * column of the demand's comparison itself — the same place a cart read back fills (D-1743), only without the file.
  * Of what the shop answers for a number, only parts with exactly that number (its own or the maker's) count, never a
  * look-alike: the one it can deliver in the quantity bought first, then the cheapest total ({@see OfferComparison}).

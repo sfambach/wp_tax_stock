@@ -1373,6 +1373,9 @@ final class StockPage
         $thingOf = array_filter($this->stock->thingsOfLots($lots));
         $names   = $this->stock->recordLabels(array_values(array_unique($thingOf)));
         $this->stock->rememberLots(array_keys($thingOf));
+        // Load time 12.12.: the values the print rules' filters read, for all these materials in one go, not once per lot.
+        $labels = $this->stock->labelTemplates();
+        method_exists($labels, 'remember') && $labels->remember(array_values(array_unique($thingOf)));
         $charges = $this->charges(array_keys($thingOf));
         $out     = [];
 
@@ -4381,8 +4384,8 @@ final class StockPage
                     '<p>' . esc_html__('Die Zuordnung wird gespeichert, und genau die angehakten Bestellpositionen stehen danach unter «Angekommen»; die anderen bleiben, wo sie sind.', 'taxmod-stock') . '</p>', 'angekommen', __('Angekommen', 'taxmod-stock'));
             } else {
                 // D-1411: a purchase ticked as arrived by mistake steps back; the others stay. His word 2026-11-18 17:13: the choice says where it goes.
-                $asks['taxmod-stock-notarrived-' . $order] = $ask('taxmod-stock-notarrived-' . $order, __('Auf «Versendet» zurückstellen …', 'taxmod-stock'), __('Angehakte Bestellpositionen auf «Versendet» zurückstellen', 'taxmod-stock'),
-                    '<p>' . esc_html__('Die angehakten Bestellpositionen gehen zurück unter «Versendet» bzw. «Bestellt»; die anderen bleiben unter «Angekommen».', 'taxmod-stock') . '</p>', 'nichtangekommen', __('Zurück zu Versendet', 'taxmod-stock'));
+                $asks['taxmod-stock-notarrived-' . $order] = $ask('taxmod-stock-notarrived-' . $order, __('Nicht angekommen …', 'taxmod-stock'), __('Angehakte Bestellpositionen: nicht angekommen', 'taxmod-stock'),
+                    '<p>' . esc_html__('Die angehakten Bestellpositionen gehen zurück unter «Versendet», wenn die Bestellung eine Sendungsnummer hat, sonst unter «Bestellt»; die anderen bleiben unter «Angekommen».', 'taxmod-stock') . '</p>', 'nichtangekommen', __('Nicht angekommen', 'taxmod-stock'));
             }
         }
 
@@ -4595,6 +4598,9 @@ final class StockPage
         // D-1452: on «Eingebucht» the booked purchases are ticked for «Wareneingang rückgängig …», the only act there.
         $look['booked_stage'] = $tab === \TaxmodStock\Core\InboundStage::Booked;
         $look['went']         = $went;
+        // Stefan 12.12. «am Anfang der Zeile … das Materialbild, und wenn das nicht da ist, das Bestellbild»: on «Eingebucht» the
+        // picture is a column of its own in front, the material's (booking gave it the purchase's where it had none, D-1264).
+        $look['leading']      = $look['booked_stage'] && ListPage::showsImages() ? $this->leadingPictures($all, $look['thumbs']) : null;
         $html   = ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
                 : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages))
             . $this->receiptFormStart($formId, 'wareneingang', false)
@@ -4606,7 +4612,7 @@ final class StockPage
             // form the browser drops that inner <form>, its fields (action = label print) join this one and «Rückgängig» printed.
             // Here the form ends before the table, and the rows' controls name it.
             . ($look['booked_stage'] ? '</form>' : '')
-            . '<table class="wp-list-table widefat fixed striped table-view-list taxmod-stock-receipt-all"><thead>' . $this->receiptHead(true, $look['booked_stage']) . '</thead><tbody>' . ($all === [] ? $this->noItems(6) : '');
+            . '<table class="wp-list-table widefat fixed striped table-view-list taxmod-stock-receipt-all"><thead>' . $this->receiptHead(true, $look['booked_stage'], $look['leading'] !== null) . '</thead><tbody>' . ($all === [] ? $this->noItems($look['leading'] !== null ? 7 : 6) : '');
 
         // D-1448, his word 2026-11-18 17:29: no line per order — every purchase a row, its order in its own column, in the order of the orders.
         $look['heads'] = $heads;
@@ -4622,6 +4628,25 @@ final class StockPage
         }
 
         return $html . '</tbody></table></form>' . $this->stock->sharedTrees();
+    }
+
+    /**
+     * Stefan 12.12.: each purchase's leading picture — its material's, else its own.
+     *
+     * @param array<int, array{model: ?int, lock: ?string}> $plan
+     * @param array<int, string>                            $own  purchase → its own thumbnail ({@see receiptLookups()})
+     * @return array<int, string> purchase → `<img>` or ''
+     */
+    private function leadingPictures(array $plan, array $own): array
+    {
+        $modelOf = array_filter(array_map(static fn (array $row): int => (int) ($row['model'] ?? 0), $plan));
+        $thumbs  = ListPage::thumbnails($this->stock->titleImages(array_values(array_unique($modelOf))));
+        $out     = [];
+        foreach (array_keys($plan) as $purchase) {
+            $out[$purchase] = ($thumbs[$modelOf[$purchase] ?? 0] ?? '') ?: (string) ($own[$purchase] ?? '');
+        }
+
+        return $out;
     }
 
     /** The id of a receipt form: one order's, or with 0 the one of «Angekommen» over all orders (D-1440). */
@@ -4649,7 +4674,7 @@ final class StockPage
 
     /** With `$withOrder` (D-1448, «Angekommen» over all orders) the first column names each row's order. */
     /** With `$booked` (D-1452, «Eingebucht») the last column is the day it was booked, linked to its lot, instead of the acts. */
-    private function receiptHead(bool $withOrder = false, bool $booked = false): string
+    private function receiptHead(bool $withOrder = false, bool $booked = false, bool $picture = false): string
     {
         // D-1448, his word 2026-11-18 17:57: «Material ist ja jetzt relativ breit … könnte ja auch ruhig umbrechen» — the purchase gets the room.
         // Sichtprüfung 04.12.: in a card of 816 px the fixed columns must leave «Lagerort» room for its field and tree; the purchase text wraps instead.
@@ -4657,6 +4682,7 @@ final class StockPage
         $wide = $withOrder ? '14%' : '18%';
 
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
+            . ($picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:52px">' . esc_html__('Bild', 'taxmod-stock') . '</th>' : '')
             . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
             . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Bestellposition', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
             . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
@@ -4732,8 +4758,9 @@ final class StockPage
         $html     = '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"' . ($multi ? ' data-order="' . esc_attr((string) $order) . '"' : '') . '><th scope="row" class="check-column"><input type="checkbox" name="purchases[]" value="' . esc_attr((string) $purchase) . '"' . ($outside ? ' form="' . esc_attr($formId) . '"' : '')
             . ($lock === null && $model !== null && ! $assign && ! $multi && ($pick === [] || in_array($purchase, $pick, true)) ? ' checked' : '') . ($lock === null || ($lock === 'received' && ($look['booked_stage'] ?? false)) ? '' : ' disabled') . '>'
             . ($multi ? '<input type="hidden" name="order_of[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) $order) . '"' . ($outside ? ' form="' . esc_attr($formId) . '"' : '') . '>' : '') . '</th>'
+            . (($look['leading'] ?? null) === null ? '' : '<td>' . ($look['leading'][$purchase] ?? '') . '</td>')
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
-            . '<td>' . (($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
+            . '<td>' . (($look['leading'] ?? null) !== null || ($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
             . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
@@ -7283,7 +7310,7 @@ final class StockPage
     private function notArrivedButton(bool $assign, int $purchase): string
     {
         // The icon carries the word as its tooltip; the rows of «Angekommen» are held to a byte ceiling (D-1447).
-        return $assign ? '' : ListPage::iconButton('controls-back', __('Zurück zu Versendet', 'taxmod-stock'), name: 'booking', value: 'nichtangekommen-' . $purchase) . ' ';
+        return $assign ? '' : ListPage::iconButton('controls-back', __('Nicht angekommen (zurück zu Versendet bzw. Bestellt)', 'taxmod-stock'), name: 'booking', value: 'nichtangekommen-' . $purchase) . ' ';
     }
 
     private function closeControls(int $purchase): string

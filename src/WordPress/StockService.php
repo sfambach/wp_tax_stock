@@ -10881,7 +10881,7 @@ final class StockService
     }
 
     /**
-     * Stefan 12.12. «warum guckt er nicht selbst bei Mouser»: a shop with an API asked for every open position of a demand at
+     * D-1749, Stefan 12.12. «warum guckt er nicht selbst bei Mouser»: a shop with an API asked for every open position of a demand at
      * once — what it answers for a position's numbers (its own «Bezugsquelle», the maker's number; never the name) stands
      * in the shop's column like a cart read back (D-1743), for the same 14 days; nothing is ordered (D-1314). A shop without
      * an API answers nothing for its name in the first five searches and is not asked further. Positions the shop already priced

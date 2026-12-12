@@ -158,7 +158,7 @@ final class PurchasePage
                 // Stefan 10.12.: the picks of the comparison into one draft per shop.
                 'sourcepicked' => $this->stock->sourcePicked($order, $this->picks()),
                 // D-1743: a shop as a column of the comparison, and the way back (column, bulk action, list row; D-1611).
-                // Stefan 12.12.: a shop with an API fills its column at once; asked again, it asks again.
+                // Stefan 12.12. (D-1749): a shop already asked is no error — its column is there; a shop with an API fills it at once, asked again it asks again.
                 'askadd'    => $this->askAdd($order, absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()),
                 'unask'     => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0)], false) ?: throw StockError::nothingToBook(),
                 'unaskall'  => $this->stock->setAsked($order, $this->stock->askedFirms($order), false) ?: throw StockError::nothingToBook(),
@@ -246,6 +246,12 @@ final class PurchasePage
 
             if ($op === 'merge') {
                 $back = ['tab' => $tab === 'bedarf' ? 'bedarf' : 'bestellen'];
+            }
+
+            // Stefan 12.12. «dann ist die Bestellung auf einmal wieder im Bedarf»: a refused «Shop hinzufügen» (no shop chosen,
+            // or one already asked) stays on the demand's page with its notice, not the demand list.
+            if (in_array($op, ['askadd', 'unask', 'unaskall'], true) && $order > 0) {
+                $back = ['tab' => 'bedarf', 'bedarf' => $order];
             }
         }
 
@@ -1274,7 +1280,7 @@ final class PurchasePage
     }
 
     /**
-     * D-1743 «＋ Shop», Stefan 12.12.: the firm into «Angefragt bei»; a shop with an API is asked for every open position
+     * D-1749 (to D-1743/D-1745) «Shop hinzufügen», Stefan 12.12.: the firm into «Angefragt bei»; a shop with an API is asked for every open position
      * right away ({@see StockService::askShopApi()}), a shop without one keeps the way over its cart file.
      *
      * @return array<string, mixed>
@@ -1283,10 +1289,6 @@ final class PurchasePage
     {
         $done = $this->stock->setAsked($demand, [$firm]);
         $api  = $this->stock->askShopApi($demand, $firm);
-
-        if ($done === [] && ! $api['api']) {
-            throw StockError::nothingToBook();
-        }
 
         // One notice per page (Notice keeps the last): what the API brought, what it said, what is left.
         $text = [$api['api']
@@ -1308,7 +1310,10 @@ final class PurchasePage
         return $done;
     }
 
-    /** D-1743: «＋ Shop» — a firm into the demand's «Angefragt bei»; its column then offers the cart file and the way back. */
+    /**
+     * D-1743: «Shop hinzufügen» — a firm into the demand's «Angefragt bei»; its column then offers the cart file and the way back.
+     * Stefan 12.12.: the same text button as «Position hinzufügen» beside it, not a bare «+».
+     */
     private function addShop(int $demand): string
     {
         if (! $this->stock->structure()->hasField('order_asked')) {
@@ -1320,7 +1325,7 @@ final class PurchasePage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'), icon: 'plus',
+            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop hinzufügen', 'taxmod-stock'), __('Shop hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'),
                 tooltip: __('Eine Spalte für diesen Shop: mit API sofort Preise, sonst Warenkorb-Datei herunterladen und zurückladen', 'taxmod-stock')) . '</form>';
     }
 

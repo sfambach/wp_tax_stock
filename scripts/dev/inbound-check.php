@@ -784,8 +784,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *D-1681 (Stefan 03.12.): der Zeilen-Knopf «Als Set einlagern» am Wareneingang, 5435 Bytes gemessen (Prüftor); die Decke steigt auf 5440.*
 // *D-1680/D-1684 (Prüftor 03.12.): Lager-Links über Link::to (+18) und «Neues Material» neben dem Material-Feld (+4), 5459 Bytes gemessen; die Decke steigt auf 5460.*
 // *D-1680/D-1684/D-1685 (Prüftor 03.12. 23:15): Material-Verweisfeld (Baum · Anlegen · Ansehen), Link::to und Ort an Boxen, zusammen 5485 Bytes gemessen; die Decke steigt auf 5490.*
-// *Stefan 12.12. («Versendet» nicht wählbar): der Zeilen-Knopf heißt «Nicht angekommen (zurück zu Versendet bzw. Bestellt)», +27 Zeichen in Titel und Beschriftung; die Decke steigt auf 5550.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5550];
+// *Stefan 12.12. («Versendet» nicht wählbar): der Zeilen-Knopf heißt «Nicht angekommen (zurück zu Versendet bzw. Bestellt)», +27 Zeichen in Titel und Beschriftung; die Decke steigt auf 5550; Prüftor 12.12. misst 5578, die Decke steigt auf 5580.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5580];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

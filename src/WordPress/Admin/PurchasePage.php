@@ -1111,7 +1111,9 @@ final class PurchasePage
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
                 . '<input type="hidden" name="price" value="' . esc_attr($price) . '">'
                 . ListPage::field(InputKind::Decimal, 'take', (string) $offer['buy'], ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')])
-                . ' ' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
+                // Nacht-Review 12.12. (N7): the row's main function as the blue square (D-1683) — the word button stood under
+                // the quantity and pushed the table out of the card.
+                . ' ' . ListPage::iconButton('cart', sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
         return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Weniger als der Bedarf teilt die Position, der Rest bleibt im Bedarf.', 'taxmod-stock') . '</p>'

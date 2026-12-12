@@ -1911,8 +1911,10 @@ final class StockPage
         // means one piece only where that unit is «Stück», otherwise nothing is known (architecture, 2026-11-13).
         $unit    = $this->stock->unitWords([$thing])[$thing];
         $empty   = $unit === __('Stück', 'taxmod-stock') ? '1' : '—';
-        $content = static fn (array $l): string => (string) preg_replace('/<input\b(?![^>]*type="hidden")/', '<input placeholder="' . esc_attr($empty) . '"', $cell($l, 'source_content'), 1)
-            . ' <span class="taxmod-stock-unit">' . esc_html($unit) . '</span>';
+        // Nacht-Review 12.12. (N1): the modeller's frame for a quantity sizes the input to a number (6em instead of a text
+        // field), so the table keeps inside the card on a usual window.
+        $content = static fn (array $l): string => '<span class="taxmod-quantity">' . preg_replace('/<input\b(?![^>]*type="hidden")/', '<input placeholder="' . esc_attr($empty) . '"', $cell($l, 'source_content'), 1)
+            . '<span class="taxmod-quantity-unit taxmod-stock-unit">' . esc_html($unit) . '</span></span>';
         $price  = static fn (array $p): string => $p['price'] === null ? '—' : ListPage::number($p['price'], 4) . ($p['date'] === '' ? '' : ' (' . ListPage::date(substr($p['date'], 0, 10)) . ')');
         $more   = add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => 'einkauf', 'zeilen' => $blank + 1], admin_url('admin.php'));
         // C2 (D-1320): the suppliers' current offer per source, asked only on request — each a call to the supplier.
@@ -1926,7 +1928,8 @@ final class StockPage
             . Bar::buttons([[self::saveButton()], [ListPage::button(__('+ Zeile', 'taxmod-stock'), $more)],
                 ...($asking ? [[ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch)]] : [])])
             . ($offers === null ? '' : implode('', array_map(static fn (string $e): string => '<div class="notice notice-warning inline"><p>' . esc_html($e) . '</p></div>', $offers['errors'])))
-            . '<table class="widefat striped"><thead><tr><th>' . esc_html__('Firma', 'taxmod-stock') . '</th><th>' . esc_html__('Nummer', 'taxmod-stock') . '</th>'
+            // Nacht-Review 12.12. (N1, D5/D6): the look of every plain table, and what is still too wide rolls inside the frame.
+            . '<div class="taxmod-table-scroll"><table class="widefat striped taxmod-grid"><thead><tr><th>' . esc_html__('Firma', 'taxmod-stock') . '</th><th>' . esc_html__('Nummer', 'taxmod-stock') . '</th>'
             . ($s->hasField('source_content') ? '<th>' . esc_html__('Packungsinhalt', 'taxmod-stock') . '</th>' : '')
             . '<th>' . esc_html(sprintf(/* translators: %s: the material's base unit */ __('Letzter Preis je %s', 'taxmod-stock'), $unit)) . '</th><th>' . esc_html__('Verlauf', 'taxmod-stock') . '</th>'
             . ($offers === null ? '' : '<th>' . esc_html__('Angebot', 'taxmod-stock') . '</th>') . '<th>' . esc_html__('Entfernen', 'taxmod-stock') . '</th></tr></thead><tbody>';
@@ -1946,7 +1949,7 @@ final class StockPage
                 . '<td>' . ($line['part'] === null ? '' : ListPage::field(InputKind::Tick, 'quelle[' . $i . '][remove]', '1')) . '</td></tr>';
         }
 
-        return $html . '</tbody></table></form>';
+        return $html . '</tbody></table></div></form>';
     }
 
     /** D-997, tab «Lager»: Standard-Lagerort, Mindestbestand, Einzelstück (and «Verwendung» where it is set up). */

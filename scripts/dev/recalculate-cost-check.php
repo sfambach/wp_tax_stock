@@ -132,6 +132,10 @@ $wert      = static function (int $lot): ?float {
 };
 $vorgaenge = static fn (): int => count((new StockService())->table('transaction')->ids());
 
+// Prüftor 12.12. (#481): an order with no Vorgang yet gives nothing back — refused by the stock, never a TypeError.
+$leer = Plugin::bookBuild(null, ['reference' => (int) $k['auftrag'], 'place' => $platz, 'lines' => [$pcb => -1], 'title' => 'Rückgabe', 'date' => $heute]);
+$pruefe($leer instanceof WP_Error && str_contains($leer->get_error_code(), 'not_taken_for_build'), 'an order without movements gives nothing back: «not taken», no TypeError');
+
 $riser = $fertig((int) $k['auftrag'], 1);
 $vorher = $breakdown($riser);
 $pruefe(is_array($vorher) && $vorher['complete'] === false && $vorher['parts'][0]['unit_price'] === null, 'setup: the completion is frozen «unvollständig», the PCB without price');

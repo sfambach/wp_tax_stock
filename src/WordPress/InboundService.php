@@ -487,6 +487,7 @@ final class InboundService
     {
         $order   = $this->pick([$id])[0];
         $changes = $this->changes()->purchasesNotArrived($order, $purchases, $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order), current_time('Y-m-d'));
+        $changes = [...$changes, ...$this->deliveredBack($order, $purchases)];
         $this->orders = null;
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
@@ -497,6 +498,7 @@ final class InboundService
     {
         $order   = $this->pick([$id])[0];
         $changes = $this->changes()->notArrived($order, $this->purchaseCounts($id)['booked'], $this->arrivedOn($this->stock->table('purchase')), $this->isHistory($order));
+        $changes = [...$changes, ...$this->deliveredBack($order, null)];
 
         return $changes === [] ? ['applied' => []] : $this->stock->write($changes);
     }
@@ -1203,6 +1205,25 @@ final class InboundService
         $picked = array_values(array_filter(array_map(static fn (int $id): ?InboundOrder => $orders[$id] ?? null, $ids)));
 
         return $picked === [] ? throw StockError::nothingToBook() : $picked;
+    }
+
+    /**
+     * e2e 12.12.: the status «zugestellt» steps back to «versendet» with the last arrived purchase ({@see InboundChanges::deliveredBack()}).
+     *
+     * @param list<int>|null $purchases
+     * @return list<array<string, mixed>>
+     */
+    private function deliveredBack(InboundOrder $order, ?array $purchases): array
+    {
+        $s = $this->stock->structure();
+
+        if ($this->isHistory($order) || ! $s->hasValue('status_delivered') || ! $s->hasField('order_status')) {
+            return [];
+        }
+
+        $back = $s->hasValue('status_shipped') ? $s->value('status_shipped') : ($s->hasValue('status_ordered') ? $s->value('status_ordered') : 0);
+
+        return $back === 0 ? [] : $this->changes()->deliveredBack($order, $purchases, $s->field('order_status'), $s->value('status_delivered'), $back);
     }
 
     private function changes(): InboundChanges

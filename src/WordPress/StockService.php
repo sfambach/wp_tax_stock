@@ -3467,8 +3467,7 @@ final class StockService
         [$fix, $purchases, $money] = $this->quantityChanges($quantities, $inOrder, array_keys($rests));
         $bookings = $this->bookings($today);
         $orders   = $this->table('order');
-        foreach ($rests as $purchase => $rest) {
-            $fix    = [...$fix, ...$bookings->rest($order, $purchase, $rest, $this->table('order'), $this->table('purchase'), $this->table('money'))];
+        foreach ($rests as $rest) {
             $orders = $orders->withAdded($order, $s->field('order_lines'), '0');
         }
         $things = [];
@@ -3494,7 +3493,11 @@ final class StockService
         )];
 
         // D-1264: a material without a picture takes its purchase's, in the same act.
-        $result = $this->modelWrite([...$changes, ...$this->firstPictures($bookings->chosenThings())]);
+        $chosen  = $bookings->chosenThings();
+        $pictures = $this->firstPictures($chosen);
+        // E42: the rests after the receipt, so a rest takes the material just chosen or created for its purchase.
+        $rest    = $bookings->rests($order, $rests, $chosen, $this->table('order'), $this->table('purchase'), $this->table('money'));
+        $result  = $this->modelWrite([...$changes, ...$pictures, ...$rest]);
         // Booked: the lot holds the place now, the plan has done its work.
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
 

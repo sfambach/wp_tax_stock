@@ -298,63 +298,72 @@ final class Bookings
     }
 
     /**
-     * E42 (e2e 12.12., Teillieferung): what did not come of a purchase stays open — a new purchase of the order with the rest,
-     * its material, name, number, Bezug and price per piece; the purchase itself is counted with what came (its price per
-     * piece kept, {@see StockService::receive()}). Not arrived, so it waits under «Versendet»/«Bestellt» like any other.
+     * E42 (e2e 12.12., Teillieferung): what did not come of some purchases stays open — per purchase a new one of the order with
+     * the rest, its material (`$things`: what the receipt chose, e.g. a new material's ref), name, number, Bezug and price per
+     * piece; the purchases themselves are counted with what came (their price per piece kept, {@see StockService::receive()}).
+     * The purchases booked now (and, where the order counts as arrived, its others) get their day, so the rests wait under
+     * «Versendet»/«Bestellt» and not «Angekommen» ({@see PurchaseStatus::of()}).
      *
+     * @param array<int, float>  $rests  purchase → the rest
+     * @param array<int, string> $things purchase → the material it was received as (id or «@ref»)
      * @return list<array<string, mixed>>
      */
-    public function rest(int $order, int $purchase, float $rest, Table $orders, Table $purchases, Table $money): array
+    public function rests(int $order, array $rests, array $things, Table $orders, Table $purchases, Table $money): array
     {
         $s       = $this->structure;
         $inOrder = $orders->all($order, $s->field('order_lines'));
-
-        if (! in_array((string) $purchase, $inOrder, true)) {
-            throw StockError::notInOrder($purchase);
-        }
-
         $this->start();
-        $thing  = (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
-        $values = [
-            (string) $s->field('label')             => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
-            (string) $s->field('purchase_quantity') => $this->quantities->written($s->field('purchase_quantity'), QuantityParts::text($rest), $thing > 0 ? $thing : null),
-        ];
-        if ($thing > 0) {
-            $values[(string) $s->field('purchase_model')] = (string) $thing;
-        }
-        foreach (['purchase_number', 'purchase_demand'] as $key) {
-            $all = $s->hasField($key) ? $purchases->all($purchase, $s->field($key)) : [];
-            if ($all !== []) {
-                $values[(string) $s->field($key)] = ['values' => array_map('strval', $all)];
-            }
-        }
-        $unit   = $s->hasField('purchase_unit_price') ? $purchases->first($purchase, $s->field('purchase_unit_price')) : null;
-        $amount = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
-        if (is_numeric($amount)) {
-            $part = $this->moneyPart((string) $amount, $s->hasField('money_unit') ? (($u = $money->first((int) $unit, $s->field('money_unit'))) === null ? null : (string) $u) : null);
-            $values[(string) $s->field('purchase_unit_price')] = $part;
+
+        if ($rests === []) {
+            return [];
         }
 
-        // The rest has no day of its own; the order's other purchases that came get theirs, else «Teilweise» would count the
-        // rest as arrived too ({@see PurchaseStatus::of()}).
         $status = (string) ($orders->first($order, $s->field('order_status')) ?? '');
         $came   = array_filter(['status_partial', 'status_delivered', 'status_received'], static fn (string $v): bool => $s->hasValue($v) && (string) $s->value($v) === $status) !== [];
-        foreach ($came && $s->hasField('purchase_arrived_on') ? $inOrder : [] as $other) {
+        $dated  = $came ? $inOrder : array_map('strval', array_keys($things));
+        foreach ($s->hasField('purchase_arrived_on') ? $dated : [] as $other) {
             if (trim((string) ($purchases->first((int) $other, $s->field('purchase_arrived_on')) ?? '')) === '') {
                 $this->changes[] = ['op' => 'set_values', 'record' => (int) $other, 'values' => [(string) $s->field('purchase_arrived_on') => $this->today]];
             }
         }
 
-        $ref = $this->ref('k');
-        if ($s->composes('order_lines')) {
-            $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => [$ref => $values]]];
+        $added = [];
+        foreach ($rests as $purchase => $rest) {
+            if (! in_array((string) $purchase, $inOrder, true)) {
+                throw StockError::notInOrder($purchase);
+            }
 
-            return $this->changes;
+            $thing  = (string) ($things[$purchase] ?? $purchases->first($purchase, $s->field('purchase_model')) ?? '');
+            $values = [
+                (string) $s->field('label')             => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
+                (string) $s->field('purchase_quantity') => $this->quantities->written($s->field('purchase_quantity'), QuantityParts::text($rest), ctype_digit($thing) ? (int) $thing : null),
+            ];
+            if ($thing !== '' && $thing !== '0') {
+                $values[(string) $s->field('purchase_model')] = $thing;
+            }
+            foreach (['purchase_number', 'purchase_demand'] as $key) {
+                $all = $s->hasField($key) ? $purchases->all($purchase, $s->field($key)) : [];
+                if ($all !== []) {
+                    $values[(string) $s->field($key)] = ['values' => array_map('strval', $all)];
+                }
+            }
+            $unit   = $s->hasField('purchase_unit_price') ? $purchases->first($purchase, $s->field('purchase_unit_price')) : null;
+            $amount = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
+            if (is_numeric($amount)) {
+                $values[(string) $s->field('purchase_unit_price')] = $this->moneyPart((string) $amount, $s->hasField('money_unit') ? (($u = $money->first((int) $unit, $s->field('money_unit'))) === null ? null : (string) $u) : null);
+            }
+
+            $ref = $this->ref('k');
+            if ($s->composes('order_lines')) {
+                $added[$ref] = $values;
+                continue;
+            }
+            $added[]         = '@' . $ref;
+            $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+            $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
         }
 
-        $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
-        $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
-        $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => ['values' => [...$inOrder, '@' . $ref]]]];
+        $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => $s->composes('order_lines') ? $added : ['values' => [...$inOrder, ...$added]]]];
 
         return $this->changes;
     }

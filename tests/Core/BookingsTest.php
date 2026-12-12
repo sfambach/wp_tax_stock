@@ -399,7 +399,7 @@ final class BookingsTest extends TestCase
         [$orders, $purchases] = $this->order(['0', '0']);
         $money                = new Table([80 => [$s->field('money_amount') => ['0.25'], $s->field('money_unit') => ['208']]]);
 
-        $changes = (new Bookings($s, '2026-12-12'))->rest(70, 72, 4.0, $orders, $purchases, $money);
+        $changes = (new Bookings($s, '2026-12-12'))->rests(70, [72 => 4.0], [72 => '43101'], $orders, $purchases, $money);
         $added   = $this->valuesByNode($changes)[$s->node('purchase')];
         $order   = array_values(array_filter($changes, static fn (array $c): bool => $c['op'] === 'set_values' && $c['record'] === 70))[0]['values'];
 

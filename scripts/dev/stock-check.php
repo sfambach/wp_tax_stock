@@ -2508,39 +2508,39 @@ try {
 
 // Stefan 12.12. 09:06 (Prüftor PR-9, D-1743): «＋ Shop» with a shop that has an API fills its column at once from
 // `taxmod_supplier_offers` — only the exact number counts, deliverable before cheaper, ✕ takes the prices out again, nothing ordered or booked.
-$apiDienst = new StockService();
-$apiNamen  = array_replace([], ...array_values($apiDienst->firms() ?: [[]]));
+// Fixture of its own (Prüftor 12.12.): «Angefragt bei» on the orders, a firm «__API-Shop», a material whose «Bezugsquelle»
+// at that firm carries «API-NR-1», and a demand for it.
+$apiFeld = isset($quellen['fi']) ? (int) ($apply([$field('o_asked', (string) $r['ord'], '__Angefragt bei', (int) $quellen['fi'], 'aggregation', '0..*')])['refs']['o_asked'] ?? 0) : 0;
+$opt     = get_option('taxmod_stock_structure');
+if (is_array($opt) && $apiFeld > 0) {
+    $opt['fields'] += ['order_asked' => $apiFeld];
+    update_option('taxmod_stock_structure', $opt);
+}
+$apiFirma = $apiFeld > 0 ? (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $quellen['fi'], 'values' => [(string) $r['label'] => '__API-Shop']]])['refs']['f'] ?? 0) : 0;
+$apiDing  = $apiFirma > 0 ? (new StockService())->createThing('__API Teil', $r['teile']) : 0;
+$apiNr    = 'API-NR-1';
 $apiBedarf = 0;
 $apiZeile  = 0;
-$apiFirma  = 0;
-$apiNr     = '';
+if ($apiDing > 0) {
+    (new StockService())->saveSources($apiDing, [0 => [(string) $quellen['qu_firma'] => (string) $apiFirma, (string) $quellen['qu_nr'] => $apiNr]]);
+    (new StockService())->reorder([$apiDing => '2'], null, '__API Bedarf');
+    $apiDienst = new StockService();
 
-foreach ($apiDienst->table('order')->ids() as $apiOrder) {
-    if (! $apiDienst->purchasing()->isDemand((int) $apiOrder, $apiDienst->table('order'))) {
-        continue;
-    }
-
-    $apiGefragt = $apiDienst->askedFirms((int) $apiOrder);
-
-    foreach ($apiNamen as $apiId => $apiName) {
-        if (trim((string) $apiName) !== '' && ! in_array((int) $apiId, $apiGefragt, true)) {
-            $apiFirma = (int) $apiId;
-            break;
-        }
-    }
-
-    foreach ($apiDienst->demandCartOffers((int) $apiOrder) as $apiLine) {
-        foreach ($apiLine['thing'] > 0 ? $apiDienst->offerQueries($apiLine['thing'], $apiLine['label']) : [] as $apiTerm) {
-            if (! $apiTerm['name'] && $apiTerm['firm'] === '') {
-                [$apiBedarf, $apiZeile, $apiNr] = [(int) $apiOrder, $apiLine['purchase'], $apiTerm['query']];
-                break 3;
+    foreach ($apiDienst->table('order')->ids() as $apiOrder) {
+        if ($apiDienst->purchasing()->isDemand((int) $apiOrder, $apiDienst->table('order'))) {
+            foreach ($apiDienst->table('order')->all((int) $apiOrder, $r['o_pos']) as $apiPos) {
+                if ($apiDienst->table('purchase')->first((int) $apiPos, $r['k_mod']) === (string) $apiDing) {
+                    [$apiBedarf, $apiZeile] = [(int) $apiOrder, (int) $apiPos];
+                }
             }
         }
     }
 }
+$apiNamen = array_replace([], ...array_values((new StockService())->firms() ?: [[]]));
 
-if ($apiBedarf === 0 || $apiFirma === 0 || ! $apiDienst->structure()->hasField('order_asked')) {
-    echo "  skip API-Spalte: kein Bedarf mit Herstellernummer oder keine freie Firma in den Daten\n";
+if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
+    // The fixture is built here; failing to build it is red, never a skip (PR-9).
+    $pruefe(false, 'Stefan 12.12.: fixture for «＋ Shop» with an API (field ' . $apiFeld . ', firm ' . $apiFirma . ', material ' . $apiDing . ', demand ' . $apiBedarf . ')');
 } else {
     $apiShop   = (string) $apiNamen[$apiFirma];
     $apiFake   = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {

@@ -833,7 +833,9 @@ final class PurchasePage
         // first in the position cell, as in the goods receipt — one read for all positions.
         $models  = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), $lines))));
         $thumbs  = $models === [] ? [] : ListPage::thumbnails($this->stock->titleImages($models));
-        $picture = static fn (int $thing): string => ($thumbs[$thing] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $thumbs[$thing] . '</span>';
+        // Stefan 12.12. «für das Bild eine eigene Spalte … wenn kein Bild da ist, leer … alles gleich aligned».
+        $images  = method_exists(ListPage::class, 'showsImages') ? ListPage::showsImages() : $thumbs !== [];
+        $picture = static fn (int $thing): array => $images ? [$thumbs[$thing] ?? ''] : [];
 
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
@@ -870,7 +872,7 @@ final class PurchasePage
             $tick   = $pick === '' ? '' : ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]);
             if ($matrix !== null) {
                 // D-1743: in a demand the shops are the columns; the position's number and sources live in its material.
-                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                     . '<br><span class="description">' . esc_html($thing > 0 ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : '#' . $line) . '</span>' . ($bezug[$line] ?? ''),
                     ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'size' => '5', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]),
                     ...$this->shopCells($order, $line, $matrix),
@@ -880,7 +882,7 @@ final class PurchasePage
                 continue;
             }
 
-            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? ''),
                 ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
                 . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s ist die Nummer einer anderen Firma, gilt nicht bei %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
@@ -896,30 +898,30 @@ final class PurchasePage
             $at    = $this->orderOf($line, $orders);
             $state = $at === null ? '' : ($p->isSupplierDraft($at, $orders) ? __('im Entwurf', 'taxmod-stock') : ($p->isOrdered($at, $orders) ? __('bestellt', 'taxmod-stock') : __('eingegangen oder storniert', 'taxmod-stock')));
             if ($matrix !== null) {
-                $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th><td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ($bezug[$line] ?? '') . '</td>'
+                $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th>' . ($images ? '<td></td>' : '') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ($bezug[$line] ?? '') . '</td>'
                     . '<td>' . esc_html($shown($purchases->first($line, $s->field('purchase_quantity')))) . '</td>'
                     . '<td colspan="' . max(1, count($matrix['shops']) + ($matrix['shops'] === [] ? 0 : 1)) . '">' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
 
                 continue;
             }
 
-            $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th><td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
+            $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th>' . ($images ? '<td></td>' : '') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
                 . '<td>' . $linkAt($s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '', $at === null ? '' : $p->merchantOf($at, $orders)) . '</td>'
                 . '<td>' . esc_html($shown($purchases->first($line, $s->field('purchase_quantity')))) . '</td>'
                 . '<td>' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
         }
 
-        $columns = $matrix !== null
+        $columns = [...($images ? [[__('Bild', 'taxmod-stock'), '52px']] : []), ...($matrix !== null
             ? [[__('Position', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Nicht jetzt', 'taxmod-stock'), ListPage::FIT]])]
-            : [[__('Position', 'taxmod-stock'), '30%'], [__('Art.-Nr.', 'taxmod-stock'), '15%'], [__('Menge', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Bezugsquelle', 'taxmod-stock'), '']] : [])];
+            : [[__('Position', 'taxmod-stock'), '30%'], [__('Art.-Nr.', 'taxmod-stock'), '15%'], [__('Menge', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Bezugsquelle', 'taxmod-stock'), '']] : [])])];
         $count   = count($lines) + count($sourced);
         $rows   .= $count === 0 ? '<tr class="no-items"><td colspan="' . (count($columns) + 2) . '">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '';
         $label   = sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', $count, 'taxmod-stock'), $count);
 
         if ($matrix !== null && $matrix['shops'] !== []) {
             // D-1743: the column's own acts (cart file, cart back, remove) above it, the chosen sums below it.
-            $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="2" class="description">' . esc_html__('Shop', 'taxmod-stock') . '</td>';
-            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="2"><strong>' . esc_html__('Gewählt (Warenwert, ohne Versand)', 'taxmod-stock') . '</strong></td>';
+            $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"></td>';
+            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Gewählt (Warenwert, ohne Versand)', 'taxmod-stock') . '</strong></td>';
 
             foreach ($matrix['shops'] as $shop) {
                 $sum   = $matrix['sums'][$shop] ?? ['total' => 0.0, 'count' => 0];

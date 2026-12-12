@@ -137,7 +137,7 @@ final class ConsistencyPage
             // Live 04.12.: the list block draws the tick column and «Aktionen» itself (Table::list); a row brings its tick as the
             // row head and its actions as the last cell, the columns name only what lies between.
             $body .= '<tr><th scope="row" class="check-column">' . $pick . '</th><td>' . esc_html(self::kindNames()[$kind] ?? $kind) . '</td><td class="taxmod-normal-wrap">' . $what . '</td><td>'
-                . ($material > 0 ? '<a href="' . esc_url(StockPage::thingUrl($material, 'bestand')) . '">' . esc_html(sprintf(/* translators: %d: record id */ __('Material #%d', 'taxmod-stock'), $material)) . '</a>' : '')
+                . ($material > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($material, 'bestand'), sprintf(/* translators: %d: record id */ __('Material #%d', 'taxmod-stock'), $material)) : '')
                 . '</td><td class="taxmod-right taxmod-nowrap">' . $actions . '</td></tr>';
         }
 
@@ -256,7 +256,8 @@ final class ConsistencyPage
 
     private static function record(int $id): string
     {
-        return '<a href="' . esc_url(RecordPage::url($id)) . '">#' . esc_html((string) $id) . '</a>';
+        // Nacht-Review 12.12. (lager-stockpage Nr. 8): a reference through the shared link — another area opens in its own tab.
+        return \Taxmod\WordPress\Admin\Link::to(RecordPage::url($id), '#' . $id);
     }
 
     /** Capability, nonce, then the one act asked for; a booking runs serially (D-1148) and asks for a new check in cron. */

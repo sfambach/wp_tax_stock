@@ -182,7 +182,7 @@ final class ChoiceListsPage
         foreach ($children as $child => $name) {
             $below = count($this->childrenOf($tree, $child));
             $used  = $uses[$child] ?? 0;
-            $label = $below > 0 ? '<a href="' . esc_url(self::url(['tab' => (string) $child])) . '"><strong>' . esc_html($name) . '</strong></a>' : esc_html($name);
+            $label = $below > 0 ? '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => (string) $child]), $name) . '</strong>' : esc_html($name);
 
             $body .= ListPage::row(self::BULK_FORM, (string) $child, [
                 $label,

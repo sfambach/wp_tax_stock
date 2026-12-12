@@ -148,8 +148,9 @@ final class ContactsPage
         $items = '';
 
         foreach ($things as $thing => $name) {
-            $items .= '<li><a href="' . esc_url(LogisticsShell::withOrigin(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $thing], admin_url('admin.php')), __('Kontakte', 'taxmod-stock'))) . '">'
-                . esc_html($name === '' ? '#' . $thing : $name) . '</a></li>';
+            // Nacht-Review 12.12. (lager-rest Nr. 33): the shared link — the material lies in another area and opens in its tab.
+            $items .= '<li>' . \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $thing], admin_url('admin.php')), __('Kontakte', 'taxmod-stock')),
+                $name === '' ? '#' . $thing : $name) . '</li>';
         }
 
         return '<p><strong>' . esc_html__('Bezugsquelle für', 'taxmod-stock') . '</strong></p><ul class="taxmod-bullets taxmod-flush">' . $items . '</ul>';
@@ -175,8 +176,8 @@ final class ContactsPage
         foreach (ListView::page($rows, $paged, self::PER_PAGE) as $row) {
             $edit  = esc_url(self::url(['tab' => (string) $node, 'kontakt' => (string) $row['id']]));
             $body .= ListPage::row(self::BULK_FORM, (string) $row['id'], [
-                '<a href="' . $edit . '">' . esc_html((string) $row['id']) . '</a>',
-                '<strong><a href="' . $edit . '">' . esc_html($row['name']) . '</a></strong>',
+                \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['id']),
+                '<strong>' . \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['name']) . '</strong>',
                 esc_html($row['group'] === '' ? '—' : $row['group']),
                 esc_html((string) $row['sources']),
             ], ListPage::iconButton(ListPage::ICON_EDIT, __('Bearbeiten', 'taxmod-stock'), html_entity_decode($edit)), ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]));
@@ -227,6 +228,9 @@ final class ContactsPage
         $undo   = [[$this->undoForm($contact, $node)]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $contact, $back, $undo);
         $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Kontakt', 'taxmod-stock'));
+        // Nacht-Review 12.12. (lager-rest Nr. 30): the page is named after the contact, not after its group.
+        $label  = trim((string) ($this->stock->recordLabels([$contact])[$contact] ?? ''));
+        $word   = $label !== '' ? $label : $word;
 
         return [
             'kind'      => __('Kontakt', 'taxmod-stock'),

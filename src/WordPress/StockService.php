@@ -8644,7 +8644,19 @@ final class StockService
             return [];
         }
 
-        return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except);
+        // E33: the loss per cut of each source, as bookCut() reckons it, so `gives` matches what the cut will take.
+        $loss = [];
+
+        if ($s->hasField('lager_cut_loss')) {
+            $lager = $this->table('lager');
+
+            foreach (array_keys($stock) as $source) {
+                $record = $this->lagerRecordOf($source);
+                $loss[$source] = $record === null ? 0 : max(0, (int) $lager->first($record, $s->field('lager_cut_loss')));
+            }
+        }
+
+        return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except, $loss);
     }
 
     /**
@@ -9730,7 +9742,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10068,7 +10081,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10129,7 +10143,8 @@ final class StockService
         }
 
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            // e2e 12.12.: say why — every lot already lies at the place chosen.
+            throw $lotsAt !== [] ? StockError::samePlace((int) $lotsAt[0][0]) : StockError::nothingToBook();
         }
 
         return $this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -10375,6 +10390,12 @@ final class StockService
     public function sourcePosition(int $demand, int $purchase, ?int $firm, string $merchant, string $number, ?string $unitPrice, ?string $quantity = null): array
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
+
+        // E34 (e2e 12.12.): the firm comes preselected from the material's first source (Mouser); a merchant typed into
+        // «oder Händler» (AliExpress) is the choice made, so it wins — the 10 kΩ landed in the Mouser draft.
+        if (trim($merchant) !== '' && $firm !== null && trim((string) ($names[$firm] ?? '')) !== trim($merchant)) {
+            $firm = null;
+        }
 
         if ($firm !== null) {
             $merchant = $names[$firm] ?? throw StockError::notAFirm($firm);

@@ -91,4 +91,21 @@ final class CutTest extends TestCase
         $out = (new CutSources($kinds, $poles, [], $rows, [6 => $loose, 8 => $loose]))->for([6 => 1.0], [8 => [104 => [7 => 1.0]]]);
         self::assertArrayNotHasKey(6, $out, 'one 1×8 gives only one 1×6: no 2×6 from it');
     }
+    /** E33 (e2e 12.12.): a source says how many pieces it gives — «1×12 aus 1×38 (1 Stück)» gives 3, asked for 4 it took two strips. */
+    #[Test]
+    public function a_source_says_how_many_pieces_its_strips_give(): void
+    {
+        $kind  = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
+        $kinds = [12 => $kind, 38 => $kind, 40 => $kind];
+        $poles = [12 => 12, 38 => 38, 40 => 40];
+        $stock = [38 => [200 => [7 => 1.0]], 40 => [201 => [7 => 2.0]]];
+
+        $out   = (new CutSources($kinds, $poles))->for([12 => 4.0], $stock, 0, [38 => 1, 40 => 1]);
+        $gives = array_column($out[12], 'gives', 'thing');
+
+        self::assertSame(3, $gives[38], '38 + 1 over 12 + 1: three pieces from the one strip');
+        self::assertSame(6, $gives[40], 'three pieces from each of two strips');
+        self::assertSame(1, CutPlan::of($gives[38], 12, 38, 1)->strips, 'what it gives, bookCut cuts from the one strip');
+        self::assertSame(2, CutPlan::of(4, 12, 38, 1)->strips, 'four would take two strips — what was refused');
+    }
 }

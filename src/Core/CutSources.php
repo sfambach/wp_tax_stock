@@ -54,9 +54,11 @@ final class CutSources
     /**
      * @param array<int, float>                     $wanted thing → missing pieces
      * @param array<int, array<int, array<int, float>>> $stock  thing → lot → place → what lies there
-     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float, single: int}>> `single` > 0: single strips, that many per piece
+     * @param array<int, int>                           $loss   source thing → pins lost per cut
+     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float, single: int, gives: int}>> `single` > 0: single strips,
+     *         that many per piece; `gives`: the pieces the lot's whole strips there give
      */
-    public function for(array $wanted, array $stock, int $except = 0): array
+    public function for(array $wanted, array $stock, int $except = 0, array $loss = []): array
     {
         $out = [];
 
@@ -90,7 +92,13 @@ final class CutSources
                         $enough = ! $one || intdiv($this->poles[$source], $columns) * (int) floor($left + 1e-9) >= $rows;
 
                         if ($left > 1e-9 && $enough && ($except === 0 || $place !== $except)) {
-                            $out[$thing][] = ['thing' => $source, 'pins' => $this->poles[$source], 'lot' => $lot, 'place' => $place, 'left' => $left, 'single' => $one ? $rows : 0];
+                            // E33 (e2e 12.12.): how many pieces this lot gives here, so a cut asks no more of it than it has.
+                            $strips = (int) floor($left + 1e-9);
+                            $cut    = max(0, (int) ($loss[$source] ?? 0));
+                            $gives  = $one
+                                ? intdiv(intdiv($this->poles[$source], $columns) * $strips, $rows)
+                                : intdiv($this->poles[$source] + $cut, $need + $cut) * $strips;
+                            $out[$thing][] = ['thing' => $source, 'pins' => $this->poles[$source], 'lot' => $lot, 'place' => $place, 'left' => $left, 'single' => $one ? $rows : 0, 'gives' => $gives];
                         }
                     }
                 }

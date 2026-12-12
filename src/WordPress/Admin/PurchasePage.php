@@ -158,7 +158,8 @@ final class PurchasePage
                 // Stefan 10.12.: the picks of the comparison into one draft per shop.
                 'sourcepicked' => $this->stock->sourcePicked($order, $this->picks()),
                 // D-1743: a shop as a column of the comparison, and the way back (column, bulk action, list row; D-1611).
-                'askadd'    => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()]) ?: throw StockError::nothingToBook(),
+                // Stefan 12.12.: a shop with an API fills its column at once; asked again, it asks again.
+                'askadd'    => $this->askAdd($order, absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()),
                 'unask'     => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0)], false) ?: throw StockError::nothingToBook(),
                 'unaskall'  => $this->stock->setAsked($order, $this->stock->askedFirms($order), false) ?: throw StockError::nothingToBook(),
                 'unaskorders' => $this->stock->unaskDemands($this->selectedOrders()),
@@ -187,7 +188,7 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if ($op !== 'cartsources' || ($result['applied'] ?? []) !== []) {
+            if ($op !== 'askadd' && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
@@ -1272,6 +1273,41 @@ final class PurchasePage
         return $shops === [] ? '—' : esc_html(sprintf(__('Angefragt: %s', 'taxmod-stock'), implode(' · ', $shops)));
     }
 
+    /**
+     * D-1743 «＋ Shop», Stefan 12.12.: the firm into «Angefragt bei»; a shop with an API is asked for every open position
+     * right away ({@see StockService::askShopApi()}), a shop without one keeps the way over its cart file.
+     *
+     * @return array<string, mixed>
+     */
+    private function askAdd(int $demand, int $firm): array
+    {
+        $done = $this->stock->setAsked($demand, [$firm]);
+        $api  = $this->stock->askShopApi($demand, $firm);
+
+        if ($done === [] && ! $api['api']) {
+            throw StockError::nothingToBook();
+        }
+
+        // One notice per page (Notice keeps the last): what the API brought, what it said, what is left.
+        $text = [$api['api']
+            /* translators: 1: positions with a price, 2: searches sent */
+            ? sprintf(__('Über die API: %1$d Preise übernommen (%2$d Abfragen). Nichts bestellt.', 'taxmod-stock'), $api['found'], $api['asked'])
+            : __('Shop hinzugefügt: Warenkorb-Datei herunterladen und zurückladen.', 'taxmod-stock')];
+
+        foreach ($api['notes'] as $merchant => $note) {
+            $text[] = $merchant . ': ' . $note;
+        }
+
+        if ($api['left'] > 0) {
+            /* translators: %d: positions not asked yet */
+            $text[] = sprintf(__('%d Positionen noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', 'taxmod-stock'), $api['left']);
+        }
+
+        Notice::remember($api['notes'] !== [] || $api['left'] > 0 ? 'warning' : 'success', implode(' ', $text));
+
+        return $done;
+    }
+
     /** D-1743: «＋ Shop» — a firm into the demand's «Angefragt bei»; its column then offers the cart file and the way back. */
     private function addShop(int $demand): string
     {
@@ -1285,7 +1321,7 @@ final class PurchasePage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
             . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'), icon: 'plus',
-                tooltip: __('Eine Spalte für diesen Shop: Warenkorb-Datei herunterladen, Warenkorb zurückladen, Preise vergleichen', 'taxmod-stock')) . '</form>';
+                tooltip: __('Eine Spalte für diesen Shop: mit API sofort Preise, sonst Warenkorb-Datei herunterladen und zurückladen', 'taxmod-stock')) . '</form>';
     }
 
     /**

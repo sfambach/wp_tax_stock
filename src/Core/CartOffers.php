@@ -27,7 +27,7 @@ final class CartOffers
      * @param list<array{number: string, quantity: string, maker?: string, price?: ?float, stock?: ?int, thing?: ?int}> $rows
      * @return array<string, array<string, mixed>>
      */
-    public static function remember(array $kept, string $merchant, array $rows, string $date, int $now): array
+    public static function remember(array $kept, string $merchant, array $rows, string $date, int $now, string $source = 'Warenkorb-Datei'): array
     {
         $kept = array_filter($kept, static fn (array $offer): bool => (int) ($offer['until'] ?? 0) > $now);
 
@@ -45,7 +45,7 @@ final class CartOffers
                 'price'        => (string) $row['price'],
                 'currency'     => 'EUR',
                 'stock'        => isset($row['stock']) && is_int($row['stock']) ? $row['stock'] : null,
-                'description'  => sprintf('Warenkorb-Datei %s', $date),
+                'description'  => sprintf('%s %s', $source, $date),
                 'until'        => $now + self::DAYS * 86400,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }

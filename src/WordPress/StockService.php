@@ -10881,6 +10881,92 @@ final class StockService
     }
 
     /**
+     * Stefan 12.12. «warum guckt er nicht selbst bei Mouser»: a shop with an API asked for every open position of a demand at
+     * once — what it answers for a position's numbers (its own «Bezugsquelle», the maker's number; never the name) stands
+     * in the shop's column like a cart read back (D-1743), for the same 14 days; nothing is ordered (D-1314). A shop without
+     * an API answers nothing for its name in the first five searches and is not asked further. Positions the shop already priced
+     * are skipped, so a second click goes on where a long first one stopped.
+     *
+     * @return array{api: bool, asked: int, found: int, left: int, notes: array<string, string>}
+     */
+    public function askShopApi(int $demand, int $firm): array
+    {
+        $name = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
+        $out  = ['api' => false, 'asked' => 0, 'found' => 0, 'left' => 0, 'notes' => []];
+
+        if ($name === '' || ! has_filter(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS)) {
+            return $out;
+        }
+
+        $shop  = mb_strtolower($name);
+        $rates = [];
+        $rate  = static function (string $currency) use (&$rates): ?float {
+            if (! array_key_exists($currency, $rates)) {
+                $quote            = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
+                $rates[$currency] = $quote === null || ! is_numeric($quote) ? null : (float) $quote;
+            }
+
+            return $rates[$currency];
+        };
+        $rows  = [];
+        $until = microtime(true) + 20.0;
+        $lines = $this->demandCartOffers($demand);
+
+        foreach ($lines as $i => $line) {
+            $priced = array_filter($line['offers'], static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop);
+
+            if ($priced !== [] || $line['thing'] <= 0) {
+                continue;
+            }
+
+            // Strato: a page has some 30 s; what is left waits for the next click.
+            if (microtime(true) > $until) {
+                $out['left'] = count($lines) - $i;
+                break;
+            }
+
+            $quantity = max(1, (int) ceil($line['quantity']));
+
+            foreach (array_slice(array_values(array_filter($this->offerQueries($line['thing'], $line['label']), static fn (array $t): bool => ! $t['name']
+                && ($t['firm'] === '' || mb_strtolower($t['firm']) === $shop))), 0, 3) as $term) {
+                $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
+                $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
+                $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
+                $out['asked']++;
+
+                if ($said !== []) {
+                    // No key, a refusal or the call limit: said once, the rest waits.
+                    $out['api']          = true;
+                    $out['notes'][$name] = implode(' ', array_map('strval', $said));
+                    $out['left']         = count($lines) - $i;
+                    break 2;
+                }
+
+                $out['api'] = $out['api'] || array_filter($list, static fn (array $o): bool => isset($o['breaks']) && \TaxmodStock\Core\ApiOffers::sameShop($name, (string) ($o['merchant'] ?? ''))) !== [];
+
+                if (! $out['api'] && $out['asked'] >= 5) {
+                    // Five answers without a part or a word of this shop: it has no API here (a missing part alone says nothing).
+                    return $out;
+                }
+
+                if (($row = \TaxmodStock\Core\ApiOffers::best($list, $name, $term['query'], $quantity, $rate)) !== null) {
+                    $rows[] = $row;
+                    $out['found']++;
+                    break;
+                }
+            }
+        }
+
+        if ($rows !== []) {
+            $kept = get_transient(self::CART_OFFERS);
+            set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], $name, $rows, current_time('d.m.Y'), time(), 'API'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+            $this->demandOffers = [];
+        }
+
+        return $out;
+    }
+
+    /**
      * The read carts' offers for a search term, for the filter `taxmod_supplier_offers`.
      *
      * @return list<array<string, mixed>>

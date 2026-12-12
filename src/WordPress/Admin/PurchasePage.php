@@ -165,6 +165,8 @@ final class PurchasePage
                 'unaskorders' => $this->stock->unaskDemands($this->selectedOrders()),
                 // Stefan 10.12. «zurück laden … schon die Daten in die Materialien schreiben»: the shop's numbers only, no draft.
                 'cartsources' => $this->importCartFile(array_map('absint', (array) ($_POST['thing'] ?? [])), true),
+                // Stefan 12.12. «Order API Key … nutzen»: the purchase list into a new cart at the shop; he orders there.
+                'apicart'     => $this->apiCart($order),
                 // D-1611 (review 10.12.): its way back — one take (row, demand column) or the ticked ones.
                 'cartundo'    => $this->stock->undoSourceTakes(array_values(array_filter([sanitize_key((string) ($_POST['take'] ?? ''))]))),
                 'cartundomany' => $this->stock->undoSourceTakes(array_values(array_filter(array_map('sanitize_key', (array) ($_POST['selected'] ?? []))))),
@@ -188,7 +190,7 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if ($op !== 'askadd' && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+            if (! in_array($op, ['askadd', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
@@ -205,6 +207,7 @@ final class PurchasePage
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
+                'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
                 'askadd', 'unask' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
@@ -1221,10 +1224,83 @@ final class PurchasePage
             'bar'    => ($none === '' ? $this->button('cart', $order, 0, __('Warenkorb-Datei herunterladen', 'taxmod-stock'), 'bestellen', false) : '')
                 . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
                 . ($upload === null ? '' : ' ' . ListPage::button(sprintf(/* translators: %s: supplier */ __('Zur Bestellseite von %s', 'taxmod-stock'), $merchant), $upload, icon: 'external'))
+                . $this->apiCartButtons($order, $merchant)
                 . $this->otherCartForm($order, $merchant),
             /* translators: %s: the positions without article number */
             'notice' => $cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>',
         ];
+    }
+
+    /** Where the shop's cart made over its API is kept per draft, for the button that opens it (14 days). */
+    private const API_CART = 'taxmod_stock_api_cart_';
+
+    /**
+     * Stefan 12.12.: «In den Warenkorb bei …» where a shop module offers `taxmod_supplier_cart` (Mouser with its order key),
+     * and the cart made last for this draft to open at the shop (new tab, D-1682).
+     */
+    private function apiCartButtons(int $order, string $merchant): string
+    {
+        if (! has_filter('taxmod_supplier_cart')) {
+            return '';
+        }
+
+        $made = get_transient(self::API_CART . $order);
+
+        return ' ' . $this->button('apicart', $order, 0, sprintf(/* translators: %s: supplier */ __('In den Warenkorb bei %s legen', 'taxmod-stock'), $merchant), 'bestellen', false)
+            . (is_array($made) && preg_match('#^https://#i', (string) ($made['url'] ?? '')) === 1
+                ? ListPage::button(sprintf(/* translators: %s: supplier */ __('Warenkorb bei %s öffnen', 'taxmod-stock'), $merchant), (string) $made['url'], icon: 'external') . ' '
+                : '');
+    }
+
+    /**
+     * Stefan 12.12.: the draft's rows (the shop's number, else the maker's; the material's mark) into a new cart at the shop
+     * over its module (`taxmod_supplier_cart`). Nothing is written to the model, nothing is ordered (D-1314): he orders at
+     * the shop and then marks the draft «bestellt» as always.
+     *
+     * @return array<string, mixed>
+     */
+    private function apiCart(int $order): array
+    {
+        $merchant = $this->stock->purchasing()->merchantOf($order, $this->stock->table('order'));
+        $rows     = array_map(static fn (array $row): array => [
+            'number'   => trim((string) $row['number']) !== '' ? trim((string) $row['number']) : trim((string) ($row['maker'] ?? '')),
+            'quantity' => $row['quantity'],
+            'ref'      => (string) ($row['ref'] ?? ''),
+        ], $this->stock->cartRows($order));
+        $answer   = apply_filters('taxmod_supplier_cart', null, $merchant, $rows);
+
+        if (! is_array($answer)) {
+            /* translators: %s: supplier */
+            Notice::remember('error', sprintf(__('%s hat keinen Warenkorb über die API. Bitte die Warenkorb-Datei nehmen.', 'taxmod-stock'), $merchant));
+
+            return [];
+        }
+
+        $errors = array_map('strval', (array) ($answer['errors'] ?? []));
+
+        if (trim((string) ($answer['cart_key'] ?? '')) === '') {
+            Notice::remember('error', $merchant . ': ' . ($errors === [] ? __('kein Warenkorb angelegt.', 'taxmod-stock') : implode(' ', $errors)));
+
+            return [];
+        }
+
+        set_transient(self::API_CART . $order, ['url' => (string) ($answer['url'] ?? ''), 'key' => (string) $answer['cart_key']], 14 * DAY_IN_SECONDS);
+        $items   = array_filter((array) ($answer['items'] ?? []), 'is_array');
+        $refused = array_values(array_filter(array_map(static fn (array $i): string => trim((string) ($i['error'] ?? '')) === '' ? '' : $i['number'] . ': ' . $i['error'], $items)));
+        $text    = sprintf(
+            /* translators: 1: lines, 2: supplier, 3: total, 4: currency */
+            __('%1$d Positionen im neuen Warenkorb bei %2$s, Summe %3$s %4$s. Nichts bestellt: bei %2$s bestellen, danach «Als bestellt markieren».', 'taxmod-stock'),
+            count($items) - count($refused), $merchant, number_format_i18n((float) ($answer['total'] ?? 0), 2), (string) ($answer['currency'] ?? '')
+        );
+
+        if ($refused !== [] || $errors !== []) {
+            /* translators: %s: refused lines */
+            $text .= ' ' . sprintf(__('Abgelehnt: %s', 'taxmod-stock'), implode(' · ', [...$refused, ...$errors]));
+        }
+
+        Notice::remember($refused === [] && $errors === [] ? 'success' : 'warning', $text);
+
+        return [];
     }
 
     /**

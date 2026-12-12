@@ -10442,7 +10442,19 @@ final class StockService
         // Review 10.12.: a mark counts only where it names a material (a record under the things' root), not any record.
         $tree  = $marks === [] ? [] : $this->tree();
         $known = $marks === [] ? [] : array_intersect_key(array_flip($marks), array_filter($this->modelNodesOf($marks), static fn (int|string $node): bool => isset($tree[$node])));
-        $pick  = static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? (isset($row['ref'], $known[$row['ref']]) ? (int) $row['ref'] : null);
+        $mark  = static fn (array $row): ?int => $index[SourcePack::key($row['number'])] ?? (isset($row['ref'], $known[$row['ref']]) ? (int) $row['ref'] : null);
+        // E31 (e2e 12.12.): a shop's number no source knows finds its material by the maker number the file carries ({hnr}).
+        $maker = [];
+
+        foreach ($read['rows'] as $row) {
+            $number = trim((string) ($row['maker'] ?? ''));
+
+            if ($mark($row) === null && $number !== '' && ! array_key_exists(SourcePack::key($number), $maker)) {
+                $maker[SourcePack::key($number)] = $this->thingByMakerNumber($number);
+            }
+        }
+
+        $pick  = static fn (array $row): ?int => $mark($row) ?? $maker[SourcePack::key(trim((string) ($row['maker'] ?? '')))] ?? null;
         $found = array_values(array_unique(array_filter(array_map($pick, $read['rows']))));
         $label = $found === [] ? [] : $this->recordLabels($found);
         $rows  = [];
@@ -11120,6 +11132,14 @@ final class StockService
         $parts['new0'] = [(string) $s->field('source_firm') => (string) $firm, (string) $s->field('source_number') => trim($number)];
 
         return $this->modelWrite((new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []));
+    }
+
+    /** E31: the one material whose «Teilenummer» is this maker number; none where no or several materials carry it. */
+    private function thingByMakerNumber(string $number): ?int
+    {
+        $hits = array_values(array_unique(array_column(array_filter($this->similarRecords('material', '', $number, 3), static fn (array $m): bool => $m['reason'] === 'identifier' && $m['record'] > 0), 'record')));
+
+        return count($hits) === 1 ? (int) $hits[0] : null;
     }
 
     /** @return array<string, int> number key → material, over the «Bezugsquellen» of one firm; the first material wins */

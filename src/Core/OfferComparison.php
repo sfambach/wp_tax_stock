@@ -49,6 +49,43 @@ final class OfferComparison
     }
 
     /**
+     * Stefan 12.12. «die Prio auf Gehäuse und dann erst auf Preis»: the rows whose description or numbers name the material's
+     * Bauform first («DIP-14» finds «PDIP-14», «SOIC-14» also «SO14»), each group in its order; no Bauform, no change.
+     *
+     * @param list<array<string, mixed>> $ranked
+     * @return list<array<string, mixed>>
+     */
+    public static function formFirst(array $ranked, string $form): array
+    {
+        $key = static fn (string $text): string => (string) preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($text));
+        $own = $key($form);
+
+        if ($own === '') {
+            return $ranked;
+        }
+
+        $names = [$own];
+
+        if (preg_match('/^SOIC(\d+)$/', $own, $m) === 1) {
+            $names[] = 'SO' . $m[1];
+        }
+
+        $fits = static function (array $offer) use ($key, $names): bool {
+            $text = $key(implode(' ', [(string) ($offer['description'] ?? ''), (string) ($offer['number'] ?? ''), (string) ($offer['maker_number'] ?? '')]));
+
+            foreach ($names as $name) {
+                if (str_contains($text, $name)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        return [...array_values(array_filter($ranked, $fits)), ...array_values(array_filter($ranked, static fn (array $o): bool => ! $fits($o)))];
+    }
+
+    /**
      * Stefan 12.12. «das sind die gleichen … unterschiedliche Mengen, Bezeichnung jeweils gleich»: a shop sells one part in
      * several packagings (cut tape, reel, ammo), each its own article number with its own minimum. Of the ranked rows only the
      * best of each part at each shop stays (the first, rank sorts by total); `variants` counts the others it stands for.

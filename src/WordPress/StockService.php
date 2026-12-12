@@ -3462,7 +3462,7 @@ final class StockService
         // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — a quantity corrected in the receipt is written to the purchase
         // in the same step, and the receipt counts it.
         $inOrder  = array_map('intval', $this->table('order')->all($order, $s->field('order_lines')));
-        // E42 (e2e 12.12.): fewer came than were bought — the rest stays open as a purchase of its own, the price per piece kept.
+        // E42, D-1750 (e2e 12.12.): fewer came than were bought — the rest stays open as a purchase of its own, the price per piece kept.
         $rests    = $this->partialRests($order, $quantities, $choices, $inOrder);
         [$fix, $purchases, $money] = $this->quantityChanges($quantities, $inOrder, array_keys($rests));
         $bookings = $this->bookings($today);

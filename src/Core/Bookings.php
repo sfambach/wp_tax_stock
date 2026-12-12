@@ -298,7 +298,7 @@ final class Bookings
     }
 
     /**
-     * E42 (e2e 12.12., Teillieferung): what did not come of some purchases stays open — per purchase a new one of the order with
+     * E42, D-1750 (e2e 12.12., Teillieferung): what did not come of some purchases stays open — per purchase a new one of the order with
      * the rest, its material (`$things`: what the receipt chose, e.g. a new material's ref), name, number, Bezug and price per
      * piece; the purchases themselves are counted with what came (their price per piece kept, {@see StockService::receive()}).
      * The purchases booked now (and, where the order counts as arrived, its others) get their day, so the rests wait under

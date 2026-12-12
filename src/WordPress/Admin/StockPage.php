@@ -4704,6 +4704,10 @@ final class StockPage
         $wide  = $picture ? '12%' : $wide;
         $place = $picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:16%">' : '<th scope="col" class="manage-column">';
 
+        // D-1751 (Stefan 12.12. «mindestens 4 Knöpfe»; Earth-e2e 12.12.: «Eingebucht» 104 px, three squares on two rows): the
+        // acts get the room of four squares side by side (4 × 32 px + gaps), as in every list; a fifth goes to a second row.
+        $acts  = '<th scope="col" class="manage-column taxmod-column-width taxmod-actions-head" style="--taxmod-column-width:144px">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>';
+
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
             . ($picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:52px">' . esc_html__('Bild', 'taxmod-stock') . '</th>' : '')
             . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
@@ -4711,9 +4715,8 @@ final class StockPage
             . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th>' . $place . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».
             . ($booked ? '<th scope="col" class="manage-column taxmod-width-8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th>'
-                // Two squares side by side (print, undo); D-1668 allows up to four in a row.
-                . '<th scope="col" class="manage-column taxmod-width-6em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>'
-                : '<th scope="col" class="manage-column taxmod-width-10em taxmod-actions-head">' . esc_html__('Aktionen', 'taxmod-stock') . '</th></tr>');
+                . $acts
+                : $acts);
     }
 
     /**

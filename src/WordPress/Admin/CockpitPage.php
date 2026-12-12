@@ -3,6 +3,7 @@
 namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Tiles;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
@@ -62,7 +63,7 @@ final class CockpitPage
         }
 
         // D-1373: the page in the modeller's template.
-        return ListPage::page($title, [], [['html' => $html]], (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings($title, '', '', $html, (string) TAXMOD_STOCK_VERSION);
     }
 
     /**

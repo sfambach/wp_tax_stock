@@ -2,7 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
-use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\WordPress\StockService;
 
@@ -28,7 +28,7 @@ final class MaterialGroupsPage
 
     public function render(): string
     {
-        $page = static fn (string $body): string => ListPage::page(__('Materialgruppen', 'taxmod-stock'), [], [['html' => $body]], (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $body): string => Screen::settings(__('Materialgruppen', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
 
         try {
             $roots = $this->stock->materialRoots();

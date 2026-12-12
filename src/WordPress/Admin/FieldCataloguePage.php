@@ -2,7 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
-use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodStock\WordPress\StockService;
 
 /**
@@ -30,7 +30,7 @@ final class FieldCataloguePage
 
     public function render(): string
     {
-        $page    = static fn (string $body): string => ListPage::page(__('Feldkatalog', 'taxmod-stock'), [], [['html' => $body]], (string) TAXMOD_STOCK_VERSION);
+        $page    = static fn (string $body): string => Screen::settings(__('Feldkatalog', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
         $entries = $this->stock->fieldCatalogue();
         // The branch the base types stand in — the modeller's «Data Types»; its id is the modeller's, never written here.
         $base    = array_values(array_filter($entries, static fn (array $entry): bool => $entry['role'] === 'base_type'));

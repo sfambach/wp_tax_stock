@@ -1290,7 +1290,7 @@ final class PurchasePage
         $text    = sprintf(
             /* translators: 1: lines, 2: supplier, 3: total, 4: currency */
             __('%1$d Positionen im neuen Warenkorb bei %2$s, Summe %3$s %4$s. Nichts bestellt: bei %2$s bestellen, danach «Als bestellt markieren».', 'taxmod-stock'),
-            count($items) - count($refused), $merchant, number_format_i18n((float) ($answer['total'] ?? 0), 2), (string) ($answer['currency'] ?? '')
+            count($items) - count($refused), $merchant, ListPage::number((float) ($answer['total'] ?? 0), 2), (string) ($answer['currency'] ?? '')
         );
 
         if ($refused !== [] || $errors !== []) {

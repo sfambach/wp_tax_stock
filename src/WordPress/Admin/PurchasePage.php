@@ -1291,10 +1291,17 @@ final class PurchasePage
         $api  = $this->stock->askShopApi($demand, $firm);
 
         // One notice per page (Notice keeps the last): what the API brought, what it said, what is left.
-        $text = [$api['api']
-            /* translators: 1: positions with a price, 2: searches sent */
-            ? sprintf(__('Über die API: %1$d Preise übernommen (%2$d Abfragen). Nichts bestellt.', 'taxmod-stock'), $api['found'], $api['asked'])
-            : __('Shop hinzugefügt: Warenkorb-Datei herunterladen und zurückladen.', 'taxmod-stock')];
+        // e2e 12.12. (0.64.382): without a key nothing was asked — said so, not «0 Preise (1 Abfragen)»; counts in singular and plural.
+        $text = [match (true) {
+            $api['api'] && $api['asked'] === 0 => __('Shop hinzugefügt, über die API nichts abgefragt.', 'taxmod-stock'),
+            $api['api']                         => sprintf(
+                /* translators: 1: prices taken over («1 Preis», «2 Preise»), 2: searches sent («1 Abfrage», «2 Abfragen») */
+                __('Über die API: %1$s übernommen (%2$s). Nichts bestellt.', 'taxmod-stock'),
+                sprintf(_n('%d Preis', '%d Preise', $api['found'], 'taxmod-stock'), $api['found']),
+                sprintf(_n('%d Abfrage', '%d Abfragen', $api['asked'], 'taxmod-stock'), $api['asked'])
+            ),
+            default                             => __('Shop hinzugefügt: Warenkorb-Datei herunterladen und zurückladen.', 'taxmod-stock'),
+        }];
 
         foreach ($api['notes'] as $merchant => $note) {
             $text[] = $merchant . ': ' . $note;
@@ -1302,7 +1309,7 @@ final class PurchasePage
 
         if ($api['left'] > 0) {
             /* translators: %d: positions not asked yet */
-            $text[] = sprintf(__('%d Positionen noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', 'taxmod-stock'), $api['left']);
+            $text[] = sprintf(_n('%d Position noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', '%d Positionen noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', $api['left'], 'taxmod-stock'), $api['left']);
         }
 
         Notice::remember($api['notes'] !== [] || $api['left'] > 0 ? 'warning' : 'success', implode(' ', $text));

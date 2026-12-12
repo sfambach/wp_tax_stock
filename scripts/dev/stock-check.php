@@ -2546,11 +2546,13 @@ if ($apiBedarf === 0 || $apiFirma === 0 || ! $apiDienst->structure()->hasField('
     $apiFake   = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {
         $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
 
+        // Every search answers a look-alike (the shop speaks, so it has an API); the exact number only for the one asked about.
+        $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__API-ANDERS', 'maker_number' => $q . '-X', 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]]];
+
         if ($q === $apiNr) {
-            $o['list'] = [...(array) ($o['list'] ?? []),
+            $o['list'] = [...$o['list'],
                 ['merchant' => $apiShop, 'number' => '__API-BILLIG', 'maker_number' => $apiNr, 'stock' => 0, 'currency' => 'EUR', 'breaks' => [[1, '0.01']]],
                 ['merchant' => $apiShop, 'number' => '__API-LIEFERBAR', 'maker_number' => $apiNr, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.20']]],
-                ['merchant' => $apiShop, 'number' => '__API-ANDERS', 'maker_number' => $apiNr . '-X', 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]],
             ];
         }
 

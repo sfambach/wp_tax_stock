@@ -2593,6 +2593,23 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
     $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,
         'D-1314: asking a shop\'s API orders and books nothing');
+
+    // e2e 12.12. (0.64.382): without a key the shop refuses at once — nothing was asked, the notice says so (not «1 Abfragen»).
+    $ohneSchluessel = static function (mixed $o) use ($apiShop): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $o['errors'] = [...(array) ($o['errors'] ?? []), $apiShop => 'Kein API-Schlüssel hinterlegt.'];
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $ohneSchluessel, 10, 2);
+    $ohne = (new StockService())->askShopApi($apiBedarf, $apiFirma);
+    TaxmodStock\WordPress\Admin\Notice::take();
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'askAdd'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $apiBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $ohneSchluessel, 10);
+    $hinweis = TaxmodStock\WordPress\Admin\Notice::take();
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
+        && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
 }
 
 if ($etikettUebersprung > 0) {

@@ -10987,7 +10987,6 @@ final class StockService
                 $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
                 $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
                 $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
-                $out['asked']++;
 
                 if ($said !== []) {
                     // No key, a refusal or the call limit: said once, the rest waits.
@@ -10997,6 +10996,8 @@ final class StockService
                     break 2;
                 }
 
+                // e2e 12.12. (0.64.382): a refusal («kein Schlüssel») asked nothing — only an answered search counts.
+                $out['asked']++;
                 $out['api'] = $out['api'] || array_filter($list, static fn (array $o): bool => isset($o['breaks']) && \TaxmodStock\Core\ApiOffers::sameShop($name, (string) ($o['merchant'] ?? ''))) !== [];
 
                 if (! $out['api'] && $out['asked'] >= 5) {

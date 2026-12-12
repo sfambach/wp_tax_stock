@@ -9325,8 +9325,25 @@ final class StockService
         $rows  = (new Storno($s))->consumptionRows($deal, $deals, $this->table('line'));
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
+        $this->guardPiecesStillThere($rows);
 
         return $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now));
+    }
+
+    /**
+     * E38: the Storno of an «Ablängen» takes its pieces and rests out again — only while they still lie where the cut put them.
+     *
+     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows
+     */
+    private function guardPiecesStillThere(array $rows): void
+    {
+        $ledger = $this->ledger();
+
+        foreach ($rows as $row) {
+            if (str_starts_with($row['quantity'], '-') && $ledger->restAt($row['lot'], (int) ($row['place'] ?? $ledger->homeOf($row['lot']))) + 1e-9 < (float) substr($row['quantity'], 1)) {
+                throw StockError::lotAlreadyUsed($row['lot']);
+            }
+        }
     }
 
     /**

@@ -2478,6 +2478,34 @@ $pruefe($e31Feld > 0 && $e31Suche('E31-ABC 123') === $e31['eins'], 'E31: a maker
 $pruefe($e31Suche('E31-DUP-7') === null, 'E31: a maker number two materials carry finds none — no silent choice');
 $pruefe($e31Suche('  e31-abc 123 ') === $e31['eins'], 'E31: spaces and case do not matter');
 
+// E38 (e2e 12.12.): the Storno of an «Ablängen» gives the strip back and takes the pieces out — only while they still lie there.
+$e38Antwort = (new StockService())->bookInventory([new InventoryRow(null, new NewThing($r['teile'], '__E38 Leiste'), '__E38 Leiste', '2', '0,10', 'Fach E38')], '2026-12-12', 'Inventur E38');
+$e38Ding    = (int) ($e38Antwort['refs']['d1'] ?? 0);
+$e38Leiste  = (int) ((new StockService())->ledger()->lotsOf($e38Ding)[0] ?? 0);
+$e38Ort     = (int) array_key_first((new StockService())->ledger()->placesOf($e38Leiste));
+$e38Schnitt = static function () use ($e38Leiste, $e38Ort, $e38Ding): int {
+    $dienst = new StockService();
+    $buch   = (new ReflectionMethod(StockService::class, 'bookings'))->invoke($dienst, '2026-12-12');
+    $plan   = $buch->cut([['lot' => $e38Leiste, 'place' => $e38Ort, 'take' => 1, 'name' => '__E38 Stück', 'thing' => (string) $e38Ding, 'into' => $e38Ort, 'pieces' => 3, 'rests' => []]], 0, '__E38 Ablängen');
+    $antwort = (new ReflectionMethod(StockService::class, 'modelWrite'))->invoke($dienst, $plan);
+
+    return (int) (new ReflectionMethod(StockService::class, 'dealOf'))->invoke($dienst, $antwort);
+};
+$e38Vorgang = $e38Schnitt();
+$e38Stueck  = (int) max((new StockService())->ledger()->lotsOf($e38Ding));
+(new StockService())->cancelConsumption($e38Vorgang, '2026-12-12 03:00', 'check');
+$e38Buch    = (new StockService())->ledger();
+$pruefe($e38Vorgang > 0 && abs($e38Buch->restAt($e38Leiste, $e38Ort) - 2.0) < 1e-9 && abs($e38Buch->restAt($e38Stueck, $e38Ort)) < 1e-9, 'E38: the Storno of a cut gives the strip back and takes its pieces out');
+$e38Zweiter = $e38Schnitt();
+$e38Stueck  = (int) max((new StockService())->ledger()->lotsOf($e38Ding));
+(new StockService())->moveLotsWhole([[$e38Stueck, $e38Ort]], $r['lager'], '2026-12-12', 'E38 weg');
+try {
+    (new StockService())->cancelConsumption($e38Zweiter, '2026-12-12 03:05', 'check');
+    $pruefe(false, 'E38: a cut whose pieces moved on is not taken back');
+} catch (StockError $e) {
+    $pruefe($e->reason === 'lot_already_used' && abs((new StockService())->ledger()->restAt($e38Leiste, $e38Ort) - 1.0) < 1e-9, 'E38: a cut whose pieces moved on is not taken back, nothing booked');
+}
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

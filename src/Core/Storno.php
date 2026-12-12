@@ -135,6 +135,8 @@ final class Storno
         $where  = $s->hasField('line_location') ? $s->field('line_location') : null;
         $rows   = [];
 
+        $taken  = false;
+
         foreach (array_map('intval', $transactions->all($deal, $s->field('transaction_lines'))) as $line) {
             if (isset($paired[$line])) {
                 throw StockError::alreadyCancelled($deal);
@@ -143,15 +145,19 @@ final class Storno
             $lot      = (int) $lines->first($line, $s->field('line_lot'));
             $quantity = trim((string) $lines->first($line, $s->field('line_quantity')));
             $place    = $where === null ? 0 : (int) $lines->first($line, $where);
+            $out      = str_starts_with($quantity, '-') && (float) $quantity < 0.0;
 
-            if ($lot <= 0 || ! str_starts_with($quantity, '-') || (float) $quantity >= 0.0) {
+            if ($lot <= 0 || (! $out && (float) $quantity <= 0.0)) {
                 throw StockError::notCancellable($deal);
             }
 
-            $rows[] = ['lot' => $lot, 'place' => $place > 0 ? $place : null, 'quantity' => substr($quantity, 1), 'reverses' => $line];
+            $taken  = $taken || $out;
+            // E38 (e2e 12.12.): an «Ablängen» takes the strip and brings in the pieces and the rest — its Storno takes them out again.
+            $rows[] = ['lot' => $lot, 'place' => $place > 0 ? $place : null, 'quantity' => $out ? substr($quantity, 1) : '-' . ltrim($quantity, '+'), 'reverses' => $line];
         }
 
-        return $rows === [] ? throw StockError::notCancellable($deal) : $rows;
+        // A Vorgang that only brought in (a give-back the old way) is no consumption to take back.
+        return $rows === [] || ! $taken ? throw StockError::notCancellable($deal) : $rows;
     }
 
     /**

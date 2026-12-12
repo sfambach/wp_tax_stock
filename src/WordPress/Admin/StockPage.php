@@ -1647,7 +1647,7 @@ final class StockPage
     private const HEAD_PICTURES = 12;
 
     /**
-     * The pictures of a material's head (Stefan 2026-12-12): right of the text, every picture of «Bilder» side by side, each
+     * The pictures of a material's head (Stefan 2026-12-12): directly right of the text, every picture of «Bilder» side by side, each
      * shown whole. Asked for 64 × 64, WordPress answers with its size «thumbnail», which it cuts square itself — so the head
      * takes «medium», the whole picture. A click opens the picture itself. No picture, no box.
      */
@@ -1673,7 +1673,7 @@ final class StockPage
         return $out === '' ? '' : '<div class="taxmod-stock-head-images">' . $out . '</div>';
     }
 
-    /** The look of a material's summary (D-1676 (1), Stefan 2026-12-12): number and path, description, chips left; the pictures right. */
+    /** The look of a material's summary (D-1676 (1), Stefan 2026-12-12): number and path, description, chips left; the pictures directly right of them. */
     private static function headStyle(): void
     {
         if (wp_style_is('taxmod-stock-head')) {
@@ -1682,10 +1682,12 @@ final class StockPage
 
         wp_register_style('taxmod-stock-head', false, [], (string) TAXMOD_STOCK_VERSION);
         wp_enqueue_style('taxmod-stock-head');
-        wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}.taxmod-stock-head p{margin:0}'
-            . '.taxmod-stock-head-text{flex:1 1 auto;min-width:50%}'
+        wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start}.taxmod-stock-head p{margin:0}'
+            // His word 2026-12-12: «die Bilder sollen rechts neben den Text direkt, nicht an den rechten Rand» — the text is as wide
+            // as it is (at most 70 %), the pictures follow it and take the rest of the row.
+            . '.taxmod-stock-head-text{flex:0 1 auto;max-width:70%}'
             // One row of the fixed height; a picture that does not fit any more wraps below it and is cut away whole.
-            . '.taxmod-stock-head-images{flex:0 1 auto;min-width:128px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;height:64px;overflow:hidden}'
+            . '.taxmod-stock-head-images{flex:1 1 0;min-width:128px;display:flex;flex-wrap:wrap;gap:8px;height:64px;overflow:hidden}'
             . '.taxmod-stock-head-images a{flex:none;display:block;height:64px}'
             // A picture keeps its shape: 64 px high, as wide as it is, at most two squares; nothing of it is cut.
             . '.taxmod-stock-head-image{display:block;height:64px;width:auto;max-width:128px;object-fit:contain;border-radius:4px;background:#f0f0f1}'

@@ -1083,7 +1083,9 @@ final class PurchasePage
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
                 . '<input type="hidden" name="price" value="' . esc_attr($price) . '">'
                 . ListPage::field(InputKind::Decimal, 'take', (string) $offer['buy'], ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')])
-                . ' ' . ListPage::button(sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
+                // E44 (e2e 12.12.): the table ran wider than the page and cut «Bestellen bei …» off — the row's main act is a blue
+                // square with its word as tooltip (D-1683), the description wraps.
+                . ' ' . ListPage::iconButton('cart', sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
         return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Weniger als der Bedarf teilt die Position, der Rest bleibt im Bedarf.', 'taxmod-stock') . '</p>'

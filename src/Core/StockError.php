@@ -386,6 +386,12 @@ final class StockError extends \RuntimeException
         return new self('purchase_lies_nowhere', (string) $purchase);
     }
 
+    /** E38: a piece or rest of an «Ablängen» no longer lies where the cut put it — its Storno would take out what is gone. */
+    public static function cutPieceMoved(int $lot): self
+    {
+        return new self('cut_piece_moved', (string) $lot);
+    }
+
     public static function samePlace(int $lot): self
     {
         return new self('same_place', (string) $lot);

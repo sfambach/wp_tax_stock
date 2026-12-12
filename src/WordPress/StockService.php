@@ -9341,7 +9341,7 @@ final class StockService
 
         foreach ($rows as $row) {
             if (str_starts_with($row['quantity'], '-') && $ledger->restAt($row['lot'], (int) ($row['place'] ?? $ledger->homeOf($row['lot']))) + 1e-9 < (float) substr($row['quantity'], 1)) {
-                throw StockError::lotAlreadyUsed($row['lot']);
+                throw StockError::cutPieceMoved($row['lot']);
             }
         }
     }

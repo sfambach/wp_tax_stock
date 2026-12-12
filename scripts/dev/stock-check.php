@@ -2503,7 +2503,7 @@ try {
     (new StockService())->cancelConsumption($e38Zweiter, '2026-12-12 03:05', 'check');
     $pruefe(false, 'E38: a cut whose pieces moved on is not taken back');
 } catch (StockError $e) {
-    $pruefe($e->reason === 'lot_already_used' && abs((new StockService())->ledger()->restAt($e38Leiste, $e38Ort) - 1.0) < 1e-9, 'E38: a cut whose pieces moved on is not taken back, nothing booked');
+    $pruefe($e->reason === 'cut_piece_moved' && abs((new StockService())->ledger()->restAt($e38Leiste, $e38Ort) - 1.0) < 1e-9, 'E38: a cut whose pieces moved on is not taken back, nothing booked');
 }
 
 if ($etikettUebersprung > 0) {

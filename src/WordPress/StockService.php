@@ -10510,6 +10510,48 @@ final class StockService
     }
 
     /**
+     * Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit chosen in a position's offers (🔍) only assigns — the shop's
+     * number becomes the material's «Bezugsquelle», the shop a column of the demand («Angefragt bei») and the price, in euro,
+     * a kept offer as a read-back cart would leave it (D-1743). The position stays in the demand; ordering stays with the
+     * column's choice and «Bestellungen erzeugen».
+     *
+     * @return array<string, mixed>
+     */
+    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock): array
+    {
+        $names = array_replace(...array_values($this->firms() ?: [[]]));
+        $firm  = null;
+
+        foreach ($names as $id => $name) {
+            if (trim($merchant) !== '' && \TaxmodStock\Core\ApiOffers::sameShop((string) $name, $merchant)) {
+                $firm = (int) $id;
+                break;
+            }
+        }
+
+        $thing = (int) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_model')) ?? 0);
+
+        if ($firm === null) {
+            throw StockError::noMerchant();
+        }
+        if ($thing <= 0 || trim($number) === '') {
+            throw StockError::nothingToBook();
+        }
+
+        $done = $this->addSource($thing, $firm, $number);
+        $this->setAsked($demand, [$firm]);
+
+        if ($euro !== null && is_numeric($euro)) {
+            $kept = get_transient(self::CART_OFFERS);
+            set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
+                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+            unset($this->demandOffers[$demand]);
+        }
+
+        return $done;
+    }
+
+    /**
      * «Bezugsquelle wählen»: a firm of the register or a merchant typed in; the firm's name becomes the order's «Händler».
      *
      * @return array<string, mixed>

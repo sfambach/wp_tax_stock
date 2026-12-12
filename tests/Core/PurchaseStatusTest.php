@@ -95,6 +95,21 @@ final class PurchaseStatusTest extends TestCase
         self::assertSame(PurchaseStatus::Shipped, PurchaseStatus::of($s, $partial, [1, 2], [2 => '2026-12-12'], [2 => true], [])[1], 'afterwards it stands under «Versendet» again');
     }
 
+    /** e2e 12.12. (85063): one purchase, «zugestellt» by the delivery message — the status steps back with it. */
+    #[Test]
+    public function the_last_arrived_purchase_steps_the_delivered_status_back(): void
+    {
+        $order = new InboundOrder(7, 41, null, '2026-12-10', [], [], false, false, [1 => PurchaseStatus::Arrived]);
+        $c     = new InboundChanges(50, 51, 60);
+
+        self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => ['52' => '40']]], $c->deliveredBack($order, [1], 52, 41, 40));
+        self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => ['52' => '40']]], $c->deliveredBack($order, null, 52, 41, 40), 'the whole order likewise');
+
+        $two = new InboundOrder(7, 41, null, '2026-12-10', [], [], false, false, [1 => PurchaseStatus::Arrived, 2 => PurchaseStatus::Arrived]);
+        self::assertSame([], $c->deliveredBack($two, [1], 52, 41, 40), 'another one stays arrived: its own day speaks, the status stays');
+        self::assertSame([], $c->deliveredBack(new InboundOrder(7, 99, null, null, [], [], false, false, [1 => PurchaseStatus::Arrived]), [1], 52, 41, 40), 'another status is left alone');
+    }
+
     #[Test]
     public function stepping_back_leaves_the_other_purchases_arrived(): void
     {

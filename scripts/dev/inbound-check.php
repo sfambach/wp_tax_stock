@@ -511,6 +511,20 @@ $_POST = [];
 (new InboundService())->markPurchasesNotArrived($r['o10'], [(int) $r['kaufP1']]);
 $pruefe($tabsOf() === ['shipped'] && in_array((new StockService())->table('purchase')->first($r['kaufP1'], $r['k_ank']), [null, ''], true), 'D-1411: «Nicht angekommen …» takes the day back, the order is on its way again');
 
+// e2e 12.12. (85063): «zugestellt» by the delivery message speaks for every purchase; «Nicht angekommen» of them all steps it back.
+$st10 = (new StockService())->structure();
+if ($st10->hasValue('status_delivered') && $st10->hasValue('status_shipped')) {
+    $vorher = (new StockService())->table('order')->first($r['o10'], $r['o_stat']);
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) $st10->value('status_delivered')]]]]);
+    $zugestellt = $tabsOf();
+    (new InboundService())->markPurchasesNotArrived($r['o10'], [(int) $r['kaufP1'], (int) $r['kaufP2']]);
+    $pruefe($zugestellt === ['arrived'] && $tabsOf() === ['shipped'] && (int) (new StockService())->table('order')->first($r['o10'], $r['o_stat']) === $st10->value('status_shipped'),
+        'e2e 12.12.: «Nicht angekommen» of every purchase of a «zugestellt» order steps the status back to «versendet»');
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) ($vorher ?? '')]]]]);
+} else {
+    echo "  skip Status «zugestellt»/«versendet» nicht im Modell\n";
+}
+
 $inbound = new InboundService();
 $inbound->markArrived([$r['o1'], $r['o4']], '2026-10-28');
 $t = (new StockService())->table('order');

@@ -2498,7 +2498,7 @@ $e38Buch    = (new StockService())->ledger();
 $pruefe($e38Vorgang > 0 && abs($e38Buch->restAt($e38Leiste, $e38Ort) - 2.0) < 1e-9 && abs($e38Buch->restAt($e38Stueck, $e38Ort)) < 1e-9, 'E38: the Storno of a cut gives the strip back and takes its pieces out');
 $e38Zweiter = $e38Schnitt();
 $e38Stueck  = (int) max((new StockService())->ledger()->lotsOf($e38Ding));
-(new StockService())->moveLotsWhole([[$e38Stueck, $e38Ort]], $ort('__E38 weg', $r['lager']), '2026-12-12', 'E38 weg');
+(new StockService())->moveLotsWhole([[$e38Stueck, $e38Ort]], (int) ((new StockService())->createPlace('__E38 weg', $r['lager'], false, 0)['refs']['ort'] ?? 0), '2026-12-12', 'E38 weg');
 try {
     (new StockService())->cancelConsumption($e38Zweiter, '2026-12-12 03:05', 'check');
     $pruefe(false, 'E38: a cut whose pieces moved on is not taken back');

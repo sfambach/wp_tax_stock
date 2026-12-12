@@ -1327,7 +1327,7 @@ if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) 
 $pruefe(isset($nachher) && (bool) preg_match('~name="quantity\[' . ($mengeZeile[1] ?? 'x') . '\]"[^>]*value="3"~', $nachher), 'Stefan 04.12.: «Speichern» in the bar writes the quantities of the positions');
 // Stefan 12.12.: the picture has a column of its own (empty without one, so the names align); no «Shop» over the shops' acts.
 $pruefe(! str_contains($bedarfsSeite, 'taxmod-pictures-beside') && ! str_contains($bedarfsSeite, 'class="description">Shop</td>')
-    && (! ListPage::showsImages() || str_contains($bedarfsSeite, '>Bild</th>')), 'Stefan 12.12.: Bedarf — picture in its own column, no «Shop» label');
+    && (! ListPage::showsImages() || str_contains($bedarfsSeite, '--taxmod-column-width:56px')), 'Stefan 12.12.: Bedarf — picture in its own column, no «Shop» label');
 
 // His wish 2026-12-05 «so dass man sich entscheiden kann, wo man bestellt»: the offers side by side, cheapest total in euro
 // first, with the quantity each supplier really sells (minimum, steps).

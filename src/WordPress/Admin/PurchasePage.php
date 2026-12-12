@@ -911,7 +911,7 @@ final class PurchasePage
                 . '<td>' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
         }
 
-        $columns = [...($images ? [[__('Bild', 'taxmod-stock'), '52px']] : []), ...($matrix !== null
+        $columns = [...($images ? [['', '56px']] : []), ...($matrix !== null
             ? [[__('Position', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Nicht jetzt', 'taxmod-stock'), ListPage::FIT]])]
             : [[__('Position', 'taxmod-stock'), '30%'], [__('Art.-Nr.', 'taxmod-stock'), '15%'], [__('Menge', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Bezugsquelle', 'taxmod-stock'), '']] : [])])];
         $count   = count($lines) + count($sourced);

@@ -298,6 +298,77 @@ final class Bookings
     }
 
     /**
+     * E42, D-1750 (e2e 12.12., Teillieferung): what did not come of some purchases stays open — per purchase a new one of the order with
+     * the rest, its material (`$things`: what the receipt chose, e.g. a new material's ref), name, number, Bezug and price per
+     * piece; the purchases themselves are counted with what came (their price per piece kept, {@see StockService::receive()}).
+     * The purchases booked now (and, where the order counts as arrived, its others) get their day, so the rests wait under
+     * «Versendet»/«Bestellt» and not «Angekommen» ({@see PurchaseStatus::of()}).
+     *
+     * @param array<int, float>  $rests  purchase → the rest
+     * @param array<int, string> $things purchase → the material it was received as (id or «@ref»)
+     * @return list<array<string, mixed>>
+     */
+    public function rests(int $order, array $rests, array $things, Table $orders, Table $purchases, Table $money): array
+    {
+        $s       = $this->structure;
+        $inOrder = $orders->all($order, $s->field('order_lines'));
+        $this->start();
+
+        if ($rests === []) {
+            return [];
+        }
+
+        $status = (string) ($orders->first($order, $s->field('order_status')) ?? '');
+        $came   = array_filter(['status_partial', 'status_delivered', 'status_received'], static fn (string $v): bool => $s->hasValue($v) && (string) $s->value($v) === $status) !== [];
+        $dated  = $came ? $inOrder : array_map('strval', array_keys($things));
+        foreach ($s->hasField('purchase_arrived_on') ? $dated : [] as $other) {
+            if (trim((string) ($purchases->first((int) $other, $s->field('purchase_arrived_on')) ?? '')) === '') {
+                $this->changes[] = ['op' => 'set_values', 'record' => (int) $other, 'values' => [(string) $s->field('purchase_arrived_on') => $this->today]];
+            }
+        }
+
+        $added = [];
+        foreach ($rests as $purchase => $rest) {
+            if (! in_array((string) $purchase, $inOrder, true)) {
+                throw StockError::notInOrder($purchase);
+            }
+
+            $thing  = (string) ($things[$purchase] ?? $purchases->first($purchase, $s->field('purchase_model')) ?? '');
+            $values = [
+                (string) $s->field('label')             => (string) ($purchases->first($purchase, $s->field('label')) ?? ''),
+                (string) $s->field('purchase_quantity') => $this->quantities->written($s->field('purchase_quantity'), QuantityParts::text($rest), ctype_digit($thing) ? (int) $thing : null),
+            ];
+            if ($thing !== '' && $thing !== '0') {
+                $values[(string) $s->field('purchase_model')] = $thing;
+            }
+            foreach (['purchase_number', 'purchase_demand'] as $key) {
+                $all = $s->hasField($key) ? $purchases->all($purchase, $s->field($key)) : [];
+                if ($all !== []) {
+                    $values[(string) $s->field($key)] = ['values' => array_map('strval', $all)];
+                }
+            }
+            $unit   = $s->hasField('purchase_unit_price') ? $purchases->first($purchase, $s->field('purchase_unit_price')) : null;
+            $amount = $unit === null ? null : $money->first((int) $unit, $s->field('money_amount'));
+            if (is_numeric($amount)) {
+                $values[(string) $s->field('purchase_unit_price')] = $this->moneyPart((string) $amount, $s->hasField('money_unit') ? (($u = $money->first((int) $unit, $s->field('money_unit'))) === null ? null : (string) $u) : null);
+            }
+
+            $ref = $this->ref('k');
+            if ($s->composes('order_lines')) {
+                $added[$ref] = $values;
+                continue;
+            }
+            $added[]         = '@' . $ref;
+            $this->changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => $s->node('purchase')];
+            $this->changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values];
+        }
+
+        $this->changes[] = ['op' => 'set_values', 'record' => $order, 'values' => [(string) $s->field('order_lines') => $s->composes('order_lines') ? $added : ['values' => [...$inOrder, ...$added]]]];
+
+        return $this->changes;
+    }
+
+    /**
      * The material chosen for some purchases of an order, kept without a receipt — his word 2026-10-28: «zwischenstände
      * speichern also wenn ich was zugeordnet habe will ich das auch speichern können ohne we». Only the purchase's «Modell»
      * changes; nothing is booked.

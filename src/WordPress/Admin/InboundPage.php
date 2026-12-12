@@ -891,8 +891,8 @@ final class InboundPage
      * each material the order went in as, once each, linked to the material; none when lists show no pictures (one switch).
      */
     /**
-     * D-1452: «Eingebucht» as a list of purchases — each row where its purchase went ({@see whereItWent()}), the material's title
-     * picture before it (his wish 2026-11-09, D-1204), the pictures read once for every order shown.
+     * D-1452: «Eingebucht» as a list of purchases — each row where its purchase went ({@see whereItWent()}) and its lots' label
+     * buttons; the picture has its own leading column (Stefan 12.12.).
      *
      * @param list<int> $orders
      * @return \Closure(int): array{material: string, place: string, date: string, actions: string}
@@ -901,22 +901,8 @@ final class InboundPage
     {
         $stock  = $this->inbound->stock();
         $s      = $stock->structure();
-        $ledger = $this->ledger ??= $stock->ledger();
-        $thingOf = [];
-
-        foreach ($orders as $order) {
-            foreach (array_map('intval', $stock->table('order')->all($order, $s->field('order_lines'))) as $purchase) {
-                foreach ($this->inbound->lotsOf($purchase) as $lot) {
-                    $thing = $ledger->thingOf($lot);
-                    $thing === null ? null : $thingOf[$purchase][$thing] = true;
-                }
-            }
-        }
-
-        $pictures = array_filter(ListPage::thumbnails($stock->titleImages(array_keys(array_replace([], ...array_values($thingOf))))));
-        $names    = $stock->things();
         // D-1461, his wish 2026-11-18 18:41: «bei eingebucht … ein Bestandsetikett» — each lot's label button, read once for all.
-        $lotsOf   = [];
+        $lotsOf = [];
 
         foreach ($orders as $order) {
             foreach (array_map('intval', $stock->table('order')->all($order, $s->field('order_lines'))) as $purchase) {
@@ -926,22 +912,12 @@ final class InboundPage
 
         $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))));
 
-        return function (int $purchase) use ($thingOf, $pictures, $names, $lotsOf, $labels): array {
+        return function (int $purchase) use ($lotsOf, $labels): array {
             $cells = $this->whereItWent($purchase);
             $print = implode(' ', array_filter(array_map(static fn (int $lot): string => $labels[$lot] ?? '', $lotsOf[$purchase] ?? [])));
             // Stefan 03.12. «die Buttons alle zusammen … sieht nicht so schön aus»: the label buttons stand in the row's action column, not under the day.
             $cells['actions'] = $print;
-            $shown = '';
-
-            foreach (array_keys($thingOf[$purchase] ?? []) as $thing) {
-                if (isset($pictures[$thing])) {
-                    $name   = $names->word($thing);
-                    $shown .= '<a href="' . esc_url(StockPage::thingUrl($thing, 'daten')) . '" title="' . esc_attr($name) . '" aria-label="' . esc_attr($name) . '">' . $pictures[$thing] . '</a>';
-                }
-            }
-
-            $cells['material'] = ($shown === '' ? '' : '<span class="taxmod-stock-material-pictures taxmod-pictures-beside">' . $shown . '</span>') . $cells['material'];
-
+            // Earth-e2e 12.12.: the picture stands in the leading column of «Eingebucht» only ({@see StockPage::receiptTable()}), not twice.
             return $cells;
         };
     }

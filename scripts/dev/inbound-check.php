@@ -453,7 +453,7 @@ $wePage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin
 $pruefe(! str_contains($html, 'name="purchases[]"') || preg_match('/value="wareneingangzurueck-\d+"/', $html) === 1, '«Eingebucht»: «Rückgängig» per position as in the bulk bar');
 $pruefe((! preg_match('/value="positioneinlagern-\d+"/', $angekommen) || preg_match('/value="nichtangekommen-\d+"/', $angekommen) === 1) && preg_match('/value="nichtangekommen-\d+"/', $assignForm) === 0, '«Angekommen»: «Auf Versendet zurückstellen» per position, not before arrival');
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "in_array(\$lock, ['purchase_undetermined', 'purchase_without_thing'], true) ? \$this->arrivedButton(\$assign, \$purchase) . \$this->notArrivedButton(\$assign, \$purchase)")
-    && preg_match('/value="nichtangekommen-\d+"[^>]*(?:title|aria-label)="Zurück zu Versendet"/', $angekommen) === 1, 'Live-Check 43: «Zurück zu Versendet» by that word, also on a lot or a purchase without material');
+    && preg_match('/value="nichtangekommen-\d+"[^>]*(?:title|aria-label)="Nicht angekommen \(zurück zu Versendet bzw\. Bestellt\)"/', $angekommen) === 1, 'Live-Check 43 (Stefan 12.12.): «Nicht angekommen» names where it goes, also on a lot or a purchase without material');
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
 // D-1661: the square is the shared icon button.
@@ -784,7 +784,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *D-1681 (Stefan 03.12.): der Zeilen-Knopf «Als Set einlagern» am Wareneingang, 5435 Bytes gemessen (Prüftor); die Decke steigt auf 5440.*
 // *D-1680/D-1684 (Prüftor 03.12.): Lager-Links über Link::to (+18) und «Neues Material» neben dem Material-Feld (+4), 5459 Bytes gemessen; die Decke steigt auf 5460.*
 // *D-1680/D-1684/D-1685 (Prüftor 03.12. 23:15): Material-Verweisfeld (Baum · Anlegen · Ansehen), Link::to und Ort an Boxen, zusammen 5485 Bytes gemessen; die Decke steigt auf 5490.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5490];
+// *Stefan 12.12. («Versendet» nicht wählbar): der Zeilen-Knopf heißt «Nicht angekommen (zurück zu Versendet bzw. Bestellt)», +27 Zeichen in Titel und Beschriftung; die Decke steigt auf 5550; Prüftor 12.12. misst 5578, die Decke steigt auf 5580.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5580];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

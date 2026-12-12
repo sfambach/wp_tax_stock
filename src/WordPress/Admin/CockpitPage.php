@@ -44,7 +44,8 @@ final class CockpitPage
         $group = sanitize_text_field(wp_unslash((string) ($_GET[self::GROUP] ?? '')));
         $found = $area === '' || $area === 'cockpit' ? null : self::areaOf($area);
 
-        $title = $found === null ? __('Logistik', 'taxmod-stock') : $found['label'] . ($group === '' ? '' : ' › ' . str_replace('/', ' › ', $group));
+        // e2e 12.12.: the head reads «Logistik › Cockpit» like the menu line, not «Logistik › Logistik».
+        $title = $found === null ? __('Cockpit', 'taxmod-stock') : $found['label'] . ($group === '' ? '' : ' › ' . str_replace('/', ' › ', $group));
         $html  = '';
 
         try {

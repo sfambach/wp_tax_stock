@@ -63,8 +63,10 @@ final class ModuleSettings
                 'area'       => 'settings',
                 'path'       => [__('Module', 'taxmod-stock')],
                 'capability' => \Taxmod\WordPress\Rights::CONFIGURE,
-                // D-1665 settings page; D-968: the module's own version beside its title. The 💾 stands in the modeller's form (D-1308).
-                'render'     => static fn (): string => \Taxmod\WordPress\Admin\Screen::settings($tab['title'], '', '', SettingsScreen::moduleTab($slug), $tab['version'] !== '' ? $tab['version'] : (string) TAXMOD_STOCK_VERSION, $tab['title']),
+                // D-1665 settings page; D-968: the module's own version stands in the head, so the tab leaves out its own version line
+                // (e2e 12.12.: shown twice). The head names the path «Module › DHL», as the navigation does: «Versand» alone was also
+                // the title of the shipping page. The 💾 stands in the modeller's form (D-1308).
+                'render'     => static fn (): string => \Taxmod\WordPress\Admin\Screen::settings(__('Module', 'taxmod-stock') . ' › ' . $tab['title'], '', '', SettingsScreen::moduleTab($slug, false), $tab['version'] !== '' ? $tab['version'] : (string) TAXMOD_STOCK_VERSION, $tab['title']),
             ];
         }
 

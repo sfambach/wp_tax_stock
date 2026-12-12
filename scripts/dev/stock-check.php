@@ -1297,6 +1297,8 @@ remove_filter('taxmod_supplier_offers', $vergleich, 10);
 $pos = static fn (string $m): int => (int) strpos($angeboteSeite, $m);
 $pruefe($angeboteSeite !== '' && $pos('__Staffel') < $pos('__Teuer') && $pos('__Teuer') < $pos('__Ohne') && str_contains($angeboteSeite, '>Kaufmenge</th>') && str_contains($angeboteSeite, '>Gesamt</th>'),
     'Stefan 05.12.: «Angebote» lists the suppliers cheapest total first (10 × 0.05 before 3 × 0.50), without price last, with «Kaufmenge» and «Gesamt»');
+$pruefe(str_contains($angeboteSeite, 'title="Bestellen bei __Staffel"') && ! str_contains($angeboteSeite, '>Bestellen bei __Staffel</button>'),
+    'E44 (e2e 12.12.): «Bestellen bei …» is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
 
 // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
 $zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');

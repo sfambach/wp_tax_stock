@@ -2686,6 +2686,22 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
         && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
+
+    // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit taken in 🔍 only assigns — number to the material, the shop
+    // a column with the price in euro; the position stays in the demand, no draft is made.
+    $zuVorher = (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines'));
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-ZUGEORDNET', 'MK-ZU', '0.5', 7);
+    $zuSpalte = [];
+    foreach ((new StockService())->demandCartOffers($apiBedarf) as $zuLine) {
+        if ($zuLine['purchase'] === $apiZeile) {
+            $zuSpalte = array_values(array_filter($zuLine['offers'], static fn (array $o): bool => ($o['number'] ?? '') === '__API-ZUGEORDNET'));
+        }
+    }
+    $pruefe((new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $zuVorher
+        && in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true) && (float) ($zuSpalte[0]['price'] ?? 0) === 0.5,
+        'Stefan 12.12.: «Zuordnen» in 🔍 puts number and price into the shop\'s column; the position stays in the demand');
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    delete_transient('taxmod_stock_cart_offers');
 }
 
 if ($etikettUebersprung > 0) {

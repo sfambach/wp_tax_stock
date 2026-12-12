@@ -140,6 +140,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
+                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock')),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 // Stefan 08.12. «bestellung zurück nach bedarf geht nicht?»: the ticked positions, or all, back as one act (D-1611).
@@ -212,7 +213,7 @@ final class PurchasePage
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
-                'askadd', 'unask' => ['tab' => 'bedarf', 'bedarf' => $order],
+                'askadd', 'unask', 'assign' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
                 'cartsources' => ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'einlesen'],
                 'cartundo', 'cartundomany' => $tab === 'bedarf' && $order > 0 ? ['tab' => 'bedarf', 'bedarf' => $order] : ['tab' => 'einlesen'],
@@ -1103,7 +1104,7 @@ final class PurchasePage
             return $rates[$currency];
         };
         $rows   = [];
-        $ranked = OfferComparison::rank($offers, $quantity, $rate);
+        $ranked = OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate));
         $best   = $ranked[0]['total_ref'] ?? null;
 
         foreach ($ranked as $offer) {
@@ -1111,22 +1112,24 @@ final class PurchasePage
             $price = $text('price');
             $total = $offer['total_ref'] === null ? '—' : ListPage::money($offer['total_ref']);
             $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
-                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description')),
+                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description'))
+                    . ((int) ($offer['variants'] ?? 0) > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: other packagings of the same part at this shop */ _n('%d weitere Verpackung (teurer für diese Menge)', '%d weitere Verpackungen (teurer für diese Menge)', (int) $offer['variants'], 'taxmod-stock'), (int) $offer['variants'])) . '</span>' : ''),
                 esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
                 esc_html((string) $offer['buy']),
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),
-                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+                // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): the hit is assigned — number to the material, price into the
+                // shop's column of the demand; the position stays there. Main function of the row: the blue square (D-1683).
+                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assign', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
-                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">'
-                . ListPage::field(InputKind::Decimal, 'take', (string) $offer['buy'], ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')])
-                // Nacht-Review 12.12. (N7): the row's main function as the blue square (D-1683) — the word button stood under
-                // the quantity and pushed the table out of the card.
-                . ' ' . ListPage::iconButton('cart', sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
+                . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '">'
+                . '<input type="hidden" name="euro" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '">'
+                . '<input type="hidden" name="stock" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '">'
+                . ListPage::iconButton('yes', sprintf(/* translators: %s: merchant */ __('Zuordnen: in die Spalte %s, Position bleibt im Bedarf', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
-        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Weniger als der Bedarf teilt die Position, der Rest bleibt im Bedarf.', 'taxmod-stock') . '</p>'
+        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Zuordnen setzt Art.-Nr. und Preis in die Spalte des Shops im Bedarf; bestellt wird dort mit «Bestellungen erzeugen».', 'taxmod-stock') . '</p>'
             . \Taxmod\WordPress\Admin\Table::plain([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
             [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER],
             [__('Bestellmenge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamt', 'taxmod-stock'), GridMarkup::NUMBER], ['']],

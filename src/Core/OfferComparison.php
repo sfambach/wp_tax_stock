@@ -49,6 +49,36 @@ final class OfferComparison
     }
 
     /**
+     * Stefan 12.12. «das sind die gleichen … unterschiedliche Mengen, Bezeichnung jeweils gleich»: a shop sells one part in
+     * several packagings (cut tape, reel, ammo), each its own article number with its own minimum. Of the ranked rows only the
+     * best of each part at each shop stays (the first, rank sorts by total); `variants` counts the others it stands for.
+     * A row without maker number is its own part.
+     *
+     * @param list<array<string, mixed>> $ranked as {@see self::rank()} returns them
+     * @return list<array<string, mixed>>
+     */
+    public static function onePerPart(array $ranked): array
+    {
+        $out = [];
+        $at  = [];
+
+        foreach ($ranked as $i => $row) {
+            $maker = SourcePack::key((string) ($row['maker_number'] ?? ''));
+            $key   = $maker === '' ? '#' . $i : mb_strtolower(trim((string) ($row['merchant'] ?? ''))) . '|' . mb_strtolower(trim((string) ($row['maker'] ?? ''))) . '|' . $maker;
+
+            if (isset($at[$key])) {
+                $out[$at[$key]]['variants'] = (int) ($out[$at[$key]]['variants'] ?? 0) + 1;
+                continue;
+            }
+
+            $at[$key] = count($out);
+            $out[]    = $row;
+        }
+
+        return $out;
+    }
+
+    /**
      * The unit price of the highest break the quantity reaches, else of the lowest; null without breaks.
      *
      * @param array<mixed> $breaks list of [from quantity, unit price]

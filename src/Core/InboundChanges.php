@@ -176,6 +176,25 @@ final class InboundChanges
     }
 
     /**
+     * e2e 12.12. (85063): «Nicht angekommen» where the order's status «zugestellt» (the delivery message) spoke for the purchases —
+     * once every arrived purchase steps back, the status steps back to `$back` («versendet»), else it would hold them under
+     * «Angekommen». `$purchases` null: the whole order.
+     *
+     * @param list<int>|null $purchases
+     * @return list<array<string, mixed>>
+     */
+    public function deliveredBack(InboundOrder $order, ?array $purchases, int $statusField, int $delivered, int $back): array
+    {
+        if ($order->status !== $delivered) {
+            return [];
+        }
+
+        $arrived = array_keys(array_filter($order->purchases, static fn (PurchaseStatus $p): bool => $p === PurchaseStatus::Arrived));
+
+        return $purchases === null || array_diff($arrived, $purchases) === [] ? [$this->set($order->id, $statusField, (string) $back)] : [];
+    }
+
+    /**
      * A tracking number added by hand, after the ones the order has; spaces and dashes do not make it a new one.
      *
      * @return list<array<string, mixed>>

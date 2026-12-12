@@ -110,6 +110,29 @@ final class ConsumptionPurposeTest extends TestCase
         (new Storno($s))->consumptionRows(92, $deals, $lines);
     }
 
+    /** E38 (e2e 12.12.): the Storno of an «Ablängen» gives the strip back and takes the pieces and the rest out. */
+    #[Test]
+    public function a_cut_is_cancelled_with_its_pieces(): void
+    {
+        $s     = Fixture::structure();
+        $lines = new Table([
+            301 => [$s->field('line_lot') => ['60'], $s->field('line_quantity') => ['-1'], $s->field('line_location') => ['5']],
+            302 => [$s->field('line_lot') => ['70'], $s->field('line_quantity') => ['3'], $s->field('line_location') => ['6']],
+            303 => [$s->field('line_lot') => ['71'], $s->field('line_quantity') => ['1'], $s->field('line_location') => ['5']],
+        ]);
+        $deals = new Table([95 => [$s->field('transaction_kind') => ['202'], $s->field('transaction_lines') => ['301', '302', '303']]]);
+
+        self::assertSame([
+            ['lot' => 60, 'place' => 5, 'quantity' => '1', 'reverses' => 301],
+            ['lot' => 70, 'place' => 6, 'quantity' => '-3', 'reverses' => 302],
+            ['lot' => 71, 'place' => 5, 'quantity' => '-1', 'reverses' => 303],
+        ], (new Storno($s))->consumptionRows(95, $deals, $lines));
+
+        $this->expectException(StockError::class);
+        // Only brought in, nothing taken: no consumption to take back.
+        (new Storno($s))->consumptionRows(96, new Table([96 => [$s->field('transaction_kind') => ['202'], $s->field('transaction_lines') => ['304']]]), new Table([304 => [$s->field('line_lot') => ['60'], $s->field('line_quantity') => ['2']]]));
+    }
+
     #[Test]
     public function only_a_consumption_is_cancelled_as_one(): void
     {

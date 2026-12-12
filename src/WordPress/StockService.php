@@ -8644,7 +8644,19 @@ final class StockService
             return [];
         }
 
-        return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except);
+        // E33: the loss per cut of each source, as bookCut() reckons it, so `gives` matches what the cut will take.
+        $loss = [];
+
+        if ($s->hasField('lager_cut_loss')) {
+            $lager = $this->table('lager');
+
+            foreach (array_keys($stock) as $source) {
+                $record = $this->lagerRecordOf($source);
+                $loss[$source] = $record === null ? 0 : max(0, (int) $lager->first($record, $s->field('lager_cut_loss')));
+            }
+        }
+
+        return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except, $loss);
     }
 
     /**

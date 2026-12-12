@@ -7123,12 +7123,13 @@ final class StockPage
             . 'var t=setInterval(function(){var ms=document.getElementById("taxmod-stock-material-"+mo);if(ms){clearInterval(t);ms.checked=true;ms.dispatchEvent(new Event("change",{bubbles:true}));}else if(++n>40){clearInterval(t);}},250);})();'
             // Stefan 10.12.: typing the row's quantity weighs the price per piece again, a moment after the last key — the warning
             // and «Preis stimmt» come or go; a quantity left as the purchase holds it counts by the pack, as the booking will.
+            // E42, D-1750: fewer than bought is a partial delivery — the price per piece stays, only more than bought shares the total.
             . 'var wait={};var weigh=function(e){var q=e.target,m=q&&q.name&&/^(?:quantity|pack_text)\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
             // Review 10.12. (H1/H2): the tick «aus Artikeltext» counts like the server does, and so does a quantity typed over an empty one.
             . 'var f=q.form||document,pt=f.querySelector("input[type=checkbox][name=\\"pack_text["+m[1]+"]\\"]");q=f.querySelector("input[name=\\"quantity["+m[1]+"]\\"]")||q;'
             . 'clearTimeout(wait[m[1]]);wait[m[1]]=setTimeout(function(){document.querySelectorAll(".taxmod-stock-price-live[data-purchase=\\""+m[1]+"\\"]").forEach(function(w){'
             . 'var d=w.dataset,n=parseFloat(String(q.value).replace(/\\s/g,"").replace(",",".")),was=parseFloat(d.was),u=parseFloat(d.unit),b=parseFloat(d.before);if(!(b>0)||!(u>0)){return;}'
-            . 'var pk=pt&&!pt.checked&&pt.closest(".taxmod-stock-pack-hint")?1:(parseFloat(d.pack)||1),typed=!isNaN(n)&&Math.abs(n-(was||0))>1e-7,each=typed?(n>0&&was>0?u*was/n:u):u/pk,r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
+            . 'var pk=pt&&!pt.checked&&pt.closest(".taxmod-stock-pack-hint")?1:(parseFloat(d.pack)||1),typed=!isNaN(n)&&Math.abs(n-(was||0))>1e-7,each=typed?(n>was&&was>0?u*was/n:u):u/pk,r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
             . 'var line=w.querySelector(".taxmod-stock-price-warning-line"),ok=w.querySelector(".taxmod-stock-price-ok"),tx=w.querySelector(".taxmod-stock-price-warning a,.taxmod-stock-price-text");'
             . 'if(line){line.hidden=!on;}if(ok){ok.hidden=!on;}if(tx){tx.textContent=(r<0?d.below:d.above).replace("{p}",Math.round(Math.abs(r)).toLocaleString("de-DE"));}});},400);};document.addEventListener("input",weigh);document.addEventListener("change",weigh);'
             . '})();</script>';

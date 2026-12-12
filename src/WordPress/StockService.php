@@ -5542,7 +5542,15 @@ final class StockService
 
             $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
             // E42: a partial delivery keeps the price per piece; the rest is a purchase of its own.
-            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! in_array($purchase, $keepPrice, true));
+            $keep  = in_array($purchase, $keepPrice, true);
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! $keep);
+            // E42 (e2e 12.12.): the part that came keeps its share of «Preis gesamt»; the rest takes the other ({@see Bookings::rests()}).
+            $sum = $keep && $total !== null ? $money->first((int) $total, $s->field('money_amount')) : null;
+            if (is_numeric($sum) && $was > 0) {
+                $share = DecimalText::stored((float) $sum * $to / $was);
+                $change['values'][(string) $s->field('purchase_total_price')] = ['0' => [(string) $s->field('money_amount') => $share]];
+                $money = $money->with((int) $total, $s->field('money_amount'), $share);
+            }
             $changes[] = $change;
         }
 
@@ -11008,7 +11016,6 @@ final class StockService
                 $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
                 $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
                 $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
-                $out['asked']++;
 
                 if ($said !== []) {
                     // No key, a refusal or the call limit: said once, the rest waits.
@@ -11018,6 +11025,8 @@ final class StockService
                     break 2;
                 }
 
+                // e2e 12.12. (0.64.382): a refusal («kein Schlüssel») asked nothing — only an answered search counts.
+                $out['asked']++;
                 $out['api'] = $out['api'] || array_filter($list, static fn (array $o): bool => isset($o['breaks']) && \TaxmodStock\Core\ApiOffers::sameShop($name, (string) ($o['merchant'] ?? ''))) !== [];
 
                 if (! $out['api'] && $out['asked'] >= 5) {

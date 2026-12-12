@@ -78,6 +78,8 @@ $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('k_offen', '@pur', 'Noch nicht näher bestimmt', $bool, 'composition', '1..1'),
     $field('k_ein', '@pur', 'Einstandspreis je Stück', $money, 'composition', '0..1'),
     $field('k_preis', '@pur', 'Preis je Stück', $money, 'composition', '0..1'),
+    // E42 (e2e 12.12.): «Preis gesamt», shared out on a partial delivery.
+    $field('k_ges', '@pur', 'Preis gesamt', $money, 'composition', '0..1'),
     $field('o_hand', '@ord', 'Händler', $text, 'composition', '0..1'),
     $field('k_bedarf', '@pur', 'Bedarf', '@ord', 'aggregation', '0..1'),
     $field('v_bezug', '@vg', 'Bezug', 402, 'aggregation', '0..1'),
@@ -108,7 +110,7 @@ $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_record', 'ref' => 'kaufC', 'node' => '@pur'],
     ['op' => 'set_values', 'record' => '@kaufC', 'values' => ['@label' => 'BC640 ×3', '@k_offen' => '0', '@k_mod' => '@t1', '@k_anz' => '3']],
     ['op' => 'create_record', 'ref' => 'kaufD', 'node' => '@pur'],
-    ['op' => 'set_values', 'record' => '@kaufD', 'values' => ['@label' => 'MPSA56 ×2', '@k_offen' => '0', '@k_anz' => '2']],
+    ['op' => 'set_values', 'record' => '@kaufD', 'values' => ['@label' => 'MPSA56 ×2', '@k_offen' => '0', '@k_anz' => '2', '@k_ges' => ['neu' => ['4234' => '4.00']]]],
     ['op' => 'create_record', 'ref' => 'best2', 'node' => '@ord'],
     ['op' => 'set_values', 'record' => '@best2', 'values' => ['@label' => 'Bestellung 2', '@o_pos' => ['values' => ['@kaufC', '@kaufD']]]],
     // D-1202: one material label, so the lists offer «Etiketten drucken …» for the ticked materials.
@@ -157,7 +159,7 @@ $struktur = [
         'order_status' => $r['o_stat'], 'order_lines' => $r['o_pos'],
         'purchase_quantity' => $r['k_anz'], 'purchase_undetermined' => $r['k_offen'],
         'template_key' => $r['e_key'], 'template_width' => $r['e_w'], 'template_height' => $r['e_h'], 'template_layout' => $r['e_lay'],
-        'purchase_landed_price' => $r['k_ein'], 'purchase_unit_price' => $r['k_preis'], 'money_amount' => 4234, 'money_unit' => 4236,
+        'purchase_landed_price' => $r['k_ein'], 'purchase_unit_price' => $r['k_preis'], 'purchase_total_price' => $r['k_ges'], 'money_amount' => 4234, 'money_unit' => 4236,
     ],
     'values' => [
         'kind_receipt' => $r['k_we'], 'kind_consumption' => $r['k_vb'], 'kind_count' => $r['k_in'], 'kind_transfer' => $r['k_um'], 'kind_relocation' => $r['k_ul'], 'kind_sale' => $r['k_vk'], 'source_manual' => $r['q_hand'],

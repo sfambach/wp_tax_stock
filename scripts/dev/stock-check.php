@@ -255,6 +255,8 @@ $restD = array_values(array_diff(array_map('intval', $s->table('order')->all($r[
 $pruefe(count($restD) === 1 && $s->table('purchase')->first($restD[0], $r['k_anz']) === '2' && $s->table('purchase')->first($restD[0], $r['k_mod']) === (string) $neu,
     'E42: the rest of a partial delivery is an open purchase of the order with its material');
 $pruefe($s->table('order')->first($r['best2'], $r['o_stat']) === (string) $r['s_teil'], 'E42: with a rest open the order is received in part');
+$gesamt = static fn (int $kauf): float => (float) $s->table('money')->first((int) $s->table('purchase')->first($kauf, $r['k_ges']), 4234);
+$pruefe(count($restD) === 1 && abs($gesamt($r['kaufD']) - 2.0) < 1e-6 && abs($gesamt($restD[0]) - 2.0) < 1e-6, 'E42: «Preis gesamt» 4,00 for 4 is shared out — 2,00 for the 2 that came, 2,00 for the rest');
 $platz = $s->table('lot');
 $pruefe(array_filter($s->ledger()->lotsOf($r['t1']), static fn (int $l): bool => $platz->first($l, $r['l_lo']) === (string) $r['platz']) !== [], 'the lot lies at the chosen place');
 $pruefe($s->table('lot')->first($lot, $r['l_lo']) === (string) $r['lager'], 'a receipt without a choice stays at the default place');
@@ -2591,6 +2593,23 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
     $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,
         'D-1314: asking a shop\'s API orders and books nothing');
+
+    // e2e 12.12. (0.64.382): without a key the shop refuses at once — nothing was asked, the notice says so (not «1 Abfragen»).
+    $ohneSchluessel = static function (mixed $o) use ($apiShop): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $o['errors'] = [...(array) ($o['errors'] ?? []), $apiShop => 'Kein API-Schlüssel hinterlegt.'];
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $ohneSchluessel, 10, 2);
+    $ohne = (new StockService())->askShopApi($apiBedarf, $apiFirma);
+    TaxmodStock\WordPress\Admin\Notice::take();
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'askAdd'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $apiBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $ohneSchluessel, 10);
+    $hinweis = TaxmodStock\WordPress\Admin\Notice::take();
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
+        && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
 }
 
 if ($etikettUebersprung > 0) {

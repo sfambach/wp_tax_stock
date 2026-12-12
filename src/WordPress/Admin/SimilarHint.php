@@ -20,6 +20,9 @@ final class SimilarHint
 {
     public const ACTION = 'taxmod_stock_similar';
 
+    /** The «area» a hit is seen from: none, so every hit opens in the tab of its own area and the dialog stays. */
+    private const FROM_DIALOG = 'dialog';
+
     /** Whether this page carries the hint's script already. */
     private static bool $scripted = false;
 
@@ -41,14 +44,15 @@ final class SimilarHint
 
         self::$scripted = true;
         $url  = add_query_arg(['action' => self::ACTION, '_ajax_nonce' => wp_create_nonce(self::ACTION)], admin_url('admin-post.php'));
-        $said = ['identifier' => __('gleiche Teilenummer', 'taxmod-stock'), 'name' => __('ähnlicher Name', 'taxmod-stock'), 'head' => __('Ähnlich schon vorhanden, bitte erst prüfen:', 'taxmod-stock')];
+        $said = ['identifier' => __('gleiche Teilenummer', 'taxmod-stock'), 'name' => __('ähnlicher Name', 'taxmod-stock'), 'head' => __('Ähnlich schon vorhanden, bitte erst prüfen:', 'taxmod-stock'),
+            'tab' => __('öffnet in einem neuen Tab', 'taxmod-stock')];
 
         return $html . '<script>(function(){var url=' . wp_json_encode($url) . ',said=' . wp_json_encode($said) . ',wait;'
             . 'function nameOf(b){if(!b.dataset.nameInput){return b.dataset.name||"";}var d=b.closest(".taxmod-dialog-panel")||document,i=d.querySelector("[name=\"" + CSS.escape(b.dataset.nameInput) + "\"]");return i?i.value.trim():"";}'
             . 'function ask(b){var n=nameOf(b),m=b.dataset.number||"",k=n+"|"+m;if(b.dataset.asked===k){return;}b.dataset.asked=k;b.textContent="";b.classList.remove("notice","notice-warning","inline");if(n===""&&m===""){return;}'
             . 'fetch(url+"&kind="+encodeURIComponent(b.dataset.kind)+"&name="+encodeURIComponent(n)+"&number="+encodeURIComponent(m),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(a){'
             . 'if(b.dataset.asked!==k||!a||!a.success||!a.data.length){return;}var p=document.createElement("p");p.textContent=said.head;var u=document.createElement("ul");'
-            . 'a.data.forEach(function(h){var li=document.createElement("li"),l=document.createElement("a");l.href=h.url;l.textContent=h.title;li.appendChild(l);li.appendChild(document.createTextNode(" · "+(said[h.reason]||h.reason)));u.appendChild(li);});'
+            . 'a.data.forEach(function(h){var li=document.createElement("li"),l=document.createElement("a");l.href=h.url;l.textContent=h.title;if(h.target){l.target=h.target;l.rel="noopener";l.title=said.tab;l.textContent=h.title+" ↗";}li.appendChild(l);li.appendChild(document.createTextNode(" · "+(said[h.reason]||h.reason)));u.appendChild(li);});'
             . 'b.classList.add("notice","notice-warning","inline");b.appendChild(p);b.appendChild(u);}).catch(function(){});}'
             . 'document.addEventListener("change",function(e){var t=e.target;if(t.classList&&t.classList.contains("taxmod-dialog-switch")&&t.checked){var d=t.parentNode;(d?d.querySelectorAll(".taxmod-stock-similar"):[]).forEach(ask);}});'
             . 'document.addEventListener("input",function(e){var t=e.target;if(!t.name){return;}clearTimeout(wait);wait=setTimeout(function(){document.querySelectorAll(".taxmod-stock-similar[data-name-input]").forEach(function(b){if(b.dataset.nameInput===t.name){ask(b);}});},400);});'
@@ -74,11 +78,16 @@ final class SimilarHint
             wp_send_json_error(['message' => Messages::of($e)]);
         }
 
+        // Links on material go to the Logistik module, never to page=taxmod.
+        $urlOf = static fn (array $h): string => $kind === 'contact' ? ContactsPage::url(['tab' => (string) $h['node'], 'kontakt' => (string) $h['record']]) : StockPage::thingUrl($h['record'], 'bestand');
+
         wp_send_json_success(array_map(static fn (array $h): array => [
             'title'  => $h['title'],
             'reason' => $h['reason'],
-            // Links on material go to the Logistik module, never to page=taxmod.
-            'url'    => $kind === 'contact' ? ContactsPage::url(['tab' => (string) $h['node'], 'kontakt' => (string) $h['record']]) : StockPage::thingUrl($h['record'], 'bestand'),
+            'url'    => $urlOf($h),
+            // Nacht-Review 12.12. (lager-stockpage Nr. 9): a hit is opened out of an open dialog and never replaces its page —
+            // seen from no area of its own, it lands in the tab of its area (the shared link's reckoning, D-1680).
+            'target' => \Taxmod\WordPress\Admin\Link::target($urlOf($h), self::FROM_DIALOG),
         ], $hits));
     }
 }

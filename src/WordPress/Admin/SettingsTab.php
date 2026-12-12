@@ -70,7 +70,7 @@ final class SettingsTab
 
         // D-1085: the business settings live in Logistik › Einstellungen; this tab keeps only the technical structure.
         return $html . '<p>' . esc_html__('Zweige ohne Material, Einlagerung nach Typ, Test nach dem Wareneingang und die Ansicht der Reiter stehen jetzt unter Logistik › Einstellungen › Grundeinstellungen.', 'taxmod-stock')
-            . ' <a href="' . esc_url(SettingsPage::url()) . '">' . esc_html__('Zu den Grundeinstellungen', 'taxmod-stock') . '</a></p>';
+            . ' ' . \Taxmod\WordPress\Admin\Link::to(SettingsPage::url(), __('Zu den Grundeinstellungen', 'taxmod-stock')) . '</p>';
     }
 
     /** @param array<string, mixed> $post already unslashed by the modeller */

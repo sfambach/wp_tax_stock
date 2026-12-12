@@ -1584,7 +1584,6 @@ final class StockPage
         $table  = $this->stock->tableOf($node);
         $label  = (string) $table->first($thing, $s->field('label'));
         $about  = $s->hasField('description') ? (string) $table->first($thing, $s->field('description')) : '';
-        $media  = $this->stock->titleImages([$thing])[$thing] ?? 0;
         $tabs   = [
             ['daten', __('Technische Daten', 'taxmod-stock')],
             ['einkauf', __('Einkauf', 'taxmod-stock')],
@@ -1595,9 +1594,8 @@ final class StockPage
 
         self::headStyle();
         $summary = '<div class="taxmod-stock-head">'
-            . ($media > 0 ? (string) wp_get_attachment_image($media, [64, 64], false, ['class' => 'taxmod-stock-head-image']) : '<div class="taxmod-stock-head-image"></div>')
-            . '<div><p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id of the thing */ __('Nr. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node) . '</p>'
-            . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing) . '</div></div>';
+            . '<div class="taxmod-stock-head-text"><p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id of the thing */ __('Nr. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node) . '</p>'
+            . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing) . '</div>' . $this->headPictures($thing) . '</div>';
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.
         $edit = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA) ? ListPage::button(__('Bearbeiten', 'taxmod-stock'), $this->thingUrl($thing, 'bearbeiten'), icon: 'edit') : '';
@@ -1645,7 +1643,37 @@ final class StockPage
         return '';
     }
 
-    /** The look of a material's summary (D-1676 (1)): picture left, number and path, description, chips. */
+    /** How many pictures a head draws at most; the page shows of them as many as fit in one row. */
+    private const HEAD_PICTURES = 12;
+
+    /**
+     * The pictures of a material's head (Stefan 2026-12-12): right of the text, every picture of «Bilder» side by side, each
+     * shown whole. Asked for 64 × 64, WordPress answers with its size «thumbnail», which it cuts square itself — so the head
+     * takes «medium», the whole picture. A click opens the picture itself. No picture, no box.
+     */
+    private function headPictures(int $thing): string
+    {
+        $out = '';
+
+        foreach (array_slice($this->stock->pictures($thing), 0, self::HEAD_PICTURES) as $media) {
+            $image = (string) wp_get_attachment_image($media, 'medium', false, ['class' => 'taxmod-stock-head-image', 'loading' => 'lazy', 'decoding' => 'async']);
+            $url   = (string) wp_get_attachment_url($media);
+
+            if ($image === '' || $url === '') {
+                continue;
+            }
+
+            // Which tab the picture opens in is the one link rule's answer (D-1680): a file is no page of Taxmod, so a new one.
+            $tab   = \Taxmod\WordPress\Admin\Link::target($url, \Taxmod\WordPress\Admin\Link::currentArea());
+            $attrs = ['href' => esc_url($url), 'title' => $tab === '' ? __('Bild groß ansehen', 'taxmod-stock') : __('Bild groß ansehen (öffnet in neuem Tab)', 'taxmod-stock')]
+                + ($tab === '' ? [] : ['target' => $tab, 'rel' => 'noopener']);
+            $out  .= '<a' . implode('', array_map(static fn (string $name, string $value): string => ' ' . $name . '="' . esc_attr($value) . '"', array_keys($attrs), $attrs)) . '>' . $image . '</a>';
+        }
+
+        return $out === '' ? '' : '<div class="taxmod-stock-head-images">' . $out . '</div>';
+    }
+
+    /** The look of a material's summary (D-1676 (1), Stefan 2026-12-12): number and path, description, chips left; the pictures right. */
     private static function headStyle(): void
     {
         if (wp_style_is('taxmod-stock-head')) {
@@ -1654,8 +1682,13 @@ final class StockPage
 
         wp_register_style('taxmod-stock-head', false, [], (string) TAXMOD_STOCK_VERSION);
         wp_enqueue_style('taxmod-stock-head');
-        wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start}.taxmod-stock-head p{margin:0}'
-            . '.taxmod-stock-head-image{flex:none;width:64px;height:64px;object-fit:cover;border-radius:4px;background:#f0f0f1}'
+        wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}.taxmod-stock-head p{margin:0}'
+            . '.taxmod-stock-head-text{flex:1 1 auto;min-width:50%}'
+            // One row of the fixed height; a picture that does not fit any more wraps below it and is cut away whole.
+            . '.taxmod-stock-head-images{flex:0 1 auto;min-width:128px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;height:64px;overflow:hidden}'
+            . '.taxmod-stock-head-images a{flex:none;display:block;height:64px}'
+            // A picture keeps its shape: 64 px high, as wide as it is, at most two squares; nothing of it is cut.
+            . '.taxmod-stock-head-image{display:block;height:64px;width:auto;max-width:128px;object-fit:contain;border-radius:4px;background:#f0f0f1}'
             . '.taxmod-stock-head .taxmod-stock-head-line{color:#50575e}.taxmod-stock-head .taxmod-stock-chips{margin-top:6px}');
     }
 

@@ -661,6 +661,27 @@ final class StockService
     }
 
     /**
+     * Every picture of one record, the title picture first ({@see TitlePicture::all()}) — the head of a material shows them
+     * side by side.
+     *
+     * @return list<int> attachment ids
+     */
+    public function pictures(int $record): array
+    {
+        $s      = $this->structure();
+        $title  = $s->hasField('title_image') ? $s->field('title_image') : 0;
+        $images = $s->hasField('images') ? $s->field('images') : 0;
+
+        if ($title === 0 && $images === 0) {
+            return [];
+        }
+
+        $table = $this->modelRecords([$record]) ?? new Table([]);
+
+        return TitlePicture::all($title === 0 ? null : $table->first($record, $title), $images === 0 ? [] : $table->all($record, $images));
+    }
+
+    /**
      * D-1264: the picture fields of some records, in one read.
      *
      * @param list<int> $records

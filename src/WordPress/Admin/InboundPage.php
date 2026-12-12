@@ -6,6 +6,8 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Listing\Wildcard;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
+use Taxmod\WordPress\Admin\StatusBar;
 use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\PurchasePictures;
@@ -107,7 +109,7 @@ final class InboundPage
         }
 
         // D-1373: the page in the modeller's template.
-        return ListPage::page(__('Wareneingang', 'taxmod-stock'), [], [['html' => $html]], (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Wareneingang', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */
@@ -676,7 +678,7 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($this->inbound->stock()->structure(), $today, $this->inbound->stock()->inboundArchive($today));
         $orderLink = $this->inbound->orderLink($order->id);
-        $fact   = static fn (string $name, string $value): string => $value === '' ? '' : '<tr><th scope="row" class="taxmod-width-10em">' . esc_html($name) . '</th><td>' . $value . '</td></tr>';
+        $fact   = static fn (string $name, string $value): array => $value === '' ? [] : [[esc_html($name), $value]];
 
         // His mark 2026-11-09: no empty line between the arrows and the way back — the arrows keep their own margin.
         return '<p class="taxmod-flush-top"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Zurück zu «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
@@ -689,15 +691,16 @@ final class InboundPage
             // only once the positions have loaded.
             . (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)]))
             . '<div class="taxmod-order-overview">'
-            . '<table class="widefat taxmod-max-40em"><tbody>'
-            . $fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage)))
-            . $fact(__('Bestellt am', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10))))
-            // D-1249: the order at its platform, from the firm's template — built here, never stored.
-            . $fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Bei der Plattform öffnen', 'taxmod-stock')))
-            . $fact(__('Sendung', 'taxmod-stock'), $this->trackingCell($order))
-            . $fact(__('Angekommen', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10))))
-            . $fact(__('Bestellpositionen', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked'])))
-            . '</tbody></table>'
+            // D-1665: the order's facts through the shared grid.
+            . \Taxmod\WordPress\Admin\Table::plain([], [
+                ...$fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage))),
+                ...$fact(__('Bestellt am', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10)))),
+                // D-1249: the order at its platform, from the firm's template — built here, never stored.
+                ...$fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Bei der Plattform öffnen', 'taxmod-stock'))),
+                ...$fact(__('Sendung', 'taxmod-stock'), $this->trackingCell($order)),
+                ...$fact(__('Angekommen', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
+                ...$fact(__('Bestellpositionen', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked']))),
+            ], '', 'taxmod-max-40em')
             . (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) ? $this->materialPictures($order->id) : '') . '</div>'
             . $this->details($order, $stage, $tab, true)
             . (new StockPage($this->inbound->stock()))->script(true);
@@ -1239,7 +1242,7 @@ final class InboundPage
         $tabs[] = [InboundStage::Archived->value, self::stageName(InboundStage::Archived), $counts[InboundStage::Archived->value] ?? 0];
         $url    = static fn (string $slug): string => self::url(['tab' => $slug]);
 
-        return ListPage::steps($tabs, $active, $url);
+        return StatusBar::process($tabs, $active, $url);
     }
 
     private static function stageName(InboundStage $stage): string

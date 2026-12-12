@@ -308,7 +308,8 @@ $zeile       = static function (array $lines) use (&$gespeichert): array {
 };
 add_filter(SettingsPage::USER_SETTINGS_FILTER, $zeile);
 $html = (new SettingsPage())->render();
-$pruefe(str_contains($html, '__nc Platz</th><td><select name="__nc_platz">') && ! str_contains($html, '__nc kaputt'), 'D-1502: a module\'s line stands in Benutzereinstellungen, a broken one stays out');
+// The line is drawn by the modeller's form renderer (ListPage::settings, D-1521): label, then the field with the id it names.
+$pruefe(preg_match('#<label class="taxmod-form-label" for="([^"]+)">__nc Platz</label><span class="taxmod-form-field"><select id="\\1" name="__nc_platz">#', $html) === 1 && ! str_contains($html, '__nc kaputt'), 'D-1502: a module\'s line stands in Benutzereinstellungen, a broken one stays out');
 foreach (SettingsPage::moduleSettings() as $line) {
     ($line['save'])();
 }

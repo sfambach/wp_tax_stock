@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodStock\Core\Consistency;
 use TaxmodStock\WordPress\ConsistencyWatch;
 use TaxmodStock\WordPress\Plugin;
@@ -86,7 +87,7 @@ final class ConsistencyPage
             $html .= $this->findings($last);
         }
 
-        return ListPage::page(__('Konsistenz', 'taxmod-stock'), [], [['html' => $html . '</form>']], (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Konsistenz', 'taxmod-stock'), '', '', $html . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** @param array<string, mixed> $last */

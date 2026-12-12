@@ -2,7 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
-use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodStock\WordPress\Plugin;
 
 /**
@@ -45,7 +45,7 @@ final class ModulePage
     private const AREAS = ['settings', 'outbound', 'print', 'production', 'masterdata'];
 
     /** Pages of the Taxmod menu that are not modules: the modeller's (D-1085 level 1) and ours. */
-    private const NOT_MODULES = [Plugin::PARENT, 'taxmod-inbox', 'taxmod-cleanup', 'taxmod-backup', 'taxmod-settings', Pages::COCKPIT, Pages::INBOUND, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::TEST_RULES, Pages::RULES, Pages::FIELD_CATALOGUE, Pages::RECORD, Pages::MODULE];
+    private const NOT_MODULES = [Plugin::PARENT, 'taxmod-inbox', 'taxmod-cleanup', 'taxmod-backup', 'taxmod-settings', Pages::COCKPIT, Pages::INBOUND, Pages::STOCK, Pages::PURCHASE, Pages::SETTINGS, Pages::CONTACTS, Pages::CHOICES, Pages::MATERIAL_GROUPS, Pages::TEST_RULES, Pages::RULES, Pages::FIELD_CATALOGUE, Pages::RECORD, Pages::MODULE, Pages::WHOLE_TREE];
 
     /** Kept from the D-1053 navigation: the eBay shipping page stands under «Warenausgang», the other modules under «Einstellungen». */
     private const OUTBOUND = ['taxebay-shipping'];
@@ -99,11 +99,11 @@ final class ModulePage
         $module = self::all()[$slug] ?? null;
 
         if ($module === null) {
-            return ListPage::page(__('Logistik', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html__('Diese Seite gibt es nicht.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Diese Seite gibt es nicht.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         if (! current_user_can($module['capability'])) {
-            return ListPage::page(__('Logistik', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html__('Keine Berechtigung.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Keine Berechtigung.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         if ($module['render'] !== null) {
@@ -113,7 +113,7 @@ final class ModulePage
         $hook = self::hook($slug);
 
         if (! has_action($hook)) {
-            return ListPage::page(__('Logistik', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html__('Das Modul zeichnet diese Seite nicht.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Das Modul zeichnet diese Seite nicht.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         // CD-8 exception: the module's page callback echoes; its output is taken as it is, the module escapes its own.

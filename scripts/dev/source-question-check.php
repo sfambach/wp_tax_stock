@@ -14,7 +14,7 @@ $page = (string) file_get_contents($root . '/src/WordPress/Admin/StockPage.php')
 $red  = 0;
 
 foreach ([
-    'the question is drawn before the page, under its dialogs' => str_contains($page, "['html' => \$html . \$question . \$this->script("),
+    'the question is drawn before the page, under its dialogs' => str_contains($page, "'', '', \$html . \$question . \$this->script("),
     'the question is still added at the top'                   => ! str_contains($page, '$html .= $this->sourceEmptyQuestion();'),
     'other open dialogs stay open behind the question'         => str_contains($page, 'document.querySelectorAll(".taxmod-dialog-switch:checked").forEach(function(sw){if(sw!==me){sw.checked=false;}});'),
 ] as $what => $green) {

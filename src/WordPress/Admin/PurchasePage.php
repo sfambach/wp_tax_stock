@@ -116,7 +116,8 @@ final class PurchasePage
         $order    = absint($_POST['order'] ?? 0);
         $purchase = absint($_POST['purchase'] ?? 0);
         $text     = static fn (string $key): string => sanitize_text_field(wp_unslash((string) ($_POST[$key] ?? '')));
-        $back     = ['tab' => in_array($tab, self::TABS, true) ? $tab : '', 'order' => $order];
+        // Stefan 12.12. «wenn ich was aus'm Bedarf lösche, springt der raus»: a demand's page reads `bedarf`, not `order`.
+        $back     = ['tab' => in_array($tab, self::TABS, true) ? $tab : '', ($tab === 'bedarf' ? 'bedarf' : 'order') => $order];
 
         // The bulk action of «Nachbestellen» only chooses: the dialog asks for quantities and the demand.
         if ($op === 'pick') {

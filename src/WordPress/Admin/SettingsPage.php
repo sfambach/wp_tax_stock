@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\LocationSettings;
 use TaxmodStock\Core\StockError;
@@ -48,13 +49,13 @@ final class SettingsPage
         }
 
         // D-1373: the page in the modeller's template.
-        return ListPage::page(__('Grundeinstellungen', 'taxmod-stock'), [], [['html' => Notice::take()
+        return Screen::settings(__('Grundeinstellungen', 'taxmod-stock'), '', '', Notice::take()
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             // D-1308: «Speichern» in the toolbar above the form.
             . Bar::buttons([[StockPage::saveButton()]])
             . $this->materialInSection() . $this->placesSection() . $this->testsSection() . $this->viewsSection()
-            . '</form>']], (string) TAXMOD_STOCK_VERSION);
+            . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post: capability → nonce → validate and sanitize per field (in {@see save()}) → keep → back to the page. */
@@ -82,24 +83,26 @@ final class SettingsPage
         $own = self::ownSingleHit();
 
         // Stefan 20.11. 18:16: «Benutzereinstellungen für S-Fambach … dann kann dieser kleine Text da wegbleiben».
-        return ListPage::page(sprintf(/* translators: %s: the user's display name */ __('Benutzereinstellungen für %s', 'taxmod-stock'), wp_get_current_user()->display_name), [], [['html' => Notice::take()
+        return Screen::settings(sprintf(/* translators: %s: the user's display name */ __('Benutzereinstellungen für %s', 'taxmod-stock'), wp_get_current_user()->display_name), '', '', Notice::take()
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::USER_ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::USER_ACTION) . '">'
             . Bar::buttons([[StockPage::saveButton()]])
-            . '<table class="form-table" role="presentation"><tbody>'
-            . '<tr><th scope="row">' . esc_html__('Vollbild', 'taxmod-stock') . '</th><td><label>' . ListPage::field(InputKind::Tick, 'fullscreen', '1', ['checked' => (string) (LogisticsShell::isFullscreen()) === '1']) . ' '
-            . esc_html__('Logistik ohne WordPress-Leisten zeigen', 'taxmod-stock') . '</label></td></tr>'
-            . '<tr><th scope="row">' . esc_html__('Spalten der Listen', 'taxmod-stock') . '</th><td><label>' . ListPage::field(InputKind::Tick, 'reset_columns', '1') . ' '
-                . esc_html__('Eigene Spaltenwahl aller Listen zurücksetzen', 'taxmod-stock') . '</label></td></tr>'
-            // His wish 2026-11-09: the trees on the left open as he left them; this forgets it.
-            . '<tr><th scope="row">' . esc_html__('Bäume links', 'taxmod-stock') . '</th><td><label>' . ListPage::field(InputKind::Tick, 'reset_trees', '1') . ' '
-                . esc_html__('Gemerkten Ast und offene Äste aller Bäume vergessen', 'taxmod-stock') . '</label></td></tr>'
-            // D-1468: the person's own choice wins over the Grundeinstellung.
-            . '<tr><th scope="row"><label for="taxmod-stock-single">' . esc_html__('Bei genau einem Treffer', 'taxmod-stock') . '</label></th><td>' . SelectMarkup::of('single_hit', ['0' => __('In der Liste bleiben', 'taxmod-stock'), '1' => __('Gleich öffnen', 'taxmod-stock')],
-                $own === null ? null : ($own ? '1' : '0'), attributes: ['id' => 'taxmod-stock-single'], nothingWord: __('Wie in den Grundeinstellungen', 'taxmod-stock'))
-            . '<p class="description">' . esc_html__('Gilt für die Suche nach Material.', 'taxmod-stock') . '</p></td></tr>'
-            . implode('', array_map(static fn (array $line): string => '<tr><th scope="row">' . esc_html($line['label']) . '</th><td>' . $line['control'] . '</td></tr>', self::moduleSettings()))
-            . '</tbody></table>' . '</form>']], (string) TAXMOD_STOCK_VERSION);
+            // D-1521: name | field | explanation in three columns, as on Grundeinstellungen.
+            . ListPage::settings([
+                ['label' => __('Vollbild', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'fullscreen', '1', ['checked' => (string) (LogisticsShell::isFullscreen()) === '1']) . ' '
+                    . esc_html__('Logistik ohne WordPress-Leisten zeigen', 'taxmod-stock') . '</label>'],
+                ['label' => __('Spalten der Listen', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_columns', '1') . ' '
+                    . esc_html__('Eigene Spaltenwahl aller Listen zurücksetzen', 'taxmod-stock') . '</label>'],
+                // His wish 2026-11-09: the trees on the left open as he left them; this forgets it.
+                ['label' => __('Bäume links', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_trees', '1') . ' '
+                    . esc_html__('Gemerkten Ast und offene Äste aller Bäume vergessen', 'taxmod-stock') . '</label>'],
+                // D-1468: the person's own choice wins over the Grundeinstellung.
+                ['label' => __('Bei genau einem Treffer', 'taxmod-stock'), 'for' => 'taxmod-stock-single', 'control' => SelectMarkup::of('single_hit', ['0' => __('In der Liste bleiben', 'taxmod-stock'), '1' => __('Gleich öffnen', 'taxmod-stock')],
+                    $own === null ? null : ($own ? '1' : '0'), attributes: ['id' => 'taxmod-stock-single'], nothingWord: __('Wie in den Grundeinstellungen', 'taxmod-stock')),
+                    'hint' => __('Gilt für die Suche nach Material.', 'taxmod-stock')],
+                ...array_map(static fn (array $line): array => ['label' => $line['label'], 'control' => $line['control']], self::moduleSettings()),
+            ])
+            . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
     /**

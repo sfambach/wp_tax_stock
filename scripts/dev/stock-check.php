@@ -2464,6 +2464,20 @@ if ($leerLot === 0) {
         'a material\'s Bestand hides an empty lot by default; «Auch leere Posten zeigen» shows it');
 }
 
+// E31 (e2e 12.12.): «Warenkorb einlesen» finds a material by the maker number the file carries — one material only, trimmed.
+$e31Feld = (int) (wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'add_field', 'ref' => 't', 'node' => (string) $r['teile'], 'name' => '__Herstellernummer E31', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1']]])['refs']['t'] ?? 0);
+$e31     = [];
+foreach (['eins' => 'E31-ABC 123', 'zwei' => 'E31-DUP-7', 'drei' => 'E31-DUP-7'] as $wort => $nummer) {
+    $e31[$wort] = (new StockService())->createThing('__E31 ' . $wort, $r['teile']);
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $e31[$wort], 'values' => [(string) $e31Feld => $nummer]]]]);
+}
+$e31Dienst = new StockService();
+(new ReflectionProperty(StockService::class, 'partNumberFields'))->setValue($e31Dienst, [$e31Feld]);
+$e31Suche  = static fn (string $nummer): ?int => (new ReflectionMethod(StockService::class, 'thingByMakerNumber'))->invoke($e31Dienst, $nummer);
+$pruefe($e31Feld > 0 && $e31Suche('E31-ABC 123') === $e31['eins'], 'E31: a maker number one material carries finds that material');
+$pruefe($e31Suche('E31-DUP-7') === null, 'E31: a maker number two materials carry finds none — no silent choice');
+$pruefe($e31Suche('  e31-abc 123 ') === $e31['eins'], 'E31: spaces and case do not matter');
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

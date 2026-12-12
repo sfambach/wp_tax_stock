@@ -645,6 +645,28 @@ final class PurchasePage
         ], $buttons, '', false);
     }
 
+    /**
+     * Where a demand or a supplier's draft opens in «Einkauf»; null for any other order (it belongs to «Wareneingang»).
+     * Stefan 12.12.: a link from the material page sent the demand 68480 to «Angekommen», without its ticks.
+     */
+    public static function draftUrl(int $order): ?string
+    {
+        $stock  = new StockService();
+        $orders = $stock->table('order');
+
+        if (! $orders->has($order)) {
+            return null;
+        }
+
+        $p = $stock->purchasing();
+
+        return match (true) {
+            $p->isDemand($order, $orders)        => self::url(['tab' => 'bedarf', 'bedarf' => $order]),
+            $p->isSupplierDraft($order, $orders) => self::url(['tab' => 'bestellen', 'order' => $order]),
+            default                              => null,
+        };
+    }
+
     /** Where an order a demand went into opens: its draft or its placed order here, else its view in the goods receipt. */
     private function orderLink(int $order, Table $orders): string
     {

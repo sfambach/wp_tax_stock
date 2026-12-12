@@ -2688,6 +2688,13 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
 }
 
+// Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a demand opened by a «Wareneingang» link goes to «Einkauf».
+if ($apiBedarf > 0) {
+    $nachEinkauf = TaxmodStock\WordPress\Admin\PurchasePage::draftUrl($apiBedarf);
+    $pruefe($nachEinkauf !== null && str_contains($nachEinkauf, 'bedarf=' . $apiBedarf) && TaxmodStock\WordPress\Admin\PurchasePage::draftUrl(PHP_INT_MAX) === null,
+        'Wareneingang: a link to a demand opens it in «Einkauf», not under «Angekommen»');
+}
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

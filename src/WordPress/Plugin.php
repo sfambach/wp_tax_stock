@@ -244,6 +244,22 @@ final class Plugin
         ConsistencyWatch::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
+        // Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a link to an order in «Wareneingang» (material page,
+        // Bestellposition) may name a demand or a supplier's draft — nothing to receive there; it opens in «Einkauf» instead.
+        add_action('admin_init', static function (): void {
+            $order = absint($_GET['order'] ?? 0);
+
+            if ($order <= 0 || sanitize_key((string) ($_GET['page'] ?? '')) !== Pages::INBOUND || wp_doing_ajax()) {
+                return;
+            }
+
+            $to = \TaxmodStock\WordPress\Admin\PurchasePage::draftUrl($order);
+
+            if ($to !== null) {
+                wp_safe_redirect($to);
+                exit;
+            }
+        });
         // Only where a setting is saved (options.php) or read over REST: naming the options compiled the 100 KB stock service on every page view (D-1187).
         if (($GLOBALS['pagenow'] ?? '') === 'options.php') {
             add_action('admin_init', [$this, 'registerSettings']);

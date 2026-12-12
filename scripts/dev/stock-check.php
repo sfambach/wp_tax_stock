@@ -2704,6 +2704,14 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     delete_transient('taxmod_stock_cart_offers');
 }
 
+// Stefan 12.12. live (0.64.386) «wenn ich was aus'm Bedarf lösche, springt der raus»: an act without its own way back
+// returns to the demand it was pressed on (`bedarf`), not the demand list; elsewhere it keeps `order`.
+$zurueck = new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'backTo');
+$imBedarf = $zurueck->invoke(null, 'bedarf', 4711);
+$imEntwurf = $zurueck->invoke(null, 'bestellen', 4711);
+$pruefe(($imBedarf['bedarf'] ?? 0) === 4711 && ! isset($imBedarf['order']) && ($imEntwurf['order'] ?? 0) === 4711
+    && str_contains(TaxmodStock\WordPress\Admin\PurchasePage::url($imBedarf), 'bedarf=4711'), 'Bedarf: «Position entfernen» führt zurück auf die Bedarfsseite (back=bedarf), nicht auf die Liste');
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

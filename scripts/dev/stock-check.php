@@ -2711,6 +2711,12 @@ $imBedarf = $zurueck->invoke(null, 'bedarf', 4711);
 $imEntwurf = $zurueck->invoke(null, 'bestellen', 4711);
 $pruefe(($imBedarf['bedarf'] ?? 0) === 4711 && ! isset($imBedarf['order']) && ($imEntwurf['order'] ?? 0) === 4711
     && str_contains(TaxmodStock\WordPress\Admin\PurchasePage::url($imBedarf), 'bedarf=4711'), 'Bedarf: «Position entfernen» führt zurück auf die Bedarfsseite (back=bedarf), nicht auf die Liste');
+// Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a demand opened by a «Wareneingang» link goes to «Einkauf».
+if ($apiBedarf > 0) {
+    $nachEinkauf = TaxmodStock\WordPress\Admin\PurchasePage::draftUrl($apiBedarf);
+    $pruefe($nachEinkauf !== null && str_contains($nachEinkauf, 'bedarf=' . $apiBedarf) && TaxmodStock\WordPress\Admin\PurchasePage::draftUrl(PHP_INT_MAX) === null,
+        'Wareneingang: a link to a demand opens it in «Einkauf», not under «Angekommen»');
+}
 
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";

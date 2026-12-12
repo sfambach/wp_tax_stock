@@ -497,6 +497,8 @@ final class LogisticsShell
             . '.taxmod-shell-main .wp-list-table{table-layout:auto}'
             // e2e 04.12.: a table whose heads carry widths keeps its fixed layout, or «auto» ignores them and the last column leaves the card.
             . '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'
+            // e2e 12.12. (0.64.390): a quantity box in a list is as wide as a quantity, so «Position» keeps the room (Bedarf, 1137 px).
+            . '.taxmod-shell-main .wp-list-table input[type="number"][name^="quantity["]{width:6em;max-width:100%}'
             . self::sideStyle()
             . '@media (max-width:782px){.taxmod-shell{grid-template-columns:1fr}.taxmod-shell-column{position:static}.taxmod-shell.has-side .taxmod-shell-column{height:auto}.taxmod-shell-side .taxmod-chooser-tree{max-height:50vh}}'
             . '</style>';

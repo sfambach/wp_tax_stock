@@ -1977,6 +1977,8 @@ if (is_array($opt) && $firma > 0) {
     $opt['fields'] += ['source_firm' => (int) $quellen['qu_firma'], 'source_number' => (int) $quellen['qu_nr'], 'lager_sources' => (int) $quellen['m_quellen'], 'source_content' => (int) $quellen['qu_inhalt']];
     update_option('taxmod_stock_structure', $opt);
 }
+// Kept for the API column below: the name $quellen is used again further down.
+$c1Quellen = $quellen;
 $minVorher = (new StockService())->things()->lagerOf($r['t1']) === null ? null : (new StockService())->table('lager')->first((int) (new StockService())->things()->lagerOf($r['t1']), (int) $r['m_min']);
 try {
     (new StockService())->saveSources($r['t1'], [0 => [(string) $quellen['qu_firma'] => (string) $firma, (string) $quellen['qu_nr'] => 'ABC-1']]);
@@ -2510,19 +2512,19 @@ try {
 // `taxmod_supplier_offers` — only the exact number counts, deliverable before cheaper, ✕ takes the prices out again, nothing ordered or booked.
 // Fixture of its own (Prüftor 12.12.): «Angefragt bei» on the orders, a firm «__API-Shop», a material whose «Bezugsquelle»
 // at that firm carries «API-NR-1», and a demand for it.
-$apiFeld = isset($quellen['fi']) ? (int) ($apply([$field('o_asked', (string) $r['ord'], '__Angefragt bei', (int) $quellen['fi'], 'aggregation', '0..*')])['refs']['o_asked'] ?? 0) : 0;
+$apiFeld = isset($c1Quellen['fi']) ? (int) ($apply([$field('o_asked', (string) $r['ord'], '__Angefragt bei', (int) $c1Quellen['fi'], 'aggregation', '0..*')])['refs']['o_asked'] ?? 0) : 0;
 $opt     = get_option('taxmod_stock_structure');
 if (is_array($opt) && $apiFeld > 0) {
     $opt['fields'] += ['order_asked' => $apiFeld];
     update_option('taxmod_stock_structure', $opt);
 }
-$apiFirma = $apiFeld > 0 ? (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $quellen['fi'], 'values' => [(string) $r['label'] => '__API-Shop']]])['refs']['f'] ?? 0) : 0;
+$apiFirma = $apiFeld > 0 ? (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $c1Quellen['fi'], 'values' => [(string) $r['label'] => '__API-Shop']]])['refs']['f'] ?? 0) : 0;
 $apiDing  = $apiFirma > 0 ? (new StockService())->createThing('__API Teil', $r['teile']) : 0;
 $apiNr    = 'API-NR-1';
 $apiBedarf = 0;
 $apiZeile  = 0;
 if ($apiDing > 0) {
-    (new StockService())->saveSources($apiDing, [0 => [(string) $quellen['qu_firma'] => (string) $apiFirma, (string) $quellen['qu_nr'] => $apiNr]]);
+    (new StockService())->saveSources($apiDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => $apiNr]]);
     (new StockService())->reorder([$apiDing => '2'], null, '__API Bedarf');
     $apiDienst = new StockService();
 

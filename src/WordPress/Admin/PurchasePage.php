@@ -158,7 +158,8 @@ final class PurchasePage
                 // Stefan 10.12.: the picks of the comparison into one draft per shop.
                 'sourcepicked' => $this->stock->sourcePicked($order, $this->picks()),
                 // D-1743: a shop as a column of the comparison, and the way back (column, bulk action, list row; D-1611).
-                'askadd'    => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()]) ?: throw StockError::nothingToBook(),
+                // Stefan 12.12.: a shop already asked is no error — its column is there.
+                'askadd'    => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()]),
                 'unask'     => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0)], false) ?: throw StockError::nothingToBook(),
                 'unaskall'  => $this->stock->setAsked($order, $this->stock->askedFirms($order), false) ?: throw StockError::nothingToBook(),
                 'unaskorders' => $this->stock->unaskDemands($this->selectedOrders()),
@@ -245,6 +246,12 @@ final class PurchasePage
 
             if ($op === 'merge') {
                 $back = ['tab' => $tab === 'bedarf' ? 'bedarf' : 'bestellen'];
+            }
+
+            // Stefan 12.12. «dann ist die Bestellung auf einmal wieder im Bedarf»: a refused «Shop hinzufügen» (no shop chosen,
+            // or one already asked) stays on the demand's page with its notice, not the demand list.
+            if (in_array($op, ['askadd', 'unask', 'unaskall'], true) && $order > 0) {
+                $back = ['tab' => 'bedarf', 'bedarf' => $order];
             }
         }
 

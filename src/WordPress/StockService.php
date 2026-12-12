@@ -10953,6 +10953,36 @@ final class StockService
             }
         }
 
+        // E46 (e2e 12.12.): the cart file falls back on the maker's number where the shop's is unknown (Stefan 07.12.); coming
+        // back in the shop's column it is still the maker's — never a «Bezugsquelle» of the shop.
+        $makers = $this->makerKeys(array_values(array_unique(array_column($out, 0))));
+
+        return array_values(array_filter($out, static fn (array $o): bool => ! isset($makers[$o[0]][SourcePack::key($o[1])])));
+    }
+
+    /**
+     * The maker's numbers of these materials, as {@see SourcePack::key()}, one read.
+     *
+     * @param list<int> $things
+     * @return array<int, array<string, true>>
+     */
+    private function makerKeys(array $things): array
+    {
+        $fields = $this->partNumberFields();
+        $record = $fields === [] || $things === [] ? null : $this->modelRecords($things);
+        $out    = [];
+
+        foreach ($record === null ? [] : $things as $thing) {
+            foreach ($fields as $field) {
+                foreach ($record->all($thing, $field) as $number) {
+                    $key = SourcePack::key((string) $number);
+                    if ($key !== '') {
+                        $out[$thing][$key] = true;
+                    }
+                }
+            }
+        }
+
         return $out;
     }
 

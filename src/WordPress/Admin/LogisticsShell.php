@@ -266,6 +266,12 @@ final class LogisticsShell
         $tab        = $page === Pages::STOCK && $tab === 'inventuroffen' ? 'lagerorte' : $tab;
         // Review 10.12.: «Warenkorb einlesen» has no item of its own — it belongs to the demand it was opened from, else to «Zu bestellen».
         $tab        = $page === Pages::PURCHASE && $tab === 'einlesen' ? (absint($_GET['bedarf'] ?? 0) > 0 ? 'bedarf' : 'bestellen') : $tab;
+        // Nacht-Review 12.12. (lager-rest Nr. 12): «Beendet», «Archiviert» and «Angebote» are views of the demand without an item of
+        // their own — the menu marks «Bedarf», not the page's first item.
+        $tab        = $page === Pages::PURCHASE && in_array($tab, ['beendet', 'archiviert', 'angebote'], true) ? 'bedarf' : $tab;
+        // Nacht-Review 12.12. (lager-rest Nr. 13, D14): the goods receipt marks the stage it drew — an order opened without `tab`
+        // stands where it is now, not under «Bestellt».
+        $tab        = $page === Pages::INBOUND && InboundPage::shownTab() !== '' ? InboundPage::shownTab() : $tab;
         $overview   = $page === Pages::COCKPIT ? sanitize_key((string) ($_GET[CockpitPage::AREA] ?? '')) : '';
         // D-1128: an area's overview opens its area in the navigation, no item marked; D-1134: a group's overview opens the group.
         $group      = $overview === '' ? '' : sanitize_text_field(wp_unslash((string) ($_GET[CockpitPage::GROUP] ?? '')));

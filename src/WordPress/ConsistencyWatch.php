@@ -69,14 +69,33 @@ final class ConsistencyWatch
      */
     public static function run(): array
     {
+        // Nacht-Review 12.12., A4: cron has no user, and the model door reads through abilities that ask for the right to view — so
+        // every run of the night and after an update was refused and kept as «Prüfung fehlgeschlagen». A run without a user acts as
+        // the one who last checked while logged in (as the modeller's AutoTake does); before anyone did, nothing is kept: the
+        // answer stays stale and the first view catches up ({@see catchUp()}).
+        $before = get_current_user_id();
+        $user   = $before !== 0 ? $before : (int) (self::last()['user'] ?? 0);
+
+        if ($user === 0) {
+            return self::last();
+        }
+
         $since = gmdate('Y-m-d', time() - self::DAYS * DAY_IN_SECONDS);
-        $kept  = ['at' => time(), 'since' => $since, 'versions' => self::versions()];
+        $kept  = ['at' => time(), 'since' => $since, 'versions' => self::versions(), 'user' => $user];
+
+        if ($before === 0) {
+            wp_set_current_user($user);
+        }
 
         try {
             $found = (new StockService())->consistency($since);
             $kept += ['counts' => array_map('count', $found), 'rows' => array_map(static fn (array $rows): array => array_slice($rows, 0, self::LIMIT), $found)];
         } catch (\InvalidArgumentException | \RuntimeException $e) {
             $kept += ['error' => $e->getMessage()];
+        } finally {
+            if ($before === 0) {
+                wp_set_current_user(0);
+            }
         }
 
         update_option(self::OPTION, $kept, false);
@@ -87,7 +106,7 @@ final class ConsistencyWatch
     /**
      * The last answer; empty before the first run.
      *
-     * @return array{at?: int, since?: string, versions?: array<string, string>, counts?: array<string, int>, rows?: array<string, list<array<string, mixed>>>, error?: string}
+     * @return array{at?: int, since?: string, versions?: array<string, string>, user?: int, counts?: array<string, int>, rows?: array<string, list<array<string, mixed>>>, error?: string}
      */
     public static function last(): array
     {

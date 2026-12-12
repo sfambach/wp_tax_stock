@@ -2725,7 +2725,7 @@ final class StockService
         $wanted = array_flip($lots);
         $lines  = $this->table('line');
         $deals  = $this->table('transaction');
-        $out    = [];
+        $moves  = [];
         $ids    = $deals->ids();
         sort($ids);
 
@@ -8383,22 +8383,27 @@ final class StockService
         $deals  = $this->table('transaction');
         $lines  = $this->table('line');
         $ledger = $this->ledger();
+        $paired = (new Storno($s))->pairedLines($lines);
         $out    = [];
+        $ids    = $deals->ids();
+        sort($ids);
 
-        foreach ($deals->ids() as $deal) {
+        foreach ($ids as $deal) {
             if ((int) $deals->first($deal, $s->field('transaction_reference')) !== $reference || ! $s->isConsumption((int) $deals->first($deal, $s->field('transaction_kind')))) {
                 continue;
             }
 
             foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
                 $lot   = (int) $lines->first((int) $line, $s->field('line_lot'));
-                $thing = $ledger->thingOf($lot);
+                $thing = isset($paired[(int) $line]) ? null : $ledger->thingOf($lot);
 
                 if ($thing !== null) {
-                    $out[$thing][$lot] = ($out[$thing][$lot] ?? 0.0) - (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0);
+                    $moves[] = ['thing' => $thing, 'lot' => $lot, 'quantity' => (float) ($lines->first((int) $line, $s->field('line_quantity')) ?? 0)];
                 }
             }
         }
+
+        $out = BuildPlan::taken($moves);
 
         return $out;
     }

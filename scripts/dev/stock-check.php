@@ -1981,6 +1981,8 @@ if (is_array($opt) && $firma > 0) {
     $opt['fields'] += ['source_firm' => (int) $quellen['qu_firma'], 'source_number' => (int) $quellen['qu_nr'], 'lager_sources' => (int) $quellen['m_quellen'], 'source_content' => (int) $quellen['qu_inhalt']];
     update_option('taxmod_stock_structure', $opt);
 }
+// Kept for the API column below: the name $quellen is used again further down.
+$c1Quellen = $quellen;
 $minVorher = (new StockService())->things()->lagerOf($r['t1']) === null ? null : (new StockService())->table('lager')->first((int) (new StockService())->things()->lagerOf($r['t1']), (int) $r['m_min']);
 try {
     (new StockService())->saveSources($r['t1'], [0 => [(string) $quellen['qu_firma'] => (string) $firma, (string) $quellen['qu_nr'] => 'ABC-1']]);
@@ -2508,6 +2510,87 @@ try {
     $pruefe(false, 'E38: a cut whose pieces moved on is not taken back');
 } catch (StockError $e) {
     $pruefe($e->reason === 'cut_piece_moved' && abs((new StockService())->ledger()->restAt($e38Leiste, $e38Ort) - 1.0) < 1e-9, 'E38: a cut whose pieces moved on is not taken back, nothing booked');
+}
+
+// Stefan 12.12. 09:06 (Prüftor PR-9, D-1743): «＋ Shop» with a shop that has an API fills its column at once from
+// `taxmod_supplier_offers` — only the exact number counts, deliverable before cheaper, ✕ takes the prices out again, nothing ordered or booked.
+// Fixture of its own (Prüftor 12.12.): «Angefragt bei» on the orders, a firm «__API-Shop», a material whose «Bezugsquelle»
+// at that firm carries «API-NR-1», and a demand for it.
+$apiFeld = isset($c1Quellen['fi']) ? (int) ($apply([$field('o_asked', (string) $r['ord'], '__Angefragt bei', (int) $c1Quellen['fi'], 'aggregation', '0..*')])['refs']['o_asked'] ?? 0) : 0;
+$opt     = get_option('taxmod_stock_structure');
+if (is_array($opt) && $apiFeld > 0) {
+    $opt['fields'] += ['order_asked' => $apiFeld];
+    update_option('taxmod_stock_structure', $opt);
+}
+$apiFirma = $apiFeld > 0 ? (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $c1Quellen['fi'], 'values' => [(string) $r['label'] => '__API-Shop']]])['refs']['f'] ?? 0) : 0;
+$apiDing  = $apiFirma > 0 ? (new StockService())->createThing('__API Teil', $r['teile']) : 0;
+$apiNr    = 'API-NR-1';
+$apiBedarf = 0;
+$apiZeile  = 0;
+if ($apiDing > 0) {
+    (new StockService())->saveSources($apiDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => $apiNr]]);
+    (new StockService())->reorder([$apiDing => '2'], null, '__API Bedarf');
+    $apiDienst = new StockService();
+
+    foreach ($apiDienst->table('order')->ids() as $apiOrder) {
+        if ($apiDienst->purchasing()->isDemand((int) $apiOrder, $apiDienst->table('order'))) {
+            foreach ($apiDienst->table('order')->all((int) $apiOrder, $r['o_pos']) as $apiPos) {
+                if ($apiDienst->table('purchase')->first((int) $apiPos, $r['k_mod']) === (string) $apiDing) {
+                    [$apiBedarf, $apiZeile] = [(int) $apiOrder, (int) $apiPos];
+                }
+            }
+        }
+    }
+}
+$apiNamen = array_replace([], ...array_values((new StockService())->firms() ?: [[]]));
+
+if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
+    // The fixture is built here; failing to build it is red, never a skip (PR-9).
+    $pruefe(false, 'Stefan 12.12.: fixture for «＋ Shop» with an API (field ' . $apiFeld . ', firm ' . $apiFirma . ', material ' . $apiDing . ', demand ' . $apiBedarf . ')');
+} else {
+    $apiShop   = (string) $apiNamen[$apiFirma];
+    $apiFake   = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+
+        // Every search answers a look-alike (the shop speaks, so it has an API); the exact number only for the one asked about.
+        $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__API-ANDERS', 'maker_number' => $q . '-X', 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]]];
+
+        if ($q === $apiNr) {
+            $o['list'] = [...$o['list'],
+                ['merchant' => $apiShop, 'number' => '__API-BILLIG', 'maker_number' => $apiNr, 'stock' => 0, 'currency' => 'EUR', 'breaks' => [[1, '0.01']]],
+                ['merchant' => $apiShop, 'number' => '__API-LIEFERBAR', 'maker_number' => $apiNr, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.20']]],
+            ];
+        }
+
+        return $o;
+    };
+    $apiStand = static function (): array {
+        $d = new StockService();
+
+        return array_map(static fn (string $t): array => $d->table($t)->ids(), array_filter(['order', 'purchase', 'transaction', 'line', 'lot', 'source'], static fn (string $t): bool => $d->structure()->hasNode($t)));
+    };
+    $apiZeilen = (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines'));
+    $apiVorher = $apiStand();
+    add_filter('taxmod_supplier_offers', $apiFake, 10, 2);
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'askAdd'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $apiBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $apiFake, 10);
+    $apiSpalte = static function () use ($apiBedarf, $apiZeile, $apiShop): array {
+        foreach ((new StockService())->demandCartOffers($apiBedarf) as $line) {
+            if ($line['purchase'] === $apiZeile) {
+                return array_values(array_map(static fn (array $o): string => (string) $o['number'], array_filter($line['offers'], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop)));
+            }
+        }
+
+        return [];
+    };
+    $apiNummern = $apiSpalte();
+    $pruefe(in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true) && $apiNummern !== [],
+        'Stefan 12.12.: «＋ Shop» with an API fills the shop\'s column at once (' . $apiShop . ' · ' . $apiNr . ')');
+    $pruefe($apiNummern === ['__API-LIEFERBAR'], 'Stefan 12.12.: only the exact number counts, the part in stock before a cheaper one out of stock (' . implode(',', $apiNummern) . ')');
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
+    $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,
+        'D-1314: asking a shop\'s API orders and books nothing');
 }
 
 if ($etikettUebersprung > 0) {

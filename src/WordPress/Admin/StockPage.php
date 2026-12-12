@@ -2235,7 +2235,7 @@ final class StockPage
             foreach ($b['parts'] as $part) {
                 $rows[] = [
                     $name($part['thing']),
-                    $part['lot'] > 0 ? \Taxmod\WordPress\Admin\Link::to(self::lotUrl($part['thing'], $part['lot']), 'P-' . $part['lot']) : '—',
+                    $part['lot'] > 0 ? \Taxmod\WordPress\Admin\ObjectNumber::link('P', (int) $part['lot'], self::lotUrl($part['thing'], $part['lot'])) : '—',
                     esc_html(ListPage::number($part['quantity'])),
                     $euro($part['unit_price']),
                     esc_html($sources[$part['source']] ?? $part['source']),
@@ -2280,7 +2280,7 @@ final class StockPage
 
         $thing = $this->stock->thingOfLot($head);
 
-        return '<br><span class="description">' . esc_html__('aus Set', 'taxmod-stock') . ' ' . \Taxmod\WordPress\Admin\Link::to(self::lotUrl($thing, $head), 'P-' . $head) . '</span>';
+        return '<br><span class="description">' . esc_html__('aus Set', 'taxmod-stock') . ' ' . \Taxmod\WordPress\Admin\ObjectNumber::link('P', $head, self::lotUrl($thing, $head)) . '</span>';
     }
 
     /**
@@ -2317,7 +2317,7 @@ final class StockPage
 
                 foreach ($row['lots'] as $sub) {
                     foreach (array_keys(array_filter($where[$sub] ?? [], static fn (float $q): bool => $q > 0.0)) as $place) {
-                        $at[] = \Taxmod\WordPress\Admin\Link::to(self::lotUrl($row['thing'], $sub), 'P-' . $sub) . ' ' . esc_html($places[$place] ?? '#' . $place);
+                        $at[] = \Taxmod\WordPress\Admin\ObjectNumber::link('P', (int) $sub, self::lotUrl($row['thing'], $sub)) . ' ' . esc_html($places[$place] ?? '#' . $place);
                     }
                 }
 

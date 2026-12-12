@@ -6284,6 +6284,35 @@ final class StockService
         return $this->modelKeepChoiceList('trash', [$node]);
     }
 
+    /** D-1755: whether the modeller knows the switch «+ im Formular» of a choice list (0.2.383). */
+    public function canSwitchExtendable(): bool
+    {
+        return method_exists(ModelDoor::shared(), 'extendableLists');
+    }
+
+    /**
+     * D-1755: list id → whether «+» beside its select may add values (unset = yes).
+     *
+     * @param list<int> $lists
+     * @return array<int, bool>
+     */
+    public function extendableLists(array $lists): array
+    {
+        return $this->canSwitchExtendable() && $lists !== [] ? $this->modelAsk(fn (): array => ModelDoor::shared()->extendableLists($lists)) : [];
+    }
+
+    /** D-1755: switch «+» for a list on or off; the change number. */
+    public function setExtendable(int $list, bool $on): int
+    {
+        $this->choiceInTree($list);
+
+        if (! $this->canSwitchExtendable()) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old for the switch «+» of a choice list (0.2.383).');
+        }
+
+        return (int) ($this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->setExtendable($list, $on)])['act'] ?? 0);
+    }
+
     /** D-1474: take one of the changes above back by its number. */
     public function undoChoice(int $act): int
     {

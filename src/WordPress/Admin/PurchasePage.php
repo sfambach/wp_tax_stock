@@ -1167,6 +1167,13 @@ final class PurchasePage
         // Stefan 12.12. «die ausgewählten Shops schon als Dummy-Zeile»: a shop of the demand («Angefragt bei») without a hit
         // stands below as an empty row — Art.-Nr. and price by hand, optional, then «Bestellen» as in «Von Hand».
         $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        // e2e 12.12. (0.64.392): the material's own «Bezugsquelle» at that shop stands in the row's Art.-Nr.
+        $known = [];
+
+        foreach ($thing > 0 ? $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) : [] as $source) {
+            $known[(int) $source->firm] ??= (string) $source->number;
+        }
+
         $hit   = array_map(static fn (array $offer): string => mb_strtolower(trim((string) ($offer['merchant'] ?? ''))), $ranked);
 
         foreach ($this->stock->askedFirms($demand) as $firm) {
@@ -1180,7 +1187,7 @@ final class PurchasePage
             /* translators: %s: shop */
             $title  = sprintf(__('Bei %s bestellen: Position in die Einkaufsliste dieses Shops', 'taxmod-stock'), $shop);
             $rows[] = [esc_html($shop),
-                ListPage::field(InputKind::Line, 'number', '', ['form' => $form, 'size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')]),
+                ListPage::field(InputKind::Line, 'number', $known[$firm] ?? '', ['form' => $form, 'size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')]),
                 '', '<span class="description">' . esc_html__('kein Treffer', 'taxmod-stock') . '</span>', '',
                 ListPage::field(InputKind::Decimal, 'price', '', ['form' => $form, 'size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')]), '',
                 ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['form' => $form, 'size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird', 'taxmod-stock')]), '',

@@ -2639,6 +2639,37 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,
         'D-1314: asking a shop\'s API orders and books nothing');
 
+    // Stefan 12.12. «Order API Key»: a draft («Einkaufsliste») of that shop into a new cart over `taxmod_supplier_cart` —
+    // its rows with the shop's number, nothing written, and the cart to open afterwards.
+    (new StockService())->sourcePosition($apiBedarf, $apiZeile, $apiFirma, $apiShop, $apiNr, null);
+    $korbDienst = new StockService();
+    $korbEntwurf = (int) ($korbDienst->purchasing()->draftOf($apiShop, $korbDienst->table('order')) ?? 0);
+    $korbZeilen  = [];
+    $korbFake    = static function (mixed $answer, string $merchant, array $rows) use ($apiShop, &$korbZeilen): mixed {
+        if ($merchant !== $apiShop) {
+            return $answer;
+        }
+
+        $korbZeilen = $rows;
+
+        return ['cart_key' => '__KEY-1', 'url' => 'https://example.test/cart?k=__KEY-1', 'currency' => 'EUR', 'total' => 0.4,
+            'items' => [['number' => $apiNr, 'quantity' => 2, 'price' => 0.2, 'error' => '']], 'errors' => []];
+    };
+    $korbVorher = $apiStand();
+    add_filter('taxmod_supplier_cart', $korbFake, 10, 3);
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'apiCart'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $korbEntwurf);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bestellen', 'order' => (string) $korbEntwurf];
+    $korbSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    remove_filter('taxmod_supplier_cart', $korbFake, 10);
+    $pruefe($korbEntwurf > 0 && count($korbZeilen) === 1 && ($korbZeilen[0]['number'] ?? '') === $apiNr && (float) ($korbZeilen[0]['quantity'] ?? 0) === 2.0,
+        'Stefan 12.12.: «In den Warenkorb bei …» hands the draft\'s rows with the shop\'s number and quantity to the shop module');
+    $pruefe(str_contains($korbSeite, 'In den Warenkorb bei ' . $apiShop . ' legen') && str_contains($korbSeite, 'Warenkorb bei ' . $apiShop . ' öffnen') && str_contains($korbSeite, 'https://example.test/cart?k=__KEY-1'),
+        'Stefan 12.12.: the draft\'s bar offers the shop\'s cart, and opens the one made');
+    $pruefe($apiStand() === $korbVorher, 'D-1314: a cart at the shop orders and books nothing here');
+    delete_transient('taxmod_stock_api_cart_' . $korbEntwurf);
+    (new StockService())->unsourcePosition($korbEntwurf, $apiZeile);
+
     // e2e 12.12. (0.64.382): without a key the shop refuses at once — nothing was asked, the notice says so (not «1 Abfragen»).
     $ohneSchluessel = static function (mixed $o) use ($apiShop): array {
         $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];

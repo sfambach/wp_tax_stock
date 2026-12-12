@@ -4643,7 +4643,11 @@ final class StockPage
         $thumbs  = ListPage::thumbnails($this->stock->titleImages(array_values(array_unique($modelOf))));
         $out     = [];
         foreach (array_keys($plan) as $purchase) {
-            $out[$purchase] = ($thumbs[$modelOf[$purchase] ?? 0] ?? '') ?: (string) ($own[$purchase] ?? '');
+            $thing = $modelOf[$purchase] ?? 0;
+            // The material's picture opens the material (D-1204, as before beside the material's name).
+            $out[$purchase] = ($thumbs[$thing] ?? '') !== ''
+                ? '<a class="taxmod-stock-material-pictures" href="' . esc_url(self::thingUrl($thing, 'daten')) . '" title="' . esc_attr(sprintf(__('Material #%d öffnen', 'taxmod-stock'), $thing)) . '">' . $thumbs[$thing] . '</a>'
+                : (string) ($own[$purchase] ?? '');
         }
 
         return $out;
@@ -4680,12 +4684,17 @@ final class StockPage
         // Sichtprüfung 04.12.: in a card of 816 px the fixed columns must leave «Lagerort» room for its field and tree; the purchase text wraps instead.
         $buy  = $withOrder ? '17%' : '24%';
         $wide = $withOrder ? '14%' : '18%';
+        // Earth-e2e 12.12.: the picture column of «Eingebucht» squeezed «Lagerort» to 33 px (its path one letter a line) —
+        // there the purchase and material give way and the place keeps a width of its own.
+        $buy   = $picture ? '14%' : $buy;
+        $wide  = $picture ? '12%' : $wide;
+        $place = $picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:16%">' : '<th scope="col" class="manage-column">';
 
         return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Alle wählen', 'taxmod-stock')]) . '</td>'
             . ($picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:52px">' . esc_html__('Bild', 'taxmod-stock') . '</th>' : '')
             . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Bestellung', 'taxmod-stock') . '</th>' : '')
             . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Bestellposition', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
-            . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th><th scope="col" class="manage-column">' . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
+            . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Menge', 'taxmod-stock') . '</th>' . $place . esc_html__('Lagerort', 'taxmod-stock') . '</th>'
             // His word 2026-11-01: «buttons immer nach rechts».
             . ($booked ? '<th scope="col" class="manage-column taxmod-width-8em">' . esc_html__('Eingebucht am', 'taxmod-stock') . '</th>'
                 // Two squares side by side (print, undo); D-1668 allows up to four in a row.

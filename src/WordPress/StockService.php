@@ -8384,7 +8384,7 @@ final class StockService
         $lines  = $this->table('line');
         $ledger = $this->ledger();
         $paired = (new Storno($s))->pairedLines($lines);
-        $out    = [];
+        $moves  = [];
         $ids    = $deals->ids();
         sort($ids);
 
@@ -8403,9 +8403,7 @@ final class StockService
             }
         }
 
-        $out = BuildPlan::taken($moves);
-
-        return $out;
+        return BuildPlan::taken($moves);
     }
 
     /**

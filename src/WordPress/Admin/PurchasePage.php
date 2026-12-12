@@ -1272,7 +1272,10 @@ final class PurchasePage
         return $shops === [] ? '—' : esc_html(sprintf(__('Angefragt: %s', 'taxmod-stock'), implode(' · ', $shops)));
     }
 
-    /** D-1743: «＋ Shop» — a firm into the demand's «Angefragt bei»; its column then offers the cart file and the way back. */
+    /**
+     * D-1743: «Shop hinzufügen» — a firm into the demand's «Angefragt bei»; its column then offers the cart file and the way back.
+     * Stefan 12.12.: the same text button as «Position hinzufügen» beside it, not a bare «+».
+     */
     private function addShop(int $demand): string
     {
         if (! $this->stock->structure()->hasField('order_asked')) {
@@ -1284,7 +1287,7 @@ final class PurchasePage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'), icon: 'plus',
+            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop hinzufügen', 'taxmod-stock'), __('Shop hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'),
                 tooltip: __('Eine Spalte für diesen Shop: Warenkorb-Datei herunterladen, Warenkorb zurückladen, Preise vergleichen', 'taxmod-stock')) . '</form>';
     }
 

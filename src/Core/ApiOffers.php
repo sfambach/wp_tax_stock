@@ -1,0 +1,65 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodStock\Core;
+
+/**
+ * D-1749, Stefan 12.12. «wir haben ja 'ne API-Anbindung bei Mouser … warum guckt er nicht selbst»: a shop with an API fills its
+ * column of the demand's comparison itself — the same place a cart read back fills (D-1743), only without the file.
+ * Of what the shop answers for a number, only parts with exactly that number (its own or the maker's) count, never a
+ * look-alike: the one it can deliver in the quantity bought first, then the cheapest total ({@see OfferComparison}).
+ */
+final class ApiOffers
+{
+    /**
+     * The row for {@see CartOffers::remember()} of the best fitting offer of `$merchant` for `$query`, null when none fits.
+     *
+     * @param list<array<string, mixed>>  $offers   as the filter `taxmod_supplier_offers` brings them, all shops
+     * @param \Closure(string): ?float   $rate     as for {@see OfferComparison::rank()}
+     * @return array{number: string, quantity: string, maker: string, price: float, stock: ?int}|null
+     */
+    public static function best(array $offers, string $merchant, string $query, int $quantity, \Closure $rate): ?array
+    {
+        $key  = SourcePack::key($query);
+        $fit  = array_values(array_filter($offers, static fn (mixed $offer): bool => is_array($offer)
+            && $key !== ''
+            && self::sameShop($merchant, (string) ($offer['merchant'] ?? ''))
+            // A cart read back answers too (filter of Taxmod Stock); it has no breaks and is not the shop's answer.
+            && isset($offer['breaks'])
+            && (SourcePack::key((string) ($offer['number'] ?? '')) === $key || SourcePack::key((string) ($offer['maker_number'] ?? '')) === $key)));
+
+        $ranked = array_values(array_filter(OfferComparison::rank($fit, max(1, $quantity), $rate), static fn (array $row): bool => $row['each_ref'] !== null));
+
+        if ($ranked === []) {
+            return null;
+        }
+
+        usort($ranked, static fn (array $a, array $b): int => [(int) self::short($a), $a['total_ref']] <=> [(int) self::short($b), $b['total_ref']]);
+        $best = $ranked[0];
+
+        return [
+            'number'   => trim((string) ($best['number'] ?? '')),
+            'quantity' => (string) $best['buy'],
+            'maker'    => trim((string) ($best['maker_number'] ?? '')),
+            'price'    => round((float) $best['each_ref'], 4),
+            'stock'    => isset($best['stock']) && is_numeric($best['stock']) ? (int) $best['stock'] : null,
+        ];
+    }
+
+    /**
+     * Whether a module's merchant is this firm: the same name, or the firm's name begins with it («Mouser Electronics» is
+     * «Mouser»).
+     */
+    public static function sameShop(string $firm, string $merchant): bool
+    {
+        $firm     = mb_strtolower(trim($firm));
+        $merchant = mb_strtolower(trim($merchant));
+
+        return $merchant !== '' && ($firm === $merchant || str_starts_with($firm, $merchant . ' '));
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function short(array $row): bool
+    {
+        return isset($row['stock']) && is_numeric($row['stock']) && (int) $row['stock'] < (int) $row['buy'];
+    }
+}

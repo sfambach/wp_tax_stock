@@ -2692,6 +2692,21 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
         && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
 
+    // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
+    // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
+    (new StockService())->setAsked($apiBedarf, [$apiFirma]);
+    $leer = static fn (mixed $o): array => ['list' => [], 'errors' => [], 'notes' => []];
+    add_filter('taxmod_supplier_offers', $leer, 99, 1);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => '__KEIN-TREFFER'];
+    $leerSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    remove_filter('taxmod_supplier_offers', $leer, 99);
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    $leerForm = 'taxmod-shoprow-' . $apiZeile . '-' . $apiFirma;
+    $pruefe(str_contains($leerSeite, 'id="' . $leerForm . '"') && str_contains($leerSeite, 'title="Bei ' . esc_attr($apiShop) . ' bestellen: Position in die Einkaufsliste dieses Shops"')
+        && (bool) preg_match('~name="number"[^>]*form="' . $leerForm . '"|form="' . $leerForm . '"[^>]*name="number"~', $leerSeite) && str_contains($leerSeite, 'kein Treffer'),
+        'D-1758: a shop of the demand without a hit stands in 🔍 as a row with Art.-Nr., price and «Bestellen» (' . $apiShop . ')');
+
     // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit taken in 🔍 only assigns — number to the material, the shop
     // a column with the price in euro; the position stays in the demand, no draft is made.
     $zuVorher = (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines'));

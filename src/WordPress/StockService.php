@@ -2829,6 +2829,19 @@ final class StockService
     /** @var array<int, int> material → its Bauform, 0 for none; filled by {@see rememberForms()} */
     private array $forms = [];
 
+    /** The name of a material's Bauform («DIP-14»), empty without one. */
+    public function formNameOf(int $thing): string
+    {
+        if ($thing <= 0) {
+            return '';
+        }
+
+        $this->rememberForms([$thing]);
+        $form = $this->forms[$thing] ?? 0;
+
+        return $form > 0 ? (string) ($this->formTree()[$form]['name'] ?? '') : '';
+    }
+
     /**
      * The Bauform of these materials, for {@see labelRule()}: groups already read answer from memory, the rest in one read
      * of just these records. A list of lots from many groups asked each group whole for it — one read and the whole group in

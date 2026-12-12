@@ -1139,7 +1139,7 @@ final class PurchasePage
             return $rates[$currency];
         };
         $rows   = [];
-        $ranked = OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate));
+        $ranked = OfferComparison::formFirst(OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate)), $this->stock->formNameOf($thing));
         $best   = $ranked[0]['total_ref'] ?? null;
 
         foreach ($ranked as $offer) {
@@ -1164,7 +1164,33 @@ final class PurchasePage
                 . ListPage::iconButton('yes', sprintf(/* translators: %s: merchant */ __('Zuordnen: in die Spalte %s, Position bleibt im Bedarf', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
-        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Zuordnen setzt Art.-Nr. und Preis in die Spalte des Shops im Bedarf; bestellt wird dort mit «Bestellungen erzeugen».', 'taxmod-stock') . '</p>'
+        // Stefan 12.12. «die ausgewählten Shops schon als Dummy-Zeile»: a shop of the demand («Angefragt bei») without a hit
+        // stands below as an empty row — Art.-Nr. and price by hand, optional, then «Bestellen» as in «Von Hand».
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $hit   = array_map(static fn (array $offer): string => mb_strtolower(trim((string) ($offer['merchant'] ?? ''))), $ranked);
+
+        foreach ($this->stock->askedFirms($demand) as $firm) {
+            $shop = trim((string) ($names[$firm] ?? ''));
+
+            if ($shop === '' || array_filter($hit, static fn (string $m): bool => $m !== '' && \TaxmodStock\Core\ApiOffers::sameShop($shop, $m)) !== []) {
+                continue;
+            }
+
+            $form   = 'taxmod-shoprow-' . $purchase . '-' . $firm;
+            /* translators: %s: shop */
+            $title  = sprintf(__('Bei %s bestellen: Position in die Einkaufsliste dieses Shops', 'taxmod-stock'), $shop);
+            $rows[] = [esc_html($shop),
+                ListPage::field(InputKind::Line, 'number', '', ['form' => $form, 'size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')]),
+                '', '<span class="description">' . esc_html__('kein Treffer', 'taxmod-stock') . '</span>', '',
+                ListPage::field(InputKind::Decimal, 'price', '', ['form' => $form, 'size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')]), '',
+                ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['form' => $form, 'size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird', 'taxmod-stock')]), '',
+                '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+                . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+                . '<input type="hidden" name="firm" value="' . esc_attr((string) $firm) . '">'
+                . ListPage::iconButton('cart', $title, primary: true) . '</form>'];
+        }
+
+        return $html . '<p class="description">' . esc_html__('Passende Bauform zuerst, dann günstigste Gesamtsumme, umgerechnet in Euro zum EZB-Kurs von heute. Zuordnen setzt Art.-Nr. und Preis in die Spalte des Shops im Bedarf; bestellt wird dort mit «Bestellungen erzeugen».', 'taxmod-stock') . '</p>'
             . \Taxmod\WordPress\Admin\Table::plain([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
             [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER],
             [__('Bestellmenge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamt', 'taxmod-stock'), GridMarkup::NUMBER], ['']],

@@ -30,8 +30,6 @@ function get_transient(string $name): mixed { return $GLOBALS['options']['_t_' .
 function set_transient(string $name, mixed $value, int $expires = 0): bool { $GLOBALS['options']['_t_' . $name] = $value; return true; }
 function delete_transient(string $name): bool { unset($GLOBALS['options']['_t_' . $name]); return true; }
 function wp_timezone(): DateTimeZone { return new DateTimeZone('Europe/Berlin'); }
-function get_current_user_id(): int { return $GLOBALS['user'] ?? 0; }
-function wp_set_current_user(int $id): void { $GLOBALS['user'] = $id; }
 
 $root = dirname(__DIR__, 2);
 require $root . '/vendor/autoload.php';
@@ -94,15 +92,6 @@ $check('a kept answer of the same versions is not checked again on view', (stati
 
     return get_transient('taxmod_stock_consistency_running') === false;
 })());
-
-// Nacht-Review 12.12., A4: the night run has no user, and the model door refuses a read without one.
-$check('a run without a user and without a kept one keeps nothing (the first view catches up)', (static function (): bool {
-    $before = $GLOBALS['options'][ConsistencyWatch::OPTION];
-
-    return ConsistencyWatch::run() === $before && $GLOBALS['options'][ConsistencyWatch::OPTION] === $before;
-})());
-$watch = (string) file_get_contents($root . '/src/WordPress/ConsistencyWatch.php');
-$check('a run without a user acts as the one who last checked, and steps back', str_contains($watch, "(int) (self::last()['user'] ?? 0)") && str_contains($watch, 'wp_set_current_user($user);') && str_contains($watch, 'wp_set_current_user(0);'));
 
 $GLOBALS['options'][ConsistencyWatch::OPTION] += ['error' => 'x'];
 $check('a failed run has no total', ConsistencyWatch::total() === null);

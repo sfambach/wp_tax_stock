@@ -353,6 +353,14 @@ final class Bookings
                 $values[(string) $s->field('purchase_unit_price')] = $this->moneyPart((string) $amount, $s->hasField('money_unit') ? (($u = $money->first((int) $unit, $s->field('money_unit'))) === null ? null : (string) $u) : null);
             }
 
+            // E42 (e2e 12.12.): the rest takes its share of «Preis gesamt» — 13,99 € for 4, 2 came: 6,995 € each.
+            $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
+            $sum   = $total === null ? null : $money->first((int) $total, $s->field('money_amount'));
+            $was   = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+            if (is_numeric($sum) && $was > 0.0) {
+                $values[(string) $s->field('purchase_total_price')] = $this->moneyPart(self::signed((float) $sum * $rest / $was), $s->hasField('money_unit') ? (($u = $money->first((int) $total, $s->field('money_unit'))) === null ? null : (string) $u) : null);
+            }
+
             $ref = $this->ref('k');
             if ($s->composes('order_lines')) {
                 $added[$ref] = $values;

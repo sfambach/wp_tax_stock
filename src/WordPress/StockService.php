@@ -5542,7 +5542,15 @@ final class StockService
 
             $total = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
             // E42: a partial delivery keeps the price per piece; the rest is a purchase of its own.
-            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! in_array($purchase, $keepPrice, true));
+            $keep  = in_array($purchase, $keepPrice, true);
+            [$change, $purchases, $money] = $this->rescaled($purchase, $was, $to, $purchases, $money, $was > 0 && $total !== null && ! $keep);
+            // E42 (e2e 12.12.): the part that came keeps its share of «Preis gesamt»; the rest takes the other ({@see Bookings::rests()}).
+            $sum = $keep && $total !== null ? $money->first((int) $total, $s->field('money_amount')) : null;
+            if (is_numeric($sum) && $was > 0) {
+                $share = DecimalText::stored((float) $sum * $to / $was);
+                $change['values'][(string) $s->field('purchase_total_price')] = ['0' => [(string) $s->field('money_amount') => $share]];
+                $money = $money->with((int) $total, $s->field('money_amount'), $share);
+            }
             $changes[] = $change;
         }
 

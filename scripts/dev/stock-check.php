@@ -255,6 +255,8 @@ $restD = array_values(array_diff(array_map('intval', $s->table('order')->all($r[
 $pruefe(count($restD) === 1 && $s->table('purchase')->first($restD[0], $r['k_anz']) === '2' && $s->table('purchase')->first($restD[0], $r['k_mod']) === (string) $neu,
     'E42: the rest of a partial delivery is an open purchase of the order with its material');
 $pruefe($s->table('order')->first($r['best2'], $r['o_stat']) === (string) $r['s_teil'], 'E42: with a rest open the order is received in part');
+$gesamt = static fn (int $kauf): float => (float) $s->table('money')->first((int) $s->table('purchase')->first($kauf, $r['k_ges']), 4234);
+$pruefe(count($restD) === 1 && abs($gesamt($r['kaufD']) - 2.0) < 1e-6 && abs($gesamt($restD[0]) - 2.0) < 1e-6, 'E42: «Preis gesamt» 4,00 for 4 is shared out — 2,00 for the 2 that came, 2,00 for the rest');
 $platz = $s->table('lot');
 $pruefe(array_filter($s->ledger()->lotsOf($r['t1']), static fn (int $l): bool => $platz->first($l, $r['l_lo']) === (string) $r['platz']) !== [], 'the lot lies at the chosen place');
 $pruefe($s->table('lot')->first($lot, $r['l_lo']) === (string) $r['lager'], 'a receipt without a choice stays at the default place');

@@ -793,7 +793,9 @@ final class InboundService
 
             if (isset($corrected[$id])) {
                 $now = (float) \Taxmod\Core\Renderer\DecimalText::typed(trim($typed[$id]));
-                $facts[$id]['unit'] = $was > 0 && $now > 0 ? $facts[$id]['unit'] * $was / $now : $facts[$id]['unit'];
+                // E42, D-1750 (e2e 12.12.): fewer than bought is a partial delivery — the rest stays open, the price per piece stays.
+                $partial            = $now < $was && $purchases->first($id, $s->field('purchase_undetermined')) !== '1';
+                $facts[$id]['unit'] = $was > 0 && $now > 0 && ! $partial ? $facts[$id]['unit'] * $was / $now : $facts[$id]['unit'];
                 continue;
             }
 

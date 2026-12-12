@@ -1284,7 +1284,8 @@ final class PurchasePage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'), icon: 'plus',
+            // Stefan 12.12.: «Position hinzufügen» neben einem nackten «+» — in der Leiste steht jeder Öffner mit Wort (K1/S13), wie sein Nachbar.
+            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop hinzufügen', 'taxmod-stock'), __('Shop zum Vergleich hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'),
                 tooltip: __('Eine Spalte für diesen Shop: Warenkorb-Datei herunterladen, Warenkorb zurückladen, Preise vergleichen', 'taxmod-stock')) . '</form>';
     }
 

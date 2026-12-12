@@ -1034,6 +1034,15 @@ $pruefe($s->table('purchase')->first($nachT1, $r['k_bedarf']) === (string) $beda
 (new StockService())->unsourcePosition($entwurf, $nachT1);
 $s = new StockService();
 $pruefe(in_array((string) $nachT1, $s->table('order')->all($bedarf, $r['o_pos']), true) && $s->table('order')->all($entwurf, $r['o_pos']) === [] && $s->table('order')->first($entwurf, $r['o_stat']) === (string) $r['s_storn'], 'back into the demand; the emptied draft is cancelled');
+// E34 (e2e 12.12.): a merchant typed into «oder Händler» wins over the firm the form preselected from the material's source.
+$eineFirma = (int) (array_key_first(array_replace([], ...array_values((new StockService())->firms() ?: [[]]))) ?? 0);
+if ($eineFirma > 0) {
+    (new StockService())->sourcePosition($bedarf, $nachT1, $eineFirma, '__E34 Händler', '', null);
+    $s      = new StockService();
+    $getippt = $s->purchasing()->draftOf('__E34 Händler', $s->table('order')) ?? 0;
+    $pruefe($getippt > 0 && $s->table('order')->all($getippt, $r['o_pos']) === [(string) $nachT1], 'the merchant typed in takes the position, not the preselected firm (E34)');
+    (new StockService())->unsourcePosition($getippt, $nachT1);
+}
 
 // D-1317: on an order's event, a material without a picture takes its purchase's picture, as a reference, once.
 $picSetup = wp_get_ability('taxmod/apply')->execute(['changes' => [

@@ -10376,6 +10376,12 @@ final class StockService
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
 
+        // E34 (e2e 12.12.): the firm comes preselected from the material's first source (Mouser); a merchant typed into
+        // «oder Händler» (AliExpress) is the choice made, so it wins — the 10 kΩ landed in the Mouser draft.
+        if (trim($merchant) !== '' && $firm !== null && trim((string) ($names[$firm] ?? '')) !== trim($merchant)) {
+            $firm = null;
+        }
+
         if ($firm !== null) {
             $merchant = $names[$firm] ?? throw StockError::notAFirm($firm);
         } else {

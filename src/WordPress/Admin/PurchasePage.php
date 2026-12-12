@@ -6,6 +6,8 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
+use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\SupplierNumber;
@@ -96,7 +98,7 @@ final class PurchasePage
         }
 
         // D-1373: the page in the modeller's template.
-        return ListPage::page(__('Einkauf', 'taxmod-stock'), [], [['html' => $html]], (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Einkauf', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */
@@ -405,7 +407,7 @@ final class PurchasePage
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
         // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
         // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
-        $bar     = ListPage::steps([
+        $bar     = StatusBar::process([
             ['bedarf', __('Bedarf', 'taxmod-stock'), count($groups['bedarf'])],
             ['bestellen', __('Bestellen', 'taxmod-stock'), count($groups['bestellen'])],
             ['bestellt', __('Bestellt', 'taxmod-stock'), count($groups['bestellt'])],

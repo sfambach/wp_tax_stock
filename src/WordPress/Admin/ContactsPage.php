@@ -55,7 +55,7 @@ final class ContactsPage
     {
         $html = Notice::take(self::NOTICE, true);
         // D-1373: the page in the modeller's template.
-        $page = static fn (string $body): string => ListPage::page(__('Kontakte', 'taxmod-stock'), [], [['html' => $body]], (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $body): string => Screen::settings(__('Kontakte', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
 
         try {
             $tree = $this->stock->contactTree();

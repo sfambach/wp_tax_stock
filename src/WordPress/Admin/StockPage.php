@@ -1515,7 +1515,7 @@ final class StockPage
     /**
      * D-1238: a place (O, or K for a movable one) for «print-label», on the label asked for, filled as «Etikett drucken» at the place fills it.
      *
-     * @return array{title: string, subtitle: string, copies: int, template: array<string, mixed>}|null
+     * @return array{code: string, title: string, subtitle: string, copies: int, template: array<string, mixed>}|null
      */
     private function placeLabelFor(int $place, int $template, int $printer): ?array
     {
@@ -1524,7 +1524,7 @@ final class StockPage
             return null;
         }
         // D-1519: without a label named, the print rule of the place type chooses label and count, as at the place.
-        [, , $title, $subtitle, $copies, $dialog] = $this->placeLabel($place, $tree, $template);
+        [$prefix, , $title, $subtitle, $copies, $dialog] = $this->placeLabel($place, $tree, $template);
         if ($dialog === [] || isset($dialog['no_rule'])) {
             return null;
         }
@@ -1543,7 +1543,8 @@ final class StockPage
             $dialog['printer'] = array_diff_key($one, ['allows' => 1, 'roll_name' => 1]);
         }
 
-        return ['title' => $title, 'subtitle' => $subtitle, 'copies' => $copies, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
+        // Stefan 13.12.: the letter is the place's own (K movable, O fixed), as the print button prints it — whatever the caller asked with.
+        return ['code' => $prefix . '-' . $place, 'title' => $title, 'subtitle' => $subtitle, 'copies' => $copies, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
     }
 
     /** D-997: one thing opened whole — the head fixed, the views as tabs below. */
@@ -5330,7 +5331,7 @@ final class StockPage
             $origin   = self::ruleOrigin($rule);
         }
 
-        return [$movable ? 'K' : 'O', $place, $tree->titleOf($place), implode(' · ', array_filter([
+        return [$movable ? LabelKind::Box->value : LabelKind::Place->value, $place, $tree->titleOf($place), implode(' · ', array_filter([
             $tree->shortOf($place),
             $project === '' ? '' : __('Projekt', 'taxmod-stock') . ': ' . $project,
             $parent,

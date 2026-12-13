@@ -625,6 +625,10 @@ if (class_exists(TaxmodLabel\WordPress\LabelButton::class)) {
 // D-1238: «print-label» reaches the place label through the filter, not only material and lot.
 $platzEtikett = apply_filters('taxmod_label_for', null, 'O', $r['platz'], $r['etk40'], 0);
 $pruefeEtikett(is_array($platzEtikett) && isset($platzEtikett['template']), 'D-1238: a place label (O-) comes back through taxmod_label_for');
+// Stefan 13.12.: the letter is the place's own, as the print button prints it — asked with the wrong one, the right one comes back.
+$soll   = ((new StockService())->locationTree()->isMovable($r['platz']) ? 'K' : 'O') . '-' . $r['platz'];
+$falsch = apply_filters('taxmod_label_for', null, $soll[0] === 'K' ? 'O' : 'K', $r['platz'], $r['etk40'], 0);
+$pruefeEtikett(($platzEtikett['code'] ?? '') === $soll && ($falsch['code'] ?? '') === $soll, 'Stefan 13.12.: taxmod_label_for names the place\'s own letter (K box, O fixed), whichever was asked');
 // Stefan 07.12. («bei der Box müssten 2 Etiketten hinterlegt sein»): the count comes back with the label; without a label named, the
 // print rule of the place type chooses — and where none holds, nothing (D-1519: no preselection without a rule).
 $ohneVorlage = apply_filters('taxmod_label_for', null, 'O', $r['platz'], 0, 0);

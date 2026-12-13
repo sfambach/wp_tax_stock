@@ -86,6 +86,68 @@ final class OfferComparison
     }
 
     /**
+     * Stefan 13.12. «nur die 500er sollten priorisiert werden»: the rows naming more of the material's own values first — the
+     * parts of its name («Rückstellsicherung (PTC) · 500 mA · 1812»), each a value of a field by the category's naming rule.
+     * A quantity matches by its value, whatever prefix the shop writes («500 mA» = «0.5A» = «500mA»); other words match as
+     * whole words, ignoring case. Stable: rows with as many matches keep their order (cheapest first).
+     *
+     * @param list<array<string, mixed>> $ranked
+     * @param list<string>               $values the material's values, e.g. its name split at «·»
+     * @return list<array<string, mixed>>
+     */
+    public static function matchFirst(array $ranked, array $values): array
+    {
+        $wanted = array_values(array_filter(array_map(self::terms(...), $values)));
+
+        if ($wanted === []) {
+            return $ranked;
+        }
+
+        $score = static function (array $offer) use ($wanted): int {
+            $text   = implode(' ', [(string) ($offer['description'] ?? ''), (string) ($offer['number'] ?? ''), (string) ($offer['maker_number'] ?? '')]);
+            $have   = self::terms($text);
+            $count  = 0;
+
+            foreach ($wanted as $terms) {
+                $count += array_diff($terms, $have) === [] ? 1 : 0;
+            }
+
+            return $count;
+        };
+        $scored = array_map(static fn (array $o, int $i): array => [$score($o), $i, $o], $ranked, array_keys($ranked));
+        usort($scored, static fn (array $a, array $b): int => [$b[0], $a[1]] <=> [$a[0], $b[1]]);
+
+        return array_map(static fn (array $row): array => $row[2], $scored);
+    }
+
+    /**
+     * The words of a text as shops and names may write them: a quantity as «value|unit» in the unit without prefix
+     * («500 mA», «0,5A» → «0.5|A»), any other word of letters and digits upper-cased; words with letters outside ASCII are
+     * left out (the German category word is no shop's word).
+     *
+     * @return list<string>
+     */
+    public static function terms(string $text): array
+    {
+        $scale = ['p' => 1e-12, 'n' => 1e-9, 'u' => 1e-6, 'µ' => 1e-6, 'μ' => 1e-6, 'm' => 1e-3, '' => 1.0, 'k' => 1e3, 'K' => 1e3, 'M' => 1e6, 'G' => 1e9];
+        $out   = [];
+        $text  = (string) preg_replace_callback('/(\d+(?:[.,]\d+)?|[.,]\d+)\s*([pnuµμmkKMG]?)(A|V|W|F|H|Hz|Ω|Ohm|ohm)(?![A-Za-z])/u', static function (array $m) use ($scale, &$out): string {
+            $unit  = in_array($m[3], ['Ω', 'Ohm', 'ohm'], true) ? 'OHM' : strtoupper($m[3]);
+            $out[] = rtrim(rtrim(sprintf('%.9F', (float) str_replace(',', '.', $m[1]) * $scale[$m[2]]), '0'), '.') . '|' . $unit;
+
+            return ' ';
+        }, $text);
+
+        foreach (preg_split('/[^\p{L}\p{N}]+/u', $text) ?: [] as $word) {
+            if ($word !== '' && preg_match('/^[A-Za-z0-9]+$/', $word) === 1) {
+                $out[] = strtoupper($word);
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /**
      * Stefan 12.12. «das sind die gleichen … unterschiedliche Mengen, Bezeichnung jeweils gleich»: a shop sells one part in
      * several packagings (cut tape, reel, ammo), each its own article number with its own minimum. Of the ranked rows only the
      * best of each part at each shop stays (the first, rank sorts by total); `variants` counts the others it stands for.

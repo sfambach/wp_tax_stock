@@ -1916,7 +1916,9 @@ final class StockPage
 
             if ($offer !== null) {
                 $text     = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
-                $said     = trim($text('merchant') . ' ' . ($text('price') === '' ? '—' : $text('price') . ' ' . $text('currency'))) . ' · ' . sprintf(/* translators: %d: pieces in stock */ __('%d am Lager', 'taxmod-stock'), (int) ($offer['stock'] ?? 0));
+                // Stefan 13.12. «keine Preise»: shops like Mouser answer with price breaks only — the one for a single piece.
+                $unit     = \TaxmodStock\Core\OfferComparison::pick((array) ($offer['breaks'] ?? []), 1) ?? $text('price');
+                $said     = trim($text('merchant') . ' ' . ($unit === '' ? '—' : $unit . ' ' . $text('currency'))) . ' · ' . sprintf(/* translators: %d: pieces in stock */ __('%d am Lager', 'taxmod-stock'), (int) ($offer['stock'] ?? 0));
                 $rows[$i] = $text('url') === '' ? esc_html($said) : \Taxmod\WordPress\Admin\Link::to($text('url'), $said);
             }
         }
@@ -2038,17 +2040,32 @@ final class StockPage
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
         }
 
-        if ($found === []) {
-            return $html . '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat ein Angebot geliefert. Bezugsquelle oben von Hand eintragen.', 'taxmod-stock') . '</p></div>';
+        // Stefan 13.12. «nicht verfügbare rausfiltern»: only what a shop has in stock; how many were left out is said.
+        $all   = count($found);
+        $found = array_values(array_filter($found, static fn (array $o): bool => (int) ($o['stock'] ?? 0) > 0));
+
+        if ($all > count($found)) {
+            $html .= '<p class="description">' . esc_html(sprintf(/* translators: %d: offers left out */ _n('%d Treffer ohne Lagerbestand ausgeblendet.', '%d Treffer ohne Lagerbestand ausgeblendet.', $all - count($found), 'taxmod-stock'), $all - count($found))) . '</p>';
         }
 
-        $rows = [];
+        if ($found === []) {
+            return $html . '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat ein lieferbares Angebot geliefert. Bezugsquelle oben von Hand eintragen.', 'taxmod-stock') . '</p></div>';
+        }
+
+        // Stefan 13.12. «nur die 500er sollten priorisiert werden»: cheapest first, then those naming more of
+        // the material's values ahead (the parts of its name, quantities by value).
+        $each  = static fn (array $o): float => (float) (\TaxmodStock\Core\OfferComparison::pick((array) ($o['breaks'] ?? []), 1) ?? (is_numeric($o['price'] ?? null) ? $o['price'] : PHP_FLOAT_MAX));
+        usort($found, static fn (array $a, array $b): int => $each($a) <=> $each($b));
+        $found = \TaxmodStock\Core\OfferComparison::matchFirst($found, explode('·', $label));
+        $rows  = [];
+        // Stefan 13.12. «keine Preise»: shops like Mouser answer with price breaks only — the one for a single piece.
+        $unit = static fn (array $o): string => \TaxmodStock\Core\OfferComparison::pick((array) ($o['breaks'] ?? []), 1) ?? trim((string) ($o['price'] ?? ''));
 
         foreach (array_slice($found, 0, 20) as $offer) {
             $text   = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
             $number = $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number'));
             $rows[] = [esc_html($text('merchant')), $number, esc_html($text('name') !== '' ? $text('name') : $text('description')),
-                esc_html($text('price') === '' ? '—' : $text('price') . ' ' . $text('currency')), esc_html((string) (int) ($offer['stock'] ?? 0))];
+                esc_html($unit($offer) === '' ? '—' : $unit($offer) . ' ' . $text('currency')), esc_html((string) (int) ($offer['stock'] ?? 0))];
         }
 
         return $html . \Taxmod\WordPress\Admin\Table::plain([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],

@@ -2066,14 +2066,18 @@ $html = (new StockPage())->render();
 $_GET     = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t2'], 'view' => 'einkauf'];
 $ohneNr   = (new StockPage())->render();
 $_GET['angebote'] = '1';
+// Stefan 13.12. «keine Preise»: a shop answering with price breaks only (Mouser) shows the single piece's price.
+$staffel  = static fn (mixed $o, string $q): array => ['list' => [['merchant' => '__Mouser', 'number' => '650-X', 'breaks' => [[1, '0.37'], [10, '0.21']], 'currency' => 'EUR', 'stock' => 9], ['merchant' => '__Mouser', 'number' => '650-LEER', 'breaks' => [[1, '0.10']], 'currency' => 'EUR', 'stock' => 0]], 'errors' => []];
+add_filter('taxmod_supplier_offers', $staffel, 20, 2);
 $gesucht  = (new StockPage())->render();
+remove_filter('taxmod_supplier_offers', $staffel, 20);
 $knopf    = static fn (string $h): string => preg_match('/<(?:a|button)\b[^>]*>[^<]*Angebote holen[^<]*<\/(?:a|button)>/', $h, $m) === 1 ? $m[0] : '';
 $zeileBtn = preg_match('/<a\b[^>]*>[^<]*\+ Zeile[^<]*<\/a>/', $html, $m) === 1 ? $m[0] : '';
 remove_filter('taxmod_supplier_offers', $angebot, 10);
 $pruefe(str_contains($html, '__Reichelt 0.42 EUR') && str_contains($html, 'Angebote holen'), 'C2: «Angebote holen» shows each source\'s current offer');
 $pruefe((new StockService())->sourcesOf((new StockService())->things()->lagerOf($r['t2'])) === []
     && ! str_contains($knopf($ohneNr), 'disabled') && str_contains($knopf($ohneNr), 'title="Noch keine Bezugsquelle mit Nummer')
-    && str_contains($knopf($html), 'title="Fragt die angebundenen Händler') && str_contains($gesucht, 'Gefundene Angebote') && str_contains($gesucht, 'Gesucht mit:')
+    && str_contains($knopf($html), 'title="Fragt die angebundenen Händler') && str_contains($gesucht, 'Gefundene Angebote') && str_contains($gesucht, 'Gesucht mit:') && str_contains($gesucht, '0.37 EUR') && ! str_contains($gesucht, '650-LEER') && str_contains($gesucht, '1 Treffer ohne Lagerbestand ausgeblendet')
     && str_contains($zeileBtn, 'title="Eine weitere leere Zeile'),
     'Stefan 13.12.: «Angebote holen» explains itself; without a source number it searches by maker number/name and lists the hits; «+ Zeile» has a tooltip');
 $pruefe(StockService::searchableName('Rückstellsicherung (PTC) · 500 mA · 1812') === 'PTC 500mA 1812' && StockService::searchableName('10 kΩ · ±1 % · 0207') === '10k 1% 0207'

@@ -70,4 +70,16 @@ final class FetchBackTest extends TestCase
         self::assertSame([['op' => 'set_values', 'record' => '1', 'values' => ['60' => '']]], $c->notArrived($order, 0, [1 => '2026-12-02'], true));
         self::assertSame([['op' => 'set_values', 'record' => '1', 'values' => ['60' => '']]], $c->purchasesNotArrived($order, [1, 2], [1 => '2026-12-02'], true));
     }
+    #[Test]
+    public function a_received_history_order_comes_forward_once_a_purchase_is_fetched(): void
+    {
+        // Stefan 13.12.: AliExpress order 47797 (2025, status «eingegangen», nothing booked) stayed archived after «Zurück in Wareneingang».
+        $s       = Fixture::structure();
+        $plain   = new InboundOrder(7, 206, '2025-10-14', null, [], [], false, false, [1 => PurchaseStatus::Arrived]);
+        $fetched = new InboundOrder(7, 206, '2025-10-14', null, [], [], false, false, [1 => PurchaseStatus::Arrived], [1 => true]);
+
+        self::assertSame(InboundStage::Archived, $plain->stage($s, $this->archive()));
+        self::assertSame(InboundStage::Arrived, $fetched->stage($s, $this->archive()));
+        self::assertSame([InboundStage::Arrived], $fetched->stages($s, $this->archive()));
+    }
 }

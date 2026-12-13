@@ -155,6 +155,16 @@ if ($stock->knowsJoinVariants()) {
     } catch (\Throwable $t) {
         $pruefe(false, 'Aus Variantengruppe lösen — ' . $t->getMessage());
     }
+
+    // Prüftor 13.12., never delete: the last variants released, the parent stays.
+    try {
+        $rest = array_keys(array_filter($links(), static fn (int $p): bool => $p === $parent));
+        $stock->releaseVariants($rest);
+        $bleibt = (new \Taxmod\WordPress\ModelDoor())->records((int) ($r['m'] ?? 0));
+        $pruefe(isset($bleibt[$parent]) && ! in_array($parent, $links(), true), 'the last variants released: the parent stays, without variants');
+    } catch (\Throwable $t) {
+        $pruefe(false, 'the parent stays — ' . $t->getMessage());
+    }
 }
 
 $lager = new \TaxmodStock\Core\LagerMerge($stock->structure());

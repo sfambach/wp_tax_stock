@@ -1059,7 +1059,7 @@ final class StockService
 
     /**
      * D-1765 «Aus Variantengruppe lösen», the way back of both: each variant stands free again with its parent's values;
-     * number, stock and labels stay. A parent left empty goes.
+     * number, stock and labels stay. The parent stays, also without variants (never delete).
      *
      * @param list<int> $things
      * @return array<string, mixed> the modeller's answer

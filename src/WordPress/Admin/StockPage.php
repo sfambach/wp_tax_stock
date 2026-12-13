@@ -556,7 +556,7 @@ final class StockPage
                 'sammelvarianten' => __('Zusammengefasst: die gewählten Materialien sind jetzt Varianten eines Materials; Nummern, Bestand und Etiketten bleiben. Zurück: «Aus Variantengruppe lösen».', 'taxmod-stock'),
                 'neuevariante'    => __('Neue Variante angelegt: bitte ihre Felder «Je Variante» ausfüllen. Zurück: die Variante löschen, solange sie keinen Bestand hat.', 'taxmod-stock'),
                 'variantegruppe'  => __('Zugeordnet: das Material ist jetzt Variante der Gruppe; Nummer, Bestand und Etiketten bleiben. Zurück: «Aus Variantengruppe lösen».', 'taxmod-stock'),
-                'varianteloesen', 'sammelvariantenloesen' => __('Gelöst: das Material steht wieder frei und trägt die Werte des Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Ein leeres Eltern-Material ist mit entfernt.', 'taxmod-stock'),
+                'varianteloesen', 'sammelvariantenloesen' => __('Gelöst: das Material steht wieder frei und trägt die Werte des Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen.', 'taxmod-stock'),
                 'gruppeanlegen'  => __('Gruppe angelegt.', 'taxmod-stock'),
                 'sammelumbuchen' => __('Umgebucht: alle gewählten Materialien liegen jetzt am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenumbuchen' => __('Umgebucht: die gewählten Posten liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
@@ -2638,7 +2638,7 @@ final class StockPage
 
     /**
      * D-1765: the way back of «Als Varianten zusammenfassen» and «Zu Variantengruppe» for the ticked materials — each stands free
-     * again with its parent's values.
+     * again with its parent's values; the parent stays (never delete).
      *
      * @return array<string, array{0: string, 1: string}>
      */
@@ -2648,7 +2648,7 @@ final class StockPage
             return [];
         }
 
-        $body = '<p class="description taxmod-flush-top">' . esc_html__('Jede angehakte Variante steht wieder frei und trägt die Werte ihres Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Ein Eltern-Material ohne Varianten wird mit entfernt. Nur Varianten anhaken.', 'taxmod-stock') . '</p>'
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('Jede angehakte Variante steht wieder frei und trägt die Werte ihres Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch ohne Varianten. Nur Varianten anhaken.', 'taxmod-stock') . '</p>'
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return ['taxmod-stock-bulk-variants-release' => [__('Aus Variantengruppe lösen …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variants-release', __('Aus Variantengruppe lösen …', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'), $body, 'booking', 'sammelvariantenloesen', __('Lösen', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
@@ -2682,7 +2682,7 @@ final class StockPage
                 self::actForm([$this->variantGroupRow($id . '-form')]), 'booking', 'variantegruppe', __('Hinzufügen', 'taxmod-stock'), '', 'groups', tooltip: __('Dieses Material einer bestehenden Variantengruppe zuordnen', 'taxmod-stock')));
         } elseif ($parent > 0) {
             $out[] = $form('taxmod-stock-variant-release-' . $thing . '-form', ListPage::dialogAction('taxmod-stock-variant-release-' . $thing, __('Aus Variantengruppe lösen', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'),
-                '<p>' . esc_html__('Das Material steht wieder frei und trägt die Werte seines Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Hat das Eltern-Material danach keine Variante mehr, wird es mit entfernt.', 'taxmod-stock') . '</p>',
+                '<p>' . esc_html__('Das Material steht wieder frei und trägt die Werte seines Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch wenn es keine Variante mehr hat.', 'taxmod-stock') . '</p>',
                 'booking', 'varianteloesen', __('Lösen', 'taxmod-stock'), '', 'editor-unlink', tooltip: __('Aus der Variantengruppe lösen', 'taxmod-stock')));
         }
 

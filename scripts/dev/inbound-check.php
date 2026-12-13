@@ -750,6 +750,14 @@ $pruefe($geholt['done'] === [$r['kauf8']] && $stufe() === InboundStage::Arrived
 (new InboundService())->markNotArrived($r['o8']);
 $pruefe($stufe() === InboundStage::Archived && substr((string) (new StockService())->table('order')->first($r['o8'], $r['o_ein']), 0, 10) === '2026-10-26'
     && in_array((new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), [null, ''], true), 'D-1638: «Zurück» from there takes only the purchase\'s day, the order is history again with its «Eingegangen am»');
+// Stefan 13.12. (AliExpress 47797, 2025, «eingegangen», nothing booked): the status «eingegangen» must not hold a fetched purchase in the archive.
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => (string) $r['s_ganz']]]]]);
+$pruefe($stufe() === InboundStage::Archived, '13.12.: a history order «eingegangen» with nothing booked stands under «Archiviert»');
+(new InboundService())->fetchBack($r['o8'], [], current_time('Y-m-d'));
+$pruefe($stufe() === InboundStage::Arrived, '13.12.: «Zurück in Wareneingang» brings a history order «eingegangen» under «Angekommen», not the archive');
+(new InboundService())->markNotArrived($r['o8']);
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+$pruefe($stufe() === InboundStage::Archived, '13.12.: and back again, history as before');
 // D-1639 (Prüftor 02.12.): the archive days run from the latest receipt Vorgang a Storno did not take back.
 $karte = get_option(StockService::OPTION);
 update_option(StockService::OPTION, array_replace_recursive($karte, ['fields' => ['transaction_date' => $r['v_dat'], 'line_reverses' => $r['p_storno']]]));

@@ -2040,11 +2040,24 @@ final class StockPage
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
         }
 
-        if ($found === []) {
-            return $html . '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat ein Angebot geliefert. Bezugsquelle oben von Hand eintragen.', 'taxmod-stock') . '</p></div>';
+        // Stefan 13.12. «nicht verfügbare rausfiltern»: only what a shop has in stock; how many were left out is said.
+        $all   = count($found);
+        $found = array_values(array_filter($found, static fn (array $o): bool => (int) ($o['stock'] ?? 0) > 0));
+
+        if ($all > count($found)) {
+            $html .= '<p class="description">' . esc_html(sprintf(/* translators: %d: offers left out */ _n('%d Treffer ohne Lagerbestand ausgeblendet.', '%d Treffer ohne Lagerbestand ausgeblendet.', $all - count($found), 'taxmod-stock'), $all - count($found))) . '</p>';
         }
 
-        $rows = [];
+        if ($found === []) {
+            return $html . '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat ein lieferbares Angebot geliefert. Bezugsquelle oben von Hand eintragen.', 'taxmod-stock') . '</p></div>';
+        }
+
+        // Stefan 13.12. «nur die 500er sollten priorisiert werden»: cheapest first, then those naming more of
+        // the material's values ahead (the parts of its name, quantities by value).
+        $each  = static fn (array $o): float => (float) (\TaxmodStock\Core\OfferComparison::pick((array) ($o['breaks'] ?? []), 1) ?? (is_numeric($o['price'] ?? null) ? $o['price'] : PHP_FLOAT_MAX));
+        usort($found, static fn (array $a, array $b): int => $each($a) <=> $each($b));
+        $found = \TaxmodStock\Core\OfferComparison::matchFirst($found, explode('·', $label));
+        $rows  = [];
         // Stefan 13.12. «keine Preise»: shops like Mouser answer with price breaks only — the one for a single piece.
         $unit = static fn (array $o): string => \TaxmodStock\Core\OfferComparison::pick((array) ($o['breaks'] ?? []), 1) ?? trim((string) ($o['price'] ?? ''));
 

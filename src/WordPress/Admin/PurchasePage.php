@@ -1139,7 +1139,9 @@ final class PurchasePage
             return $rates[$currency];
         };
         $rows   = [];
-        $ranked = OfferComparison::formFirst(OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate)), $this->stock->formNameOf($thing));
+        // Stefan 13.12. «nur die 500er sollten priorisiert werden»: the rows naming more of the material's values first.
+        $ranked = OfferComparison::matchFirst(OfferComparison::formFirst(OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate)), $this->stock->formNameOf($thing)),
+            explode('·', $thing > 0 ? (string) ($this->stock->recordLabels([$thing])[$thing] ?? $label) : $label));
         $best   = $ranked[0]['total_ref'] ?? null;
 
         foreach ($ranked as $offer) {

@@ -1959,13 +1959,14 @@ final class StockPage
         $asking = has_filter(PurchasePage::OFFERS) !== false;
         $offers = $asking && absint($_GET['angebote'] ?? 0) === 1 ? $this->currentOffers($lines, $firms) : null;
         $fetch  = add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => 'einkauf', 'angebote' => 1], admin_url('admin.php'));
-        // Stefan 13.12. («da passiert nix», PTC 500 mA without a source): a source needs a number before a supplier can be asked —
-        // without one the button is grey and says why; every button here explains itself in its tooltip.
+        // Stefan 13.12. («da passiert nix … kann man nicht suchen»): without a source number the suppliers are searched as in the
+        // offers of a demand — maker numbers, then the name made searchable (offerQueries); the hits stand below the sources.
         $numbered = array_filter($lines, static fn (array $l): bool => trim($l['row']->number) !== '') !== [];
-        $fetchBtn = $numbered
-            ? ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch, attributes: ['title' => __('Fragt die angebundenen Händler (z. B. DigiKey, Farnell, TME) je Bezugsquellen-Nummer nach aktuellem Preis und Lagerbestand; das Ergebnis steht in der Spalte «Angebot». Nichts wird gespeichert.', 'taxmod-stock')])
-            : ListPage::button(__('Angebote holen', 'taxmod-stock'), attributes: ['type' => 'button', 'disabled' => '', 'title' => __('Erst eine Bezugsquelle mit Firma und Nummer eintragen und speichern – ohne Nummer kann kein Händler gefragt werden.', 'taxmod-stock')]);
-        $nothing  = $offers !== null && $offers['rows'] === [] && $offers['errors'] === []
+        $search   = $offers !== null && ! $numbered ? $this->searchOffers($thing) : null;
+        $fetchBtn = ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch, attributes: ['title' => $numbered
+            ? __('Fragt die angebundenen Händler (z. B. DigiKey, Farnell, TME, Mouser) je Bezugsquellen-Nummer nach aktuellem Preis und Lagerbestand; das Ergebnis steht in der Spalte «Angebot». Nichts wird gespeichert.', 'taxmod-stock')
+            : __('Noch keine Bezugsquelle mit Nummer: sucht bei den angebundenen Händlern mit Herstellernummer bzw. Name des Materials; die Treffer stehen unter den Bezugsquellen. Nichts wird gespeichert.', 'taxmod-stock')]);
+        $nothing  = $offers !== null && $numbered && $offers['rows'] === [] && $offers['errors'] === []
             ? '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat zu den Nummern der Bezugsquellen ein Angebot geliefert.', 'taxmod-stock') . '</p></div>' : '';
         $html   = '<h3>' . esc_html__('Bezugsquellen', 'taxmod-stock') . '</h3>'
             . '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
@@ -1996,7 +1997,62 @@ final class StockPage
                 . '<td>' . ($line['part'] === null ? '' : ListPage::field(InputKind::Tick, 'quelle[' . $i . '][remove]', '1')) . '</td></tr>';
         }
 
-        return $html . '</tbody></table></div></form>';
+        return $html . '</tbody></table></div></form>' . ($search ?? '');
+    }
+
+    /**
+     * Stefan 13.12.: the suppliers searched for a material without a source number — the same terms as the offers of a demand
+     * (D-1758: maker numbers first, the name only when they found nothing), shown as a plain list with the shop's link.
+     */
+    private function searchOffers(int $thing): string
+    {
+        $label  = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
+        $found  = [];
+        $errors = [];
+        $asked  = [];
+        $seen   = [];
+
+        foreach (array_slice($this->stock->offerQueries($thing, $label), 0, 4) as $term) {
+            if ($term['name'] && $found !== []) {
+                continue;
+            }
+
+            $answer  = apply_filters(PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], 1);
+            $asked[] = $term['query'] . ' (' . $term['why'] . ')';
+            $errors += (array) ($answer['errors'] ?? []);
+
+            foreach (is_array($answer['list'] ?? null) ? array_filter($answer['list'], 'is_array') : [] as $offer) {
+                $key = mb_strtolower(trim((string) ($offer['merchant'] ?? '')) . '|' . trim((string) ($offer['number'] ?? '')));
+
+                if (! isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $found[]    = $offer;
+                }
+            }
+        }
+
+        $html = '<h3>' . esc_html__('Gefundene Angebote', 'taxmod-stock') . '</h3>'
+            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Gesucht mit: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
+
+        foreach ($errors as $merchant => $error) {
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
+        }
+
+        if ($found === []) {
+            return $html . '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat ein Angebot geliefert. Bezugsquelle oben von Hand eintragen.', 'taxmod-stock') . '</p></div>';
+        }
+
+        $rows = [];
+
+        foreach (array_slice($found, 0, 20) as $offer) {
+            $text   = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
+            $number = $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number'));
+            $rows[] = [esc_html($text('merchant')), $number, esc_html($text('name') !== '' ? $text('name') : $text('description')),
+                esc_html($text('price') === '' ? '—' : $text('price') . ' ' . $text('currency')), esc_html((string) (int) ($offer['stock'] ?? 0))];
+        }
+
+        return $html . \Taxmod\WordPress\Admin\Table::plain([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
+            [__('Preis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Am Lager', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 
     /** D-997, tab «Lager»: Standard-Lagerort, Mindestbestand, Einzelstück (and «Verwendung» where it is set up). */

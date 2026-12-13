@@ -2740,6 +2740,54 @@ if ($apiBedarf > 0) {
         'Wareneingang: a link to a demand opens it in «Einkauf», not under «Angekommen»');
 }
 
+// Stefan 13.12. «springt ins Material statt in den Ablängen-Dialog» (1×34 rest): a length made by «Zerlegen» gets a
+// Lager record with the strip's «Teilbar nach», so the stock's «?zerlegen=<lot>-<place>» opens its dialog; a strip
+// without a Lager record of its own is splittable by its poles.
+$leiste = $apply([
+    $field('pole', $r['teile'], '__Polzahl', 4232, 'composition', '0..1'),
+    $field('raster', $r['teile'], '__Raster', 4232, 'composition', '0..1'),
+    $field('lage', $r['teile'], '__Ausrichtung', 1175, 'composition', '0..1'),
+    $field('teilbar', $r['mat'], '__Teilbar nach', 1175, 'composition', '0..1'),
+    $field('schwund', $r['mat'], '__Schwund je Schnitt', 1171, 'composition', '0..1'),
+]);
+$lf = (array) ($leiste['refs'] ?? []);
+$struktur['fields'] += ['connector_poles' => (int) ($lf['pole'] ?? 0), 'connector_pitch' => (int) ($lf['raster'] ?? 0), 'connector_orientation' => (int) ($lf['lage'] ?? 0),
+    'lager_split_by' => (int) ($lf['teilbar'] ?? 0), 'lager_cut_loss' => (int) ($lf['schwund'] ?? 0)];
+update_option(StockService::OPTION, $struktur);
+$teilWert = static fn (string $n): array => ['neu' => ['4234' => $n]];
+$leistenSatz = static fn (string $ref, string $name, string $pole): array => ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['teile'], 'values' => [
+    (string) $r['label'] => $name, (string) $lf['pole'] => $teilWert($pole), (string) $lf['raster'] => $teilWert('2.54'), (string) $lf['lage'] => 'gerade',
+]];
+$leisten = $apply([
+    $leistenSatz('l10', '__Leiste 1×10', '10'),
+    $leistenSatz('l8', '__Leiste 1×8 ohne Lager-Satz', '8'),
+    ['op' => 'create_record', 'ref' => 'l10lager', 'node' => (string) $r['mat'], 'values' => [
+        (string) $r['m_ding'] => '@l10', (string) $r['m_einz'] => '0', (string) $lf['teilbar'] => (string) $lf['pole'],
+    ]],
+]);
+$l10 = (int) ($leisten['refs']['l10'] ?? 0);
+$l8  = (int) ($leisten['refs']['l8'] ?? 0);
+(new StockService())->bookInventory([new InventoryRow($l10, null, '__Leiste 1×10', '1', null, '')], '2026-12-13', '__Leisten');
+$teilen = new StockService();
+$los10  = $teilen->ledger()->lotsOf($l10)[0] ?? 0;
+$pruefe($l10 > 0 && isset($teilen->splittable([$l10])[$l10]) && isset($teilen->splittable([$l8])[$l8]), 'Stefan 13.12.: a strip with «Teilbar nach» and one without a Lager record of its own are splittable');
+$teilen->splitStrips($los10, $r['lager'], [4], 1, 0, '2026-12-13', '__Zerlegen 1×10');
+$nachher = new StockService();
+$laengen = array_values(array_filter(array_map('intval', $nachher->tableOf($r['teile'])->ids()),
+    static fn (int $ding): bool => $ding !== $l10 && (string) $nachher->tableOf($r['teile'])->first($ding, $r['label']) === '__Leiste 1×10'));
+$teilbar = array_filter($laengen, static function (int $ding) use ($nachher, $lf): bool {
+    $satz = $nachher->lagerRecordOf($ding);
+
+    return $satz !== null && (string) $nachher->table('lager')->first($satz, $lf['teilbar']) === (string) $lf['pole'] && isset($nachher->splittable([$ding])[$ding]);
+});
+$pruefe(count($laengen) === 2 && count($teilbar) === 2, 'Stefan 13.12.: both cut lengths (4 and 6 polig) get a Lager record with the strip\'s «Teilbar nach» and stay splittable');
+$rest = $laengen[0] ?? 0;
+$restLos = $rest > 0 ? ($nachher->ledger()->lotsOf($rest)[0] ?? 0) : 0;
+$_GET['zerlegen'] = $restLos . '-' . $r['lager'];
+$restDialog = $restLos > 0 ? (string) (new ReflectionMethod(StockPage::class, 'splitDialog'))->invoke(new StockPage(), $rest, $restLos, $r['lager'], 1.0) : '';
+unset($_GET['zerlegen']);
+$pruefe(str_contains($restDialog, 'data-open="taxmod-stock-split-' . $restLos . '-' . $r['lager'] . '"'), 'Stefan 13.12.: «?zerlegen=<lot>-<place>» on a cut length opens the «Zerlegen» dialog');
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

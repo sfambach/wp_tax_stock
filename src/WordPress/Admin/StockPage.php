@@ -1469,7 +1469,7 @@ final class StockPage
      * D-1235: one label for the print thread's «print-label» — a material (M) or a lot (P), on this label of «Materialetiketten»
      * and, when given, this printer; built as the dialog builds it. Null when the code, the label or the printer does not fit.
      *
-     * @return array{title: string, copies: int, template: array<string, mixed>}|null
+     * @return array{code?: string, title: string, subtitle?: string, copies: int, template: array<string, mixed>}|null
      */
     public function labelFor(string $prefix, int $id, int $template, int $printer): ?array
     {
@@ -1515,7 +1515,7 @@ final class StockPage
     /**
      * D-1238: a place (O, or K for a movable one) for «print-label», on the label asked for, filled as «Etikett drucken» at the place fills it.
      *
-     * @return array{title: string, subtitle: string, copies: int, template: array<string, mixed>}|null
+     * @return array{code: string, title: string, subtitle: string, copies: int, template: array<string, mixed>}|null
      */
     private function placeLabelFor(int $place, int $template, int $printer): ?array
     {
@@ -1524,7 +1524,7 @@ final class StockPage
             return null;
         }
         // D-1519: without a label named, the print rule of the place type chooses label and count, as at the place.
-        [, , $title, $subtitle, $copies, $dialog] = $this->placeLabel($place, $tree, $template);
+        [$prefix, , $title, $subtitle, $copies, $dialog] = $this->placeLabel($place, $tree, $template);
         if ($dialog === [] || isset($dialog['no_rule'])) {
             return null;
         }
@@ -1543,7 +1543,8 @@ final class StockPage
             $dialog['printer'] = array_diff_key($one, ['allows' => 1, 'roll_name' => 1]);
         }
 
-        return ['title' => $title, 'subtitle' => $subtitle, 'copies' => $copies, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
+        // Stefan 13.12.: the letter comes from the number range of the place (K movable, O fixed) as at «Etikett drucken», never from the caller.
+        return ['code' => $prefix . '-' . $place, 'title' => $title, 'subtitle' => $subtitle, 'copies' => $copies, 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1, 'words' => 1])];
     }
 
     /** D-997: one thing opened whole — the head fixed, the views as tabs below. */

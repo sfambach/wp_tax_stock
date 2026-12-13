@@ -1959,13 +1959,22 @@ final class StockPage
         $asking = has_filter(PurchasePage::OFFERS) !== false;
         $offers = $asking && absint($_GET['angebote'] ?? 0) === 1 ? $this->currentOffers($lines, $firms) : null;
         $fetch  = add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => 'einkauf', 'angebote' => 1], admin_url('admin.php'));
+        // Stefan 13.12. («da passiert nix», PTC 500 mA without a source): a source needs a number before a supplier can be asked —
+        // without one the button is grey and says why; every button here explains itself in its tooltip.
+        $numbered = array_filter($lines, static fn (array $l): bool => trim($l['row']->number) !== '') !== [];
+        $fetchBtn = $numbered
+            ? ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch, attributes: ['title' => __('Fragt die angebundenen Händler (z. B. DigiKey, Farnell, TME) je Bezugsquellen-Nummer nach aktuellem Preis und Lagerbestand; das Ergebnis steht in der Spalte «Angebot». Nichts wird gespeichert.', 'taxmod-stock')])
+            : ListPage::button(__('Angebote holen', 'taxmod-stock'), attributes: ['type' => 'button', 'disabled' => '', 'title' => __('Erst eine Bezugsquelle mit Firma und Nummer eintragen und speichern – ohne Nummer kann kein Händler gefragt werden.', 'taxmod-stock')]);
+        $nothing  = $offers !== null && $offers['rows'] === [] && $offers['errors'] === []
+            ? '<div class="notice notice-info inline"><p>' . esc_html__('Kein Händler hat zu den Nummern der Bezugsquellen ein Angebot geliefert.', 'taxmod-stock') . '</p></div>' : '';
         $html   = '<h3>' . esc_html__('Bezugsquellen', 'taxmod-stock') . '</h3>'
             . '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="booking" value="quellen">'
             . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . Bar::buttons([[self::saveButton()], [ListPage::button(__('+ Zeile', 'taxmod-stock'), $more)],
-                ...($asking ? [[ListPage::button(__('Angebote holen', 'taxmod-stock'), $fetch)]] : [])])
+            . Bar::buttons([[self::saveButton()], [ListPage::button(__('+ Zeile', 'taxmod-stock'), $more, attributes: ['title' => __('Eine weitere leere Zeile für eine Bezugsquelle anzeigen.', 'taxmod-stock')])],
+                ...($asking ? [[$fetchBtn]] : [])])
             . ($offers === null ? '' : implode('', array_map(static fn (string $e): string => '<div class="notice notice-warning inline"><p>' . esc_html($e) . '</p></div>', $offers['errors'])))
+            . $nothing
             // Nacht-Review 12.12. (N1, D5/D6): the look of every plain table, and what is still too wide rolls inside the frame.
             . '<div class="taxmod-table-scroll"><table class="widefat striped taxmod-grid"><thead><tr><th>' . esc_html__('Firma', 'taxmod-stock') . '</th><th>' . esc_html__('Nummer', 'taxmod-stock') . '</th>'
             . ($s->hasField('source_content') ? '<th>' . esc_html__('Packungsinhalt', 'taxmod-stock') . '</th>' : '')

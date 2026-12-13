@@ -64,7 +64,8 @@ final class InboundOrder
             // D-1060: every purchase private or otherwise closed without stock — nothing to receive, straight to the archive.
             $this->closedWithoutStock                                                  => InboundStage::Archived,
             // Stefan 16.11. (Amazon 306-8618798-9457148): every purchase booked or closed is «Eingebucht», whatever the status says.
-            $is('status_received', $this->status), $this->allIn                        => $archive?->isDone($this->doneOn()) ? InboundStage::Archived : InboundStage::Booked,
+            // Stefan 13.12. (Bestellung 47797): a purchase fetched back (D-1638) wins over the order's «eingegangen» — else it never shows up under «Angekommen».
+            ($is('status_received', $this->status) || $this->allIn) && ! $this->fetchedBack() => $archive?->isDone($this->doneOn()) ? InboundStage::Archived : InboundStage::Booked,
             // D-1638, his word 2026-12-02 «zurück in den wareneingang holen»: history, unless a purchase was fetched back.
             (bool) $archive?->isHistory($this->orderedOn) && ! $this->fetchedBack()    => InboundStage::Archived,
             // D-1411: the furthest stage an open purchase stands in; the order rules below only where none is known.

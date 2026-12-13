@@ -2061,8 +2061,18 @@ $angebot = static fn (mixed $o, string $q): array => ['list' => $q === 'ABC-1' ?
 add_filter('taxmod_supplier_offers', $angebot, 10, 2);
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf', 'angebote' => '1'];
 $html = (new StockPage())->render();
+// Stefan 13.12. («da passiert nix»): without a numbered source «Angebote holen» is grey and says why; with one it explains itself; «+ Zeile» too.
+$_GET     = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t2'], 'view' => 'einkauf'];
+$ohneNr   = (new StockPage())->render();
+$knopf    = static fn (string $h): string => preg_match('/<(?:a|button)\b[^>]*>[^<]*Angebote holen[^<]*<\/(?:a|button)>/', $h, $m) === 1 ? $m[0] : '';
+$zeileBtn = preg_match('/<a\b[^>]*>[^<]*\+ Zeile[^<]*<\/a>/', $html, $m) === 1 ? $m[0] : '';
 remove_filter('taxmod_supplier_offers', $angebot, 10);
 $pruefe(str_contains($html, '__Reichelt 0.42 EUR') && str_contains($html, 'Angebote holen'), 'C2: «Angebote holen» shows each source\'s current offer');
+$pruefe((new StockService())->sourcesOf((new StockService())->things()->lagerOf($r['t2'])) === []
+    && str_contains($knopf($ohneNr), 'disabled') && str_contains($knopf($ohneNr), 'title="Erst eine Bezugsquelle mit Firma und Nummer')
+    && ! str_contains($knopf($html), 'disabled') && str_contains($knopf($html), 'title="Fragt die angebundenen Händler')
+    && str_contains($zeileBtn, 'title="Eine weitere leere Zeile'),
+    'Stefan 13.12.: «Angebote holen» grey with its reason without a numbered source, active with a tooltip with one; «+ Zeile» has a tooltip');
 
 // D-1337/D-1338: «Kurzzeichen erzeugen» from the kinds' Kürzel, typed ones stay; the place's colour, else its kind's.
 $kz = $apply([

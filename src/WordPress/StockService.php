@@ -11339,8 +11339,14 @@ final class StockService
     {
         $text = str_replace(['·', '±', 'Ω', 'µ', 'μ', ' %'], [' ', '', '', 'u', 'u', '%'], $label);
         $text = preg_replace('/(\d)\s+((?:[pnumkKMG](?:F|H|V|A|W|Hz)?)|F|H|V|A|W|Hz)\b/u', '$1$2', $text) ?? $text;
+        // Stefan 13.12. (Mouser «Invalid Character» on «Rückstellsicherung (PTC) · 500 mA · 1812»): brackets and other
+        // punctuation become spaces, and a word shops cannot read (umlauts, other letters outside ASCII) is left out — the
+        // German category word finds nothing anyway, its values and the bracketed short word («PTC 500mA 1812») do.
+        $text = preg_replace('/(\d),(\d)/u', '$1.$2', $text) ?? $text;
+        $text = preg_replace('/[()\[\]{}<>,;:"\'!?*#&|\\\\]+/u', ' ', $text) ?? $text;
+        $text = implode(' ', array_filter(preg_split('/\s+/u', $text) ?: [], static fn (string $w): bool => $w !== '' && preg_match('/^[A-Za-z0-9.%+\-\/]+$/', $w) === 1));
 
-        return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        return trim($text);
     }
 
     /**

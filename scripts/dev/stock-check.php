@@ -2076,6 +2076,9 @@ $pruefe((new StockService())->sourcesOf((new StockService())->things()->lagerOf(
     && str_contains($knopf($html), 'title="Fragt die angebundenen Händler') && str_contains($gesucht, 'Gefundene Angebote') && str_contains($gesucht, 'Gesucht mit:')
     && str_contains($zeileBtn, 'title="Eine weitere leere Zeile'),
     'Stefan 13.12.: «Angebote holen» explains itself; without a source number it searches by maker number/name and lists the hits; «+ Zeile» has a tooltip');
+$pruefe(StockService::searchableName('Rückstellsicherung (PTC) · 500 mA · 1812') === 'PTC 500mA 1812' && StockService::searchableName('10 kΩ · ±1 % · 0207') === '10k 1% 0207'
+    && StockService::searchableName('Sicherung · 1,1 A') === 'Sicherung 1.1A',
+    'Stefan 13.12. (Mouser «Invalid Character»): the search name has no brackets, no words outside ASCII, a decimal point');
 
 // D-1337/D-1338: «Kurzzeichen erzeugen» from the kinds' Kürzel, typed ones stay; the place's colour, else its kind's.
 $kz = $apply([

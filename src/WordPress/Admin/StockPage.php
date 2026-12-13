@@ -916,6 +916,7 @@ final class StockPage
         // Only the rows of this page, in one read (CD-7).
         $thumbs = $images ? ListPage::thumbnails($this->stock->titleImages(array_column($page, 'id'))) : [];
         $this->prefetchRowFacts(array_column($page, 'id'));
+        $mayRelease = $parentOf !== [] && $this->stock->knowsJoinVariants() && current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA);
 
         foreach ($page as $row) {
             $id    = $row['id'];
@@ -954,6 +955,8 @@ final class StockPage
             // His wish 2026-11-06: «druck button pro positon» — the material label from the row; the modeller reads the
             // material's own words when it prints, so the rows cost no query each.
             $print = $this->materialLabel($id, (string) ($row['cells']['name'] ?? ''));
+            // D-1765, Prüftor 13.12. (D-1611 «Zeile»): a variant's row carries its way back out of the group.
+            $move  = (isset($parentOf[$id]) && $mayRelease ? $this->releaseVariantDialog($id, '-list') . ' ' : '') . $move;
             // D-1462: the row carries what the search looked at, so the head narrows by the same words.
             $body .= ListPage::row(self::BULK_FORM, (string) $id, $cells, $move . ($print === '' ? '' : $print . ' ') . ListPage::iconButton('visibility', __('Öffnen', 'taxmod-stock'), html_entity_decode($link)), ListPage::lazyDetails(self::DETAILS_MATERIAL, ['thing' => $id]), $open, ListView::searched($row));
         }
@@ -2681,12 +2684,29 @@ final class StockPage
             $out[] = $form($id . '-form', ListPage::dialogAction($id, __('Zu Variantengruppe …', 'taxmod-stock'), __('Zu Variantengruppe hinzufügen', 'taxmod-stock'),
                 self::actForm([$this->variantGroupRow($id . '-form')]), 'booking', 'variantegruppe', __('Hinzufügen', 'taxmod-stock'), '', 'groups', tooltip: __('Dieses Material einer bestehenden Variantengruppe zuordnen', 'taxmod-stock')));
         } elseif ($parent > 0) {
-            $out[] = $form('taxmod-stock-variant-release-' . $thing . '-form', ListPage::dialogAction('taxmod-stock-variant-release-' . $thing, __('Aus Variantengruppe lösen', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'),
-                '<p>' . esc_html__('Das Material steht wieder frei und trägt die Werte seines Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch wenn es keine Variante mehr hat.', 'taxmod-stock') . '</p>',
-                'booking', 'varianteloesen', __('Lösen', 'taxmod-stock'), '', 'editor-unlink', tooltip: __('Aus der Variantengruppe lösen', 'taxmod-stock')));
+            $out[] = $this->releaseVariantDialog($thing, '');
         }
 
         return $out;
+    }
+
+    /**
+     * D-1765 «Aus Variantengruppe lösen» of one variant, the way back (D-1611) — in the material's head and, Prüftor 13.12.
+     * («Zeile» is the list row), as an icon square in its row of the material list.
+     */
+    private function releaseVariantDialog(int $thing, string $where): string
+    {
+        $id = 'taxmod-stock-variant-release-' . $thing . $where;
+
+        return '<form id="' . esc_attr($id . '-form') . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . ($where === '' ? '' : '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">')
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction($id, __('Aus Variantengruppe lösen', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'),
+                '<p>' . esc_html__('Das Material steht wieder frei und trägt die Werte seines Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch wenn es keine Variante mehr hat.', 'taxmod-stock') . '</p>',
+                'booking', 'varianteloesen', __('Lösen', 'taxmod-stock'), '', 'editor-unlink', tooltip: __('Aus der Variantengruppe lösen', 'taxmod-stock'))
+            . '</form>';
     }
 
     /** @return array{label: string, control: string, hint: string} D-1765: the group to join — any material of it, from the one tree dialog */

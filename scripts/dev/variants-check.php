@@ -134,6 +134,16 @@ if ($stock->knowsJoinVariants()) {
         $pruefe(false, 'zusammenfassen into a group — ' . $t->getMessage());
     }
 
+    // Prüftor 13.12. (D-1611 «Zeile»): each variant's row in the material list carries «Aus Variantengruppe lösen», a free one none.
+    // The list shows what the stock knows: each gets a Lager record of its own.
+    $struktur = $stock->structure();
+    $apply(array_map(static fn (int $id): array => ['op' => 'create_record', 'node' => $struktur->node('lager'), 'values' => [(string) $struktur->field('lager_thing') => (string) $id]], [$c, $d, $e, (int) ($r['a'] ?? 0)]));
+    $_GET  = ['page' => \TaxmodStock\WordPress\Admin\StockPage::PAGE, 'tab' => 'material', 'group' => (int) ($r['m'] ?? 0)];
+    $liste = (new \TaxmodStock\WordPress\Admin\StockPage())->render();
+    $pruefe(str_contains($liste, 'taxmod-stock-variant-release-' . $c . '-list') && str_contains($liste, 'taxmod-stock-variant-release-' . $d . '-list')
+        && ! str_contains($liste, 'taxmod-stock-variant-release-' . $e . '-list') && ! str_contains($liste, 'taxmod-stock-variant-release-' . $parent . '-list'),
+        'the material list: a variant\'s row has «Aus Variantengruppe lösen», a free material and the parent have none');
+
     try {
         $stock->joinVariants((int) ($r['a'] ?? 0), [$e]);
         $pruefe(false, 'a material that differs outside «Je Variante» is refused');

@@ -9033,7 +9033,14 @@ final class StockService
         }
 
         $record = $this->lagerRecordOf($thing);
-        $by     = $record === null ? '' : trim((string) $this->table('lager')->first($record, $s->field('lager_split_by')));
+
+        // Stefan 13.12. (1×34 from an Ablängen): a length cut before its Lager record was written has none — a strip
+        // without a Lager record of its own is split by its poles; an empty «Teilbar nach» still says «not splittable».
+        if ($record === null) {
+            return true;
+        }
+
+        $by = trim((string) $this->table('lager')->first($record, $s->field('lager_split_by')));
 
         return $by !== '' && $by === (string) $s->field('connector_poles');
     }
@@ -9103,10 +9110,43 @@ final class StockService
                 // The copied part «0» overwritten: its unit and prefix stay, the number of poles changes.
                 (string) $s->field('connector_poles') => ['0' => [(string) $s->field('money_amount') => (string) $poles] + array_map(static fn (array $v): string => (string) ($v[0] ?? ''), $unit)],
             ] + ($s->hasField('description') ? [(string) $s->field('description') => $description] : [])];
+            $prelude = [...$prelude, ...$this->lengthLager($source, '@' . $ref, $ref . 'l')];
             $byKind[$kind][$poles] = '@' . $ref;
         }
 
         return $byKind[$kind][$poles];
+    }
+
+    /**
+     * Stefan 13.12. «springt ins Material statt in den Dialog»: a length made by a cut is splittable and loses per cut like
+     * its strip, so it gets a Lager record with the strip's «Teilbar nach» and «Schwund je Schnitt».
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function lengthLager(int $source, string $thing, string $ref): array
+    {
+        $s      = $this->structure();
+        $record = $this->lagerRecordOf($source);
+
+        if ($record === null || ! $s->hasField('lager_split_by')) {
+            return [];
+        }
+
+        $lager  = $this->table('lager');
+        $values = [(string) $s->field('lager_thing') => $thing];
+
+        foreach (['lager_split_by', 'lager_cut_loss'] as $field) {
+            $value = $s->hasField($field) ? trim((string) $lager->first($record, $s->field($field))) : '';
+
+            if ($value !== '') {
+                $values[(string) $s->field($field)] = $value;
+            }
+        }
+
+        return count($values) === 1 ? [] : [
+            ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $s->node('lager')],
+            ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values],
+        ];
     }
 
     /**

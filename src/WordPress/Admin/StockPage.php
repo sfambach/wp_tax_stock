@@ -387,6 +387,11 @@ final class StockPage
                     $this->title(__('Reservierung', 'taxmod-stock'), $today)
                 ),
                 'sammelvarianten' => $this->stock->makeVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
+                // D-1765: «Neue Variante», «Zu Variantengruppe», «Aus Variantengruppe lösen» — data only, the modeller writes.
+                'neuevariante'    => $copy = $this->stock->addVariant($thing),
+                'variantegruppe'  => $this->stock->joinVariants(absint($_POST['material'] ?? 0), [$thing]),
+                'varianteloesen'  => $this->stock->releaseVariants([$thing]),
+                'sammelvariantenloesen' => $this->stock->releaseVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 'uebernehmen' => $this->stock->takeOver(absint($_POST['group'] ?? 0), $this->takeOverRequest(absint($_POST['parent'] ?? 0)), TakeOver::skipped(self::ids('skip'), self::ids('shown'), self::ids('selected'))),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
                 'gruppeanlegen' => $copy = $this->stock->createGroup(absint($_POST['group'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? '')))),
@@ -548,7 +553,10 @@ final class StockPage
                             : __('Umgebucht: ein Vorgang «Umbuchung» mit Abgang am alten und Zugang am neuen Ort.', 'taxmod-stock')),
                 'sammelverschieben' => __('Verschoben: die gewählten Materialien stehen jetzt in der neuen Gruppe.', 'taxmod-stock'),
                 'uebernehmen'    => __('Übernommen: die gewählten Materialien stehen jetzt in dieser Gruppe.', 'taxmod-stock'),
-                'sammelvarianten' => __('Zusammengefasst: die gewählten Materialien sind jetzt Varianten eines neuen Materials; Nummern, Bestand und Etiketten bleiben.', 'taxmod-stock'),
+                'sammelvarianten' => __('Zusammengefasst: die gewählten Materialien sind jetzt Varianten eines Materials; Nummern, Bestand und Etiketten bleiben. Zurück: «Aus Variantengruppe lösen».', 'taxmod-stock'),
+                'neuevariante'    => __('Neue Variante angelegt: bitte ihre Felder «Je Variante» ausfüllen. Zurück: die Variante löschen, solange sie keinen Bestand hat.', 'taxmod-stock'),
+                'variantegruppe'  => __('Zugeordnet: das Material ist jetzt Variante der Gruppe; Nummer, Bestand und Etiketten bleiben. Zurück: «Aus Variantengruppe lösen».', 'taxmod-stock'),
+                'varianteloesen', 'sammelvariantenloesen' => __('Gelöst: das Material steht wieder frei und trägt die Werte des Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen.', 'taxmod-stock'),
                 'gruppeanlegen'  => __('Gruppe angelegt.', 'taxmod-stock'),
                 'sammelumbuchen' => __('Umgebucht: alle gewählten Materialien liegen jetzt am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
                 'postenumbuchen' => __('Umgebucht: die gewählten Posten liegen jetzt ganz am neuen Ort, als ein Vorgang «Umbuchung».', 'taxmod-stock'),
@@ -635,6 +643,8 @@ final class StockPage
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
+                'neuevariante' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
+                'variantegruppe', 'varianteloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
@@ -690,6 +700,7 @@ final class StockPage
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'verbrauch'         => ['verbrauch', ['thing' => $thing]],
                 'kopieren'          => ['material', ['thing' => $thing, 'view' => 'daten']],
+                'neuevariante', 'variantegruppe', 'varianteloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
@@ -890,7 +901,7 @@ final class StockPage
             /* translators: %d: number of materials */
             _n('%d Material', '%d Materialien', count($shown), 'taxmod-stock'),
             count($shown)
-        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->materialLabelsAsk());
+        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->materialLabelsAsk());
         $body    = $waits ? ($branch ? '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($visible) + 2)) . '">'
             . esc_html__('Links eine Materialgruppe wählen: angezeigt wird alles darin und in den Gruppen darunter.', 'taxmod-stock') . '</td></tr>'
             : ListPage::searchPrompt(count($visible), $url([ListPage::SHOW_ALL => '1']), count($all))) : ($shown === [] ? ($branch && $list->search === '' && $list->filter === ''
@@ -905,6 +916,7 @@ final class StockPage
         // Only the rows of this page, in one read (CD-7).
         $thumbs = $images ? ListPage::thumbnails($this->stock->titleImages(array_column($page, 'id'))) : [];
         $this->prefetchRowFacts(array_column($page, 'id'));
+        $mayRelease = $parentOf !== [] && $this->stock->knowsJoinVariants() && current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA);
 
         foreach ($page as $row) {
             $id    = $row['id'];
@@ -943,6 +955,8 @@ final class StockPage
             // His wish 2026-11-06: «druck button pro positon» — the material label from the row; the modeller reads the
             // material's own words when it prints, so the rows cost no query each.
             $print = $this->materialLabel($id, (string) ($row['cells']['name'] ?? ''));
+            // D-1765, Prüftor 13.12. (D-1611 «Zeile»): a variant's row carries its way back out of the group.
+            $move  = (isset($parentOf[$id]) && $mayRelease ? $this->releaseVariantDialog($id, '-list') . ' ' : '') . $move;
             // D-1462: the row carries what the search looked at, so the head narrows by the same words.
             $body .= ListPage::row(self::BULK_FORM, (string) $id, $cells, $move . ($print === '' ? '' : $print . ' ') . ListPage::iconButton('visibility', __('Öffnen', 'taxmod-stock'), html_entity_decode($link)), ListPage::lazyDetails(self::DETAILS_MATERIAL, ['thing' => $id]), $open, ListView::searched($row));
         }
@@ -1604,7 +1618,7 @@ final class StockPage
         // D-1668 (3): no highlighted main button, so «Nachbestellen» is drawn like the others.
         $bar = Bar::buttons([
             [$edit, ListPage::button(__('Nachbestellen', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
-                $this->copyDialog($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label)],
+                $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label)],
             [ListPage::searchBox('taxmod-stock-thing-search', '', __('Nächstes Material suchen …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Suchen', 'taxmod-stock'))],
         ]);
 
@@ -2620,9 +2634,94 @@ final class StockPage
         }
 
         $body = '<p class="description taxmod-flush-top">' . esc_html__('Ein neues Material übernimmt, was die angehakten gemeinsam haben; sie werden seine Varianten und behalten Nummer, Bestand, Etiketten und ihre Felder «Je Variante» (Farbe, mit/ohne Pins …). Weicht ein anderes Feld ab, wird nichts zusammengefasst und das Feld genannt. Rückgängig machbar.', 'taxmod-stock') . '</p>'
+            . ($this->stock->knowsJoinVariants() ? '<p class="description">' . esc_html__('Ist ein angehaktes Material schon in einer Variantengruppe, kommen die anderen in diese Gruppe (D-1765). Zurück: «Aus Variantengruppe lösen».', 'taxmod-stock') . '</p>' : '')
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return ['taxmod-stock-bulk-variants' => [__('Als Varianten zusammenfassen …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variants', __('Als Varianten zusammenfassen …', 'taxmod-stock'), __('Als Varianten zusammenfassen', 'taxmod-stock'), $body, 'booking', 'sammelvarianten', __('Zusammenfassen', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /**
+     * D-1765: the way back of «Als Varianten zusammenfassen» and «Zu Variantengruppe» for the ticked materials — each stands free
+     * again with its parent's values; the parent stays (never delete).
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkReleaseVariantsAsk(): array
+    {
+        if (! $this->stock->knowsJoinVariants()) {
+            return [];
+        }
+
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('Jede angehakte Variante steht wieder frei und trägt die Werte ihres Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch ohne Varianten. Nur Varianten anhaken.', 'taxmod-stock') . '</p>'
+            . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
+
+        return ['taxmod-stock-bulk-variants-release' => [__('Aus Variantengruppe lösen …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variants-release', __('Aus Variantengruppe lösen …', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'), $body, 'booking', 'sammelvariantenloesen', __('Lösen', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /**
+     * D-1765 (Stefan 13.12.): the variant acts of one material in its head — «Neue Variante» always; a free material «Zu
+     * Variantengruppe …» with the one tree dialog; a variant «Aus Variantengruppe lösen», the way back. Nothing without the right
+     * or while the modeller cannot.
+     *
+     * @return list<string>
+     */
+    private function variantDialogs(int $thing): array
+    {
+        if (! $this->stock->knowsJoinVariants() || ! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return [];
+        }
+
+        $form   = static fn (string $id, string $inner): string => '<form id="' . esc_attr($id) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . $inner . '</form>';
+        ['parent' => $parent, 'hasVariants' => $hasVariants] = $this->stock->variantRoleOf($thing);
+        $out    = [$form('taxmod-stock-variant-new-' . $thing . '-form', ListPage::dialogAction('taxmod-stock-variant-new-' . $thing, __('Neue Variante', 'taxmod-stock'), __('Neue Variante anlegen', 'taxmod-stock'),
+            '<p>' . esc_html__('Eine neue Variante neben diesem Material: sie liest alle Felder vom Eltern-Material außer denen «Je Variante» (Farbe, Version …) und öffnet sich gleich zum Bearbeiten. Ist dieses Material noch frei, wird es die erste Variante eines neuen Eltern-Materials.', 'taxmod-stock') . '</p>',
+            'booking', 'neuevariante', __('Anlegen', 'taxmod-stock'), '', 'networking', tooltip: __('Neue Variante dieses Materials anlegen', 'taxmod-stock')))];
+
+        if ($parent === 0 && ! $hasVariants) {
+            $id    = 'taxmod-stock-variant-join-' . $thing;
+            $out[] = $form($id . '-form', ListPage::dialogAction($id, __('Zu Variantengruppe …', 'taxmod-stock'), __('Zu Variantengruppe hinzufügen', 'taxmod-stock'),
+                self::actForm([$this->variantGroupRow($id . '-form')]), 'booking', 'variantegruppe', __('Hinzufügen', 'taxmod-stock'), '', 'groups', tooltip: __('Dieses Material einer bestehenden Variantengruppe zuordnen', 'taxmod-stock')));
+        } elseif ($parent > 0) {
+            $out[] = $this->releaseVariantDialog($thing, '');
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1765 «Aus Variantengruppe lösen» of one variant, the way back (D-1611) — in the material's head and, Prüftor 13.12.
+     * («Zeile» is the list row), as an icon square in its row of the material list.
+     */
+    private function releaseVariantDialog(int $thing, string $where): string
+    {
+        $id = 'taxmod-stock-variant-release-' . $thing . $where;
+
+        return '<form id="' . esc_attr($id . '-form') . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . ($where === '' ? '' : '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">')
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction($id, __('Aus Variantengruppe lösen', 'taxmod-stock'), __('Aus Variantengruppe lösen', 'taxmod-stock'),
+                '<p>' . esc_html__('Das Material steht wieder frei und trägt die Werte seines Eltern-Materials selbst; Nummer, Bestand und Etiketten bleiben. Das Eltern-Material bleibt stehen, auch wenn es keine Variante mehr hat.', 'taxmod-stock') . '</p>',
+                'booking', 'varianteloesen', __('Lösen', 'taxmod-stock'), '', 'editor-unlink', tooltip: __('Aus der Variantengruppe lösen', 'taxmod-stock'))
+            . '</form>';
+    }
+
+    /** @return array{label: string, control: string, hint: string} D-1765: the group to join — any material of it, from the one tree dialog */
+    private function variantGroupRow(string $formId): array
+    {
+        $address = static fn (string $action): string => add_query_arg(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)], admin_url('admin-post.php'));
+
+        return ['label' => __('Material der Gruppe', 'taxmod-stock'),
+            'control' => \Taxmod\WordPress\Admin\RecordPick::remote('material', null, '', [
+                'search' => __('Material suchen …', 'taxmod-stock'),
+                'tree'   => __('Im Baum wählen', 'taxmod-stock'),
+                'clear'  => __('Zurücksetzen', 'taxmod-stock'),
+            ], false, '', $formId, [], ['search' => $address(self::THING_SEARCH), 'branch' => $address(self::THING_BRANCH), 'title' => __('Material der Variantengruppe wählen', 'taxmod-stock')]),
+            'hint' => __('Das Eltern-Material oder eine seiner Varianten. Alle Felder außer «Je Variante» müssen gleich sein, sonst wird nichts zugeordnet und das Feld genannt. Ist das gewählte Material noch frei, werden beide Varianten eines neuen Eltern-Materials.', 'taxmod-stock')];
     }
 
     /** His wish 2026-11-11: no link out into the modeller; without its record editor the page says the modeller is too old. */

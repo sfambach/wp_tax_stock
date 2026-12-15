@@ -125,6 +125,8 @@ final class LogisticsShell
                 ...RulesSetup::menuItems(),
                 // D-1555 (his word 09:17 «eher eine Einstellungssache»): the Feldkatalog beside the rules.
                 $item('field-catalogue', __('Feldkatalog', 'taxmod-stock'), Pages::FIELD_CATALOGUE),
+                // D-1771, his card 15.12. 10:23 «Pflegeseite Einheiten jetzt»: quantities, units, factors and prefixes in one table.
+                ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('units', __('Einheiten', 'taxmod-stock'), Pages::UNITS),
                 // His words 2026-11-03: «pack mal das menü drucken unter einstellungen», «warum hat das nur zwei ebenen», «kannst du
                 // das so bauen das es n ebenen zulässt» — an item's `path` puts it any depth below its area (D-1121).
                 // D-1296, his report 2026-11-18 «etiketten gibts jetzt zweimal als menüpunkt», «drucker auch»: labels, printers and

@@ -48,6 +48,18 @@ final class StockError extends \RuntimeException
         return new self('choice_without_name', '');
     }
 
+    /** D-1771: a quantity, unit or prefix needs a name. */
+    public static function unitWithoutName(): self
+    {
+        return new self('unit_without_name', '');
+    }
+
+    /** D-1771: a factor or offset that is not a number, or a factor of 0. */
+    public static function unitBadNumber(string $typed): self
+    {
+        return new self('unit_bad_number', $typed);
+    }
+
     /** D-1474: the node is not below the model's Konstanten, or a merge would leave its list. */
     public static function notAChoice(int $nodeId): self
     {

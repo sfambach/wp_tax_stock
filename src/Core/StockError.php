@@ -245,6 +245,22 @@ final class StockError extends \RuntimeException
         return new self('variants_need_two', '');
     }
 
+    /** D-1765: the ticked materials stand in two variant groups — one group at a time. */
+    public static function variantsTwoGroups(): self
+    {
+        return new self('variants_two_groups', '');
+    }
+
+    /**
+     * D-1765: «Aus Variantengruppe lösen» only for variants.
+     *
+     * @param list<int> $things
+     */
+    public static function notAVariant(array $things): self
+    {
+        return new self('not_a_variant', implode(', ', array_map(static fn (int $id): string => '#' . $id, $things)));
+    }
+
     /** Stefan 30.11.: «An Standard-Lagerort» — these lots' materials have none (outside the goods receipt); a target is chosen. */
     public static function noStandardPlace(array $lots): self
     {

@@ -996,7 +996,101 @@ final class StockService
 
         $this->checkThings($things);
 
+        // D-1765: one ticked material already in a group — the others join it, no new parent.
+        $parentOf = $this->knowsJoinVariants() ? $this->modelVariantParents(array_values(array_unique($this->modelNodesOf($things)))) : [];
+        $groups   = [];
+
+        foreach ($things as $thing) {
+            $parent = $parentOf[$thing] ?? (in_array($thing, $parentOf, true) ? $thing : 0);
+
+            if ($parent > 0) {
+                $groups[$parent] = $thing;
+            }
+        }
+
+        if (count($groups) > 1) {
+            throw StockError::variantsTwoGroups();
+        }
+
+        if ($groups !== []) {
+            return $this->joinVariants((int) reset($groups), $things);
+        }
+
         return $this->modelWrite([['op' => 'make_variants', 'records' => $things]]);
+    }
+
+    /** D-1765: whether the modeller can add a material to an existing variant group and take it out again. */
+    public function knowsJoinVariants(): bool
+    {
+        return $this->knowsVariants() && method_exists(\Taxmod\WordPress\Admin\NodesScreen::class, 'joinVariants');
+    }
+
+    /**
+     * D-1765 «Neue Variante»: a new material beside this one in its variant group; a free material becomes the first variant
+     * of a new parent. Answers the new variant, to be filled in its «Je Variante» fields.
+     */
+    public function addVariant(int $thing): int
+    {
+        $this->checkThings([$thing]);
+        $answer = $this->modelWrite([['op' => 'add_variant', 'record' => $thing]]);
+
+        return (int) ($answer['applied'][0]['id'] ?? 0);
+    }
+
+    /**
+     * D-1765 «Zu Variantengruppe»: the materials join the group of $into (its parent, or the parent of the variant chosen);
+     * refused, naming the field, where they differ outside «Je Variante». A free $into makes a new group of all.
+     *
+     * @param list<int> $things
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function joinVariants(int $into, array $things): array
+    {
+        $things = array_values(array_diff($things, [$into]));
+
+        if ($into <= 0 || $things === []) {
+            throw StockError::variantsNeedTwo();
+        }
+
+        $this->checkThings([$into, ...$things]);
+
+        return $this->modelWrite([['op' => 'join_variants', 'into' => $into, 'records' => $things]]);
+    }
+
+    /**
+     * D-1765 «Aus Variantengruppe lösen», the way back of both: each variant stands free again with its parent's values;
+     * number, stock and labels stay. The parent stays, also without variants (never delete).
+     *
+     * @param list<int> $things
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function releaseVariants(array $things): array
+    {
+        if ($things === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings($things);
+        $parentOf = $this->modelVariantParents(array_values(array_unique($this->modelNodesOf($things))));
+        $free     = array_values(array_filter($things, static fn (int $thing): bool => ! isset($parentOf[$thing])));
+
+        if ($free !== []) {
+            throw StockError::notAVariant($free);
+        }
+
+        return $this->modelWrite([['op' => 'release_variants', 'records' => $things]]);
+    }
+
+    /**
+     * D-1765: where this material stands among the variants — its parent (0 when free or a parent), and whether it has variants.
+     *
+     * @return array{parent: int, hasVariants: bool}
+     */
+    public function variantRoleOf(int $thing): array
+    {
+        $links = $this->knowsVariants() ? $this->modelVariantParents(array_values(array_unique($this->modelNodesOf([$thing])))) : [];
+
+        return ['parent' => $links[$thing] ?? 0, 'hasVariants' => in_array($thing, $links, true)];
     }
 
     /**

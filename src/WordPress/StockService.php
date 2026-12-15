@@ -6428,10 +6428,10 @@ final class StockService
         return (int) ($this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->setExtendable($list, $on)])['act'] ?? 0);
     }
 
-    /** D-1771: whether the modeller keeps the units for the page «Einheiten» (0.2.401, D-1422: by version). */
+    /** D-1771: whether the modeller keeps the units for the page «Einheiten» — 0.2.401 is the module's MIN_MODELLER (D-1422). */
     public function canKeepUnits(): bool
     {
-        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, '0.2.401', '>=');
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::MIN_MODELLER, '>=');
     }
 
     /**

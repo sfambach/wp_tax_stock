@@ -7,7 +7,6 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Table;
-use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\WordPress\StockService;
 
@@ -43,6 +42,12 @@ final class UnitsPage
     public static function url(): string
     {
         return add_query_arg(['page' => self::PAGE], admin_url('admin.php'));
+    }
+
+    /** @param array<string, string> $args the list's page and size (D-1545) */
+    private static function pageUrl(array $args): string
+    {
+        return add_query_arg(['page' => self::PAGE] + $args, admin_url('admin.php'));
     }
 
     public function render(): string
@@ -129,16 +134,16 @@ final class UnitsPage
     private function unitList(array $mengen): array
     {
         $namen = array_map(static fn (array $menge): string => $menge['name'], $mengen);
-        $body  = '';
+        $rows  = [];
 
         foreach ($mengen as $mid => $menge) {
             if ($menge['units'] === []) {
-                $body .= ListPage::row(self::UNITS_FORM, 'g' . $mid, [esc_html($menge['name']), '—', '', '', '', ''], '', '');
+                $rows[] = ListPage::row(self::UNITS_FORM, 'g' . $mid, [esc_html($menge['name']), '—', '', '', '', ''], '', '');
             }
 
             foreach ($menge['units'] as $uid => $einheit) {
                 $bezug = $menge['reference'] === $uid;
-                $body .= ListPage::row(self::UNITS_FORM, (string) $uid, [
+                $rows[] = ListPage::row(self::UNITS_FORM, (string) $uid, [
                     esc_html($menge['name']),
                     $bezug ? '<strong>' . esc_html($einheit['name']) . '</strong>' : esc_html($einheit['name']),
                     esc_html($einheit['symbol']),
@@ -150,13 +155,14 @@ final class UnitsPage
         }
 
         $toolbar = '<div class="alignleft actions">' . Bar::buttons([[$this->quantityDialog(), $this->unitDialog(0, 0, null, $namen, false), $this->undoButton()]]) . '</div>';
+        $seite   = ListPage::paged(self::UNITS_FORM, $rows, self::pageUrl(...));
 
         return [
-            'bar'   => Bar::bulk(self::UNITS_FORM, self::ACTION, [], '', $toolbar, false),
+            'bar'   => Bar::bulk(self::UNITS_FORM, self::ACTION, [], '', $toolbar, false, pages: $seite['pages']),
             'table' => Table::list([
                 [__('Größe', 'taxmod-stock'), '12em'], [__('Einheit', 'taxmod-stock'), ''], [__('Zeichen', 'taxmod-stock'), '6em'],
                 [__('Faktor', 'taxmod-stock'), '12em'], [__('Offset', 'taxmod-stock'), '8em'], [__('Präfix', 'taxmod-stock'), '5em'],
-            ], $body),
+            ], implode('', $seite['rows']), '', $seite['complete']),
         ];
     }
 
@@ -166,19 +172,21 @@ final class UnitsPage
      */
     private function prefixList(array $praefixe): array
     {
-        $body = '';
+        $rows = [];
 
         foreach ($praefixe as $pid => $praefix) {
-            $body .= ListPage::row(self::PREFIX_FORM, (string) $pid, [
+            $rows[] = ListPage::row(self::PREFIX_FORM, (string) $pid, [
                 esc_html($praefix['name']),
                 esc_html($praefix['symbol']),
                 $praefix['factor'] === '' ? '<span class="taxmod-alert">' . esc_html__('fehlt', 'taxmod-stock') . '</span>' : esc_html(ListPage::number($praefix['factor'], 12)),
             ], Bar::buttons([[$this->prefixDialog($pid, $praefix)]]), '');
         }
 
+        $seite = ListPage::paged(self::PREFIX_FORM, $rows, self::pageUrl(...));
+
         return [
-            'bar'   => Bar::bulk(self::PREFIX_FORM, self::ACTION, [], '', '<div class="alignleft actions">' . Bar::buttons([[$this->prefixDialog(0, null)]]) . '</div>', false),
-            'table' => Table::list([[__('Präfix', 'taxmod-stock'), ''], [__('Zeichen', 'taxmod-stock'), '6em'], [__('Faktor', 'taxmod-stock'), '16em']], $body),
+            'bar'   => Bar::bulk(self::PREFIX_FORM, self::ACTION, [], '', '<div class="alignleft actions">' . Bar::buttons([[$this->prefixDialog(0, null)]]) . '</div>', false, pages: $seite['pages']),
+            'table' => Table::list([[__('Präfix', 'taxmod-stock'), ''], [__('Zeichen', 'taxmod-stock'), '6em'], [__('Faktor', 'taxmod-stock'), '16em']], implode('', $seite['rows']), '', $seite['complete']),
         ];
     }
 
@@ -211,12 +219,12 @@ final class UnitsPage
         $neu  = $unit === 0;
         $body = $this->line(__('Name', 'taxmod-stock'), 'name', $einheit['name'] ?? '', true)
             . $this->line(__('Zeichen', 'taxmod-stock'), 'zeichen', $einheit['symbol'] ?? '')
-            . '<label class="taxmod-block">' . esc_html__('Größe', 'taxmod-stock') . '<br>'
-            . SelectMarkup::of('groesse', $mengen, $neu ? null : (string) $quantity, false, attributes: ['class' => 'taxmod-full-width', 'required' => 'required'] + ($bezug ? ['disabled' => 'disabled'] : [])) . '</label>'
+            . ($bezug ? '' : '<fieldset class="taxmod-block"><legend>' . esc_html__('Größe', 'taxmod-stock') . '</legend>'
+                . ListPage::field(InputKind::Choice, 'groesse', $neu ? '' : (string) $quantity, ['choices' => $mengen, 'lines' => true, 'required' => true]) . '</fieldset>')
             . ($bezug ? '<input type="hidden" name="groesse" value="' . esc_attr((string) $quantity) . '">'
                 . '<p class="description">' . esc_html__('Bezugseinheit: Faktor 1, Offset 0. Zum Ändern zuerst eine andere Einheit als Bezugseinheit wählen.', 'taxmod-stock') . '</p>'
-                : $this->number(__('Faktor zur Bezugseinheit', 'taxmod-stock'), 'faktor', $einheit['factor'] ?? '', ! $neu)
-                    . $this->number(__('Offset', 'taxmod-stock'), 'offset', $einheit['offset'] ?? '')
+                : $this->decimalField(__('Faktor zur Bezugseinheit', 'taxmod-stock'), 'faktor', $einheit['factor'] ?? '', ! $neu)
+                    . $this->decimalField(__('Offset', 'taxmod-stock'), 'offset', $einheit['offset'] ?? '')
                     . '<p class="description">' . esc_html__('Bezugswert = Wert × Faktor + Offset, z. B. Zoll → Meter: 0,0254; Celsius → Kelvin: Faktor 1, Offset 273,15. Bei der ersten Einheit einer Größe bleibt beides leer.', 'taxmod-stock') . '</p>')
             . '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'praefix', '1', ['checked' => $einheit['prefix'] ?? false]) . ' ' . esc_html__('nimmt Präfixe (k, M, Ki …)', 'taxmod-stock') . '</label>';
 
@@ -262,7 +270,7 @@ final class UnitsPage
             $neu ? __('Neuer Präfix', 'taxmod-stock') : sprintf(__('«%s» bearbeiten', 'taxmod-stock'), $praefix['name'] ?? ''),
             $this->line(__('Name', 'taxmod-stock'), 'name', $praefix['name'] ?? '', true)
                 . $this->line(__('Zeichen', 'taxmod-stock'), 'zeichen', $praefix['symbol'] ?? '')
-                . $this->number(__('Faktor', 'taxmod-stock'), 'faktor', $praefix['factor'] ?? '', true)
+                . $this->decimalField(__('Faktor', 'taxmod-stock'), 'faktor', $praefix['factor'] ?? '', true)
                 . '<p class="description">' . esc_html__('Z. B. kilo 1000, kibi 1024.', 'taxmod-stock') . '</p>',
             'booking',
             'praefix',
@@ -286,7 +294,7 @@ final class UnitsPage
         return '<label class="taxmod-block">' . esc_html($label) . '<br>' . ListPage::field(InputKind::Line, $name, $value, ['required' => $required, 'size' => 30]) . '</label>';
     }
 
-    private function number(string $label, string $name, string $value, bool $required = false): string
+    private function decimalField(string $label, string $name, string $value, bool $required = false): string
     {
         return '<label class="taxmod-block">' . esc_html($label) . '<br>' . ListPage::field(InputKind::Decimal, $name, $value, ['required' => $required, 'size' => 20]) . '</label>';
     }

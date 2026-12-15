@@ -17,6 +17,8 @@ final class Pages
     public const STOCK    = 'taxmod-stock';
     public const CONTACTS = 'taxmod-lager-kontakte';
     public const CHOICES  = 'taxmod-lager-auswahllisten';
+    /** D-1771: Logistik › Einstellungen › Einheiten. */
+    public const UNITS    = 'taxmod-lager-einheiten';
     public const SETTINGS = 'taxmod-lager-einstellungen';
     /** D-1541: Einstellungen › Testregeln. */
     public const TEST_RULES = 'taxmod-lager-testregeln';

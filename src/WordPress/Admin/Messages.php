@@ -29,6 +29,9 @@ final class Messages
             /* translators: %s: record id of the purchase */
             'not_closed_without_stock'  => sprintf(__('Bestellposition #%s ist nicht als «nicht eingelagert» abgeschlossen.', 'taxmod-stock'), $error->detail),
             'contact_without_name'      => __('Ein neuer Kontakt braucht einen Namen.', 'taxmod-stock'),
+            'unit_without_name'         => __('Größe, Einheit und Präfix brauchen einen Namen.', 'taxmod-stock'),
+            /* translators: %s: what was typed */
+            'unit_bad_number'           => sprintf(__('«%s» ist keine gültige Zahl (Faktor nie 0).', 'taxmod-stock'), $error->detail),
             'choice_without_name'       => __('Ein Wert einer Auswahlliste braucht einen Namen.', 'taxmod-stock'),
             /* translators: %s: node id */
             'not_a_choice'              => sprintf(__('Knoten %s ist kein Wert dieser Auswahlliste.', 'taxmod-stock'), $error->detail),

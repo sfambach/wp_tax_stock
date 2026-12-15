@@ -6428,6 +6428,218 @@ final class StockService
         return (int) ($this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->setExtendable($list, $on)])['act'] ?? 0);
     }
 
+    /** D-1771: whether the modeller keeps the units for the page «Einheiten» — 0.2.401 is the module's MIN_MODELLER (D-1422). */
+    public function canKeepUnits(): bool
+    {
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::MIN_MODELLER, '>=');
+    }
+
+    /**
+     * D-1771: the quantities with their units and the prefixes, as {@see ModelDoor::unitCatalogue()} reads them.
+     *
+     * @return array{root: int, prefixRoot: int, prefixes: array<int, array{name: string, symbol: string, factor: string}>,
+     *               quantities: array<int, array{name: string, reference: int, units: array<int, array{name: string, symbol: string, factor: string, offset: string, prefix: bool}>}>}
+     */
+    public function unitCatalogue(): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->unitCatalogue());
+    }
+
+    /** D-1771: «+ Größe»; the change number. */
+    public function addQuantity(string $name): int
+    {
+        $name = $this->unitName($name);
+
+        return $this->keepUnits([['op' => 'create_node', 'name' => $name, 'parent' => (string) $this->unitCatalogue()['root'], 'class' => 'Quantity']]);
+    }
+
+    /**
+     * D-1771: «+ Einheit» in a quantity — name, symbol, factor and offset towards the reference unit, whether it takes a prefix. The
+     * first unit of a quantity without one becomes its reference unit (factor 1). The change number.
+     */
+    public function addUnit(int $quantity, string $name, string $symbol, string $factor, string $offset, bool $prefix): int
+    {
+        $katalog = $this->unitCatalogue();
+        $menge   = $katalog['quantities'][$quantity] ?? throw StockError::notAUnit($quantity);
+        $name    = $this->unitName($name);
+        $ops     = [['op' => 'create_node', 'ref' => 'u', 'name' => $name, 'parent' => (string) $quantity, 'class' => 'Unit']];
+
+        if ($menge['reference'] === 0 && $menge['units'] === []) {
+            $ops[] = ['op' => 'set_setting', 'node' => (string) $quantity, 'attribute' => 'bezugseinheit', 'value' => '@u'];
+        } else {
+            $ops = [...$ops, ...$this->conversionOps('@u', $factor, $offset)];
+        }
+
+        $ops = [...$ops, ...$this->symbolOps('@u', $symbol)];
+        $ops[] = ['op' => 'set_setting', 'node' => '@u', 'attribute' => 'mit_praefix', 'value' => $prefix ? '1' : '0'];
+
+        return $this->keepUnits($ops);
+    }
+
+    /** D-1771: «Bearbeiten» of a unit — name, symbol, factor/offset (not at the reference unit), prefix, its quantity. The change number. */
+    public function editUnit(int $unit, string $name, string $symbol, string $factor, string $offset, bool $prefix, int $quantity): int
+    {
+        $katalog = $this->unitCatalogue();
+        [$heute, $daten] = $this->unitIn($katalog, $unit);
+        $name    = $this->unitName($name);
+        $ops     = [];
+
+        if ($quantity !== $heute) {
+            if (! isset($katalog['quantities'][$quantity]) || $katalog['quantities'][$heute]['reference'] === $unit) {
+                throw StockError::notAUnit($quantity);
+            }
+
+            $ops[] = ['op' => 'move_node', 'node' => $unit, 'parent' => $quantity];
+        }
+
+        if ($name !== $daten['name']) {
+            $ops[] = ['op' => 'rename_node', 'node' => (string) $unit, 'name' => $name];
+        }
+
+        if (trim($symbol) !== $daten['symbol']) {
+            $ops = [...$ops, ...$this->symbolOps((string) $unit, $symbol)];
+        }
+
+        if ($katalog['quantities'][$heute]['reference'] !== $unit) {
+            $ops = [...$ops, ...$this->conversionOps((string) $unit, $factor, $offset)];
+        }
+
+        if ($prefix !== $daten['prefix']) {
+            $ops[] = ['op' => 'set_setting', 'node' => (string) $unit, 'attribute' => 'mit_praefix', 'value' => $prefix ? '1' : '0'];
+        }
+
+        return $ops === [] ? throw StockError::nothingToBook() : $this->keepUnits($ops);
+    }
+
+    /**
+     * D-1771: «Als Bezugseinheit» — the quantity's reference becomes this unit, and every other unit's factor and offset are counted
+     * over to it in the same act, so no value changes what it means: new factor = factor ÷ f, new offset = (offset − o) ÷ f, where
+     * f, o are this unit's own; the old reference unit gets 1 ÷ f and −o ÷ f. The change number.
+     */
+    public function makeReferenceUnit(int $unit): int
+    {
+        $katalog = $this->unitCatalogue();
+        [$menge, $daten] = $this->unitIn($katalog, $unit);
+        $alt     = $katalog['quantities'][$menge]['reference'];
+
+        if ($alt === $unit) {
+            throw StockError::nothingToBook();
+        }
+
+        $f = (float) ($daten['factor'] === '' ? 0 : $daten['factor']);
+        $o = (float) ($daten['offset'] === '' ? 0 : $daten['offset']);
+
+        if ($alt !== 0 && $f == 0.0) {
+            throw StockError::unitBadNumber($daten['factor']);
+        }
+
+        $ops = [['op' => 'set_setting', 'node' => (string) $menge, 'attribute' => 'bezugseinheit', 'value' => (string) $unit]];
+
+        foreach ($katalog['quantities'][$menge]['units'] as $id => $andere) {
+            if ($id === $unit || $alt === 0) {
+                continue;
+            }
+
+            [$af, $ao] = $id === $alt ? [1.0, 0.0] : [(float) ($andere['factor'] === '' ? 0 : $andere['factor']), (float) ($andere['offset'] === '' ? 0 : $andere['offset'])];
+
+            if ($id !== $alt && $af == 0.0) {
+                continue;
+            }
+
+            $ops = [...$ops, ...$this->conversionOps((string) $id, \Taxmod\Core\Renderer\DecimalText::stored($af / $f, 12), \Taxmod\Core\Renderer\DecimalText::stored(($ao - $o) / $f, 12))];
+        }
+
+        return $this->keepUnits($ops);
+    }
+
+    /** D-1771: «+ Präfix» or «Bearbeiten» of a prefix — name, symbol, factor. The change number. */
+    public function keepPrefix(int $prefix, string $name, string $symbol, string $factor): int
+    {
+        $katalog = $this->unitCatalogue();
+        $name    = $this->unitName($name);
+
+        if ($prefix === 0) {
+            return $this->keepUnits([
+                ['op' => 'create_node', 'ref' => 'p', 'name' => $name, 'parent' => (string) $katalog['prefixRoot'], 'class' => 'Constant'],
+                ...$this->conversionOps('@p', $factor, ''),
+                ...$this->symbolOps('@p', $symbol),
+            ]);
+        }
+
+        $daten = $katalog['prefixes'][$prefix] ?? throw StockError::notAUnit($prefix);
+        $ops   = $name === $daten['name'] ? [] : [['op' => 'rename_node', 'node' => (string) $prefix, 'name' => $name]];
+        $ops   = [...$ops, ...$this->conversionOps((string) $prefix, $factor, ''), ...(trim($symbol) === $daten['symbol'] ? [] : $this->symbolOps((string) $prefix, $symbol))];
+
+        return $this->keepUnits($ops);
+    }
+
+    /** D-1771: take a change of the page «Einheiten» back by its number. */
+    public function undoUnits(int $act): int
+    {
+        return $this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->undoModel($act)])['act'] ?? 0;
+    }
+
+    /** @param list<array<string, mixed>> $ops */
+    private function keepUnits(array $ops): int
+    {
+        if (! $this->canKeepUnits()) {
+            throw StockError::fromModel('The Taxonomy Modeller is too old for the page «Einheiten» (0.2.401).');
+        }
+
+        return (int) ($this->modelAsk(fn (): array => ['act' => ModelDoor::shared()->keepUnits($ops)])['act'] ?? 0);
+    }
+
+    private function unitName(string $name): string
+    {
+        $name = trim($name);
+
+        return $name === '' ? throw StockError::unitWithoutName() : $name;
+    }
+
+    /**
+     * @param array{quantities: array<int, array{reference: int, units: array<int, array{name: string, symbol: string, factor: string, offset: string, prefix: bool}>}>} $katalog
+     * @return array{0: int, 1: array{name: string, symbol: string, factor: string, offset: string, prefix: bool}} its quantity and its data
+     */
+    private function unitIn(array $katalog, int $unit): array
+    {
+        foreach ($katalog['quantities'] as $menge => $daten) {
+            if (isset($daten['units'][$unit])) {
+                return [(int) $menge, $daten['units'][$unit]];
+            }
+        }
+
+        throw StockError::notAUnit($unit);
+    }
+
+    /** @return list<array<string, string>> factor (never 0) and offset as he typed them, D-1501 */
+    private function conversionOps(string $node, string $factor, string $offset): array
+    {
+        $f = \Taxmod\Core\Renderer\DecimalText::typed($factor);
+        $o = trim($offset) === '' ? '0' : \Taxmod\Core\Renderer\DecimalText::typed($offset);
+
+        if ($f === null || (float) $f == 0.0) {
+            throw StockError::unitBadNumber($factor);
+        }
+
+        if ($o === null) {
+            throw StockError::unitBadNumber($offset);
+        }
+
+        return [
+            ['op' => 'set_setting', 'node' => $node, 'attribute' => 'umrechnung', 'value' => 'conversion'],
+            ['op' => 'set_setting', 'node' => $node, 'attribute' => 'factor', 'value' => $f],
+            ['op' => 'set_setting', 'node' => $node, 'attribute' => 'offset', 'value' => $o],
+        ];
+    }
+
+    /** @return list<array<string, string>> */
+    private function symbolOps(string $node, string $symbol): array
+    {
+        $symbol = trim($symbol);
+
+        return $symbol === '' ? [] : [['op' => 'set_label', 'node' => $node, 'role' => 'symbol', 'text' => $symbol]];
+    }
+
     /** D-1474: take one of the changes above back by its number. */
     public function undoChoice(int $act): int
     {

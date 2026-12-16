@@ -2716,6 +2716,66 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
         && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
 
+    // Stefan 16.12. «längere BOM … ruft er dann mehrfach?» → «Ja bau mal» (Prüftor PR-9): before asking a shop per position,
+    // askShopApi names the first number of every open position ONCE (`taxmod_supplier_offers_prefetch`), so a module that asks
+    // many in one call (Nexar) can; the searches per position follow as before, and a position the shop already priced is
+    // neither named nor searched. Fixture of its own: three materials with «Bezugsquelle» at the API shop, one demand.
+    $bomNr    = ['__BOM-A', '__BOM-B', '__BOM-C'];
+    $bomDinge = [];
+    foreach ($bomNr as $nr) {
+        $ding = (new StockService())->createThing('__BOM Teil ' . $nr, $r['teile']);
+        (new StockService())->saveSources($ding, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => $nr]]);
+        $bomDinge[$nr] = $ding;
+    }
+    (new StockService())->reorder(array_fill_keys(array_values($bomDinge), '1'), null, '__BOM Bedarf');
+    $bomDienst = new StockService();
+    $bomBedarf = 0;
+    foreach ($bomDienst->table('order')->ids() as $bomOrder) {
+        if ($bomDienst->purchasing()->isDemand((int) $bomOrder, $bomDienst->table('order'))) {
+            $drin = array_map(static fn ($pos): string => (string) $bomDienst->table('purchase')->first((int) $pos, $r['k_mod']), $bomDienst->table('order')->all((int) $bomOrder, $r['o_pos']));
+            if (array_diff(array_map('strval', $bomDinge), $drin) === []) {
+                $bomBedarf = (int) $bomOrder;
+            }
+        }
+    }
+    $bomErste = [];
+    foreach ($bomDinge as $nr => $ding) {
+        $begriffe = array_values(array_filter((new StockService())->offerQueries($ding, '__BOM Teil ' . $nr), static fn (array $t): bool => ! $t['name']
+            && ($t['firm'] === '' || mb_strtolower($t['firm']) === mb_strtolower($apiShop))));
+        $bomErste[$nr] = (string) ($begriffe[0]['query'] ?? '');
+    }
+    // Every search answers in the shop's name (it has an API); the exact number only for __BOM-A in the first run.
+    $bomFake = static function (mixed $o, string $q) use ($apiShop, &$bomFragen, &$bomNurA): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $bomFragen[] = $q;
+        $o['list']   = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__BOM-ANDERS', 'maker_number' => $q . '-X', 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]]];
+
+        if (! $bomNurA || $q === '__BOM-A') {
+            $o['list'][] = ['merchant' => $apiShop, 'number' => $q . '-SHOP', 'maker_number' => $q, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.10']]];
+        }
+
+        return $o;
+    };
+    $bomVorab = [];
+    $bomHorch = static function (mixed $queries) use (&$bomVorab): void { $bomVorab[] = $queries; };
+    $bomFragen = [];
+    $bomNurA   = true;
+    add_filter('taxmod_supplier_offers', $bomFake, 10, 2);
+    add_action(StockService::OFFERS_PREFETCH, $bomHorch, 10, 1);
+    $bomErst = $bomBedarf > 0 ? (new StockService())->askShopApi($bomBedarf, $apiFirma) : ['found' => 0];
+    $pruefe($bomBedarf > 0 && ! in_array('', $bomErste, true) && count($bomVorab) === 1 && $bomVorab[0] === array_values($bomErste),
+        'Stefan 16.12.: the demand\'s first numbers are named once, all together, before the searches per position (' . json_encode($bomVorab) . ')');
+    $pruefe(in_array($bomErste['__BOM-A'], $bomFragen, true) && in_array($bomErste['__BOM-B'], $bomFragen, true) && in_array($bomErste['__BOM-C'], $bomFragen, true) && $bomErst['found'] === 1,
+        'Stefan 16.12.: after naming them, every position is searched as before (' . implode(',', $bomFragen) . ')');
+    $bomVorab  = [];
+    $bomFragen = [];
+    $bomNurA   = false;
+    $bomZweit  = (new StockService())->askShopApi($bomBedarf, $apiFirma);
+    remove_action(StockService::OFFERS_PREFETCH, $bomHorch, 10);
+    remove_filter('taxmod_supplier_offers', $bomFake, 10);
+    $pruefe(count($bomVorab) === 1 && $bomVorab[0] === [$bomErste['__BOM-B'], $bomErste['__BOM-C']] && ! in_array($bomErste['__BOM-A'], $bomFragen, true) && $bomZweit['found'] === 2,
+        'Stefan 16.12.: a position the shop already priced is neither named nor searched again (' . json_encode($bomVorab) . ' · ' . implode(',', $bomFragen) . ')');
+
     // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
     // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
     (new StockService())->setAsked($apiBedarf, [$apiFirma]);

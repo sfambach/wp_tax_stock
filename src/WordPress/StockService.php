@@ -11276,6 +11276,9 @@ final class StockService
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
 
+    /** Action: the numbers a shop is about to be asked for, all at once, for modules that ask many in one call (Nexar BOM match). */
+    public const OFFERS_PREFETCH = 'taxmod_supplier_offers_prefetch';
+
     /**
      * D-1611 (review 10.12.; Prüftor 11.12., AR-1): the steps that gave materials new «Bezugsquellen», newest first — read from
      * the changelog (the act each source was created in), never from a store beside the model: the way back stands as long as
@@ -11422,6 +11425,18 @@ final class StockService
         $rows  = [];
         $until = microtime(true) + 20.0;
         $lines = $this->demandCartOffers($demand);
+        $terms = [];
+
+        foreach ($lines as $i => $line) {
+            if ($line['thing'] > 0 && array_filter($line['offers'], static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop) === []) {
+                $terms[$i] = array_slice(array_values(array_filter($this->offerQueries($line['thing'], $line['label']), static fn (array $t): bool => ! $t['name']
+                    && ($t['firm'] === '' || mb_strtolower($t['firm']) === $shop))), 0, 3);
+            }
+        }
+
+        // Stefan 16.12. «längere BOM»: the first number of every open position named at once, so a module that can ask many in
+        // one call (Nexar) does so; the searches per position below are then answered from its cache.
+        do_action(self::OFFERS_PREFETCH, array_values(array_unique(array_filter(array_map(static fn (array $t): string => (string) ($t[0]['query'] ?? ''), $terms)))));
 
         foreach ($lines as $i => $line) {
             $priced = array_filter($line['offers'], static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop);
@@ -11438,8 +11453,7 @@ final class StockService
 
             $quantity = max(1, (int) ceil($line['quantity']));
 
-            foreach (array_slice(array_values(array_filter($this->offerQueries($line['thing'], $line['label']), static fn (array $t): bool => ! $t['name']
-                && ($t['firm'] === '' || mb_strtolower($t['firm']) === $shop))), 0, 3) as $term) {
+            foreach ($terms[$i] ?? [] as $term) {
                 $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
                 $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
                 $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];

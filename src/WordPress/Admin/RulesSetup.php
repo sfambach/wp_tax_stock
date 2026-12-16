@@ -43,7 +43,7 @@ final class RulesSetup
 
         $field = static fn (string $key): int => $s->hasField($key) ? $s->field($key) : 0;
 
-        return ['plugin' => __('Logistik', 'taxmod-stock'), 'version' => (string) TAXMOD_STOCK_VERSION, 'root' => $s->node('rules_root'), 'name' => $field('label'), 'node' => $field('test_rule_node'), 'filters' => $field('test_rule_filters'),
+        return ['plugin' => __('Logistics', 'taxmod-stock'), 'version' => (string) TAXMOD_STOCK_VERSION, 'root' => $s->node('rules_root'), 'name' => $field('label'), 'node' => $field('test_rule_node'), 'filters' => $field('test_rule_filters'),
             // The order a filter reads (D-1552): «Art · Feld · Operator · Wert».
             'filter_fields' => ['kind' => $field('test_filter_kind'), 'field' => $field('test_filter_field'), 'operator' => $field('test_filter_operator'), 'value' => $field('test_filter_value')]];
     }
@@ -68,8 +68,8 @@ final class RulesSetup
             'position' => $s->hasField('test_rule_position') ? $s->field('test_rule_position') : 0,
             // D-1546: the rule's node is chosen under the branches «Material steht in» names (D-1522).
             'roots'    => $roots === [] || ! $s->hasField('test_rule_node') ? [] : [$s->field('test_rule_node') => $roots],
-            'hint'     => __('Nach dem Wareneingang braucht ein gebrauchter Posten einen Test, wenn eine Regel passt: sein Material liegt unter dem Knoten der Regel, und jeder Filter stimmt — je nach Art auf ein Feld des Materials, des Postens, seines Einkaufs oder des Vorgangs, der ihn gebracht hat. Passt keine Regel, gibt es keinen Test. Neuware geht immer ohne Test durch, «ungetestet» wartet immer.', 'taxmod-stock'),
-            'one'      => __('Testregel', 'taxmod-stock'),
+            'hint'     => __('After goods in a used lot needs a test when a rule fits: its material lies under the rule\'s node, and every filter matches — depending on its kind on a field of the material, the lot, its purchase or the transaction that brought it. If no rule fits, there is no test. New goods always go through without a test, «untested» always waits.', 'taxmod-stock'),
+            'one'      => __('Test rule', 'taxmod-stock'),
         ]];
     }
 
@@ -100,7 +100,7 @@ final class RulesSetup
         }
 
         $page  = RulesPage::fromSetup();
-        $group = __('Regeln', 'taxmod-stock');
+        $group = __('Rules', 'taxmod-stock');
         $items = [];
 
         try {

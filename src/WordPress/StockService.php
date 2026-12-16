@@ -1404,7 +1404,7 @@ final class StockService
             $prefix = $record === null || ! $s->hasField('lager_prefix') ? 0 : (int) $lager->first($record, $s->field('lager_prefix'));
             $out[$thing] = isset($named['units'][$unit])
                 ? ($named['prefixes'][$prefix] ?? '') . (isset($named['prefixes'][$prefix]) ? mb_strtolower($named['units'][$unit]) : $named['units'][$unit])
-                : __('Stück', 'taxmod-stock');
+                : __('pcs', 'taxmod-stock');
         }
 
         return $out;
@@ -1638,7 +1638,7 @@ final class StockService
 
                 if (array_filter($words, static fn (string $word): bool => ! str_contains($name, $word)) === []) {
                     /* translators: %s: name of a group in the material tree */
-                    $out[] = ['id' => 'new-' . $node, 'word' => sprintf(__('Neues Material in «%s»', 'taxmod-stock'), $row['name']), 'node' => ''];
+                    $out[] = ['id' => 'new-' . $node, 'word' => sprintf(__('New material in «%s»', 'taxmod-stock'), $row['name']), 'node' => ''];
                 }
             }
         }
@@ -2475,7 +2475,7 @@ final class StockService
                 // Who stands in the name, when in the Vorgang's date: «Beschreibung» need not be a field of the Vorgänge
                 // (source-pack-check keeps it on the lots, where the pack mark of D-1646 is read).
                 /* translators: 1: record id of the order, 2: who took it back */
-                $title   = sprintf(__('Storno Wareneingang #%1$s (%2$s)', 'taxmod-stock'), $order, $who);
+                $title   = sprintf(__('Cancellation goods in #%1$s (%2$s)', 'taxmod-stock'), $order, $who);
                 $changes = [...$changes, ...$bookings->cancelReceipt($plan['rows'], (int) $order, $title, '')];
             }
 
@@ -4062,7 +4062,7 @@ final class StockService
 
         return $this->locationTree = LocationTree::from($s, $places, $this->recordLabels(LocationTree::projectIds($s, $places)), $this->placeTypes())
             // D-1267: a place deleted while old bookings still name it.
-            ->withUnknownName(static fn (int $id): string => sprintf(/* translators: %d: record id of the deleted place */ __('gelöschter Ort #%d', 'taxmod-stock'), $id));
+            ->withUnknownName(static fn (int $id): string => sprintf(/* translators: %d: record id of the deleted place */ __('deleted place #%d', 'taxmod-stock'), $id));
     }
 
     /** @var array<int, int> D-1644 S3: lot → the group of its material, filled by {@see rememberLots()} */
@@ -4173,8 +4173,8 @@ final class StockService
         if ($s->hasNode('material_root')) {
             $kinds[] = [self::MATERIAL_LABEL_PROPERTY, $s->node('material_root'), __('Material', 'taxmod-stock')];
         }
-        $kinds[] = [self::LOT_LABEL_PROPERTY, $s->node('lot'), __('Posten', 'taxmod-stock')];
-        foreach ([['form', $this->formTree(), __('Bauform', 'taxmod-stock')], ['group', $this->tree(), __('Gruppe', 'taxmod-stock')]] as [$condition, $tree, $word]) {
+        $kinds[] = [self::LOT_LABEL_PROPERTY, $s->node('lot'), __('Lot', 'taxmod-stock')];
+        foreach ([['form', $this->formTree(), __('Package', 'taxmod-stock')], ['group', $this->tree(), __('Group', 'taxmod-stock')]] as [$condition, $tree, $word]) {
             $deepFirst = array_keys($tree);
             usort($deepFirst, static fn (int $a, int $b): int => count(LabelQuestion::path($tree, $b)) <=> count(LabelQuestion::path($tree, $a)) ?: $a <=> $b);
             foreach ($kinds as [$key, $for, $kind]) {
@@ -4193,7 +4193,7 @@ final class StockService
                 $label = $types->labelTemplateOf($type);
                 if ($label > 0) {
                     $copies = $types->labelCopiesOf($type);
-                    $out[]  = ['name' => sprintf('%s · %s', __('Platzart', 'taxmod-stock'), $name), 'for' => $s->node('location'), 'place_type' => $type, 'label' => $label, 'copies' => $copies > 0 ? $copies : null];
+                    $out[]  = ['name' => sprintf('%s · %s', __('Place type', 'taxmod-stock'), $name), 'for' => $s->node('location'), 'place_type' => $type, 'label' => $label, 'copies' => $copies > 0 ? $copies : null];
                 }
             }
         }
@@ -4439,7 +4439,7 @@ final class StockService
                 // The tree once per page, however many rows open it ({@see self::sharedTrees()}); an older modeller ignores it.
                 'shared'       => $shared && $form !== '' && ! $inline,
                 // Stefan 03.12. «Wählen: Bauteile»: the dialog names what is chosen, not the first place of the tree (D-1436).
-                'title'        => $title !== '' ? $title : __('Lagerort', 'taxmod-stock'),
+                'title'        => $title !== '' ? $title : __('Storage place', 'taxmod-stock'),
             ], static fn (mixed $v): bool => $v !== '' && $v !== 0 && $v !== [] && $v !== false));
 
             if ($choice !== '') {
@@ -4817,8 +4817,8 @@ final class StockService
         $settings   = [(int) ($this->locationSettings([])->unreferenced ?? 0), (int) ($this->testSettings([])->place ?? 0)];
 
         $refused = match (true) {
-            $parent <= 0 && ($lots !== [] || $lager !== [] || $groups !== []) => __('ein Ort der obersten Ebene, an dem etwas liegt oder der als Standard-Lagerort gilt, hat keinen übergeordneten Ort, in den es wandern kann', 'taxmod-stock'),
-            array_intersect($gone, $settings) !== [] => __('er ist in den Grundeinstellungen gewählt (Bestellpositionen ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
+            $parent <= 0 && ($lots !== [] || $lager !== [] || $groups !== []) => __('a top-level place where something lies or that is a default storage place has no parent place for it to move to', 'taxmod-stock'),
+            array_intersect($gone, $settings) !== [] => __('it is chosen in the basic settings (order items without material or test); choose another one there first', 'taxmod-stock'),
             default => '',
         };
 
@@ -4889,7 +4889,7 @@ final class StockService
         }
 
         if ($left !== []) {
-            throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('Sätze %s verweisen noch auf ihn', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
+            throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('records %s still refer to it', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
         }
 
         foreach ($gone as $record) {
@@ -4920,7 +4920,7 @@ final class StockService
             'old'     => $old,
             'new'     => $new,
             'ways'    => PlaceKindChange::ways($old),
-            'refused' => $taken === [] ? '' : __('ein Unterplatz ist in den Grundeinstellungen gewählt (Bestellpositionen ohne Material oder Test); dort zuerst einen anderen wählen', 'taxmod-stock'),
+            'refused' => $taken === [] ? '' : __('a sub-place is chosen in the basic settings (order items without material or test); choose another one there first', 'taxmod-stock'),
         ];
     }
 
@@ -4961,7 +4961,7 @@ final class StockService
             }
 
             if ($left !== []) {
-                throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('Sätze %s verweisen noch auf einen Unterplatz', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
+                throw StockError::placeInUse(sprintf(/* translators: %s: record ids */ __('records %s still refer to a sub-place', 'taxmod-stock'), implode(', ', array_map(static fn (int $id): string => '#' . $id, array_values($left)))));
             }
 
             $refs   = (array) ($this->modelWrite((new LocationChanges($s))->changeKind($place, $type, $this->placeTypes(), $places))['refs'] ?? []);
@@ -5039,7 +5039,7 @@ final class StockService
         $lager  = $this->lagerRecordOf($thing);
         $node   = (int) ($this->nodesOf([$thing])[$thing] ?? 0);
         $own    = $node > 0 ? $this->tableOf($node)->first($thing, $s->field('label')) : null;
-        $label  = $own === null || trim($own) === '' ? null : sprintf(/* translators: %s: the name of the original */ __('%s (Kopie)', 'taxmod-stock'), $own);
+        $label  = $own === null || trim($own) === '' ? null : sprintf(/* translators: %s: the name of the original */ __('%s (copy)', 'taxmod-stock'), $own);
         $answer = $this->modelWrite((new MaterialCopy($s))->copy($thing, $lager, $this->table('lager'), $this->sourcesOf($lager), $label));
 
         return (int) ($answer['refs']['kopie'] ?? 0);
@@ -5543,11 +5543,11 @@ final class StockService
         $out = [];
 
         if ($s->hasNode('project')) {
-            $out[__('Projekte', 'taxmod-stock')] = $this->labels('project');
+            $out[__('Projects', 'taxmod-stock')] = $this->labels('project');
         }
 
         if ($s->hasNode('sale')) {
-            $out[__('Verkäufe', 'taxmod-stock')] = $this->labels('sale');
+            $out[__('Sales', 'taxmod-stock')] = $this->labels('sale');
         }
 
         return array_filter($out);
@@ -5563,7 +5563,7 @@ final class StockService
     {
         $subjects = $this->subjects();
 
-        return $this->structure()->hasField('transaction_reference') ? $subjects : array_intersect_key($subjects, [__('Projekte', 'taxmod-stock') => true]);
+        return $this->structure()->hasField('transaction_reference') ? $subjects : array_intersect_key($subjects, [__('Projects', 'taxmod-stock') => true]);
     }
 
     /**
@@ -5755,7 +5755,7 @@ final class StockService
         }
 
         /* translators: %s: the name of the reservation taken back */
-        $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
     }
@@ -5770,7 +5770,7 @@ final class StockService
         $reservations = $this->reservations();
         $positions    = $reservations->toCancel($deal, $line);
         /* translators: %s: the name of the reservation taken back */
-        $title        = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title        = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
     }
@@ -8213,7 +8213,7 @@ final class StockService
                 }
             }
 
-            $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite(($this->bookings($today))->cut($cuts, $reference, $title, [], __('Schnittrest unter 2 Pins', 'taxmod-stock'))));
+            $deal = $cuts === [] ? 0 : $this->dealOf($this->modelWrite(($this->bookings($today))->cut($cuts, $reference, $title, [], __('Cut rest below 2 pins', 'taxmod-stock'))));
 
             if ($rows !== []) {
                 // E2: a lot picked only from its free part leaves the reservation's pieces where they lie — not «reserved» for this move.
@@ -9147,7 +9147,7 @@ final class StockService
 
         $quota = $offer > 0 ? $this->reservations()->quotaTaken($offer, $sold, $ledger) : [];
         /* translators: %s: the sale's title */
-        $quotaTitle = sprintf(__('Kontingent: %s', 'taxmod-stock'), $title);
+        $quotaTitle = sprintf(__('Quota: %s', 'taxmod-stock'), $title);
 
         return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title, $quota, $quotaTitle)));
     }
@@ -9163,7 +9163,7 @@ final class StockService
         $this->checkThings([$thing]);
         $place = $this->backfillPlace($thing, $place);
         /* translators: %s: the material backfilled */
-        $name   = sprintf(__('Nacherfassung: %s', 'taxmod-stock'), $this->recordLabels([$thing])[$thing] ?? '#' . $thing);
+        $name   = sprintf(__('Late recording: %s', 'taxmod-stock'), $this->recordLabels([$thing])[$thing] ?? '#' . $thing);
         $answer = $this->modelWrite(($this->bookings($today))->backfill($name, $thing, $quantity, $value, $place, $sale, $title));
 
         foreach ((array) ($answer['refs'] ?? []) as $ref => $id) {
@@ -9414,7 +9414,7 @@ final class StockService
         }
 
         $book   = $this->bookings($today);
-        $answer = $this->modelWrite($book->cut($rows, $reference, $title, $prelude, __('Schnittrest unter 2 Pins', 'taxmod-stock')));
+        $answer = $this->modelWrite($book->cut($rows, $reference, $title, $prelude, __('Cut rest below 2 pins', 'taxmod-stock')));
         $refs   = (array) ($answer['refs'] ?? []);
         $id     = static fn (string $ref): int => str_starts_with($ref, '@') ? (int) ($refs[substr($ref, 1)] ?? 0) : (int) $ref;
         $pieces = [];
@@ -9494,7 +9494,7 @@ final class StockService
         $loss  = $split->scrap * $rows * $strips + max(0, $extraLoss);
         $note  = sprintf(
             /* translators: 1: strips, 2: the pieces of one strip, 3: pins lost */
-            __('Zerlegt: %1$d × (%2$s); Schwund %3$d Pins.', 'taxmod-stock'),
+            __('Split: %1$d × (%2$s); loss %3$d pins.', 'taxmod-stock'),
             $strips,
             implode(' + ', array_map(static fn (int $columns): string => ($rows > 1 ? $rows . '×' : '') . $columns, $pattern)),
             $loss
@@ -9871,7 +9871,7 @@ final class StockService
         }
 
         /* translators: %s: record id of the sale taken back */
-        $title   = sprintf(__('Storno Verkauf #%s', 'taxmod-stock'), $sale);
+        $title   = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
         $changes = ($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now);
         $quota   = $this->quotaTakenBy($sale, $deals, $lines);
 
@@ -10026,7 +10026,7 @@ final class StockService
         $deals = $this->table('transaction');
         $rows  = (new Storno($s))->consumptionRows($deal, $deals, $this->table('line'));
         /* translators: %s: the name of the Vorgang taken back */
-        $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
         $this->guardPiecesStillThere($rows);
 
         return $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now));
@@ -10081,7 +10081,7 @@ final class StockService
         $deals = $this->table('transaction');
         $rows  = (new Storno($s))->countRows($deal, $line, $deals, $this->table('line'));
         /* translators: %s: the name of the Vorgang taken back */
-        $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelCount($rows, $title, $who . ', ' . $now));
     }
@@ -10346,7 +10346,7 @@ final class StockService
 
         $rows  = array_values((new Storno($this->structureWithKinds()))->testRouteRows($lots, $this->table('transaction'), $this->table('line'), $this->ledger(), $this->placeFunctions()));
         /* translators: %s: who took the result back, and when */
-        $title = sprintf(__('Storno: Test: zur Klärung (%s)', 'taxmod-stock'), $who);
+        $title = sprintf(__('Cancellation: Test: for clarification (%s)', 'taxmod-stock'), $who);
         $moves = $rows === [] ? [] : ($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations());
 
         return $this->modelWrite([...$changes, ...$moves]);
@@ -10969,7 +10969,7 @@ final class StockService
         $deals = $this->table('transaction');
         $rows  = (new Storno($s))->transferRows($deal, $deals, $this->table('line'), $this->ledger());
         /* translators: %s: the name of the Vorgang taken back */
-        $title = sprintf(__('Storno: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
 
         // The way back is an Umbuchung too: it may not carry reserved goods into a reserved area (D-1082).
         return $this->modelWrite(($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
@@ -11099,7 +11099,7 @@ final class StockService
 
         $label = trim((string) $orders->first($order, $s->field('label')));
 
-        return $this->addToDemand($quantities, null, sprintf(/* translators: %s: name of the original order */ __('%s (nochmal)', 'taxmod-stock'), $label === '' ? '#' . $order : $label));
+        return $this->addToDemand($quantities, null, sprintf(/* translators: %s: name of the original order */ __('%s (again)', 'taxmod-stock'), $label === '' ? '#' . $order : $label));
     }
 
     /**
@@ -11935,7 +11935,7 @@ final class StockService
             $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
             foreach ($this->sourcesOf($this->lagerRecordOf($thing)) as $row) {
-                $add($row->number, $row->firm === null ? __('Bezugsquelle', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Bezugsquelle', 'taxmod-stock')), false, $row->firm === null ? '' : (string) ($names[$row->firm] ?? ''));
+                $add($row->number, $row->firm === null ? __('Source', 'taxmod-stock') : (string) ($names[$row->firm] ?? __('Source', 'taxmod-stock')), false, $row->firm === null ? '' : (string) ($names[$row->firm] ?? ''));
             }
 
             $fields = $this->partNumberFields();
@@ -11943,7 +11943,7 @@ final class StockService
 
             foreach ($fields as $field) {
                 foreach ($record?->all($thing, $field) ?? [] as $number) {
-                    $add((string) $number, __('Herstellernummer', 'taxmod-stock'));
+                    $add((string) $number, __('Manufacturer number', 'taxmod-stock'));
                 }
             }
         }

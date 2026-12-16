@@ -53,7 +53,7 @@ final class RecordPage
     public function render(): string
     {
         $record = absint(wp_unslash((string) ($_GET[\Taxmod\WordPress\Admin\NodesScreen::openRecordArgument()] ?? '0')));
-        $title  = __('Datensatz', 'taxmod-stock');
+        $title  = __('Record', 'taxmod-stock');
         $word   = '';
 
         if ($record > 0) {
@@ -71,14 +71,14 @@ final class RecordPage
             'kind'      => $title,
             'name'      => $record <= 0 ? '' : ($word === '' ? '#' . $record : $word) . ' · #' . $record,
             'back'      => $back,
-            'backLabel' => __('Zurück', 'taxmod-stock'),
+            'backLabel' => __('Back', 'taxmod-stock'),
             'bar'       => $bar,
             'details'   => $details,
             'sections'  => $sections,
-        ], (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'));
+        ], (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
 
         if ($record <= 0) {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Kein Datensatz gewählt.', 'taxmod-stock') . '</p></div>');
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('No record chosen.', 'taxmod-stock') . '</p></div>');
         }
 
         if (isset($_GET[self::EDIT]) && current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
@@ -91,16 +91,16 @@ final class RecordPage
         $view = (string) apply_filters('taxmod_record_view', '', $record, self::hostUrl(), 'record');
 
         if ($view === '') {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Diesen Datensatz gibt es nicht, oder der Taxonomy Modeller ist zu alt für die Satzansicht.', 'taxmod-stock') . '</p></div>');
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('This record does not exist, or the Taxonomy Modeller is too old for the record view.', 'taxmod-stock') . '</p></div>');
         }
 
         $bar = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)
-            ? Bar::buttons([[ListPage::button(__('Bearbeiten', 'taxmod-stock'), self::url($record, true), icon: 'edit')]])
+            ? Bar::buttons([[ListPage::button(__('Edit', 'taxmod-stock'), self::url($record, true), icon: 'edit')]])
             : '';
 
         // A folded section loads what it holds on its first opening (ListPage's loader), so nothing is asked until then (D-1666).
         return $page($view, $bar, [
-            ['title' => __('Verwendet von', 'taxmod-stock'), 'open' => false, 'html' => ListPage::lazyDetails(self::DETAILS, ['record' => (string) $record])],
+            ['title' => __('Used by', 'taxmod-stock'), 'open' => false, 'html' => ListPage::lazyDetails(self::DETAILS, ['record' => (string) $record])],
         ]);
     }
 
@@ -115,6 +115,6 @@ final class RecordPage
         $record = absint($args['record'] ?? '0');
         $html   = $record > 0 ? (string) apply_filters('taxmod_record_view', '', $record, self::hostUrl(), 'referrers') : '';
 
-        return $html !== '' ? $html : '<p class="description">' . esc_html__('Kein anderer Datensatz verweist hierauf.', 'taxmod-stock') . '</p>';
+        return $html !== '' ? $html : '<p class="description">' . esc_html__('No other record refers to this.', 'taxmod-stock') . '</p>';
     }
 }

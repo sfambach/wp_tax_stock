@@ -55,14 +55,14 @@ final class ContactsPage
     {
         $html = Notice::take(self::NOTICE, true);
         // D-1373: the page in the modeller's template.
-        $page = static fn (string $body): string => Screen::settings(__('Kontakte', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $body): string => Screen::settings(__('Contacts', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
 
         try {
             $tree = $this->stock->contactTree();
             $root = $this->stock->contactRoot();
 
             if ($root === 0 || $tree === []) {
-                return ['side' => '', 'main' => $page($html . '<p class="description">' . esc_html__('Das Modell kennt keinen Kontakt-Ast (nodes.contact in der Lager-Struktur).', 'taxmod-stock') . '</p>')];
+                return ['side' => '', 'main' => $page($html . '<p class="description">' . esc_html__('The model knows no contact branch (nodes.contact in the stock structure).', 'taxmod-stock') . '</p>')];
             }
 
             $node    = absint($_GET['tab'] ?? 0);
@@ -73,7 +73,7 @@ final class ContactsPage
                 $record            = $this->editor($contact, $node);
                 $record['summary'] = $html;
 
-                return ['side' => '', 'main' => Screen::record(__('Kontakte', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'))];
+                return ['side' => '', 'main' => Screen::record(__('Contacts', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'))];
             }
 
             return ['side' => '', 'main' => $page($html . $this->list($tree, $root, $node))];
@@ -86,7 +86,7 @@ final class ContactsPage
     public function handle(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -104,7 +104,7 @@ final class ContactsPage
                     sanitize_text_field(wp_unslash((string) ($_POST['first_name'] ?? '')))
                 );
                 set_transient(self::UNDO . $user, $created, 15 * MINUTE_IN_SECONDS);
-                Notice::remember('success', __('Kontakt angelegt; die weiteren Felder stehen jetzt zum Ausfüllen da.', 'taxmod-stock'), self::NOTICE);
+                Notice::remember('success', __('Contact created; the other fields are now ready to fill in.', 'taxmod-stock'), self::NOTICE);
                 $back['kontakt'] = (string) $created;
             } elseif ($kind === 'zuruecknehmen') {
                 $record = absint($_POST['kontakt'] ?? 0);
@@ -116,7 +116,7 @@ final class ContactsPage
 
                 $this->stock->removeContact($record);
                 delete_transient(self::UNDO . $user);
-                Notice::remember('success', __('Zurückgenommen: der neue Kontakt ist wieder entfernt.', 'taxmod-stock'), self::NOTICE);
+                Notice::remember('success', __('Undone: the new contact is removed again.', 'taxmod-stock'), self::NOTICE);
             } else {
                 throw StockError::nothingToBook();
             }
@@ -142,18 +142,18 @@ final class ContactsPage
         $things = $this->stock->suppliedBy(absint($args['contact'] ?? 0));
 
         if ($things === []) {
-            return '<p class="description">' . esc_html__('Keine Bezugsquelle im Lager nennt diesen Kontakt.', 'taxmod-stock') . '</p>';
+            return '<p class="description">' . esc_html__('No source in the stock names this contact.', 'taxmod-stock') . '</p>';
         }
 
         $items = '';
 
         foreach ($things as $thing => $name) {
             // Nacht-Review 12.12. (lager-rest Nr. 33): the shared link — the material lies in another area and opens in its tab.
-            $items .= '<li>' . \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $thing], admin_url('admin.php')), __('Kontakte', 'taxmod-stock')),
+            $items .= '<li>' . \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $thing], admin_url('admin.php')), __('Contacts', 'taxmod-stock')),
                 $name === '' ? '#' . $thing : $name) . '</li>';
         }
 
-        return '<p><strong>' . esc_html__('Bezugsquelle für', 'taxmod-stock') . '</strong></p><ul class="taxmod-bullets taxmod-flush">' . $items . '</ul>';
+        return '<p><strong>' . esc_html__('Source for', 'taxmod-stock') . '</strong></p><ul class="taxmod-bullets taxmod-flush">' . $items . '</ul>';
     }
 
     /** @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree */
@@ -164,13 +164,13 @@ final class ContactsPage
         $rows   = Contacts::filter($all, $search, Wildcard::matches(...));
         $paged  = absint($_GET['paged'] ?? 1);
         $url    = static fn (array $change): string => self::url($change + ['tab' => (string) $node, 's' => $search]);
-        $count  = sprintf(/* translators: %d: number of contacts */ _n('%d Kontakt', '%d Kontakte', count($rows), 'taxmod-stock'), count($rows));
-        $html   = '<h2>' . esc_html($node === $root ? __('Alle Kontakte', 'taxmod-stock') : $tree[$node]['name']) . '</h2>'
+        $count  = sprintf(/* translators: %d: number of contacts */ _n('%d contact', '%d contacts', count($rows), 'taxmod-stock'), count($rows));
+        $html   = '<h2>' . esc_html($node === $root ? __('All contacts', 'taxmod-stock') : $tree[$node]['name']) . '</h2>'
             . $this->tiles($tree, $node, $all)
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neu» stands in the bulk bar's row; D-1500: the
             // search on the right of the same row.
             . Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $node === $root ? '' : '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>',
-                true, [], ListPage::searchBox(self::SEARCH, $search, __('Name, Gruppe, Nummer …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
+                true, [], ListPage::searchBox(self::SEARCH, $search, __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
         $body   = '';
 
         foreach (ListView::page($rows, $paged, self::PER_PAGE) as $row) {
@@ -180,14 +180,14 @@ final class ContactsPage
                 '<strong>' . \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['name']) . '</strong>',
                 esc_html($row['group'] === '' ? '—' : $row['group']),
                 esc_html((string) $row['sources']),
-            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Bearbeiten', 'taxmod-stock'), html_entity_decode($edit)), ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]));
+            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)), ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]));
         }
 
         if ($body === '') {
-            $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Kein Kontakt in dieser Gruppe.', 'taxmod-stock') . '</td></tr>';
+            $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('No contact in this group.', 'taxmod-stock') . '</td></tr>';
         }
 
-        return $html . Table::list([[__('Nr.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Gruppe', 'taxmod-stock'), '16em'], [__('Bezugsquellen', 'taxmod-stock'), '9em']], $body)
+        return $html . Table::list([[__('No.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Group', 'taxmod-stock'), '16em'], [__('Sources', 'taxmod-stock'), '9em']], $body)
             . ListPage::pagination(count($rows), $paged, self::PER_PAGE, $url);
     }
 
@@ -227,16 +227,16 @@ final class ContactsPage
         // D-1308: «Anlegen zurücknehmen» in the bar.
         $undo   = [[$this->undoForm($contact, $node)]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $contact, $back, $undo);
-        $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Kontakt', 'taxmod-stock'));
+        $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Contact', 'taxmod-stock'));
         // Nacht-Review 12.12. (lager-rest Nr. 30): the page is named after the contact, not after its group.
         $label  = trim((string) ($this->stock->recordLabels([$contact])[$contact] ?? ''));
         $word   = $label !== '' ? $label : $word;
 
         return [
-            'kind'      => __('Kontakt', 'taxmod-stock'),
+            'kind'      => __('Contact', 'taxmod-stock'),
             'name'      => $word,
             'back'      => self::url(['tab' => (string) $node]),
-            'backLabel' => __('Zur Liste', 'taxmod-stock'),
+            'backLabel' => __('To the list', 'taxmod-stock'),
             'bar'       => $form === '' ? Bar::buttons($undo) : '',
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];
@@ -248,17 +248,17 @@ final class ContactsPage
         $body = '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>'
             // D-1695: the contacts that look like the one being typed.
             . SimilarHint::element('contact', 'name')
-            . ($this->stock->hasContactFirstName($node) ? '<label class="taxmod-block taxmod-space-above">' . esc_html__('Vorname', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'first_name', '', ['size' => 40]) . '</label>' : '');
+            . ($this->stock->hasContactFirstName($node) ? '<label class="taxmod-block taxmod-space-above">' . esc_html__('First name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'first_name', '', ['size' => 40]) . '</label>' : '');
 
         return $this->formStart($node) . ListPage::dialogAction(
             'taxmod-stock-new-contact',
-            __('+ Neuer Kontakt', 'taxmod-stock'),
+            __('+ New contact', 'taxmod-stock'),
             /* translators: %s: name of the contact group */
-            sprintf(__('Neuer Kontakt in «%s»', 'taxmod-stock'), $group),
+            sprintf(__('New contact in «%s»', 'taxmod-stock'), $group),
             $body,
             'booking',
             'neu',
-            __('Anlegen', 'taxmod-stock')
+            __('Create', 'taxmod-stock')
         ) . '</form>';
     }
 
@@ -270,7 +270,7 @@ final class ContactsPage
         }
 
         return $this->formStart($node) . '<input type="hidden" name="kontakt" value="' . esc_attr((string) $contact) . '">'
-            . ListPage::button(__('Anlegen zurücknehmen', 'taxmod-stock'), '', false, 'booking', 'zuruecknehmen', attributes: ['data-taxmod-confirm' => __('Den eben angelegten Kontakt mit allen eingetragenen Werten wieder entfernen?', 'taxmod-stock')]) . '</form>';
+            . ListPage::button(__('Undo create', 'taxmod-stock'), '', false, 'booking', 'zuruecknehmen', attributes: ['data-taxmod-confirm' => __('Remove the contact just created with all values entered?', 'taxmod-stock')]) . '</form>';
     }
 
     private function formStart(int $node): string

@@ -50,7 +50,7 @@ final class ChoiceListsPage
         $page = static fn (string $title, string $body): string => Screen::settings($title, '', '', $body, (string) TAXMOD_STOCK_VERSION);
 
         if (! $this->stock->canKeepChoiceLists()) {
-            return $page(__('Auswahllisten', 'taxmod-stock'), $html . '<div class="notice notice-warning inline"><p>' . esc_html__('Der Taxonomy Modeller ist zu alt für die Pflege der Auswahllisten (ab 0.2.152).', 'taxmod-stock') . '</p></div>');
+            return $page(__('Choice lists', 'taxmod-stock'), $html . '<div class="notice notice-warning inline"><p>' . esc_html__('The Taxonomy Modeller is too old for maintaining the choice lists (from 0.2.152).', 'taxmod-stock') . '</p></div>');
         }
 
         try {
@@ -66,9 +66,9 @@ final class ChoiceListsPage
             $record            = $this->list($tree, $root, $node);
             $record['summary'] = $html;
 
-            return Screen::record($this->title($tree, $root, $node), $record, (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'));
+            return Screen::record($this->title($tree, $root, $node), $record, (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
         } catch (StockError $e) {
-            return $page(__('Auswahllisten', 'taxmod-stock'), $html . '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>');
+            return $page(__('Choice lists', 'taxmod-stock'), $html . '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>');
         }
     }
 
@@ -76,7 +76,7 @@ final class ChoiceListsPage
     public function handle(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -89,13 +89,13 @@ final class ChoiceListsPage
 
         try {
             $done = match ($kind) {
-                'neu'            => ['undo' => ['trash', $this->stock->addChoice($list, $name)], 'text' => sprintf(/* translators: %s: value */ __('«%s» angelegt.', 'taxmod-stock'), $name)],
-                'umbenennen'     => ['undo' => ['undo', $this->stock->renameChoice($node, $name)], 'text' => sprintf(/* translators: %s: new name */ __('Umbenannt in «%s».', 'taxmod-stock'), $name)],
-                'zusammenfuehren' => ['undo' => ['undo', $this->stock->mergeChoice($node, absint($_POST['in'] ?? 0))], 'text' => __('Zusammengeführt: alle Materialien wählen jetzt den anderen Wert, der doppelte liegt im Papierkorb.', 'taxmod-stock')],
-                'loeschen'       => ['undo' => ['undo', $this->stock->trashChoice($node)], 'text' => __('Gelöscht (Papierkorb).', 'taxmod-stock')],
+                'neu'            => ['undo' => ['trash', $this->stock->addChoice($list, $name)], 'text' => sprintf(/* translators: %s: value */ __('«%s» created.', 'taxmod-stock'), $name)],
+                'umbenennen'     => ['undo' => ['undo', $this->stock->renameChoice($node, $name)], 'text' => sprintf(/* translators: %s: new name */ __('Renamed to «%s».', 'taxmod-stock'), $name)],
+                'zusammenfuehren' => ['undo' => ['undo', $this->stock->mergeChoice($node, absint($_POST['in'] ?? 0))], 'text' => __('Merged: all materials now choose the other value, the duplicate is in the trash.', 'taxmod-stock')],
+                'loeschen'       => ['undo' => ['undo', $this->stock->trashChoice($node)], 'text' => __('Deleted (trash).', 'taxmod-stock')],
                 // D-1755 (Stefan 12.12. «da muss 'n Schalter da sein … das ist erweiterbar und das ist nicht erweiterbar»).
                 'erweiterbar'    => ['undo' => ['undo', $this->stock->setExtendable($list, ! empty($_POST['an']))], 'text' => empty($_POST['an'])
-                    ? __('«+» im Formular für diese Liste ausgeschaltet.', 'taxmod-stock') : __('«+» im Formular für diese Liste eingeschaltet.', 'taxmod-stock')],
+                    ? __('«+» in the form switched off for this list.', 'taxmod-stock') : __('«+» in the form switched on for this list.', 'taxmod-stock')],
                 'zuruecknehmen'  => ['undo' => null, 'text' => $this->takeBack($user)],
                 default          => throw StockError::nothingToBook(),
             };
@@ -127,7 +127,7 @@ final class ChoiceListsPage
         [$how, $id] = $last;
         $how === 'trash' ? $this->stock->trashChoice((int) $id) : $this->stock->undoChoice((int) $id);
 
-        return __('Zurückgenommen.', 'taxmod-stock');
+        return __('Undone.', 'taxmod-stock');
     }
 
     /** @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree */
@@ -139,7 +139,7 @@ final class ChoiceListsPage
             array_unshift($path, $tree[$at]['name']);
         }
 
-        return implode(' › ', [__('Auswahllisten', 'taxmod-stock'), ...$path]);
+        return implode(' › ', [__('Choice lists', 'taxmod-stock'), ...$path]);
     }
 
     /**
@@ -155,7 +155,7 @@ final class ChoiceListsPage
             $tiles[] = Tiles::counted($name, count($this->childrenOf($tree, $child)), self::url(['tab' => (string) $child]));
         }
 
-        return $tiles === [] ? '<p class="description">' . esc_html__('Keine Auswahlliste im Modell.', 'taxmod-stock') . '</p>' : Tiles::grid($tiles);
+        return $tiles === [] ? '<p class="description">' . esc_html__('No choice list in the model.', 'taxmod-stock') . '</p>' : Tiles::grid($tiles);
     }
 
     /**
@@ -171,10 +171,10 @@ final class ChoiceListsPage
         $children = $this->childrenOf($tree, $node);
         $uses     = $this->stock->choiceUses(array_keys($children));
         $up       = $tree[$node]['parent'];
-        $count    = sprintf(/* translators: %d: number of values */ _n('%d Wert', '%d Werte', count($children), 'taxmod-stock'), count($children));
+        $count    = sprintf(/* translators: %d: number of values */ _n('%d value', '%d values', count($children), 'taxmod-stock'), count($children));
         // D-1755: the state of the switch stands in words beside the count, not only in the button's tooltip.
         if (($tree[$node]['class'] ?? '') === 'Choice' && $this->stock->canSwitchExtendable()) {
-            $count .= ' · ' . (($this->stock->extendableLists([$node])[$node] ?? true) ? __('«+» im Formular: an', 'taxmod-stock') : __('«+» im Formular: aus (Liste fest)', 'taxmod-stock'));
+            $count .= ' · ' . (($this->stock->extendableLists([$node])[$node] ?? true) ? __('«+» in the form: on', 'taxmod-stock') : __('«+» in the form: off (list fixed)', 'taxmod-stock'));
         }
         $toolbar  = '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name']), $this->extendableButton($tree, $node), $this->undoButton($node)]]) . '</div>';
         $body     = '';
@@ -186,22 +186,22 @@ final class ChoiceListsPage
 
             $body .= ListPage::row(self::BULK_FORM, (string) $child, [
                 $label,
-                esc_html($below > 0 ? sprintf(/* translators: %d: number of values */ _n('%d Wert', '%d Werte', $below, 'taxmod-stock'), $below) : '—'),
+                esc_html($below > 0 ? sprintf(/* translators: %d: number of values */ _n('%d value', '%d values', $below, 'taxmod-stock'), $below) : '—'),
                 esc_html(ListPage::number($used, 0)),
             ], Bar::buttons([[$this->renameDialog($node, $child, $name), $this->mergeDialog($node, $child, $name, $children), $this->trashButton($node, $child, $name, $used, $below)]]), '');
         }
 
         if ($body === '') {
-            $body = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('Diese Liste hat noch keinen Wert.', 'taxmod-stock') . '</td></tr>';
+            $body = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('This list has no value yet.', 'taxmod-stock') . '</td></tr>';
         }
 
         return [
-            'kind'      => __('Auswahlliste', 'taxmod-stock'),
+            'kind'      => __('Choice list', 'taxmod-stock'),
             'name'      => $tree[$node]['name'],
             'back'      => self::url(['tab' => $up === $root ? '' : (string) $up]),
-            'backLabel' => __('Zurück', 'taxmod-stock'),
+            'backLabel' => __('Back', 'taxmod-stock'),
             'details'   => Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $toolbar, false)
-                . Table::list([[__('Wert', 'taxmod-stock'), ''], [__('Darunter', 'taxmod-stock'), '8em'], [__('Verwendet', 'taxmod-stock'), '8em']], $body),
+                . Table::list([[__('Value', 'taxmod-stock'), ''], [__('Below', 'taxmod-stock'), '8em'], [__('Used', 'taxmod-stock'), '8em']], $body),
         ];
     }
 
@@ -226,13 +226,13 @@ final class ChoiceListsPage
     {
         return $this->formStart($list) . ListPage::dialogAction(
             'taxmod-stock-choice-new',
-            __('+ Wert', 'taxmod-stock'),
+            __('+ Value', 'taxmod-stock'),
             /* translators: %s: list */
-            sprintf(__('Neuer Wert in «%s»', 'taxmod-stock'), $name),
+            sprintf(__('New value in «%s»', 'taxmod-stock'), $name),
             '<label class="taxmod-block">' . esc_html__('Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . '</label>',
             'booking',
             'neu',
-            __('Anlegen', 'taxmod-stock')
+            __('Create', 'taxmod-stock')
         ) . '</form>';
     }
 
@@ -240,13 +240,13 @@ final class ChoiceListsPage
     {
         return $this->formStart($list, $value) . ListPage::dialogAction(
             'taxmod-stock-choice-rename-' . $value,
-            __('Umbenennen', 'taxmod-stock'),
+            __('Rename', 'taxmod-stock'),
             /* translators: %s: value */
-            sprintf(__('«%s» umbenennen', 'taxmod-stock'), $name),
-            '<label class="taxmod-block">' . esc_html__('Neuer Name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>',
+            sprintf(__('Rename «%s»', 'taxmod-stock'), $name),
+            '<label class="taxmod-block">' . esc_html__('New name', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40]) . '</label>',
             'booking',
             'umbenennen',
-            __('Umbenennen', 'taxmod-stock'),
+            __('Rename', 'taxmod-stock'),
             '',
             'edit'
         ) . '</form>';
@@ -264,14 +264,14 @@ final class ChoiceListsPage
 
         return $this->formStart($list, $value) . ListPage::dialogAction(
             'taxmod-stock-choice-merge-' . $value,
-            __('Zusammenführen …', 'taxmod-stock'),
+            __('Merge …', 'taxmod-stock'),
             /* translators: %s: value */
-            sprintf(__('«%s» zusammenführen', 'taxmod-stock'), $name),
-            '<label class="taxmod-block">' . esc_html__('in', 'taxmod-stock') . '<br>' . SelectMarkup::of('in', $options, null, false, attributes: ['class' => 'taxmod-full-width', 'required' => 'required']) . '</label>'
-                . '<p class="description">' . esc_html__('Jedes Material, das diesen Wert gewählt hat, wählt danach den anderen; dieser Wert geht in den Papierkorb. Rückgängig machbar.', 'taxmod-stock') . '</p>',
+            sprintf(__('Merge «%s»', 'taxmod-stock'), $name),
+            '<label class="taxmod-block">' . esc_html__('into', 'taxmod-stock') . '<br>' . SelectMarkup::of('in', $options, null, false, attributes: ['class' => 'taxmod-full-width', 'required' => 'required']) . '</label>'
+                . '<p class="description">' . esc_html__('Every material that chose this value then chooses the other; this value goes to the trash. Can be undone.', 'taxmod-stock') . '</p>',
             'booking',
             'zusammenfuehren',
-            __('Zusammenführen', 'taxmod-stock'),
+            __('Merge', 'taxmod-stock'),
             '',
             'randomize'
         ) . '</form>';
@@ -283,15 +283,15 @@ final class ChoiceListsPage
         if ($used > 0 || $below > 0) {
             $why = $used > 0
                 /* translators: %d: number of values choosing it */
-                ? sprintf(_n('Wird %d-mal gewählt – zuerst zusammenführen.', 'Wird %d-mal gewählt – zuerst zusammenführen.', $used, 'taxmod-stock'), $used)
-                : __('Hat Werte darunter.', 'taxmod-stock');
+                ? sprintf(_n('Chosen %d times – merge first.', 'Chosen %d times – merge first.', $used, 'taxmod-stock'), $used)
+                : __('Has values below.', 'taxmod-stock');
 
-            return ListPage::iconButton('trash', __('Löschen', 'taxmod-stock'), disabled: $why);
+            return ListPage::iconButton('trash', __('Delete', 'taxmod-stock'), disabled: $why);
         }
 
         /* translators: %s: value */
-        return $this->formStart($list, $value, sprintf(__('«%s» löschen? Er liegt danach im Papierkorb und lässt sich zurücknehmen.', 'taxmod-stock'), $name))
-            . ListPage::iconButton('trash', __('Löschen', 'taxmod-stock'), name: 'booking', value: 'loeschen') . '</form>';
+        return $this->formStart($list, $value, sprintf(__('Delete «%s»? It then lies in the trash and can be taken back.', 'taxmod-stock'), $name))
+            . ListPage::iconButton('trash', __('Delete', 'taxmod-stock'), name: 'booking', value: 'loeschen') . '</form>';
     }
 
     /**
@@ -308,8 +308,8 @@ final class ChoiceListsPage
 
         $on    = $this->stock->extendableLists([$node])[$node] ?? true;
         $label = $on
-            ? __('«+» im Formular: an – neue Werte direkt am Auswahlfeld. Klick schaltet aus (Liste fest).', 'taxmod-stock')
-            : __('«+» im Formular: aus – Liste fest. Klick schaltet ein.', 'taxmod-stock');
+            ? __('«+» in the form: on – new values directly at the choice field. Click switches off (list fixed).', 'taxmod-stock')
+            : __('«+» in the form: off – list fixed. Click switches on.', 'taxmod-stock');
 
         return $this->formStart($node) . '<input type="hidden" name="an" value="' . ($on ? '' : '1') . '">'
             . ListPage::iconButton($on ? 'unlock' : 'lock', $label, name: 'booking', value: 'erweiterbar') . '</form>';
@@ -323,7 +323,7 @@ final class ChoiceListsPage
             return '';
         }
 
-        $label = __('Letzte Änderung rückgängig', 'taxmod-stock');
+        $label = __('Undo last change', 'taxmod-stock');
 
         return $this->formStart($node) . ListPage::iconButton('undo', $label, name: 'booking', value: 'zuruecknehmen') . '</form>';
     }

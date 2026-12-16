@@ -30,20 +30,20 @@ final class FieldCataloguePage
 
     public function render(): string
     {
-        $page    = static fn (string $body): string => Screen::settings(__('Feldkatalog', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        $page    = static fn (string $body): string => Screen::settings(__('Field catalogue', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
         $entries = $this->stock->fieldCatalogue();
         // The branch the base types stand in — the modeller's «Data Types»; its id is the modeller's, never written here.
         $base    = array_values(array_filter($entries, static fn (array $entry): bool => $entry['role'] === 'base_type'));
         $root    = $base === [] ? 0 : (int) $base[0]['parent'];
 
         if ($root <= 0) {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Modeller kennt noch keinen Feldkatalog.', 'taxmod-stock') . '</p></div>');
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('The modeller knows no field catalogue yet.', 'taxmod-stock') . '</p></div>');
         }
 
         $html = (string) apply_filters('taxmod_node_screen', '', $root, self::PAGE);
 
         return $html !== ''
             ? $html
-            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Feldkatalog braucht das Recht, das Modell zu gestalten.', 'taxmod-stock') . '</p></div>');
+            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('The field catalogue needs the right to design the model.', 'taxmod-stock') . '</p></div>');
     }
 }

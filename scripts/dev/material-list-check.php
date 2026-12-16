@@ -19,8 +19,8 @@ $red  = 0;
 foreach ([
     'the list does not name its narrow actions column'    => str_contains($page, 'ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)'),
     // Live-Check 7 (706 px): name, group and place share the rest; the picture gives way when narrow.
-    'group keeps a share of its own'                       => str_contains($page, "new ListColumn('group', __('Gruppe', 'taxmod-stock'))]"),
-    'place keeps a share of its own'                       => str_contains($page, "new ListColumn('places', __('Lagerort', 'taxmod-stock'));"),
+    'group keeps a share of its own'                       => str_contains($page, "new ListColumn('group', __('Group', 'taxmod-stock'))]"),
+    'place keeps a share of its own'                       => str_contains($page, "new ListColumn('places', __('Storage place', 'taxmod-stock'));"),
     'the picture does not give way when narrow'            => str_contains($page, "['width' => '56px', 'filterable' => false] + \$narrow)"),
     'the actions column is wider than four squares'        => str_contains($page, "private const MATERIAL_ACTIONS = '10.5em';"),
     // ⚠️ Changed with Stefan's word 03.12. «auch klappt die umbuchung bei mehreren positionen nicht»: the square of several lots is

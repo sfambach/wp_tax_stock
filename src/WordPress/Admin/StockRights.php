@@ -80,11 +80,11 @@ final class StockRights
     public static function boot(): void
     {
         add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [
-            self::BOOK     => __('Lager buchen', 'taxmod-stock'),
-            self::PURCHASE => __('Einkauf und Wareneingang', 'taxmod-stock'),
-            self::INBOUND  => __('Wareneingang', 'taxmod-stock'),
-            self::CANCEL   => __('Lager stornieren', 'taxmod-stock'),
-            self::BULK     => __('Mehrere Sätze auf einmal ändern', 'taxmod-stock'),
+            self::BOOK     => __('Book stock', 'taxmod-stock'),
+            self::PURCHASE => __('Purchasing and goods in', 'taxmod-stock'),
+            self::INBOUND  => __('Goods in', 'taxmod-stock'),
+            self::CANCEL   => __('Cancel stock bookings', 'taxmod-stock'),
+            self::BULK     => __('Change several records at once', 'taxmod-stock'),
         ]);
         add_filter('taxmod_user_roles', [self::class, 'roles']);
         add_filter('user_has_cap', [self::class, 'derive']);
@@ -100,8 +100,8 @@ final class StockRights
     {
         return $roles + [
             // D-1693 (1): the base role keeps cancelling, so nothing changes for whoever holds it.
-            'taxmod_stock'    => ['name' => __('Taxmod: Lager', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::BOOK, self::CANCEL]],
-            'taxmod_purchase' => ['name' => __('Taxmod: Einkauf', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::PURCHASE]],
+            'taxmod_stock'    => ['name' => __('Taxmod: Stock', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::BOOK, self::CANCEL]],
+            'taxmod_purchase' => ['name' => __('Taxmod: Purchasing', 'taxmod-stock'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::PURCHASE]],
         ];
     }
 

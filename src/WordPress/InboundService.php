@@ -1212,7 +1212,7 @@ final class InboundService
         }
 
         // D-1503: «defekt» and «teilweise OK» go on to «Klärung» in the same act.
-        return $this->stock->recordTestsRouted([$lot], $result, $reason, $today, __('Test: zur Klärung', 'taxmod-stock'));
+        return $this->stock->recordTestsRouted([$lot], $result, $reason, $today, __('Test: for clarification', 'taxmod-stock'));
     }
 
     /**
@@ -1231,7 +1231,7 @@ final class InboundService
             throw StockError::nothingToBook();
         }
 
-        return $this->stock->recordTestsRouted($lots, $result, '', $today, __('Test: zur Klärung', 'taxmod-stock'));
+        return $this->stock->recordTestsRouted($lots, $result, '', $today, __('Test: for clarification', 'taxmod-stock'));
     }
 
     /**

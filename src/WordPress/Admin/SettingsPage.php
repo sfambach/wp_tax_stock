@@ -54,7 +54,7 @@ final class SettingsPage
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             // D-1308: «Speichern» in the toolbar above the form.
             . Bar::buttons([[StockPage::saveButton()]])
-            . $this->materialInSection() . $this->placesSection() . $this->testsSection() . $this->viewsSection()
+            . $this->materialInSection() . $this->placesSection() . $this->testsSection() . $this->purchaseSection() . $this->viewsSection()
             . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
@@ -256,6 +256,34 @@ final class SettingsPage
             ]);
     }
 
+    /**
+     * Stefan 16.12. (Karte «Jetzt bauen»): the standard shops — every new demand is asked at them from the start, so their
+     * columns stand and «Alle Shops abfragen» asks them in one go. Firms of the register, chosen as anywhere else (D-1182).
+     */
+    private function purchaseSection(): string
+    {
+        $stock = new StockService();
+
+        if (! $stock->structure()->hasField('order_asked')) {
+            return '';
+        }
+
+        $shops = $stock->standardShops();
+        $tree  = $stock->firmTree();
+        $hint  = __('Jeder neue Bedarf hat diese Shops gleich als Spalten; «Alle Shops abfragen» fragt sie zusammen ab. Ein Bedarf kann einen Shop mit ✕ wieder abwählen.', 'taxmod-stock');
+        $rows  = [];
+
+        foreach ($shops as $i => $firm) {
+            $rows[] = ['label' => $i === 0 ? __('Standard-Shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
+                'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm) . ' ' . ListPage::iconButton('trash', __('Entfernen', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
+        }
+
+        $rows[] = ['label' => $shops === [] ? __('Standard-Shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
+            'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Hinzufügen', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
+
+        return '<h2>' . esc_html__('Einkauf', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1">' . ListPage::settings($rows);
+    }
+
     /** @param array<string, mixed> $post already unslashed */
     public function save(array $post): void
     {
@@ -286,6 +314,18 @@ final class SettingsPage
             }
 
             update_option(StockService::MATERIAL_IN, array_values(array_unique(array_filter(array_map('absint', $nodes)))), false);
+        }
+
+        if (! empty($post['taxmod_stock_standard_shops_sent'])) {
+            $firms  = is_array($post['taxmod_stock_standard_shops'] ?? null) ? $post['taxmod_stock_standard_shops'] : [];
+            $remove = isset($post['taxmod_stock_standard_shops_remove']) ? (string) $post['taxmod_stock_standard_shops_remove'] : null;
+
+            if ($remove !== null) {
+                unset($firms[$remove]);
+            }
+
+            $known = array_replace([], ...array_values((new StockService())->firms() ?: [[]]));
+            update_option(StockService::STANDARD_SHOPS, array_values(array_unique(array_filter(array_map('absint', $firms), static fn (int $firm): bool => isset($known[$firm])))), false);
         }
 
         if (! empty($post['taxmod_stock_tests_sent'])) {

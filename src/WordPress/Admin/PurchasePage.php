@@ -172,6 +172,8 @@ final class PurchasePage
                 // D-1743: a shop as a column of the comparison, and the way back (column, bulk action, list row; D-1611).
                 // Stefan 12.12. (D-1749): a shop already asked is no error — its column is there; a shop with an API fills it at once, asked again it asks again.
                 'askadd'    => $this->askAdd($order, absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()),
+                // Stefan 16.12. (Karte «Jetzt bauen»): every shop of the demand asked in one go.
+                'askall'    => $this->askAll($order),
                 'unask'     => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0)], false) ?: throw StockError::nothingToBook(),
                 'unaskall'  => $this->stock->setAsked($order, $this->stock->askedFirms($order), false) ?: throw StockError::nothingToBook(),
                 'unaskorders' => $this->stock->unaskDemands($this->selectedOrders()),
@@ -205,7 +207,7 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if (! in_array($op, ['askadd', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+            if (! in_array($op, ['askadd', 'askall', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
@@ -224,7 +226,7 @@ final class PurchasePage
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
-                'askadd', 'unask', 'assign' => ['tab' => 'bedarf', 'bedarf' => $order],
+                'askadd', 'askall', 'unask', 'assign' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
                 'cartsources' => ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'einlesen'],
                 'cartundo', 'cartundomany' => $tab === 'bedarf' && $order > 0 ? ['tab' => 'bedarf', 'bedarf' => $order] : ['tab' => 'einlesen'],
@@ -275,7 +277,7 @@ final class PurchasePage
 
             // Stefan 12.12. «dann ist die Bestellung auf einmal wieder im Bedarf»: a refused «Shop hinzufügen» (no shop chosen,
             // or one already asked) stays on the demand's page with its notice, not the demand list.
-            if (in_array($op, ['askadd', 'unask', 'unaskall'], true) && $order > 0) {
+            if (in_array($op, ['askadd', 'askall', 'unask', 'unaskall'], true) && $order > 0) {
                 $back = ['tab' => 'bedarf', 'bedarf' => $order];
             }
         }
@@ -347,6 +349,7 @@ final class PurchasePage
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
             'bar'       => \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
                 ...($lines === [] ? [] : [$this->addShop($demand)]),
+                ...($lines === [] || $this->stock->askedFirms($demand) === [] ? [] : [$this->button('askall', $demand, 0, __('Alle Shops abfragen', 'taxmod-stock'), 'bedarf', false)]),
                 ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Bestellungen erzeugen', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
                     attributes: ['title' => __('Je gewähltem Shop ein Entwurf; Rückweg: Bestellung → Bedarf', 'taxmod-stock')])]),
                 $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]]),
@@ -1507,6 +1510,51 @@ final class PurchasePage
         Notice::remember($api['notes'] !== [] || $api['left'] > 0 ? 'warning' : 'success', implode(' ', $text));
 
         return $done;
+    }
+
+    /**
+     * Stefan 16.12. (Karte «Jetzt bauen»): «Alle Shops abfragen» — every shop of the demand's «Angefragt bei» asked over its API
+     * as «Shop hinzufügen» does, one after the other within one page's time; a shop without an API keeps its cart file.
+     *
+     * @return array<string, mixed>
+     */
+    private function askAll(int $demand): array
+    {
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $until = microtime(true) + 20.0;
+        $sum   = ['found' => 0, 'asked' => 0, 'left' => 0];
+        $text  = [];
+        $open  = [];
+
+        foreach ($this->stock->askedFirms($demand) as $firm) {
+            if (microtime(true) > $until) {
+                $open[] = (string) ($names[$firm] ?? '#' . $firm);
+                continue;
+            }
+
+            $api = $this->stock->askShopApi($demand, $firm, $until);
+            $sum = ['found' => $sum['found'] + $api['found'], 'asked' => $sum['asked'] + $api['asked'], 'left' => max($sum['left'], $api['left'])];
+
+            foreach ($api['notes'] as $merchant => $note) {
+                $text[] = $merchant . ': ' . $note;
+            }
+        }
+
+        array_unshift($text, sprintf(
+            /* translators: 1: prices taken over («1 Preis», «2 Preise»), 2: searches sent («1 Abfrage», «2 Abfragen») */
+            __('Alle Shops: %1$s übernommen (%2$s). Nichts bestellt.', 'taxmod-stock'),
+            sprintf(_n('%d Preis', '%d Preise', $sum['found'], 'taxmod-stock'), $sum['found']),
+            sprintf(_n('%d Abfrage', '%d Abfragen', $sum['asked'], 'taxmod-stock'), $sum['asked'])
+        ));
+
+        if ($open !== [] || $sum['left'] > 0) {
+            /* translators: %s: shops not (fully) asked yet */
+            $text[] = sprintf(__('Noch nicht fertig%s — «Alle Shops abfragen» noch einmal setzt fort.', 'taxmod-stock'), $open === [] ? '' : ' (' . implode(', ', $open) . ')');
+        }
+
+        Notice::remember($open !== [] || $sum['left'] > 0 || count($text) > 1 ? 'warning' : 'success', implode(' ', $text));
+
+        return [];
     }
 
     /**

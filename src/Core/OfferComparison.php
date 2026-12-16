@@ -19,7 +19,8 @@ final class OfferComparison
      * @param list<array<string, mixed>>       $offers   as the filter `taxmod_supplier_offers` brings them
      * @param int                              $quantity the position's quantity in whole pieces
      * @param \Closure(string): ?float          $rate     how many units of a currency one reference unit buys (ECB quote), null when unknown
-     * @return list<array<string, mixed>> the offers, each with `buy` (pieces), `price` (of its break), `each_ref` and `total_ref` (float or null), sorted
+     * @return list<array<string, mixed>> the offers, each with `buy` (pieces), `price` (of its break), `each_ref` and `total_ref` (float or null), sorted:
+     *         deliverable first, then by total
      */
     public static function rank(array $offers, int $quantity, \Closure $rate, string $reference = 'EUR'): array
     {
@@ -38,8 +39,12 @@ final class OfferComparison
             $rows[] = ['price' => $price] + $offer + ['buy' => $buy, 'each_ref' => $each, 'total_ref' => $each === null ? null : $each * $buy, '_i' => $i];
         }
 
-        usort($rows, static fn (array $a, array $b): int => [$a['total_ref'] === null, $a['total_ref'] ?? 0.0, (int) (($a['stock'] ?? 0) < $a['buy']), $a['_i']]
-            <=> [$b['total_ref'] === null, $b['total_ref'] ?? 0.0, (int) (($b['stock'] ?? 0) < $b['buy']), $b['_i']]);
+        // Lieferbar zuerst (rule «lieferbar zuerst», Earth e2e 16.12.: offers with stock 0 stood on top because only the price
+        // counted): an offer known to hold less than is bought goes below every other; an offer without a stock figure counts
+        // as deliverable. Within each group: priced before unpriced, cheapest total first, then the order they came in.
+        $short = static fn (array $row): int => (int) (isset($row['stock']) && is_numeric($row['stock']) && (float) $row['stock'] < $row['buy']);
+        usort($rows, static fn (array $a, array $b): int => [$short($a), $a['total_ref'] === null, $a['total_ref'] ?? 0.0, $a['_i']]
+            <=> [$short($b), $b['total_ref'] === null, $b['total_ref'] ?? 0.0, $b['_i']]);
 
         return array_map(static function (array $row): array {
             unset($row['_i']);

@@ -27,6 +27,18 @@ final class OfferComparisonTest extends TestCase
         self::assertNull($ranked[4]['total_ref']);
     }
 
+    public function testAnOfferThatCannotDeliverGoesBelowDearerOnesInStock(): void
+    {
+        $ranked = OfferComparison::rank([
+            ['merchant' => 'Cheap', 'price' => '0.10', 'currency' => 'EUR', 'stock' => 0],
+            ['merchant' => 'Dear', 'price' => '0.50', 'currency' => 'EUR', 'stock' => 100],
+            ['merchant' => 'Unknown', 'price' => '0.30', 'currency' => 'EUR'],
+            ['merchant' => 'Few', 'price' => '0.05', 'currency' => 'EUR', 'stock' => 2],
+        ], 5, static fn (): ?float => null);
+
+        self::assertSame(['Unknown', 'Dear', 'Few', 'Cheap'], array_column($ranked, 'merchant'));
+    }
+
     public function testOnTheSameTotalAnOfferInStockComesFirst(): void
     {
         $ranked = OfferComparison::rank([

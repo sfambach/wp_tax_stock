@@ -47,6 +47,10 @@ $mehr    = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('m_quellen', $r['mat'], 'Bezugsquellen', '@qn', 'composition', '0..*'),
     $field('k_artnr', $r['pur'], 'Artikelnummer', $text, 'composition', '0..1'),
     $field('l_bem', $r['lot'], 'Bemerkung', $text, 'composition', '0..1'),
+    // Stefan 16.12.: the latest price at the source (price each, from which quantity, of which day).
+    $field('q_preis', '@qn', 'Preis je Stück', $money, 'composition', '0..1'),
+    $field('q_ab', '@qn', 'Ab Menge', $int, 'composition', '0..1'),
+    $field('q_vom', '@qn', 'Preis vom', $date, 'composition', '0..1'),
     ['op' => 'create_record', 'ref' => 'shop', 'node' => '@shops'],
     ['op' => 'set_values', 'record' => '@shop', 'values' => [(string) $r['label'] => 'Reichelt']],
     ['op' => 'create_record', 'ref' => 'res', 'node' => $r['teile']],
@@ -105,7 +109,8 @@ $antwort($schreibe(array_map(static fn (string $k): array => ['op' => 'set_value
 update_option(StockService::OPTION, array_replace_recursive($struktur, [
     'nodes'  => ['firm' => $m['firmen'], 'source' => $m['qn']],
     'fields' => ['lager_sources' => $m['m_quellen'], 'source_firm' => $m['q_firma'], 'source_number' => $m['q_nr'], 'source_content' => $m['q_inhalt'],
-        'purchase_number' => $m['k_artnr'], 'description' => $m['l_bem']],
+        'purchase_number' => $m['k_artnr'], 'description' => $m['l_bem'],
+        'source_price' => $m['q_preis'], 'source_price_quantity' => $m['q_ab'], 'source_price_date' => $m['q_vom']],
 ]));
 
 $heute   = '2026-12-02';
@@ -149,6 +154,11 @@ $lot  = (int) array_key_first($lots);
 $pruefe(count($lots) === 1 && $menge($lot) === 20.0, 'D-1646: the receipt books 2 × 10 = 20 pieces');
 $pruefe($anzahl($d['kPack']) === '20' && abs($preis($d['kPack']) - 0.5) < 1e-9, 'D-1646: the purchase reads «Anzahl» 20 and «Preis je Stück» 0.5 after the receipt');
 $pruefe(($lots[$lot] ?? '') === SourcePack::note(2, 10), 'D-1611: the lot carries the mark «' . SourcePack::note(2, 10) . '»');
+// Stefan 16.12. (changes D-1314): the receipt leaves the purchase's price each at its source — per piece after the conversion.
+$gespeichert = static fn (string $nr): array => array_values(array_filter((new StockService())->storedPrices([$m['res']])[$m['res']] ?? [], static fn (array $p): bool => $p['number'] === $nr));
+$r10 = $gespeichert('R-10')[0] ?? [];
+$pruefe(abs((float) ($r10['price'] ?? 0) - 0.5) < 1e-9 && (float) ($r10['quantity'] ?? 0) === 20.0 && ($r10['merchant'] ?? '') === 'Reichelt' && ($r10['date'] ?? '') !== '',
+    'Stefan 16.12.: the receipt stores 0.5 each from 20 pieces at the source R-10 (' . json_encode($r10) . ')');
 
 // 2. Without one fitting source with a content: factor 1 and a reason for the row.
 foreach (['kOhne' => SourcePack::NO_SOURCE, 'kDoppelt' => SourcePack::SEVERAL_SOURCES, 'kLeer' => SourcePack::NO_CONTENT] as $ref => $why) {
@@ -165,6 +175,9 @@ foreach (['kOhne' => '3', 'kDoppelt' => '4', 'kLeer' => '5'] as $ref => $stueck)
 $quellen = array_map(static fn ($row): string => $row->firm . '|' . $row->number, (new StockService())->sourcesOf($m['reslager']));
 $pruefe(in_array($m['shop'] . '|X-1', $quellen, true) && count(array_keys($quellen, $m['shop'] . '|R-DUP', true)) === 2 && count($quellen) === 5,
     'Stefan 10.12.: the receipt adds X-1 at Reichelt as a source and no second R-DUP');
+$x1 = $gespeichert('X-1')[0] ?? [];
+$pruefe(abs((float) ($x1['price'] ?? 0) - 5.0) < 1e-9 && (float) ($x1['quantity'] ?? 0) === 3.0 && count($gespeichert('R-DUP')) === 2,
+    'Stefan 16.12.: a source the receipt created gets its price too, both R-DUP sources theirs (' . json_encode($x1) . ')');
 // Prüftor 10.12. (D-1611): no mark of its own — the lot keeps only what D-1646 writes; the source is known by its act.
 $pruefe(array_values($posten($d['kOhne'])) === [''], 'Prüftor 10.12.: the lot of kOhne carries no mark for the source');
 (new InboundService())->unbookFree($d['oRest'], [$d['kOhne']]);

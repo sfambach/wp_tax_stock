@@ -1630,7 +1630,9 @@ final class PurchasePage
     {
         $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         $want  = array_map(static fn (int $f): string => mb_strtolower((string) ($names[$f] ?? '')), $asked);
-        $shops = \TaxmodStock\Core\OfferMatrix::build($this->stock->demandCartOffers($demand))['shops'];
+        // Stefan 16.12.: a stored price is no loaded offer — the stage stays «angefragt» until the shop answers.
+        $lines = array_map(static fn (array $line): array => ['offers' => array_values(array_filter($line['offers'], static fn (array $o): bool => ! \TaxmodStock\Core\StoredSourcePrice::isStored($o)))] + $line, $this->stock->demandCartOffers($demand));
+        $shops = \TaxmodStock\Core\OfferMatrix::build($lines)['shops'];
 
         return array_values(array_filter($shops, static fn (string $shop): bool => in_array(mb_strtolower($shop), $want, true)));
     }
@@ -1670,7 +1672,7 @@ final class PurchasePage
         $loaded          = [];
 
         foreach ($matrix['rows'] as $cells) {
-            $loaded += array_fill_keys(array_keys($cells), true);
+            $loaded += array_fill_keys(array_keys(array_filter($cells, static fn (mixed $cell): bool => ! is_array($cell) || ! \TaxmodStock\Core\StoredSourcePrice::isStored($cell))), true);
         }
 
         $matrix['asked'] = array_values(array_filter($matrix['shops'], static fn (string $shop): bool => ! isset($loaded[$shop])));
@@ -1702,7 +1704,10 @@ final class PurchasePage
             $cells[] = ListPage::field(InputKind::Choice, 'pick[' . $line . ']', ($matrix['pick'][$line] ?? '') === $shop ? $value : '',
                 ['form' => $form, 'choices' => [$value => ListPage::money($cell['total'])]])
                 . '<br><span class="description">' . esc_html($cell['stock'] === null ? $cell['number'] : sprintf(/* translators: %d: stock */ __('Lager %d', 'taxmod-stock'), $cell['stock'])) . '</span>'
-                . ($cell['short'] ? ' <strong>' . esc_html__('zu wenig', 'taxmod-stock') . '</strong>' : '');
+                . ($cell['short'] ? ' <strong>' . esc_html__('zu wenig', 'taxmod-stock') . '</strong>' : '')
+                // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
+                . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Preis an der Bezugsquelle gespeichert, nicht neu abgefragt. «Alle Shops abfragen» holt den aktuellen.', 'taxmod-stock') . '">'
+                    . esc_html((string) ($cell['note'] ?? '')) . '</span>' : '');
         }
 
         if ($matrix['shops'] !== []) {

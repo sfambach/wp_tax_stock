@@ -3355,7 +3355,8 @@ final class StockService
      * Stefan 10.12., Prüftor: the received purchases' materials keep the order's firm and the purchase's number as «Bezugsquelle».
      * The firm is the order's «Händler» reference (D-1739), its name in the register only where that is empty. A source the
      * material had before stays as it is; one created here is created in the receipt's act, so the Storno of the receipt takes
-     * it back ({@see self::receiptBack()}, D-1611) — no mark, no key of its own. No price is stored (D-1314); the purchase holds no pack content to take over.
+     * it back ({@see self::receiptBack()}, D-1611) — no mark, no key of its own. Stefan 16.12. (changes D-1314): the purchase's
+     * price each is stored at its source as the latest price; the purchase holds no pack content to take over.
      *
      * @param list<int> $purchases
      */
@@ -3387,6 +3388,50 @@ final class StockService
             $this->addSource($thing, $firm, $number);
             $added[$thing . '|' . SourcePack::key($number)] = true;
         }
+
+        // Stefan 16.12. «bei Käufen können wir sie updaten»: the purchase's price each stays at its source too.
+        $this->forgetTables('lager', 'source');
+        $this->rememberSourcePrices($this->receiptPrices($order, $firm, $purchases));
+    }
+
+    /**
+     * The prices each of received purchases for {@see self::rememberSourcePrices()}: only in the site's own currency (a price in
+     * another stays at the purchase, converted there), of the order's day.
+     *
+     * @param list<int> $purchases
+     * @return list<array{thing: int, firm: int, number: string, price: float, quantity: float, date: string}>
+     */
+    private function receiptPrices(int $order, int $firm, array $purchases): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('source_price')) {
+            return [];
+        }
+
+        $rows     = $this->table('purchase');
+        $money    = $this->table('money');
+        $currency = $s->hasValue('currency_default') ? (string) $s->value('currency_default') : '';
+        $date     = $s->hasField('order_date') ? substr((string) ($this->table('order')->first($order, $s->field('order_date')) ?? ''), 0, 10) : '';
+        $out      = [];
+
+        foreach ($purchases as $purchase) {
+            $thing  = (int) ($rows->first((int) $purchase, $s->field('purchase_model')) ?? 0);
+            $number = trim((string) ($rows->first((int) $purchase, $s->field('purchase_number')) ?? ''));
+            $part   = (int) ($rows->first((int) $purchase, $s->field('purchase_unit_price')) ?? 0);
+            $amount = $part > 0 ? $money->first($part, $s->field('money_amount')) : null;
+            $unit   = $part > 0 ? (string) ($money->first($part, $s->field('money_unit')) ?? '') : '';
+
+            if ($thing < 1 || $number === '' || ! is_numeric($amount) || (float) $amount <= 0.0 || ($unit !== '' && $currency !== '' && $unit !== $currency)) {
+                continue;
+            }
+
+            $out[] = ['thing' => $thing, 'firm' => $firm, 'number' => $number, 'price' => (float) $amount,
+                'quantity' => max(1.0, (float) ($rows->first((int) $purchase, $s->field('purchase_quantity')) ?? 1)),
+                'date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : current_time('Y-m-d')];
+        }
+
+        return $out;
     }
 
     /** D-1739: the order's «Händler» as a firm of the register — the reference first, the old text field only as fallback. */
@@ -3418,6 +3463,111 @@ final class StockService
         }
 
         return null;
+    }
+
+    /**
+     * Stefan 16.12. (changes D-1314): the latest price stored at the sources of these materials — only sources with a firm of
+     * the register and a price. One read of the sources, one of their money parts.
+     *
+     * @param list<int> $things
+     * @return array<int, list<array{part: int, firm: int, merchant: string, number: string, price: float, quantity: ?float, date: string}>>
+     */
+    public function storedPrices(array $things): array
+    {
+        $s = $this->structure();
+
+        if ($things === [] || ! $s->hasNode('source') || ! $s->hasField('source_price')) {
+            return [];
+        }
+
+        $sources = $this->sourcesOfThings($things);
+        $ids     = array_values(array_filter(array_map(static fn (SourceRow $row): int => (int) $row->part, array_merge([], ...array_values($sources)))));
+        $parts   = $this->recordsOf('source', $ids);
+        $held    = array_values(array_filter(array_map(static fn (int $part): int => (int) ($parts->first($part, $s->field('source_price')) ?? 0), $ids)));
+
+        if ($held === []) {
+            return [];
+        }
+
+        $money = $this->recordsOf('money', $held);
+        $names = $this->firmNames ??= array_replace([], ...array_values($this->firms() ?: [[]]));
+        $out   = [];
+
+        foreach ($sources as $thing => $rows) {
+            foreach ($rows as $row) {
+                $at     = (int) ($parts->first((int) $row->part, $s->field('source_price')) ?? 0);
+                $amount = $at > 0 ? $money->first($at, $s->field('money_amount')) : null;
+
+                if (! is_numeric($amount) || $row->firm === null || ! isset($names[$row->firm])) {
+                    continue;
+                }
+
+                $quantity      = $s->hasField('source_price_quantity') ? $parts->first((int) $row->part, $s->field('source_price_quantity')) : null;
+                $out[$thing][] = [
+                    'part'     => (int) $row->part,
+                    'firm'     => $row->firm,
+                    'merchant' => (string) $names[$row->firm],
+                    'number'   => $row->number,
+                    'price'    => (float) $amount,
+                    'quantity' => is_numeric($quantity) ? (float) $quantity : null,
+                    'date'     => $s->hasField('source_price_date') ? substr((string) ($parts->first((int) $row->part, $s->field('source_price_date')) ?? ''), 0, 10) : '',
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 16.12.: a shop's prices written at the material's matching «Bezugsquelle» (same firm, same number) — one act for
+     * all; a material without that source gets none (sources come from «Zuordnen» and the goods receipt). An unchanged price of
+     * the same day is not written again.
+     *
+     * @param list<array{thing: int, firm: int, number: string, price: float, quantity: float, date: string}> $prices
+     * @return int how many sources got a price
+     */
+    public function rememberSourcePrices(array $prices): int
+    {
+        $s = $this->structure();
+
+        if ($prices === [] || ! $s->hasNode('source') || ! $s->hasField('source_price')) {
+            return 0;
+        }
+
+        $things  = array_values(array_unique(array_map(static fn (array $p): int => $p['thing'], $prices)));
+        $stored  = $this->storedPrices($things);
+        $sources = $this->sourcesOfThings($things);
+        $changes = [];
+        $done    = [];
+
+        foreach ($prices as $price) {
+            foreach ($sources[$price['thing']] ?? [] as $row) {
+                if ($row->part === null || $row->firm !== $price['firm'] || SourcePack::key($row->number) !== SourcePack::key($price['number']) || isset($done[$row->part])) {
+                    continue;
+                }
+
+                $held = array_values(array_filter($stored[$price['thing']] ?? [], static fn (array $p): bool => $p['part'] === $row->part))[0] ?? null;
+
+                if (! \TaxmodStock\Core\StoredSourcePrice::changes($held, $price['price'], $price['quantity'], $price['date'])) {
+                    continue;
+                }
+
+                $field             = $s->hasField('source_price_quantity') ? $s->field('source_price_quantity') : 0;
+                $number            = QuantityParts::text($price['quantity']);
+                $quantity          = $field === 0 ? '' : ($held !== null && $held['quantity'] !== null
+                    ? $this->quantityParts()->rewritten($field, $number)
+                    : $this->quantityParts()->written($field, $number, $price['thing']));
+                $changes[]         = \TaxmodStock\Core\StoredSourcePrice::change($s, $row->part, Quantity::amount(QuantityParts::text($price['price'])), $held !== null, $quantity, $price['date']);
+                $done[$row->part]  = true;
+            }
+        }
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+            $this->forgetTables('source', 'money');
+        }
+
+        return count($changes);
     }
 
     /**
@@ -11072,6 +11222,7 @@ final class StockService
         $lines     = array_map('intval', $this->table('order')->all($demand, $s->field('order_lines')));
         $things    = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0), $lines))));
         $records   = $any && $things !== [] && $this->partNumberFields() !== [] ? $this->modelRecords($things) : null;
+        $stored    = $this->storedPrices($things);
 
         foreach ($lines as $line) {
             $thing  = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
@@ -11086,7 +11237,9 @@ final class StockService
                 }
             }
 
-            $out[] = ['purchase' => $line, 'quantity' => (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1), 'offers' => $offers, 'thing' => $thing, 'label' => $label];
+            // Stefan 16.12.: what a source stored stands in its shop's column where the shop has not answered — no call.
+            $offers = \TaxmodStock\Core\StoredSourcePrice::offers($offers, $stored[$thing] ?? []);
+            $out[]  = ['purchase' => $line, 'quantity' => (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1), 'offers' => $offers, 'thing' => $thing, 'label' => $label];
         }
 
         return $this->demandOffers[$demand] = $out;
@@ -11417,12 +11570,12 @@ final class StockService
      * are skipped, so a second click goes on where a long first one stopped.
      *
      * @param float $until the moment (microtime) to stop at, 0 for 20 s from now — «Alle Shops abfragen» shares one page's time
-     * @return array{api: bool, asked: int, found: int, left: int, notes: array<string, string>}
+     * @return array{api: bool, asked: int, found: int, left: int, notes: array<string, string>, stored: int}
      */
     public function askShopApi(int $demand, int $firm, float $until = 0.0): array
     {
         $name = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
-        $out  = ['api' => false, 'asked' => 0, 'found' => 0, 'left' => 0, 'notes' => []];
+        $out  = ['api' => false, 'asked' => 0, 'found' => 0, 'left' => 0, 'notes' => [], 'stored' => 0];
 
         if ($name === '' || ! has_filter(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS)) {
             return $out;
@@ -11443,8 +11596,12 @@ final class StockService
         $lines = $this->demandCartOffers($demand);
         $terms = [];
 
+        // Stefan 16.12.: a stored price is no answer of the shop — asking again renews it.
+        $asked = static fn (array $o): bool => ! \TaxmodStock\Core\StoredSourcePrice::isStored($o) && mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop;
+        $keep  = [];
+
         foreach ($lines as $i => $line) {
-            if ($line['thing'] > 0 && array_filter($line['offers'], static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop) === []) {
+            if ($line['thing'] > 0 && array_filter($line['offers'], $asked) === []) {
                 $terms[$i] = array_slice(array_values(array_filter($this->offerQueries($line['thing'], $line['label']), static fn (array $t): bool => ! $t['name']
                     && ($t['firm'] === '' || mb_strtolower($t['firm']) === $shop))), 0, 3);
             }
@@ -11455,7 +11612,7 @@ final class StockService
         do_action(self::OFFERS_PREFETCH, array_values(array_unique(array_filter(array_map(static fn (array $t): string => (string) ($t[0]['query'] ?? ''), $terms)))));
 
         foreach ($lines as $i => $line) {
-            $priced = array_filter($line['offers'], static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop);
+            $priced = array_filter($line['offers'], $asked);
 
             if ($priced !== [] || $line['thing'] <= 0) {
                 continue;
@@ -11493,6 +11650,8 @@ final class StockService
 
                 if (($row = \TaxmodStock\Core\ApiOffers::best($list, $name, $term['query'], $quantity, $rate)) !== null) {
                     $rows[] = $row;
+                    $keep[] = ['thing' => $line['thing'], 'firm' => $firm, 'number' => $row['number'], 'price' => $row['price'],
+                        'quantity' => max(1.0, (float) $row['quantity']), 'date' => current_time('Y-m-d')];
                     $out['found']++;
                     break;
                 }
@@ -11503,6 +11662,8 @@ final class StockService
             $kept = get_transient(self::CART_OFFERS);
             set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], $name, $rows, current_time('d.m.Y'), time(), 'API'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
             $this->demandOffers = [];
+            // Stefan 16.12. «oder auch bei neuen Anfragen»: the answer stays at the matching «Bezugsquelle» for the next estimate.
+            $out['stored'] = $this->rememberSourcePrices($keep);
         }
 
         return $out;
@@ -12307,8 +12468,9 @@ final class StockService
     {
         $s     = $this->structure();
         $owner = ['set_content_quantity' => 'set_content_thing', 'calc_scrap_quantity' => 'calc_scrap_thing', 'line_quantity' => 'line_thing',
-            'purchase_quantity' => 'purchase_model', 'position_count' => 'position_part'][$key];
-        $own   = $s->hasField($owner) ? (int) $table->first($record, $s->field($owner)) : 0;
+            'purchase_quantity' => 'purchase_model', 'position_count' => 'position_part'][$key] ?? '';
+        // Stefan 16.12.: a source's «Ab Menge» names no material of its own — counted as written.
+        $own   = $owner !== '' && $s->hasField($owner) ? (int) $table->first($record, $s->field($owner)) : 0;
 
         if ($own > 0) {
             return $own;

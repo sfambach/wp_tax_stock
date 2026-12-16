@@ -74,6 +74,8 @@ final class Structure
         'thing_aliases',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
+        // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.
+        'source_price', 'source_price_quantity', 'source_price_date',
         // D-1022: shipping and fees of a purchase, from which the model calculates the landed price.
         'purchase_shipping_share', 'purchase_fees_share',
         // The purchase tab of a material: who sold it, when, and what it cost in all.

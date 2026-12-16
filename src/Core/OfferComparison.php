@@ -133,7 +133,7 @@ final class OfferComparison
         $out   = [];
         $text  = (string) preg_replace_callback('/(\d+(?:[.,]\d+)?|[.,]\d+)\s*([pnuµμmkKMG]?)(A|V|W|F|H|Hz|Ω|Ohm|ohm)(?![A-Za-z])/u', static function (array $m) use ($scale, &$out): string {
             $unit  = in_array($m[3], ['Ω', 'Ohm', 'ohm'], true) ? 'OHM' : strtoupper($m[3]);
-            $out[] = rtrim(rtrim(sprintf('%.9F', (float) str_replace(',', '.', $m[1]) * $scale[$m[2]]), '0'), '.') . '|' . $unit;
+            $out[] = rtrim(rtrim(sprintf('%.9F', (float) \Taxmod\Core\Renderer\DecimalText::typed($m[1]) * $scale[$m[2]]), '0'), '.') . '|' . $unit;
 
             return ' ';
         }, $text);

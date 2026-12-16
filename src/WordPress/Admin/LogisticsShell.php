@@ -56,77 +56,77 @@ final class LogisticsShell
             ['key' => 'cockpit', 'label' => __('Cockpit', 'taxmod-stock'), 'items' => [
                 $item('cockpit', __('Cockpit', 'taxmod-stock'), Pages::COCKPIT),
             ]],
-            ['key' => 'purchasing', 'label' => __('Einkauf', 'taxmod-stock'), 'items' => [
+            ['key' => 'purchasing', 'label' => __('Purchasing', 'taxmod-stock'), 'items' => [
                 // D-1242, his word 2026-11-09: «Mindestbestand unterschritten wäre, glaube ich, besser» — the list says what it holds.
-                $item('reorder', __('Mindestbestand unterschritten', 'taxmod-stock'), Pages::PURCHASE, 'nachbestellen'),
-                $item('demand', __('Bedarf', 'taxmod-stock'), Pages::PURCHASE, 'bedarf'),
-                $item('to-order', __('Zu bestellen', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
-                $item('ordered', __('Bestellt', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
-                $item('dropped', __('Verworfen', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
+                $item('reorder', __('Below minimum stock', 'taxmod-stock'), Pages::PURCHASE, 'nachbestellen'),
+                $item('demand', __('Demand', 'taxmod-stock'), Pages::PURCHASE, 'bedarf'),
+                $item('to-order', __('To order', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
+                $item('ordered', __('Ordered', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
+                $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
             ]],
-            ['key' => 'inbound', 'label' => __('Wareneingang', 'taxmod-stock'), 'items' => [
+            ['key' => 'inbound', 'label' => __('Goods in', 'taxmod-stock'), 'items' => [
                 // In the order of the process, like the tabs of the page (his question 2026-11-01: «die reihenfolge im menü stimmt nicht mit dem ablauf in den tabs überein»).
-                $item('awaited', __('Bestellt', 'taxmod-stock'), Pages::INBOUND, 'ordered'),
-                $item('on-the-way', __('Versendet', 'taxmod-stock'), Pages::INBOUND, 'shipped'),
-                $item('arrived', __('Angekommen', 'taxmod-stock'), Pages::INBOUND, 'arrived'),
+                $item('awaited', __('Ordered', 'taxmod-stock'), Pages::INBOUND, 'ordered'),
+                $item('on-the-way', __('Shipped', 'taxmod-stock'), Pages::INBOUND, 'shipped'),
+                $item('arrived', __('Arrived', 'taxmod-stock'), Pages::INBOUND, 'arrived'),
                 // D-1440, his word 2026-11-18 11:36: «einbuchen … sollte das Teil des angekommenen Bildschirms sein» — no item of its own.
-                $item('booked', __('Eingebucht', 'taxmod-stock'), Pages::INBOUND, 'booked'),
+                $item('booked', __('Booked in', 'taxmod-stock'), Pages::INBOUND, 'booked'),
                 $item('test', __('Test', 'taxmod-stock'), Pages::INBOUND, 'test'),
-                $item('archive', __('Archiv', 'taxmod-stock'), Pages::INBOUND, 'archived'),
+                $item('archive', __('Archive', 'taxmod-stock'), Pages::INBOUND, 'archived'),
             ]],
-            ['key' => 'stock', 'label' => __('Bestand', 'taxmod-stock'), 'items' => [
+            ['key' => 'stock', 'label' => __('Stock', 'taxmod-stock'), 'items' => [
                 // D-1174: a node of the material tree is a group; its stock holds every group below it.
-                $item('group-stock', __('Gruppenbestand', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
-                $item('use', __('Verbrauch', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
-                $item('reservations', __('Reservierungen', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
-                $item('places', __('Platzbestand', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),
+                $item('group-stock', __('Group stock', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
+                $item('use', __('Consumption', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
+                $item('reservations', __('Reservations', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
+                $item('places', __('Place stock', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),
             ]],
             // D-957 names «Fertigung» among the module's areas; D-1139 is its first page.
-            ['key' => 'production', 'label' => __('Fertigung', 'taxmod-stock'), 'items' => [
+            ['key' => 'production', 'label' => __('Manufacturing', 'taxmod-stock'), 'items' => [
                 // D-1301: the manufacturing module shows the project boxes itself; this page stays only without it.
-                ...(StockPage::boxesInModule() === null ? [$item('project-boxes', __('Projekt-Gebinde', 'taxmod-stock'), Pages::STOCK, 'fertigung')] : []),
+                ...(StockPage::boxesInModule() === null ? [$item('project-boxes', __('Project containers', 'taxmod-stock'), Pages::STOCK, 'fertigung')] : []),
                 // D-1142: the manufacturing module (wp_tax_manufacturing) hangs its pages here.
                 ...self::modules('production'),
             ]],
-            ['key' => 'outbound', 'label' => __('Warenausgang', 'taxmod-stock'), 'items' => self::modules('outbound')],
+            ['key' => 'outbound', 'label' => __('Goods out', 'taxmod-stock'), 'items' => self::modules('outbound')],
             // D-1472, his word 2026-11-19: «Stammdaten sollen ein eigenes Stammdatenbereich bekommen. Ja, die Kontakte werden das
             // gleiche.» — what there is (material, contacts) apart from how much lies where; only the menu moves, every address stays.
-            ['key' => 'masterdata', 'label' => __('Stammdaten', 'taxmod-stock'), 'items' => [
+            ['key' => 'masterdata', 'label' => __('Master data', 'taxmod-stock'), 'items' => [
                 $item('material', __('Material', 'taxmod-stock'), Pages::STOCK, 'material'),
                 // D-1574, his words 21.11.2026: «was ist mit der materialgruppen pflege», «im grunde haben wir das ja schon du musst das
                 // halt nur auf den/die materilast/äste einschränken» — the modeller's node page, scoped to each branch «Material steht in», on a page of this template.
                 ...self::materialGroupItems(),
                 // D-1474, his word 2026-11-19: «die Konstanten … Dass ich die auf eine gute Art pflegen kann, zum Beispiel eine Farbe hinzufügen».
-                $item('choice-lists', __('Auswahllisten', 'taxmod-stock'), Pages::CHOICES),
+                $item('choice-lists', __('Choice lists', 'taxmod-stock'), Pages::CHOICES),
                 // D-1512, his word 2026-11-20: «lagerstruktur ist auch stammdaten oder» — the places and their kinds are what there is;
                 // they leave Einstellungen (D-1129 named the group), the Platzbestand stays under Bestand, every address stays.
-                ['path' => [__('Lagerstruktur', 'taxmod-stock')]] + $item('structure', __('Layout', 'taxmod-stock'), Pages::STOCK, 'lagerstruktur'),
-                ['path' => [__('Lagerstruktur', 'taxmod-stock')]] + $item('place-types', __('Platzarten', 'taxmod-stock'), Pages::STOCK, 'platzarten'),
+                ['path' => [__('Stock structure', 'taxmod-stock')]] + $item('structure', __('Layout', 'taxmod-stock'), Pages::STOCK, 'lagerstruktur'),
+                ['path' => [__('Stock structure', 'taxmod-stock')]] + $item('place-types', __('Place types', 'taxmod-stock'), Pages::STOCK, 'platzarten'),
                 // D-1666 (Design-Crawl 09.12.), his words «Der Gesamtbaum … weiß gar nicht, wo der verblieben ist»: every data branch, big tree;
                 // after the group «Lagerstruktur», which follows the Auswahllisten (D-1512).
-                ['right' => \Taxmod\WordPress\Rights::MODEL] + $item('whole-tree', __('Gesamtbaum', 'taxmod-stock'), Pages::WHOLE_TREE),
+                ['right' => \Taxmod\WordPress\Rights::MODEL] + $item('whole-tree', __('Whole tree', 'taxmod-stock'), Pages::WHOLE_TREE),
                 // D-1502 Stufe 3, his word 2026-11-20: «ein Arbeitsplatz ist ein Stammdatum» — the modules' master data (the labels module's workplaces).
                 ...self::modules('masterdata'),
                 ...self::contactItems(),
                 // D-1558, his words 21.11.2026: «Den Menüpunkt Test kannst du ja schon mal anlegen … in Stammdaten», «als einziger
                 // Unterpunkt ist dann Testregeln aktuell» — test scripts and checklists are open (entry sheet).
-                ['path' => [__('Test', 'taxmod-stock')]] + $item('test-rules', __('Testregeln', 'taxmod-stock'), Pages::RULES, RulesSetup::testRulesTab()),
+                ['path' => [__('Test', 'taxmod-stock')]] + $item('test-rules', __('Test rules', 'taxmod-stock'), Pages::RULES, RulesSetup::testRulesTab()),
             ]],
             // D-1184, his word 2026-11-05: «kontakt ast in logistik menü einbauen» — firms, suppliers, manufacturers, persons.
             // D-1185, his word 2026-11-06: «kontakte hat doch schon unter knoten die bitte im kontakte knoten an zueigen und der kontakte knoten
             // selbst ist alle kontakte», then «ich meine das kontakte menü» — the area itself opens all contacts, the nodes below it are its items.
             // His word 2026-11-01: «einen Punkt Einstellung … die API-Konfiguration, die Grundeinstellung und ja, die Lagerstruktur».
-            ['key' => 'settings', 'label' => __('Einstellungen', 'taxmod-stock'), 'items' => [
+            ['key' => 'settings', 'label' => __('Settings', 'taxmod-stock'), 'items' => [
                 // D-1085: the business settings inside the navigation; the technical structure stays on the modeller's Configuration.
                 // D-1585: the page also holds each person's own settings; its business settings are configuration.
-                ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('basics', __('Grundeinstellungen', 'taxmod-stock'), Pages::SETTINGS),
+                ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('basics', __('Basic settings', 'taxmod-stock'), Pages::SETTINGS),
                 ...self::modules('settings'),
                 // D-1558, his word 21.11.2026: «in Einstellungen einen Regeln … Punkt … darunter dann die unterschiedlichen Regeln».
                 ...RulesSetup::menuItems(),
                 // D-1555 (his word 09:17 «eher eine Einstellungssache»): the Feldkatalog beside the rules.
-                $item('field-catalogue', __('Feldkatalog', 'taxmod-stock'), Pages::FIELD_CATALOGUE),
+                $item('field-catalogue', __('Field catalogue', 'taxmod-stock'), Pages::FIELD_CATALOGUE),
                 // D-1771, his card 15.12. 10:23 «Pflegeseite Einheiten jetzt»: quantities, units, factors and prefixes in one table.
-                ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('units', __('Einheiten', 'taxmod-stock'), Pages::UNITS),
+                ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('units', __('Units', 'taxmod-stock'), Pages::UNITS),
                 // His words 2026-11-03: «pack mal das menü drucken unter einstellungen», «warum hat das nur zwei ebenen», «kannst du
                 // das so bauen das es n ebenen zulässt» — an item's `path` puts it any depth below its area (D-1121).
                 // D-1296, his report 2026-11-18 «etiketten gibts jetzt zweimal als menüpunkt», «drucker auch»: labels, printers and
@@ -134,13 +134,13 @@ final class LogisticsShell
                 // His wish 2026-11-18: «Allgemein … Etiketten, Etiketten je Bauform. Dann Drucker, Druckermedium und am Schluss Aufträge» —
                 // the modules say their place by `position`.
                 ...self::byPosition([
-                    ...array_map(static fn (array $item): array => ['path' => [__('Druck', 'taxmod-stock'), ...$item['path']]] + $item, self::modules('print')),
+                    ...array_map(static fn (array $item): array => ['path' => [__('Printing', 'taxmod-stock'), ...$item['path']]] + $item, self::modules('print')),
                 ]),
                 // D-1650, his word 2026-12-02 «die massen buchen den admin überlassen kommt dann zu massen buchungen»: the count form
                 // of many rows leaves «Bestand» (one material is counted from its head); its address stays.
-                ['path' => [__('Massenbuchungen', 'taxmod-stock')]] + $item('count', __('Inventur', 'taxmod-stock'), Pages::STOCK, 'inventur'),
+                ['path' => [__('Bulk bookings', 'taxmod-stock')]] + $item('count', __('Stocktaking', 'taxmod-stock'), Pages::STOCK, 'inventur'),
                 // D-1232, his question 2026-11-08: «was ist eigentlich mit dem Benutzereinstellungen los? Die sind noch nicht sichtbar».
-                $item('user', __('Benutzereinstellungen', 'taxmod-stock'), Pages::SETTINGS, SettingsPage::USER_TAB),
+                $item('user', __('User settings', 'taxmod-stock'), Pages::SETTINGS, SettingsPage::USER_TAB),
             ]],
         ]));
     }
@@ -159,7 +159,7 @@ final class LogisticsShell
             return $items;
         }
 
-        $group = __('Kontakte', 'taxmod-stock');
+        $group = __('Contacts', 'taxmod-stock');
         $items = [['key' => 'contacts', 'label' => $group, 'page' => Pages::CONTACTS, 'tab' => '', 'path' => [$group], 'head' => true]];
 
         try {
@@ -184,7 +184,7 @@ final class LogisticsShell
      */
     private static function materialGroupItems(): array
     {
-        $group = __('Materialgruppen', 'taxmod-stock');
+        $group = __('Material groups', 'taxmod-stock');
 
         try {
             $stock = new StockService();
@@ -296,7 +296,7 @@ final class LogisticsShell
             // D-1521, his word 2026-11-20: «wenn … das Menü auf Höhe des unteren Kästchen anfangen würde. Mach doch da einfach mal ein
             // Kästchen drüber in der Größe der Überschrift», «Tax Logistik … diesen oberen Punkt im Menü Logistik einfach weglassen» —
             // the module's name in a box as high as the page head beside it, and no title inside the menu any more.
-            . '<div class="taxmod-shell-column"><div class="taxmod-shell-head">' . esc_html__('Tax Logistik', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" aria-label="' . esc_attr__('Logistik', 'taxmod-stock') . '">'
+            . '<div class="taxmod-shell-column"><div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
             . self::menu($navigation, $active) . '</nav>' . ($side === '' ? '' : '<div class="taxmod-shell-side" id="taxmod-shell-side" data-taxmod-morph>' . $side . '</div>')
             . '</div><div class="taxmod-shell-main">' . self::backLink() . $html . '</div></div>';
     }
@@ -323,7 +323,7 @@ final class LogisticsShell
         $top = $path->top();
 
         return $top === null ? '' : '<p class="taxmod-shell-back"><a href="' . esc_url($top['url']) . '">&larr; '
-            . esc_html(sprintf(__('Zurück zu %s', 'taxmod-stock'), $top['label'])) . '</a></p>';
+            . esc_html(sprintf(__('Back to %s', 'taxmod-stock'), $top['label'])) . '</a></p>';
     }
 
     /** Path and query of this request, without the arguments of D-1179. */
@@ -356,7 +356,7 @@ final class LogisticsShell
 
         $label = mb_substr(sanitize_text_field(wp_unslash((string) ($_GET[self::FROM_LABEL] ?? ''))), 0, 120);
 
-        return ['url' => $url, 'label' => $label === '' ? __('vorherige Seite', 'taxmod-stock') : $label];
+        return ['url' => $url, 'label' => $label === '' ? __('previous page', 'taxmod-stock') : $label];
     }
 
     /** @param array{area: string, item: string, group?: string} $active `group`: the open group's path, joined by «/» */
@@ -389,7 +389,7 @@ final class LogisticsShell
         $appOnly = current_user_can(\Taxmod\WordPress\Rights::APP_ONLY);
 
         return $html . '</ul>' . ($appOnly || ! class_exists(\Taxmod\WordPress\Admin\FullScreen::class) ? '' : '<div class="taxmod-shell-mode">' . \Taxmod\WordPress\Admin\FullScreen::switchForm($back) . '</div>')
-            . ($full && ! $appOnly ? '<p class="taxmod-shell-mode"><a href="' . esc_url(admin_url()) . '">' . esc_html__('Zu WordPress', 'taxmod-stock') . '</a></p>' : '');
+            . ($full && ! $appOnly ? '<p class="taxmod-shell-mode"><a href="' . esc_url(admin_url()) . '">' . esc_html__('To WordPress', 'taxmod-stock') . '</a></p>' : '');
     }
 
     /**

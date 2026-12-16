@@ -143,7 +143,7 @@ echo "\n== Verwendet von, beim Aufklappen ==\n";
 [$verweise, $auf] = $fragtVerweise(static fn (): string => (new RecordPage())->referrers(['record' => (string) $ref('ti')]), $ref('ti'));
 $pruefe($auf === 1, "das Aufklappen liest die Verweise in einer Abfrage ({$auf})");
 $pruefe(str_contains($verweise, $open . '=' . $ref('chip')) && ! $toModeller($verweise), 'der Hersteller nennt das Teil, das auf ihn zeigt, als Link hierher');
-$pruefe(str_contains((new RecordPage())->referrers(['record' => (string) $ref('chip')]), esc_html__('Kein anderer Datensatz verweist hierauf.', 'taxmod-stock')), 'wo nichts verweist, steht das da');
+$pruefe(str_contains((new RecordPage())->referrers(['record' => (string) $ref('chip')]), esc_html__('No other record refers to this.', 'taxmod-stock')), 'wo nichts verweist, steht das da');
 
 echo "\n== Bearbeiten nur mit Recht ==\n";
 $_GET    = ['page' => Pages::RECORD, $open => (string) $ref('chip'), 'bearbeiten' => '1'];

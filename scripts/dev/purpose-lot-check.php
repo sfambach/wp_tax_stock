@@ -15,7 +15,7 @@ $service = (string) file_get_contents($root . '/src/WordPress/StockService.php')
 $red     = 0;
 
 foreach ([
-    'the Bezug has no group «Bestand»'                       => str_contains($page, "__('Bestand', 'taxmod-stock') . ' · '"),
+    'the Bezug has no group «Bestand»'                       => str_contains($page, "__('Stock', 'taxmod-stock') . ' · '"),
     'the Bestandsposten is not picked with the record chooser' => str_contains($page, "recordPicker('purpose_lot'"),
     'the Ausbuchen form does not offer «Bestand»'             => str_contains($page, '$this->purposeRow($presetPlace, \'\', true)'),
     'the lot words are drawn more than once per page'         => substr_count($page, 'modellerAssets(false, true)') === 1 && str_contains($page, '$this->lotWordsDrawn = true'),

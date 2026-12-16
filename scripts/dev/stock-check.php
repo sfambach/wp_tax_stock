@@ -1621,7 +1621,7 @@ $pruefe(! str_contains($html, 'Etikett nach Bauform') && ! str_contains($html, '
 
 // His report 2026-11-09 «findet kostanten aber nicht jst-xh stecker»: the search in the tree dialog finds materials too.
 $pruefe(str_contains((string) file_get_contents(WP_PLUGIN_DIR . '/wp-taxonomy-modeler/assets/admin.js'), 'saetzeSuchen( dialog, this )')
-    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "'Material oder Gruppe suchen …'"), 'D-1285: the tree dialog\'s search field finds materials, not only groups');
+    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "'Find material or group …'"), 'D-1285: the tree dialog\'s search field finds materials, not only groups');
 
 // His wish 2026-11-09 «material nummern eingabe sollte auch möglich sein»: a number finds the material first, «0603» stays text.
 $nr     = (new StockService())->searchThings('#' . $r['t1']);
@@ -2245,7 +2245,7 @@ $pruefe(str_contains($quelle('WordPress/StockService.php'), 'public function ran
 
 // D-1127: the reservations list offers its row action «Stornieren» for every ticked reservation in the shared bulk bar.
 $pruefe(str_contains($quelle('WordPress/Admin/StockPage.php'), "'reservierungensammelstorno' => \$this->cancelReservations(")
-    && str_contains($quelle('WordPress/Admin/StockPage.php'), "'taxmod-stock-reservations-storno' => [__('Stornieren …'"), 'D-1127: «Stornieren …» over the ticked reservations, in the shared bulk bar');
+    && str_contains($quelle('WordPress/Admin/StockPage.php'), "'taxmod-stock-reservations-storno' => [__('Cancel booking …'"), 'D-1127: «Stornieren …» over the ticked reservations, in the shared bulk bar');
 
 // D-1381, his words 2026-11-15 «ein bestand der unterbestände hat», card «Beides»: a sub-lot names its set lot; the set's
 // Bestand lists what each set lot holds against the set's wanted content, the sub-lot links back to its set.

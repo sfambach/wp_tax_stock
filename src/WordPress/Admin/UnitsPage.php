@@ -53,10 +53,10 @@ final class UnitsPage
     public function render(): string
     {
         $html  = Notice::take(self::NOTICE, true);
-        $title = __('Einheiten', 'taxmod-stock');
+        $title = __('Units', 'taxmod-stock');
 
         if (! $this->stock->canKeepUnits()) {
-            return Screen::list($title, [['kinds' => $title, 'count' => 0, 'bar' => '', 'table' => '', 'notice' => $html . '<div class="notice notice-warning inline"><p>' . esc_html__('Der Taxonomy Modeller ist zu alt für die Pflege der Einheiten (ab 0.2.401).', 'taxmod-stock') . '</p></div>']], '', (string) TAXMOD_STOCK_VERSION);
+            return Screen::list($title, [['kinds' => $title, 'count' => 0, 'bar' => '', 'table' => '', 'notice' => $html . '<div class="notice notice-warning inline"><p>' . esc_html__('The Taxonomy Modeller is too old for maintaining the units (from 0.2.401).', 'taxmod-stock') . '</p></div>']], '', (string) TAXMOD_STOCK_VERSION);
         }
 
         try {
@@ -72,9 +72,9 @@ final class UnitsPage
         }
 
         return Screen::list($title, [
-            ['kinds' => __('Einheiten', 'taxmod-stock'), 'count' => $einheiten, 'notice' => $html, 'hint' => __('Faktor und Offset rechnen in die Bezugseinheit ihrer Größe: Bezugswert = Wert × Faktor + Offset. Nur Einheiten einer Größe sind vergleichbar; eine Größe ohne Bezugseinheit vergleicht nur gleiche Einheiten.', 'taxmod-stock')]
+            ['kinds' => __('Units', 'taxmod-stock'), 'count' => $einheiten, 'notice' => $html, 'hint' => __('Factor and offset convert into the reference unit of their quantity: reference value = value × factor + offset. Only units of one quantity are comparable; a quantity without a reference unit compares only equal units.', 'taxmod-stock')]
                 + $this->unitList($katalog['quantities']),
-            ['kinds' => __('Präfixe', 'taxmod-stock'), 'count' => count($katalog['prefixes'])] + $this->prefixList($katalog['prefixes']),
+            ['kinds' => __('Prefixes', 'taxmod-stock'), 'count' => count($katalog['prefixes'])] + $this->prefixList($katalog['prefixes']),
         ], '', (string) TAXMOD_STOCK_VERSION);
     }
 
@@ -82,7 +82,7 @@ final class UnitsPage
     public function handle(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -93,11 +93,11 @@ final class UnitsPage
 
         try {
             $done = match (sanitize_key((string) ($_POST['booking'] ?? ''))) {
-                'groesse'     => [$this->stock->addQuantity($text('name')), sprintf(/* translators: %s: quantity */ __('Größe «%s» angelegt.', 'taxmod-stock'), $text('name'))],
-                'einheit'     => [$this->stock->addUnit(absint($_POST['groesse'] ?? 0), $text('name'), $text('zeichen'), $text('faktor'), $text('offset'), ! empty($_POST['praefix'])), sprintf(/* translators: %s: unit */ __('Einheit «%s» angelegt.', 'taxmod-stock'), $text('name'))],
-                'bearbeiten'  => [$this->stock->editUnit($node, $text('name'), $text('zeichen'), $text('faktor'), $text('offset'), ! empty($_POST['praefix']), absint($_POST['groesse'] ?? 0)), __('Einheit gespeichert.', 'taxmod-stock')],
-                'bezug'       => [$this->stock->makeReferenceUnit($node), __('Bezugseinheit gewechselt; die Faktoren der anderen Einheiten sind umgerechnet.', 'taxmod-stock')],
-                'praefix'     => [$this->stock->keepPrefix($node, $text('name'), $text('zeichen'), $text('faktor')), __('Präfix gespeichert.', 'taxmod-stock')],
+                'groesse'     => [$this->stock->addQuantity($text('name')), sprintf(/* translators: %s: quantity */ __('Quantity «%s» created.', 'taxmod-stock'), $text('name'))],
+                'einheit'     => [$this->stock->addUnit(absint($_POST['groesse'] ?? 0), $text('name'), $text('zeichen'), $text('faktor'), $text('offset'), ! empty($_POST['praefix'])), sprintf(/* translators: %s: unit */ __('Unit «%s» created.', 'taxmod-stock'), $text('name'))],
+                'bearbeiten'  => [$this->stock->editUnit($node, $text('name'), $text('zeichen'), $text('faktor'), $text('offset'), ! empty($_POST['praefix']), absint($_POST['groesse'] ?? 0)), __('Unit saved.', 'taxmod-stock')],
+                'bezug'       => [$this->stock->makeReferenceUnit($node), __('Reference unit changed; the factors of the other units are converted.', 'taxmod-stock')],
+                'praefix'     => [$this->stock->keepPrefix($node, $text('name'), $text('zeichen'), $text('faktor')), __('Prefix saved.', 'taxmod-stock')],
                 'zuruecknehmen' => [0, $this->takeBack($user)],
                 default       => throw StockError::nothingToBook(),
             };
@@ -122,7 +122,7 @@ final class UnitsPage
 
         $this->stock->undoUnits($act);
 
-        return __('Zurückgenommen.', 'taxmod-stock');
+        return __('Undone.', 'taxmod-stock');
     }
 
     /**
@@ -147,9 +147,9 @@ final class UnitsPage
                     esc_html($menge['name']),
                     $bezug ? '<strong>' . esc_html($einheit['name']) . '</strong>' : esc_html($einheit['name']),
                     esc_html($einheit['symbol']),
-                    $bezug ? esc_html__('Bezugseinheit', 'taxmod-stock') : ($einheit['factor'] === '' ? ($menge['reference'] === 0 ? '—' : '<span class="taxmod-alert">' . esc_html__('fehlt', 'taxmod-stock') . '</span>') : esc_html(ListPage::number($einheit['factor'], 12))),
+                    $bezug ? esc_html__('Reference unit', 'taxmod-stock') : ($einheit['factor'] === '' ? ($menge['reference'] === 0 ? '—' : '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>') : esc_html(ListPage::number($einheit['factor'], 12))),
                     esc_html($einheit['offset'] === '' || (float) $einheit['offset'] == 0.0 ? '' : ListPage::number($einheit['offset'], 12)),
-                    esc_html($einheit['prefix'] ? __('ja', 'taxmod-stock') : __('nein', 'taxmod-stock')),
+                    esc_html($einheit['prefix'] ? __('yes', 'taxmod-stock') : __('no', 'taxmod-stock')),
                 ], Bar::buttons([[$this->unitDialog($mid, $uid, $einheit, $namen, $bezug), $this->referenceButton($uid, $einheit['name'], $bezug, $menge['reference'] === 0)]]), '');
             }
         }
@@ -160,8 +160,8 @@ final class UnitsPage
         return [
             'bar'   => Bar::bulk(self::UNITS_FORM, self::ACTION, [], '', $toolbar, false, pages: $seite['pages']),
             'table' => Table::list([
-                [__('Größe', 'taxmod-stock'), '12em'], [__('Einheit', 'taxmod-stock'), ''], [__('Zeichen', 'taxmod-stock'), '6em'],
-                [__('Faktor', 'taxmod-stock'), '12em'], [__('Offset', 'taxmod-stock'), '8em'], [__('Präfix', 'taxmod-stock'), '5em'],
+                [__('Quantity kind', 'taxmod-stock'), '12em'], [__('Unit', 'taxmod-stock'), ''], [__('Symbol', 'taxmod-stock'), '6em'],
+                [__('Factor', 'taxmod-stock'), '12em'], [__('Offset', 'taxmod-stock'), '8em'], [__('Prefix', 'taxmod-stock'), '5em'],
             ], implode('', $seite['rows']), '', $seite['complete']),
         ];
     }
@@ -178,7 +178,7 @@ final class UnitsPage
             $rows[] = ListPage::row(self::PREFIX_FORM, (string) $pid, [
                 esc_html($praefix['name']),
                 esc_html($praefix['symbol']),
-                $praefix['factor'] === '' ? '<span class="taxmod-alert">' . esc_html__('fehlt', 'taxmod-stock') . '</span>' : esc_html(ListPage::number($praefix['factor'], 12)),
+                $praefix['factor'] === '' ? '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>' : esc_html(ListPage::number($praefix['factor'], 12)),
             ], Bar::buttons([[$this->prefixDialog($pid, $praefix)]]), '');
         }
 
@@ -186,7 +186,7 @@ final class UnitsPage
 
         return [
             'bar'   => Bar::bulk(self::PREFIX_FORM, self::ACTION, [], '', '<div class="alignleft actions">' . Bar::buttons([[$this->prefixDialog(0, null)]]) . '</div>', false, pages: $seite['pages']),
-            'table' => Table::list([[__('Präfix', 'taxmod-stock'), ''], [__('Zeichen', 'taxmod-stock'), '6em'], [__('Faktor', 'taxmod-stock'), '16em']], implode('', $seite['rows']), '', $seite['complete']),
+            'table' => Table::list([[__('Prefix', 'taxmod-stock'), ''], [__('Symbol', 'taxmod-stock'), '6em'], [__('Factor', 'taxmod-stock'), '16em']], implode('', $seite['rows']), '', $seite['complete']),
         ];
     }
 
@@ -194,13 +194,13 @@ final class UnitsPage
     {
         return $this->formStart() . ListPage::dialogAction(
             'taxmod-stock-unit-quantity',
-            __('+ Größe', 'taxmod-stock'),
-            __('Neue Größe', 'taxmod-stock'),
+            __('+ Quantity kind', 'taxmod-stock'),
+            __('New quantity kind', 'taxmod-stock'),
             $this->line(__('Name', 'taxmod-stock'), 'name', '', true)
-                . '<p class="description">' . esc_html__('Z. B. «Druck». Die erste Einheit der Größe wird ihre Bezugseinheit.', 'taxmod-stock') . '</p>',
+                . '<p class="description">' . esc_html__('E.g. «Pressure». The quantity\'s first unit becomes its reference unit.', 'taxmod-stock') . '</p>',
             'booking',
             'groesse',
-            __('Anlegen', 'taxmod-stock')
+            __('Create', 'taxmod-stock')
         ) . '</form>';
     }
 
@@ -218,25 +218,25 @@ final class UnitsPage
 
         $neu  = $unit === 0;
         $body = $this->line(__('Name', 'taxmod-stock'), 'name', $einheit['name'] ?? '', true)
-            . $this->line(__('Zeichen', 'taxmod-stock'), 'zeichen', $einheit['symbol'] ?? '')
-            . ($bezug ? '' : '<fieldset class="taxmod-block"><legend>' . esc_html__('Größe', 'taxmod-stock') . '</legend>'
+            . $this->line(__('Symbol', 'taxmod-stock'), 'zeichen', $einheit['symbol'] ?? '')
+            . ($bezug ? '' : '<fieldset class="taxmod-block"><legend>' . esc_html__('Quantity kind', 'taxmod-stock') . '</legend>'
                 . ListPage::field(InputKind::Choice, 'groesse', $neu ? '' : (string) $quantity, ['choices' => $mengen, 'lines' => true, 'required' => true]) . '</fieldset>')
             . ($bezug ? '<input type="hidden" name="groesse" value="' . esc_attr((string) $quantity) . '">'
-                . '<p class="description">' . esc_html__('Bezugseinheit: Faktor 1, Offset 0. Zum Ändern zuerst eine andere Einheit als Bezugseinheit wählen.', 'taxmod-stock') . '</p>'
-                : $this->decimalField(__('Faktor zur Bezugseinheit', 'taxmod-stock'), 'faktor', $einheit['factor'] ?? '', ! $neu)
+                . '<p class="description">' . esc_html__('Reference unit: factor 1, offset 0. To change, first choose another unit as reference unit.', 'taxmod-stock') . '</p>'
+                : $this->decimalField(__('Factor to the reference unit', 'taxmod-stock'), 'faktor', $einheit['factor'] ?? '', ! $neu)
                     . $this->decimalField(__('Offset', 'taxmod-stock'), 'offset', $einheit['offset'] ?? '')
-                    . '<p class="description">' . esc_html__('Bezugswert = Wert × Faktor + Offset, z. B. Zoll → Meter: 0,0254; Celsius → Kelvin: Faktor 1, Offset 273,15. Bei der ersten Einheit einer Größe bleibt beides leer.', 'taxmod-stock') . '</p>')
-            . '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'praefix', '1', ['checked' => $einheit['prefix'] ?? false]) . ' ' . esc_html__('nimmt Präfixe (k, M, Ki …)', 'taxmod-stock') . '</label>';
+                    . '<p class="description">' . esc_html__('Reference value = value × factor + offset, e.g. inch → metre: 0,0254; Celsius → Kelvin: factor 1, offset 273,15. For the first unit of a quantity both stay empty.', 'taxmod-stock') . '</p>')
+            . '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'praefix', '1', ['checked' => $einheit['prefix'] ?? false]) . ' ' . esc_html__('takes prefixes (k, M, Ki …)', 'taxmod-stock') . '</label>';
 
         return $this->formStart($unit) . ListPage::dialogAction(
             'taxmod-stock-unit-' . ($neu ? 'new' : (string) $unit),
-            $neu ? __('+ Einheit', 'taxmod-stock') : __('Bearbeiten', 'taxmod-stock'),
+            $neu ? __('+ Unit', 'taxmod-stock') : __('Edit', 'taxmod-stock'),
             /* translators: %s: unit */
-            $neu ? __('Neue Einheit', 'taxmod-stock') : sprintf(__('«%s» bearbeiten', 'taxmod-stock'), $einheit['name'] ?? ''),
+            $neu ? __('New unit', 'taxmod-stock') : sprintf(__('Edit «%s»', 'taxmod-stock'), $einheit['name'] ?? ''),
             $body,
             'booking',
             $neu ? 'einheit' : 'bearbeiten',
-            $neu ? __('Anlegen', 'taxmod-stock') : __('Speichern', 'taxmod-stock'),
+            $neu ? __('Create', 'taxmod-stock') : __('Save', 'taxmod-stock'),
             '',
             $neu ? '' : 'edit'
         ) . '</form>';
@@ -251,11 +251,11 @@ final class UnitsPage
 
         $frage = $ohneBezug
             /* translators: %s: unit */
-            ? sprintf(__('«%s» als Bezugseinheit dieser Größe festlegen?', 'taxmod-stock'), $name)
+            ? sprintf(__('Set «%s» as the reference unit of this quantity?', 'taxmod-stock'), $name)
             /* translators: %s: unit */
-            : sprintf(__('«%s» als Bezugseinheit festlegen? Die Faktoren der anderen Einheiten werden dabei umgerechnet; kein Wert ändert seine Bedeutung. Rückgängig machbar.', 'taxmod-stock'), $name);
+            : sprintf(__('Set «%s» as reference unit? The factors of the other units are converted; no value changes its meaning. Can be undone.', 'taxmod-stock'), $name);
 
-        return $this->formStart($unit, $frage) . ListPage::iconButton('star-filled', __('Als Bezugseinheit', 'taxmod-stock'), name: 'booking', value: 'bezug') . '</form>';
+        return $this->formStart($unit, $frage) . ListPage::iconButton('star-filled', __('As reference unit', 'taxmod-stock'), name: 'booking', value: 'bezug') . '</form>';
     }
 
     /** @param array{name: string, symbol: string, factor: string}|null $praefix */
@@ -265,16 +265,16 @@ final class UnitsPage
 
         return $this->formStart($prefix) . ListPage::dialogAction(
             'taxmod-stock-prefix-' . ($neu ? 'new' : (string) $prefix),
-            $neu ? __('+ Präfix', 'taxmod-stock') : __('Bearbeiten', 'taxmod-stock'),
+            $neu ? __('+ Prefix', 'taxmod-stock') : __('Edit', 'taxmod-stock'),
             /* translators: %s: prefix */
-            $neu ? __('Neuer Präfix', 'taxmod-stock') : sprintf(__('«%s» bearbeiten', 'taxmod-stock'), $praefix['name'] ?? ''),
+            $neu ? __('New prefix', 'taxmod-stock') : sprintf(__('Edit «%s»', 'taxmod-stock'), $praefix['name'] ?? ''),
             $this->line(__('Name', 'taxmod-stock'), 'name', $praefix['name'] ?? '', true)
-                . $this->line(__('Zeichen', 'taxmod-stock'), 'zeichen', $praefix['symbol'] ?? '')
-                . $this->decimalField(__('Faktor', 'taxmod-stock'), 'faktor', $praefix['factor'] ?? '', true)
-                . '<p class="description">' . esc_html__('Z. B. kilo 1000, kibi 1024.', 'taxmod-stock') . '</p>',
+                . $this->line(__('Symbol', 'taxmod-stock'), 'zeichen', $praefix['symbol'] ?? '')
+                . $this->decimalField(__('Factor', 'taxmod-stock'), 'faktor', $praefix['factor'] ?? '', true)
+                . '<p class="description">' . esc_html__('E.g. kilo 1000, kibi 1024.', 'taxmod-stock') . '</p>',
             'booking',
             'praefix',
-            $neu ? __('Anlegen', 'taxmod-stock') : __('Speichern', 'taxmod-stock'),
+            $neu ? __('Create', 'taxmod-stock') : __('Save', 'taxmod-stock'),
             '',
             $neu ? '' : 'edit'
         ) . '</form>';
@@ -286,7 +286,7 @@ final class UnitsPage
             return '';
         }
 
-        return $this->formStart() . ListPage::iconButton('undo', __('Letzte Änderung rückgängig', 'taxmod-stock'), name: 'booking', value: 'zuruecknehmen') . '</form>';
+        return $this->formStart() . ListPage::iconButton('undo', __('Undo last change', 'taxmod-stock'), name: 'booking', value: 'zuruecknehmen') . '</form>';
     }
 
     private function line(string $label, string $name, string $value, bool $required = false): string

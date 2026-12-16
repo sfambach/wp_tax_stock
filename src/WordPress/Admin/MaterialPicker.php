@@ -40,7 +40,7 @@ final class MaterialPicker
         return '<form class="taxmod-material-search is-page" role="search" method="get" action="' . esc_url(admin_url('admin.php')) . '" data-mode="jump"' . self::data([]) . '>'
             . '<input type="hidden" name="page" value="' . esc_attr(Pages::STOCK) . '"><input type="hidden" name="tab" value="material">'
             . ($stock ? '<input type="hidden" name="filter" value="' . esc_attr(StockList::IN_STOCK) . '"><input type="hidden" name="' . esc_attr(StockPage::ASKS_STOCK) . '" value="1">' : '')
-            . self::field('taxmod-material-search', 's', '', __('Material suchen', 'taxmod-stock'), true)
+            . self::field('taxmod-material-search', 's', '', __('Find material', 'taxmod-stock'), true)
             . self::hint() . '</form>' . self::assets();
     }
 
@@ -75,15 +75,15 @@ final class MaterialPicker
         $address   = static fn (string $action, array $more): string => add_query_arg(array_filter(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)] + $more), admin_url('admin-post.php'));
 
         return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-key="' . esc_attr($key) . '">'
-            . \Taxmod\WordPress\Admin\RecordPick::browseButton((string) ($args['label'] ?? __('Aus Bestand wählen', 'taxmod-stock')), $chips, array_filter([
+            . \Taxmod\WordPress\Admin\RecordPick::browseButton((string) ($args['label'] ?? __('Choose from stock', 'taxmod-stock')), $chips, array_filter([
                 'search' => $address(StockPage::THING_SEARCH, ['stock' => 1, 'preferred' => implode(',', $preferred)] + $where),
                 'branch' => $address(StockPage::THING_BRANCH, $where),
                 'choose' => 'stock',
                 'ok'     => sanitize_text_field((string) ($args['ok'] ?? '')),
                 // D-1387: a plain name is no chip — it stays the dialog's search text.
                 'term'   => $chips === [] ? $term : '',
-                'title'  => sanitize_text_field((string) ($args['title'] ?? __('Bestand wählen', 'taxmod-stock'))),
-            ]), __('Bestand im Baum suchen und wählen', 'taxmod-stock'))
+                'title'  => sanitize_text_field((string) ($args['title'] ?? __('Choose stock', 'taxmod-stock'))),
+            ]), __('Find and choose stock in the tree', 'taxmod-stock'))
             . self::words()
             . '<p class="taxmod-material-search-chosen" hidden></p>'
             . '<input type="hidden" class="taxmod-material-search-out" data-part="thing" name="' . esc_attr($name . '[thing]') . '">'
@@ -166,12 +166,12 @@ final class MaterialPicker
         $hits = add_query_arg(array_filter(['action' => StockPage::THING_SEARCH, '_ajax_nonce' => wp_create_nonce(StockPage::THING_SEARCH), 'stock' => '1',
             'preferred' => implode(',', $preferred)] + $where), admin_url('admin-post.php'));
 
-        return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('Stück', 'taxmod-stock') . '" data-none="' . esc_attr__('Kein Material gefunden', 'taxmod-stock') . '"'
-            . ' data-preferred-label="' . esc_attr__('Bevorzugt', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Liegt nirgends frei im Lager', 'taxmod-stock') . '"'
+        return ' data-hits="' . esc_url($hits) . '" data-unit="' . esc_attr__('pcs', 'taxmod-stock') . '" data-none="' . esc_attr__('No material found', 'taxmod-stock') . '"'
+            . ' data-preferred-label="' . esc_attr__('Preferred', 'taxmod-stock') . '" data-no-place="' . esc_attr__('Lies free nowhere in stock', 'taxmod-stock') . '"'
             // Stefan 01.12. 08:29 «sollte eigentlich eine ganze Menge Suchergebnisse finden»: a search the server refused looked like an
             // empty one; it now says so and offers to ask again.
-            . ' data-loading="' . esc_attr__('Suche läuft …', 'taxmod-stock') . '" data-failed="' . esc_attr__('Suche fehlgeschlagen — der Server hat nicht geantwortet.', 'taxmod-stock') . '"'
-            . ' data-retry="' . esc_attr__('Erneut versuchen', 'taxmod-stock') . '"';
+            . ' data-loading="' . esc_attr__('Searching …', 'taxmod-stock') . '" data-failed="' . esc_attr__('Search failed — the server did not answer.', 'taxmod-stock') . '"'
+            . ' data-retry="' . esc_attr__('Try again', 'taxmod-stock') . '"';
     }
 
     private static function field(string $id, string $name, string $value, string $title, bool $big): string
@@ -179,13 +179,13 @@ final class MaterialPicker
         return '<label class="taxmod-material-search-title' . ($big ? '' : ' is-small') . '" for="' . esc_attr($id) . '">' . esc_html($title) . '</label>'
             . '<span class="taxmod-material-search-field"><span class="dashicons dashicons-search" aria-hidden="true"></span>'
             . '<input type="search" id="' . esc_attr($id) . '" class="taxmod-material-search-input"' . ($name === '' ? '' : ' name="' . esc_attr($name) . '"') . ' value="' . esc_attr($value) . '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="' . esc_attr($id . '-hits') . '" aria-autocomplete="list" placeholder="'
-            . esc_attr__('Material suchen …', 'taxmod-stock') . '">'
+            . esc_attr__('Find material …', 'taxmod-stock') . '">'
             . '<ul id="' . esc_attr($id . '-hits') . '" class="taxmod-material-search-hits" role="listbox" hidden></ul></span>';
     }
 
     private static function hint(): string
     {
-        return '<p class="taxmod-material-search-hint">' . esc_html__('u = µ · ohm = Ω · * = beliebig · Nummer vom Etikett (M-…)', 'taxmod-stock') . '</p>';
+        return '<p class="taxmod-material-search-hint">' . esc_html__('u = µ · ohm = Ω · * = any · number from the label (M-…)', 'taxmod-stock') . '</p>';
     }
 
     /** Style and script once per page, for every search and picker on it. */

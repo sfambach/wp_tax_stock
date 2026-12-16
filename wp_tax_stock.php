@@ -18,13 +18,17 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+// F20 (D-1500): the source texts are English; the German comes from languages/. The path is known from the start, so a
+// text asked for early is German too; WordPress loads the file on first use.
+add_action('plugins_loaded', static fn () => load_plugin_textdomain('taxmod-stock', false, dirname(plugin_basename(__FILE__)) . '/languages'), 0);
+
 define('TAXMOD_STOCK_VERSION', '0.64.406');
 
 $taxmodStockAutoloader = __DIR__ . '/vendor/autoload.php';
 
 if (! is_readable($taxmodStockAutoloader)) {
     add_action('admin_notices', static function (): void {
-        echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock: vendor/autoload.php fehlt — bitte das Release-Paket installieren.', 'taxmod-stock') . '</p></div>';
+        echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Stock: vendor/autoload.php is missing — please install the release package.', 'taxmod-stock') . '</p></div>';
     });
 
     return;

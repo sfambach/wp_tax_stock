@@ -12,7 +12,7 @@ $code = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/S
 $red  = 0;
 
 $needles = [
-    "[__('Preis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Einstandspreis je Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamtpreis', 'taxmod-stock'), GridMarkup::NUMBER]]" => 'columns «Preis je Stück | Einstandspreis je Stück | Gesamtpreis»',
+    "[__('Price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Cost price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total price', 'taxmod-stock'), GridMarkup::NUMBER]]" => 'columns «Preis je Stück | Einstandspreis je Stück | Gesamtpreis»',
     "\$net      = \$purchases->first(\$id, \$s->field('purchase_unit_price'));"                                                                                                  => '«Preis je Stück» read from the purchase unit price',
     "esc_html(\$amountOf(\$net)),\n                esc_html(\$amountOf(\$unit)),"                                                                                              => 'net before landed in the row',
     'ListPage::number((float) $netEach * $count, 4)'                                                                                                                       => 'total without its own = Menge × Preis je Stück',

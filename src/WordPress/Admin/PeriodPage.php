@@ -92,26 +92,26 @@ final class PeriodPage
         $sum = static fn (array $list, string $key): float => array_sum(array_column($list, $key));
         $old = $activity->events($before->start(), $before->end());
 
-        $tiles[] = self::compared(__('Zugang (Menge)', 'taxmod-stock'), $sum($events, 'in'), $sum($old, 'in'));
-        $tiles[] = self::compared(__('Abgang (Menge)', 'taxmod-stock'), $sum($events, 'out'), $sum($old, 'out'));
+        $tiles[] = self::compared(__('Receipt (quantity)', 'taxmod-stock'), $sum($events, 'in'), $sum($old, 'in'));
+        $tiles[] = self::compared(__('Issue (quantity)', 'taxmod-stock'), $sum($events, 'out'), $sum($old, 'out'));
 
         if ($s->hasField('order_date')) {
             [$orders, $earlier] = $this->orders($period, $book);
-            $tiles[]            = self::compared(__('Bestellungen', 'taxmod-stock'), (float) $orders, (float) $earlier);
+            $tiles[]            = self::compared(__('Orders', 'taxmod-stock'), (float) $orders, (float) $earlier);
         }
 
         $steps = $period->steps();
         $flow  = $activity->flow($steps);
         $chart = PeriodChart::of(
             array_map(static fn (string $step): string => Tiles::stepName($period, $step), $steps),
-            [__('Zugang', 'taxmod-stock') => $flow['in'], __('Abgang', 'taxmod-stock') => $flow['out']],
+            [__('Receipt', 'taxmod-stock') => $flow['in'], __('Issue', 'taxmod-stock') => $flow['out']],
             $period->span === PeriodSpan::Day ? count($steps) - 1 : null
         );
 
-        return Tiles::grid($tiles, sprintf(__('Lager · %s', 'taxmod-stock'), Tiles::periodName($period)))
-            . '<h2 class="taxmod-tiles-heading">' . esc_html__('Verlauf', 'taxmod-stock') . '</h2>' . $chart
-            . '<div class="taxmod-panels"><section class="taxmod-panel"><h3>' . esc_html__('Was ist passiert', 'taxmod-stock') . '</h3>' . $this->eventList($events, $book) . '</section>'
-            . '<section class="taxmod-panel"><h3>' . esc_html__('Meistbewegtes Material', 'taxmod-stock') . '</h3>' . $this->mostMoved($activity, $period, $book) . '</section></div>'
+        return Tiles::grid($tiles, sprintf(__('Stock · %s', 'taxmod-stock'), Tiles::periodName($period)))
+            . '<h2 class="taxmod-tiles-heading">' . esc_html__('History', 'taxmod-stock') . '</h2>' . $chart
+            . '<div class="taxmod-panels"><section class="taxmod-panel"><h3>' . esc_html__('What happened', 'taxmod-stock') . '</h3>' . $this->eventList($events, $book) . '</section>'
+            . '<section class="taxmod-panel"><h3>' . esc_html__('Most moved material', 'taxmod-stock') . '</h3>' . $this->mostMoved($activity, $period, $book) . '</section></div>'
             . $this->consumptionByKind($s);
     }
 
@@ -139,7 +139,7 @@ final class PeriodPage
             $names[$kind] = $node['name'];
         }
         $plain = $s->hasValue('kind_consumption') ? $s->value('kind_consumption') : 0;
-        $names[$plain] = $names === [] ? __('Verbrauch', 'taxmod-stock') : __('Verbrauch (ohne Art)', 'taxmod-stock');
+        $names[$plain] = $names === [] ? __('Consumption', 'taxmod-stock') : __('Consumption (without kind)', 'taxmod-stock');
         $rows  = [];
         foreach ($report->cells() as $kind => $byYear) {
             $row = [esc_html($names[$kind] ?? '#' . $kind)];
@@ -147,14 +147,14 @@ final class PeriodPage
                 $cell  = $byYear[$year] ?? null;
                 $row[] = ($cell === null ? '' : esc_html(ListPage::money(round($cell['value'], 2)) // Nacht-Review 12.12. (D-1715): money with two decimals and its currency, as the «Wert» tile.
                     /* translators: %d: lines whose lot has no value */
-                    . ($cell['unvalued'] > 0 ? ' · ' . sprintf(_n('%d ohne Wert', '%d ohne Wert', $cell['unvalued'], 'taxmod-stock'), $cell['unvalued']) : '')));
+                    . ($cell['unvalued'] > 0 ? ' · ' . sprintf(_n('%d without value', '%d without value', $cell['unvalued'], 'taxmod-stock'), $cell['unvalued']) : '')));
             }
             $rows[] = $row;
         }
-        $columns = [[__('Art', 'taxmod-stock')], ...array_map(static fn (string $year): array => [$year, GridMarkup::NUMBER], $years)];
+        $columns = [[__('Kind', 'taxmod-stock')], ...array_map(static fn (string $year): array => [$year, GridMarkup::NUMBER], $years)];
 
-        return '<h2 class="taxmod-tiles-heading">' . esc_html__('Verbrauch nach Art und Jahr', 'taxmod-stock') . '</h2>'
-            . '<p class="description">' . esc_html__('Wert: ausgebuchte Menge mal Wert je Stück des Postens. Zeilen ohne Wert je Stück zählen nicht mit und stehen als «ohne Wert» daneben.', 'taxmod-stock') . '</p>'
+        return '<h2 class="taxmod-tiles-heading">' . esc_html__('Consumption by kind and year', 'taxmod-stock') . '</h2>'
+            . '<p class="description">' . esc_html__('Value: booked-out quantity times the lot\'s value per piece. Rows without value per piece do not count and are shown as «without value» beside it.', 'taxmod-stock') . '</p>'
             . Table::plain($columns, $rows);
     }
 
@@ -167,7 +167,7 @@ final class PeriodPage
             $label,
             '',
             $format($now),
-            [sprintf(__('Davor: %s', 'taxmod-stock'), $format($then))],
+            [sprintf(__('Before: %s', 'taxmod-stock'), $format($then))],
             $now == 0 && $then == 0 ? TileTone::Empty : TileTone::Normal,
             trend: [1 => '▲', 0 => '', -1 => '▼'][$now <=> $then],
         );
@@ -178,13 +178,13 @@ final class PeriodPage
     {
         $s     = $this->stock->structure();
         $words = [
-            'kind_receipt'     => __('Wareneingang', 'taxmod-stock'),
-            'kind_consumption' => __('Verbrauch', 'taxmod-stock'),
-            'kind_count'       => __('Inventur', 'taxmod-stock'),
-            'kind_transfer'    => __('Umbuchung', 'taxmod-stock'),
-            'kind_relocation'  => __('Box-Umlagerung', 'taxmod-stock'),
-            'kind_reservation' => __('Reservierung', 'taxmod-stock'),
-            'kind_sale'        => __('Verkauf', 'taxmod-stock'),
+            'kind_receipt'     => __('Goods in', 'taxmod-stock'),
+            'kind_consumption' => __('Consumption', 'taxmod-stock'),
+            'kind_count'       => __('Stocktaking', 'taxmod-stock'),
+            'kind_transfer'    => __('Transfer', 'taxmod-stock'),
+            'kind_relocation'  => __('Box relocation', 'taxmod-stock'),
+            'kind_reservation' => __('Reservation', 'taxmod-stock'),
+            'kind_sale'        => __('Sale', 'taxmod-stock'),
         ];
         $out   = [];
 
@@ -218,7 +218,7 @@ final class PeriodPage
     private function eventList(array $events, StockService $book): string
     {
         if ($events === []) {
-            return '<p class="description">' . esc_html__('Nichts gebucht.', 'taxmod-stock') . '</p>';
+            return '<p class="description">' . esc_html__('Nothing booked.', 'taxmod-stock') . '</p>';
         }
 
         $kinds  = $this->kinds();
@@ -242,11 +242,11 @@ final class PeriodPage
 
         $more = count($events) > self::LIST_LIMIT
             /* translators: 1: shown, 2: all */
-            ? '<p class="description">' . esc_html(sprintf(__('Die letzten %1$d von %2$d Vorgängen.', 'taxmod-stock'), self::LIST_LIMIT, count($events))) . '</p>'
+            ? '<p class="description">' . esc_html(sprintf(__('The last %1$d of %2$d transactions.', 'taxmod-stock'), self::LIST_LIMIT, count($events))) . '</p>'
             : '';
 
-        return Table::plain([[__('Datum', 'taxmod-stock')], [__('Art', 'taxmod-stock')], [__('Material', 'taxmod-stock')],
-            [__('Zugang', 'taxmod-stock'), GridMarkup::NUMBER], [__('Abgang', 'taxmod-stock'), GridMarkup::NUMBER]], $rows) . $more;
+        return Table::plain([[__('Date', 'taxmod-stock')], [__('Kind', 'taxmod-stock')], [__('Material', 'taxmod-stock')],
+            [__('Receipt', 'taxmod-stock'), GridMarkup::NUMBER], [__('Issue', 'taxmod-stock'), GridMarkup::NUMBER]], $rows) . $more;
     }
 
     private function mostMoved(PeriodActivity $activity, Period $period, StockService $book): string
@@ -254,7 +254,7 @@ final class PeriodPage
         $moved = $activity->mostMoved(self::TOP, $period->start(), $period->end());
 
         if ($moved === []) {
-            return '<p class="description">' . esc_html__('Nichts bewegt.', 'taxmod-stock') . '</p>';
+            return '<p class="description">' . esc_html__('Nothing moved.', 'taxmod-stock') . '</p>';
         }
 
         $things = $book->things();
@@ -265,6 +265,6 @@ final class PeriodPage
                 esc_html(ListPage::number(round($quantity, 2), 2))];
         }
 
-        return Table::plain([[__('Material', 'taxmod-stock')], [__('Bewegt', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
+        return Table::plain([[__('Material', 'taxmod-stock')], [__('Moved', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 }

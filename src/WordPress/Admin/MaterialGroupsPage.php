@@ -28,7 +28,7 @@ final class MaterialGroupsPage
 
     public function render(): string
     {
-        $page = static fn (string $body): string => Screen::settings(__('Materialgruppen', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $body): string => Screen::settings(__('Material groups', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
 
         try {
             $roots = $this->stock->materialRoots();
@@ -38,7 +38,7 @@ final class MaterialGroupsPage
         }
 
         if ($roots === []) {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Es ist noch kein Material-Ast eingerichtet («Material steht in»).', 'taxmod-stock') . '</p></div>');
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('No material branch is set up yet («Material is in»).', 'taxmod-stock') . '</p></div>');
         }
 
         // The modeller's links carry the scope; the menu names the branch as its tab. Only a branch «Material steht in» is taken.
@@ -48,6 +48,6 @@ final class MaterialGroupsPage
 
         return $html !== ''
             ? $html
-            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Taxonomy Modeller ist zu alt für die Materialgruppen (ab 0.2.231).', 'taxmod-stock') . '</p></div>');
+            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('The Taxonomy Modeller is too old for the material groups (from 0.2.231).', 'taxmod-stock') . '</p></div>');
     }
 }

@@ -457,7 +457,7 @@ $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/Word
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
 // D-1661: the square is the shared icon button.
-$pruefe(str_contains($wePage, "ListPage::iconButton('format-image', __('Bild übernehmen', 'taxmod-stock')"), '«Bild übernehmen» is a square with its icon');
+$pruefe(str_contains($wePage, "ListPage::iconButton('format-image', __('Take over image', 'taxmod-stock')"), '«Bild übernehmen» is a square with its icon');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered', 'filter' => 'overdue', 's' => 'retro'];
 $html = (new InboundPage())->render();

@@ -25,7 +25,7 @@ final class Notice
         if (! is_array($notice)) {
             $word = $said && isset($_GET['taxmod_message']) ? sanitize_text_field(rawurldecode(wp_unslash((string) $_GET['taxmod_message']))) : '';
 
-            return $word === '' ? '' : self::box($word === 'ok' ? 'success' : 'info', $word === 'ok' ? __('Gespeichert.', 'taxmod-stock') : $word);
+            return $word === '' ? '' : self::box($word === 'ok' ? 'success' : 'info', $word === 'ok' ? __('Saved.', 'taxmod-stock') : $word);
         }
 
         delete_transient($key . get_current_user_id());

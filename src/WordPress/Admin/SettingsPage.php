@@ -49,7 +49,7 @@ final class SettingsPage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Grundeinstellungen', 'taxmod-stock'), '', '', Notice::take()
+        return Screen::settings(__('Basic settings', 'taxmod-stock'), '', '', Notice::take()
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             // D-1308: «Speichern» in the toolbar above the form.
@@ -62,14 +62,14 @@ final class SettingsPage
     public function handle(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
 
         $post = wp_unslash($_POST);
         $this->save(is_array($post) ? $post : []);
-        Notice::remember('success', __('Gespeichert.', 'taxmod-stock'));
+        Notice::remember('success', __('Saved.', 'taxmod-stock'));
         wp_safe_redirect(self::url());
         exit;
     }
@@ -83,23 +83,23 @@ final class SettingsPage
         $own = self::ownSingleHit();
 
         // Stefan 20.11. 18:16: «Benutzereinstellungen für S-Fambach … dann kann dieser kleine Text da wegbleiben».
-        return Screen::settings(sprintf(/* translators: %s: the user's display name */ __('Benutzereinstellungen für %s', 'taxmod-stock'), wp_get_current_user()->display_name), '', '', Notice::take()
+        return Screen::settings(sprintf(/* translators: %s: the user's display name */ __('User settings for %s', 'taxmod-stock'), wp_get_current_user()->display_name), '', '', Notice::take()
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::USER_ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::USER_ACTION) . '">'
             . Bar::buttons([[StockPage::saveButton()]])
             // D-1521: name | field | explanation in three columns, as on Grundeinstellungen.
             . ListPage::settings([
-                ['label' => __('Vollbild', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'fullscreen', '1', ['checked' => (string) (LogisticsShell::isFullscreen()) === '1']) . ' '
-                    . esc_html__('Logistik ohne WordPress-Leisten zeigen', 'taxmod-stock') . '</label>'],
-                ['label' => __('Spalten der Listen', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_columns', '1') . ' '
-                    . esc_html__('Eigene Spaltenwahl aller Listen zurücksetzen', 'taxmod-stock') . '</label>'],
+                ['label' => __('Full screen', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'fullscreen', '1', ['checked' => (string) (LogisticsShell::isFullscreen()) === '1']) . ' '
+                    . esc_html__('Show logistics without WordPress bars', 'taxmod-stock') . '</label>'],
+                ['label' => __('Columns of the lists', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_columns', '1') . ' '
+                    . esc_html__('Reset own column choice of all lists', 'taxmod-stock') . '</label>'],
                 // His wish 2026-11-09: the trees on the left open as he left them; this forgets it.
-                ['label' => __('Bäume links', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_trees', '1') . ' '
-                    . esc_html__('Gemerkten Ast und offene Äste aller Bäume vergessen', 'taxmod-stock') . '</label>'],
+                ['label' => __('Trees on the left', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'reset_trees', '1') . ' '
+                    . esc_html__('Forget the remembered branch and open branches of all trees', 'taxmod-stock') . '</label>'],
                 // D-1468: the person's own choice wins over the Grundeinstellung.
-                ['label' => __('Bei genau einem Treffer', 'taxmod-stock'), 'for' => 'taxmod-stock-single', 'control' => SelectMarkup::of('single_hit', ['0' => __('In der Liste bleiben', 'taxmod-stock'), '1' => __('Gleich öffnen', 'taxmod-stock')],
-                    $own === null ? null : ($own ? '1' : '0'), attributes: ['id' => 'taxmod-stock-single'], nothingWord: __('Wie in den Grundeinstellungen', 'taxmod-stock')),
-                    'hint' => __('Gilt für die Suche nach Material.', 'taxmod-stock')],
+                ['label' => __('With exactly one hit', 'taxmod-stock'), 'for' => 'taxmod-stock-single', 'control' => SelectMarkup::of('single_hit', ['0' => __('Stay in the list', 'taxmod-stock'), '1' => __('Open at once', 'taxmod-stock')],
+                    $own === null ? null : ($own ? '1' : '0'), attributes: ['id' => 'taxmod-stock-single'], nothingWord: __('As in the basic settings', 'taxmod-stock')),
+                    'hint' => __('Applies to the material search.', 'taxmod-stock')],
                 ...array_map(static fn (array $line): array => ['label' => $line['label'], 'control' => $line['control']], self::moduleSettings()),
             ])
             . '</form>', (string) TAXMOD_STOCK_VERSION);
@@ -137,7 +137,7 @@ final class SettingsPage
     public function handleUser(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::USER_ACTION);
@@ -147,7 +147,7 @@ final class SettingsPage
         foreach (self::moduleSettings() as $line) {
             ($line['save'])();
         }
-        Notice::remember('success', __('Gespeichert.', 'taxmod-stock'));
+        Notice::remember('success', __('Saved.', 'taxmod-stock'));
         wp_safe_redirect(add_query_arg('tab', self::USER_TAB, self::url()));
         exit;
     }
@@ -170,21 +170,21 @@ final class SettingsPage
     {
         $views  = (new StockService())->viewSettings();
         $titles = [
-            'material'     => [__('Material', 'taxmod-stock'), __('Unter jedem Material stehen seine Bestandsposten (Datum, Rest, Preis, Lagerort) gleich offen da.', 'taxmod-stock')],
+            'material'     => [__('Material', 'taxmod-stock'), __('Under each material its stock lots (date, rest, price, storage place) are shown open at once.', 'taxmod-stock')],
         ];
         $rows   = [];
 
         foreach ($titles as $tab => [$title, $explain]) {
-            $rows[] = ['label' => $title, 'control' => '<label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_views[' . $tab . ']', '1', ['checked' => (string) ($views->expanded($tab)) === '1']) . ' ' . esc_html__('Gleich aufgeklappt', 'taxmod-stock') . '</label>', 'hint' => $explain];
+            $rows[] = ['label' => $title, 'control' => '<label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_views[' . $tab . ']', '1', ['checked' => (string) ($views->expanded($tab)) === '1']) . ' ' . esc_html__('Expanded at once', 'taxmod-stock') . '</label>', 'hint' => $explain];
             // D-1468: off unless set — the list shows its one row and the person opens it.
             $rows[] = ['label' => '', 'control' => '<label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_single[' . $tab . ']', '1', ['checked' => (string) ($views->opensSingleHit($tab)) === '1']) . ' '
-                . esc_html__('Bei genau einem Treffer gleich öffnen', 'taxmod-stock') . '</label>', 'hint' => __('Sonst bleibt die Liste mit der einen Zeile stehen. Jede Person kann das in den Benutzereinstellungen für sich anders wählen.', 'taxmod-stock')];
+                . esc_html__('Open at once with exactly one hit', 'taxmod-stock') . '</label>', 'hint' => __('Otherwise the list with the one row stays. Everyone can choose differently for themselves in the user settings.', 'taxmod-stock')];
         }
 
-        $rows[] = ['label' => __('Inventur, Verbrauch', 'taxmod-stock'), 'control' => '', 'hint' => __('Diese Reiter haben keine Zeilen zum Aufklappen.', 'taxmod-stock')];
+        $rows[] = ['label' => __('Stocktaking, consumption', 'taxmod-stock'), 'control' => '', 'hint' => __('These tabs have no rows to expand.', 'taxmod-stock')];
 
         // D-1521: name | field | explanation in three columns.
-        return '<h2>' . esc_html__('Ansicht der Reiter', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_views_sent" value="1">' . ListPage::settings($rows);
+        return '<h2>' . esc_html__('Tab view', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_views_sent" value="1">' . ListPage::settings($rows);
     }
 
     /** D-972: the place for a purchase without material; the place of a group is set in its Lager view (D-1259). */
@@ -192,12 +192,12 @@ final class SettingsPage
     {
         $stock = new StockService();
 
-        return '<h2>' . esc_html__('Einlagerung', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_places_sent" value="1">'
-            . ListPage::settings([['label' => __('Lagerort für Bestellpositionen ohne Material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
-                'hint' => __('Der Wareneingang schlägt den Lagerort des Materials vor, sonst den Standard-Lagerort seiner Gruppe (gesetzt in der Lager-Ansicht der Gruppe, vererbt nach unten), sonst den Standard-Ort der Struktur, sonst diesen.', 'taxmod-stock')],
+        return '<h2>' . esc_html__('Put-away', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_places_sent" value="1">'
+            . ListPage::settings([['label' => __('Storage place for order items without material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
+                'hint' => __('Goods in suggests the material\'s storage place, otherwise the default storage place of its group (set in the group\'s stock view, inherited downwards), otherwise the structure\'s default place, otherwise this one.', 'taxmod-stock')],
                 // His word 2026-11-22: «mach sie schaltbar und nimm sie standardmäßig raus».
-                ['label' => __('Umbuchen zwischen reservierten Bereichen sperren', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'taxmod_stock_area_lock', '1', ['checked' => $stock->locksBetweenAreas()]),
-                'hint' => __('Angehakt: Ware aus einem reservierten Bereich (z. B. einem Projektgebinde) geht nicht direkt in einen anderen, nur über einen freien Platz. Reservierte Posten bleiben immer gesperrt.', 'taxmod-stock')]]);
+                ['label' => __('Block transfers between reserved areas', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'taxmod_stock_area_lock', '1', ['checked' => $stock->locksBetweenAreas()]),
+                'hint' => __('Ticked: goods from a reserved area (e.g. a project container) do not go directly into another, only via a free place. Reserved lots always stay blocked.', 'taxmod-stock')]]);
     }
 
     /**
@@ -210,16 +210,16 @@ final class SettingsPage
         $stock = new StockService();
         $in    = $stock->materialIn() ?? [];
         $rows  = [];
-        $hint  = __('Nur diese Zweige unter Model (mit allem darunter) enthalten Material. Materialsuche, Baum und Materialgruppen lassen alle anderen aus, etwa das Quellenverzeichnis.', 'taxmod-stock')
-            . ($stock->materialIn() === null && $stock->notMaterial() !== [] ? ' ' . __('Noch nicht gesetzt: es gilt die ältere Liste «Kein Material».', 'taxmod-stock') : '');
+        $hint  = __('Only these branches under Model (with everything below) contain material. Material search, tree and material groups leave out all others, such as the source directory.', 'taxmod-stock')
+            . ($stock->materialIn() === null && $stock->notMaterial() !== [] ? ' ' . __('Not set yet: the older list «No material» applies.', 'taxmod-stock') : '');
 
         foreach ($in as $i => $node) {
-            $rows[] = ['label' => $i === 0 ? __('Material steht in', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
-                'control' => $stock->branchChooser('taxmod_stock_material_in[' . $i . ']', $node) . ' ' . ListPage::iconButton('trash', __('Entfernen', 'taxmod-stock'), '', 'taxmod_stock_material_in_remove', (string) $i)];
+            $rows[] = ['label' => $i === 0 ? __('Material is in', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
+                'control' => $stock->branchChooser('taxmod_stock_material_in[' . $i . ']', $node) . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_material_in_remove', (string) $i)];
         }
 
-        $rows[] = ['label' => $in === [] ? __('Material steht in', 'taxmod-stock') : '', 'hint' => $in === [] ? $hint : '',
-            'control' => $stock->branchChooser('taxmod_stock_material_in[' . count($in) . ']') . ' ' . ListPage::iconButton('plus', __('Hinzufügen', 'taxmod-stock'), '', 'taxmod_stock_material_in_add', '1')];
+        $rows[] = ['label' => $in === [] ? __('Material is in', 'taxmod-stock') : '', 'hint' => $in === [] ? $hint : '',
+            'control' => $stock->branchChooser('taxmod_stock_material_in[' . count($in) . ']') . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_material_in_add', '1')];
 
         return '<h2>' . esc_html__('Material', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_material_in_sent" value="1">' . ListPage::settings($rows);
     }
@@ -231,28 +231,28 @@ final class SettingsPage
         $settings = $stock->testSettings();
 
         // D-1521: name | field | explanation in three columns.
-        return '<h2>' . esc_html__('Test nach dem Wareneingang', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_tests_sent" value="1">'
+        return '<h2>' . esc_html__('Test after goods in', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_tests_sent" value="1">'
             // D-1541: what needs a test is said by the test rules; until the first rule, by the group property (D-1259).
-            . '<p>' . esc_html__('Gebrauchte Bestandsposten, für die eine Testregel passt (Einstellungen › Testregeln), stehen nach dem Wareneingang unter Logistik › Wareneingang › Test; Neuware nicht. Solange es keine Regel gibt, gilt noch «Nach Wareneingang testen» an der Gruppe.', 'taxmod-stock') . '</p>'
+            . '<p>' . esc_html__('Used stock lots that a test rule fits (Settings › Test rules) appear after goods in under Logistics › Goods in › Test; new goods do not. As long as there is no rule, «Test after goods in» at the group still applies.', 'taxmod-stock') . '</p>'
             . ListPage::settings([
-                ['label' => __('Wareneingang ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Moment, 'taxmod_stock_inbound_since', (string) $stock->inboundSince(), ['note' => 'date']),
-                    'hint' => __('Ältere Bestellungen gelten als Bestellhistorie und stehen gleich unter «Archiviert».', 'taxmod-stock')],
-                ['label' => __('Archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_inbound_archive_days', (string) $stock->inboundArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),
-                    'hint' => __('Eingebuchte Bestellungen wandern so viele Tage nach «Eingegangen am» unter «Archiviert».', 'taxmod-stock')],
-                ['label' => __('Beendeten Bedarf archivieren nach', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('Tagen', 'taxmod-stock'),
-                    'hint' => __('Ein Bedarf, der ganz in Bestellungen übergegangen ist, steht unter «Beendet» und so viele Tage nach seiner letzten Bestellung unter «Archiviert».', 'taxmod-stock')],
+                ['label' => __('Goods in from', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Moment, 'taxmod_stock_inbound_since', (string) $stock->inboundSince(), ['note' => 'date']),
+                    'hint' => __('Older orders count as order history and go straight under «Archived».', 'taxmod-stock')],
+                ['label' => __('Archive after', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_inbound_archive_days', (string) $stock->inboundArchiveDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock'),
+                    'hint' => __('Booked-in orders move under «Archived» this many days after «Received on».', 'taxmod-stock')],
+                ['label' => __('Archive finished demand after', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock'),
+                    'hint' => __('A demand that has gone entirely into orders appears under «Finished» and, this many days after its last order, under «Archived».', 'taxmod-stock')],
                 // D-1375, his wish 2026-11-15 «prozentsatz in den einstellungen festlegbar»; his choice 2026-12-03: 50 %, both ways, one setting for all.
-                ['label' => __('Preiswarnung ab', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% Abweichung von der letzten Bestellposition', 'taxmod-stock'),
-                    'hint' => __('Der Wareneingang warnt, wenn der Stückpreis so viel über oder unter der letzten Bestellposition desselben Materials liegt; einbuchen geht dann erst nach «Preis stimmt».', 'taxmod-stock')],
+                ['label' => __('Price warning from', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% deviation from the last order item', 'taxmod-stock'),
+                    'hint' => __('Goods in warns when the unit price lies this much above or below the last order item of the same material; booking in then only works after «Price is right».', 'taxmod-stock')],
                 // D-1111: an ordinary place the setting names, never a name in code.
-                ['label' => __('Lagerort für Test', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_test_place', (int) $settings->place),
-                    'hint' => __('Der Wareneingang schlägt diesen Ort für Gebrauchtware aus diesen Gruppen vor (nicht für Neuware); leer: der übliche Vorschlag.', 'taxmod-stock')],
+                ['label' => __('Storage place for test', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_test_place', (int) $settings->place),
+                    'hint' => __('Goods in suggests this place for used goods from these groups (not for new goods); empty: the usual suggestion.', 'taxmod-stock')],
                 // D-1440: where «Einlagern» puts a purchase without a place.
-                ['label' => __('Lagerort Wareneingang', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
-                    'hint' => __('Hierhin legt «Einlagern» eine Bestellposition ohne Lagerort; von dort geht sie per Umbuchen an ihren Platz. Leer: «Einlagern» braucht einen Lagerort in der Zeile.', 'taxmod-stock')],
+                ['label' => __('Goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
+                    'hint' => __('«Put away» puts an order item without a storage place here; from there it goes to its place by transfer. Empty: «Put away» needs a storage place in the row.', 'taxmod-stock')],
                 // D-1303: where finished boards come in, an ordinary place the setting names.
-                ['label' => __('Lagerort Wareneingang Produktion', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
-                    'hint' => __('Hier kommen fertige Platinen aus der Fertigung an.', 'taxmod-stock')],
+                ['label' => __('Production goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
+                    'hint' => __('Finished boards from manufacturing arrive here.', 'taxmod-stock')],
             ]);
     }
 
@@ -270,18 +270,18 @@ final class SettingsPage
 
         $shops = $stock->standardShops();
         $tree  = $stock->firmTree();
-        $hint  = __('Jeder neue Bedarf hat diese Shops gleich als Spalten; «Alle Shops abfragen» fragt sie zusammen ab. Ein Bedarf kann einen Shop mit ✕ wieder abwählen.', 'taxmod-stock');
+        $hint  = __('Every new demand has these shops as columns right away; «Query all shops» queries them together. A demand can deselect a shop again with ✕.', 'taxmod-stock');
         $rows  = [];
 
         foreach ($shops as $i => $firm) {
-            $rows[] = ['label' => $i === 0 ? __('Standard-Shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
-                'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm) . ' ' . ListPage::iconButton('trash', __('Entfernen', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
+            $rows[] = ['label' => $i === 0 ? __('Default shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
+                'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm) . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
         }
 
-        $rows[] = ['label' => $shops === [] ? __('Standard-Shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
-            'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Hinzufügen', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
+        $rows[] = ['label' => $shops === [] ? __('Default shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
+            'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
 
-        return '<h2>' . esc_html__('Einkauf', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1">' . ListPage::settings($rows);
+        return '<h2>' . esc_html__('Purchasing', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1">' . ListPage::settings($rows);
     }
 
     /** @param array<string, mixed> $post already unslashed */

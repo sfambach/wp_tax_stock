@@ -44,8 +44,8 @@ final class SimilarHint
 
         self::$scripted = true;
         $url  = add_query_arg(['action' => self::ACTION, '_ajax_nonce' => wp_create_nonce(self::ACTION)], admin_url('admin-post.php'));
-        $said = ['identifier' => __('gleiche Teilenummer', 'taxmod-stock'), 'name' => __('ähnlicher Name', 'taxmod-stock'), 'head' => __('Ähnlich schon vorhanden, bitte erst prüfen:', 'taxmod-stock'),
-            'tab' => __('öffnet in einem neuen Tab', 'taxmod-stock')];
+        $said = ['identifier' => __('same part number', 'taxmod-stock'), 'name' => __('similar name', 'taxmod-stock'), 'head' => __('Something similar already exists, please check first:', 'taxmod-stock'),
+            'tab' => __('opens in a new tab', 'taxmod-stock')];
 
         return $html . '<script>(function(){var url=' . wp_json_encode($url) . ',said=' . wp_json_encode($said) . ',wait;'
             . 'function nameOf(b){if(!b.dataset.nameInput){return b.dataset.name||"";}var d=b.closest(".taxmod-dialog-panel")||document,i=d.querySelector("[name=\"" + CSS.escape(b.dataset.nameInput) + "\"]");return i?i.value.trim():"";}'

@@ -99,11 +99,11 @@ final class ModulePage
         $module = self::all()[$slug] ?? null;
 
         if ($module === null) {
-            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Diese Seite gibt es nicht.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistics', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('This page does not exist.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         if (! current_user_can($module['capability'])) {
-            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Keine Berechtigung.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistics', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('No permission.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         if ($module['render'] !== null) {
@@ -113,7 +113,7 @@ final class ModulePage
         $hook = self::hook($slug);
 
         if (! has_action($hook)) {
-            return Screen::settings(__('Logistik', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('Das Modul zeichnet diese Seite nicht.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
+            return Screen::settings(__('Logistics', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html__('The module does not draw this page.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
         }
 
         // CD-8 exception: the module's page callback echoes; its output is taken as it is, the module escapes its own.

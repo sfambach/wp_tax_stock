@@ -191,7 +191,7 @@ final class Plugin
         if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
                 /* translators: %s: the oldest Taxonomy Modeller version this module runs on */
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Stock braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-stock'), self::MIN_MODELLER)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Stock needs the active Taxonomy Modeller %s or newer.', 'taxmod-stock'), self::MIN_MODELLER)) . '</p></div>';
             });
 
             return false;
@@ -340,7 +340,7 @@ final class Plugin
             $mod = sanitize_key((string) wp_unslash($_GET['module'] ?? ''));
 
             return \TaxmodStock\WordPress\Admin\LogisticsShell::navigation()->active($page, $tab, $page === Pages::MODULE ? $mod : '') === null
-                ? (string) $module : __('Logistik', 'taxmod-stock');
+                ? (string) $module : __('Logistics', 'taxmod-stock');
         }, 10, 2);
         add_filter('taxmod_node_screen_hosts', static fn (mixed $hosts): array => [...(is_array($hosts) ? $hosts : []), Pages::MATERIAL_GROUPS, Pages::FIELD_CATALOGUE, Pages::WHOLE_TREE]);
         // D-1610, his words 2026-12-01: the big tree and the data view first for the Feldkatalog, «für Feldkatalog verschieben macht
@@ -370,15 +370,15 @@ final class Plugin
             parse_str((string) parse_url($back, PHP_URL_QUERY), $query);
             $host = ['page' => Pages::MATERIAL_GROUPS, 'taxmod_scoped_tab' => 'materials'] + array_map('strval', array_filter($query, 'is_scalar'));
 
-            return [...$tabs, ['key' => 'materials', 'label' => __('Materialien', 'taxmod-stock'), 'html' => (new StockPage())->groupMaterials($node, $host)]];
+            return [...$tabs, ['key' => 'materials', 'label' => __('Materials', 'taxmod-stock'), 'html' => (new StockPage())->groupMaterials($node, $host)]];
         }, 10, 4);
         add_filter('taxmod_label_for', static fn (?array $found, string $prefix, int $id, int $template, int $printer): ?array => $found ?? (in_array($prefix, StockPage::LABEL_PREFIXES, true) ? (new StockPage())->labelFor($prefix, $id, $template, $printer) : null), 10, 5);
         // D-1259: what a group of material carries for the stock, inherited down the tree and set in its Lager view.
         add_filter('taxmod_node_properties', static fn (array $properties): array => $properties + [
-            StockService::TEST_PROPERTY  => __('Nach Wareneingang testen', 'taxmod-stock'),
-            StockService::PLACE_PROPERTY => ['label' => __('Standard-Lagerort', 'taxmod-stock'), 'type' => 'id'],
-            StockService::MATERIAL_LABEL_PROPERTY => ['label' => __('Standard-Etikett Material', 'taxmod-stock'), 'type' => 'id'],
-            StockService::LOT_LABEL_PROPERTY      => ['label' => __('Standard-Etikett Posten', 'taxmod-stock'), 'type' => 'id'],
+            StockService::TEST_PROPERTY  => __('Test after receipt', 'taxmod-stock'),
+            StockService::PLACE_PROPERTY => ['label' => __('Default storage place', 'taxmod-stock'), 'type' => 'id'],
+            StockService::MATERIAL_LABEL_PROPERTY => ['label' => __('Default material label', 'taxmod-stock'), 'type' => 'id'],
+            StockService::LOT_LABEL_PROPERTY      => ['label' => __('Default lot label', 'taxmod-stock'), 'type' => 'id'],
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
@@ -456,7 +456,7 @@ final class Plugin
         add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : [])
             + array_combine(
                 array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()),
-                array_map(static fn (LabelKind $kind): array => ['module' => __('Lager', 'taxmod-stock'), 'printed' => in_array($kind->value, StockPage::LABEL_PREFIXES, true)], LabelKind::cases())
+                array_map(static fn (LabelKind $kind): array => ['module' => __('Warehouse', 'taxmod-stock'), 'printed' => in_array($kind->value, StockPage::LABEL_PREFIXES, true)], LabelKind::cases())
             ));
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
@@ -616,25 +616,25 @@ final class Plugin
     public static function labelKinds(array $kinds): array
     {
         return $kinds + [
-            LabelKind::Place->value    => __('Lagerort', 'taxmod-stock'),
+            LabelKind::Place->value    => __('Storage place', 'taxmod-stock'),
             LabelKind::Box->value      => __('Box', 'taxmod-stock'),
             LabelKind::Material->value => __('Material', 'taxmod-stock'),
-            LabelKind::Copy->value     => __('Exemplar', 'taxmod-stock'),
-            LabelKind::Lot->value      => __('Posten', 'taxmod-stock'),
-            LabelKind::Order->value    => __('Wareneingang', 'taxmod-stock'),
-            LabelKind::Purchase->value => __('Bestellposition', 'taxmod-stock'),
+            LabelKind::Copy->value     => __('Item', 'taxmod-stock'),
+            LabelKind::Lot->value      => __('Lot', 'taxmod-stock'),
+            LabelKind::Order->value    => __('Goods in', 'taxmod-stock'),
+            LabelKind::Purchase->value => __('Order item', 'taxmod-stock'),
         ];
     }
 
     public static function scanLinks(array $links, string $kind, int $record): array
     {
         return $links + match ($kind) {
-            'O', 'K' => [__('Lagerort öffnen', 'taxmod-stock') => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php'))],
-            'M'      => [__('Material im Lager öffnen', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
+            'O', 'K' => [__('Open storage place', 'taxmod-stock') => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php'))],
+            'M'      => [__('Open material in stock', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
             // D-1223: a lot label opens the stock of its material, where the lot stands with its places.
             'P'      => self::lotLink($record),
             // D-1703: an order opens its own view in the Wareneingang, a purchase that view at its row.
-            'W'      => [__('Wareneingang öffnen', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
+            'W'      => [__('Open goods in', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
             'B'      => self::purchaseLink($record),
             default  => [],
         };
@@ -675,7 +675,7 @@ final class Plugin
             return [];
         }
 
-        return $order === null ? [] : [__('Bestellposition im Wareneingang öffnen', 'taxmod-stock') => InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $purchase];
+        return $order === null ? [] : [__('Open order item in goods in', 'taxmod-stock') => InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $purchase];
     }
 
     /** @return array<string, string> */
@@ -685,7 +685,7 @@ final class Plugin
         $s     = $stock->structure();
         $thing = $s->hasField('lot_thing') ? (int) $stock->table('lot')->first($lot, $s->field('lot_thing')) : 0;
 
-        return $thing > 0 ? [__('Charge im Lager öffnen', 'taxmod-stock') => StockPage::thingUrl($thing, 'bestand')] : [];
+        return $thing > 0 ? [__('Open batch in stock', 'taxmod-stock') => StockPage::thingUrl($thing, 'bestand')] : [];
     }
 
     /**
@@ -704,7 +704,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -722,7 +722,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookBuild(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Fertigung', 'taxmod-stock'))), absint($args['position'] ?? 0));
+            return self::writing()->bookBuild(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Manufacturing', 'taxmod-stock'))), absint($args['position'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -742,7 +742,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -776,7 +776,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -804,7 +804,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -847,7 +847,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         try {
@@ -870,7 +870,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args     = is_array($args) ? $args : [];
@@ -890,15 +890,15 @@ final class Plugin
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1 || ($deadline !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $deadline) !== 1)) {
-            return new \WP_Error('taxmod_stock_not_a_date', __('Datum fehlt oder ist kein Datum (JJJJ-MM-TT).', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_not_a_date', __('Date missing or not a date (YYYY-MM-DD).', 'taxmod-stock'));
         }
 
         if ($rows === []) {
-            return new \WP_Error('taxmod_stock_no_rows', __('Keine Position zum Reservieren.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_no_rows', __('No position to reserve.', 'taxmod-stock'));
         }
 
         try {
-            return self::writing()->reserveRows(absint($args['subject'] ?? 0), $deadline, $rows, $date, sanitize_text_field((string) ($args['title'] ?? __('Reservierung', 'taxmod-stock'))), $places, absint($args['project'] ?? 0));
+            return self::writing()->reserveRows(absint($args['subject'] ?? 0), $deadline, $rows, $date, sanitize_text_field((string) ($args['title'] ?? __('Reservation', 'taxmod-stock'))), $places, absint($args['project'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -915,7 +915,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args     = is_array($args) ? $args : [];
@@ -939,7 +939,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -963,18 +963,18 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
         $date = sanitize_text_field((string) ($args['date'] ?? current_time('Y-m-d')));
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
-            return new \WP_Error('taxmod_stock_not_a_date', __('Datum fehlt oder ist kein Datum (JJJJ-MM-TT).', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_not_a_date', __('Date missing or not a date (YYYY-MM-DD).', 'taxmod-stock'));
         }
 
         try {
-            return self::writing()->bookReturn(absint($args['box'] ?? 0), absint($args['reference'] ?? 0), $date, sanitize_text_field((string) ($args['title'] ?? __('Box leer räumen', 'taxmod-stock'))));
+            return self::writing()->bookReturn(absint($args['box'] ?? 0), absint($args['reference'] ?? 0), $date, sanitize_text_field((string) ($args['title'] ?? __('Empty the box', 'taxmod-stock'))));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -1001,7 +1001,7 @@ final class Plugin
         }
 
         if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1025,7 +1025,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1036,7 +1036,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookUnpick(absint($args['box'] ?? 0), absint($args['reference'] ?? 0), $date, sanitize_text_field((string) ($args['title'] ?? __('Bereitstellung zurück', 'taxmod-stock'))));
+            return self::writing()->bookUnpick(absint($args['box'] ?? 0), absint($args['reference'] ?? 0), $date, sanitize_text_field((string) ($args['title'] ?? __('Staging back', 'taxmod-stock'))));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -1058,7 +1058,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $key = match (sanitize_key((string) (is_array($args) ? ($args['function'] ?? '') : ''))) {
@@ -1089,7 +1089,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         // Without `places`: every place that has a function (the workplace form preselects from it).
@@ -1113,7 +1113,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -1131,7 +1131,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookScrap(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, sanitize_text_field((string) ($args['reason'] ?? __('Ausschuss Fertigung', 'taxmod-stock'))), $date, sanitize_text_field((string) ($args['title'] ?? __('Ausschuss', 'taxmod-stock'))));
+            return self::writing()->bookScrap(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, sanitize_text_field((string) ($args['reason'] ?? __('Manufacturing scrap', 'taxmod-stock'))), $date, sanitize_text_field((string) ($args['title'] ?? __('Scrap', 'taxmod-stock'))));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -1149,7 +1149,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1178,7 +1178,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1209,7 +1209,7 @@ final class Plugin
                 return $claims;
             }
 
-            $claims[$s->field('location_place_type')] = ['label' => __('Platzart ändern …', 'taxmod-stock'), 'url' => StockPage::kindChangeUrl($recordId)];
+            $claims[$s->field('location_place_type')] = ['label' => __('Change place type …', 'taxmod-stock'), 'url' => StockPage::kindChangeUrl($recordId)];
         } catch (StockError) {
             return $claims;
         }
@@ -1233,7 +1233,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -1241,7 +1241,7 @@ final class Plugin
         $result = self::resultOf($args['result'] ?? '');
 
         if ($result === false) {
-            return new \WP_Error('taxmod_stock_no_result', __('Das Testergebnis muss «passed», «failed» oder «untested» sein.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_no_result', __('The test result must be «passed», «failed» or «untested».', 'taxmod-stock'));
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
@@ -1307,7 +1307,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -1315,7 +1315,7 @@ final class Plugin
         $result = isset($args['result']) ? self::resultOf($args['result']) : false;
 
         if (isset($args['result']) && ! in_array($result, [TestResult::Ok, null], true)) {
-            return new \WP_Error('taxmod_stock_no_result', __('Beim Umbuchen darf das Testergebnis nur «passed» oder «untested» sein.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_no_result', __('When transferring, the test result may only be «passed» or «untested».', 'taxmod-stock'));
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
@@ -1327,7 +1327,7 @@ final class Plugin
                 array_values(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])),
                 absint($args['place'] ?? 0),
                 $date,
-                sanitize_text_field((string) ($args['title'] ?? __('Umbuchung', 'taxmod-stock'))),
+                sanitize_text_field((string) ($args['title'] ?? __('Transfer', 'taxmod-stock'))),
                 absint($args['reference'] ?? 0),
                 $result,
                 sanitize_textarea_field((string) ($args['note'] ?? ''))
@@ -1355,7 +1355,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         try {
@@ -1372,7 +1372,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         try {
@@ -1404,7 +1404,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -1438,7 +1438,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1468,7 +1468,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1513,7 +1513,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1544,7 +1544,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1558,9 +1558,9 @@ final class Plugin
             return self::writing()->scrapLots(
                 array_values(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])),
                 absint($args['reference'] ?? 0),
-                sanitize_text_field((string) ($args['reason'] ?? __('Ausschuss Fertigung', 'taxmod-stock'))),
+                sanitize_text_field((string) ($args['reason'] ?? __('Manufacturing scrap', 'taxmod-stock'))),
                 $date,
-                sanitize_text_field((string) ($args['title'] ?? __('Ausschuss', 'taxmod-stock')))
+                sanitize_text_field((string) ($args['title'] ?? __('Scrap', 'taxmod-stock')))
             );
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
@@ -1615,7 +1615,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1629,12 +1629,12 @@ final class Plugin
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
-            return new \WP_Error('taxmod_stock_not_a_date', __('Datum fehlt oder ist kein Datum (JJJJ-MM-TT).', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_not_a_date', __('Date missing or not a date (YYYY-MM-DD).', 'taxmod-stock'));
         }
 
         try {
             $pieces = [];
-            $deal   = self::writing()->bookCut(absint($args['reference'] ?? 0), absint($args['into'] ?? 0), $cuts, $date, sanitize_text_field((string) ($args['title'] ?? __('Ablängen', 'taxmod-stock'))), $pieces);
+            $deal   = self::writing()->bookCut(absint($args['reference'] ?? 0), absint($args['into'] ?? 0), $cuts, $date, sanitize_text_field((string) ($args['title'] ?? __('Cut to length', 'taxmod-stock'))), $pieces);
 
             // D-1724: who asks for the pieces gets, per cut, the material and pieces that came into the box (to reserve them).
             return ! empty($args['pieces']) ? ['deal' => $deal, 'pieces' => array_values($pieces)] : $deal;
@@ -1675,7 +1675,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -1696,14 +1696,14 @@ final class Plugin
         $total = $cost['total'] ?? null;
 
         if ($total !== null && (! is_numeric($total) || (float) $total < 0.0)) {
-            return new \WP_Error('taxmod_stock_not_a_price', __('Der Stückpreis der Kalkulation muss eine Zahl ab 0 sein.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_not_a_price', __('The calculation\'s unit price must be a number from 0.', 'taxmod-stock'));
         }
 
         try {
             // D-1425: the inputs are kept with the receipt where the caller sent them (set-up given); the total alone is the lot's value.
             $calculation = $cost !== null && is_array($cost['setup'] ?? null) ? Calculation::fromCost($cost) : null;
 
-            return self::writing()->bookOutput(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Fertigung', 'taxmod-stock'))), ($args['tested'] ?? false) === true, sanitize_key((string) ($args['stage'] ?? '')), $total === null ? null : (float) $total, $calculation);
+            return self::writing()->bookOutput(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Manufacturing', 'taxmod-stock'))), ($args['tested'] ?? false) === true, sanitize_key((string) ($args['stage'] ?? '')), $total === null ? null : (float) $total, $calculation);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -1723,7 +1723,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1875,7 +1875,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1903,7 +1903,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -1929,7 +1929,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args       = is_array($args) ? $args : [];
@@ -1957,7 +1957,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args   = is_array($args) ? $args : [];
@@ -1984,7 +1984,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         try {
@@ -2009,7 +2009,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -2078,7 +2078,7 @@ final class Plugin
         }
 
         if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -2095,7 +2095,7 @@ final class Plugin
                 absint($args['sale'] ?? 0),
                 sanitize_text_field((string) ($args['reason'] ?? '')),
                 $date,
-                sanitize_text_field((string) ($args['title'] ?? __('Verlust', 'taxmod-stock')))
+                sanitize_text_field((string) ($args['title'] ?? __('Loss', 'taxmod-stock')))
             );
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
@@ -2119,7 +2119,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -2137,7 +2137,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookSale(absint($args['sale'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Verkauf', 'taxmod-stock'))), absint($args['offer'] ?? 0));
+            return self::writing()->bookSale(absint($args['sale'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Sale', 'taxmod-stock'))), absint($args['offer'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -2160,7 +2160,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         try {
@@ -2185,7 +2185,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -2204,7 +2204,7 @@ final class Plugin
                 $date,
                 $value,
                 absint($args['place'] ?? 0),
-                sanitize_text_field((string) ($args['title'] ?? __('Verkauf', 'taxmod-stock')))
+                sanitize_text_field((string) ($args['title'] ?? __('Sale', 'taxmod-stock')))
             );
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
@@ -2226,7 +2226,7 @@ final class Plugin
         }
 
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -2253,7 +2253,7 @@ final class Plugin
 
         // D-1615: whoever may book a build's scrap may take it back.
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -2279,7 +2279,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args = is_array($args) ? $args : [];
@@ -2298,7 +2298,7 @@ final class Plugin
         }
 
         if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SHIP))) {
-            return new \WP_Error('taxmod_stock_forbidden', __('Keine Berechtigung für Lagerbuchungen.', 'taxmod-stock'));
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
         }
 
         $args  = is_array($args) ? $args : [];
@@ -2323,7 +2323,7 @@ final class Plugin
         }
 
         try {
-            return self::writing()->bookPick(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Fertigung', 'taxmod-stock'))));
+            return self::writing()->bookPick(absint($args['reference'] ?? 0), absint($args['place'] ?? 0), $lines, $date, sanitize_text_field((string) ($args['title'] ?? __('Manufacturing', 'taxmod-stock'))));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }
@@ -2390,9 +2390,9 @@ final class Plugin
                 $out = \Taxmod\WordPress\ModelDoor::remembering($render);
             } catch (\Throwable $e) {
                 error_log('taxmod-stock ' . $slug . ': ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-                $out = \Taxmod\WordPress\Admin\ListPage::page(__('Logistik', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html(sprintf(
+                $out = \Taxmod\WordPress\Admin\ListPage::page(__('Logistics', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html(sprintf(
                     /* translators: 1: error text, 2: file and line */
-                    __('Die Seite konnte nicht gezeichnet werden: %1$s (%2$s)', 'taxmod-stock'),
+                    __('The page could not be drawn: %1$s (%2$s)', 'taxmod-stock'),
                     $e->getMessage(),
                     basename($e->getFile()) . ':' . $e->getLine()
                 )) . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
@@ -2402,33 +2402,33 @@ final class Plugin
         };
 
         $hooks = [
-            add_submenu_page(self::PARENT, __('Logistik', 'taxmod-stock'), __('Logistik', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::COCKPIT), Pages::COCKPIT, $page(Pages::COCKPIT, static fn (): string => (new CockpitPage())->render())),
+            add_submenu_page(self::PARENT, __('Logistics', 'taxmod-stock'), __('Logistics', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::COCKPIT), Pages::COCKPIT, $page(Pages::COCKPIT, static fn (): string => (new CockpitPage())->render())),
             // D-1027: demand, source, order per supplier — he orders at the shop himself.
-            add_submenu_page(self::PARENT, __('Einkauf', 'taxmod-stock'), __('Einkauf', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::PURCHASE), Pages::PURCHASE, $page(Pages::PURCHASE, static fn (): string => (new PurchasePage())->render())),
-            add_submenu_page(self::PARENT, __('Wareneingang', 'taxmod-stock'), __('Wareneingang', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(self::MENU), self::MENU, $page(self::MENU, static fn (): string => (new InboundPage())->render())),
-            add_submenu_page(self::PARENT, __('Lager', 'taxmod-stock'), __('Lager', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::STOCK), Pages::STOCK, $page(Pages::STOCK, static fn (): array => (new StockPage())->parts())),
+            add_submenu_page(self::PARENT, __('Purchasing', 'taxmod-stock'), __('Purchasing', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::PURCHASE), Pages::PURCHASE, $page(Pages::PURCHASE, static fn (): string => (new PurchasePage())->render())),
+            add_submenu_page(self::PARENT, __('Goods in', 'taxmod-stock'), __('Goods in', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(self::MENU), self::MENU, $page(self::MENU, static fn (): string => (new InboundPage())->render())),
+            add_submenu_page(self::PARENT, __('Warehouse', 'taxmod-stock'), __('Warehouse', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::STOCK), Pages::STOCK, $page(Pages::STOCK, static fn (): array => (new StockPage())->parts())),
             // D-1184: Logistik › Kontakte, the model's contact branch.
-            add_submenu_page(self::PARENT, __('Kontakte', 'taxmod-stock'), __('Kontakte', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::CONTACTS), Pages::CONTACTS, $page(Pages::CONTACTS, static fn (): array => (new ContactsPage())->render())),
+            add_submenu_page(self::PARENT, __('Contacts', 'taxmod-stock'), __('Contacts', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::CONTACTS), Pages::CONTACTS, $page(Pages::CONTACTS, static fn (): array => (new ContactsPage())->render())),
             // D-1474: Logistik › Stammdaten › Auswahllisten, the model's choice lists.
-            add_submenu_page(self::PARENT, __('Auswahllisten', 'taxmod-stock'), __('Auswahllisten', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::CHOICES), Pages::CHOICES, $page(Pages::CHOICES, static fn (): string => (new ChoiceListsPage())->render())),
+            add_submenu_page(self::PARENT, __('Choice lists', 'taxmod-stock'), __('Choice lists', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::CHOICES), Pages::CHOICES, $page(Pages::CHOICES, static fn (): string => (new ChoiceListsPage())->render())),
             // D-1771: Logistik › Einstellungen › Einheiten.
-            add_submenu_page(self::PARENT, __('Einheiten', 'taxmod-stock'), __('Einheiten', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::UNITS), Pages::UNITS, $page(Pages::UNITS, static fn (): string => (new \TaxmodStock\WordPress\Admin\UnitsPage())->render())),
+            add_submenu_page(self::PARENT, __('Units', 'taxmod-stock'), __('Units', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::UNITS), Pages::UNITS, $page(Pages::UNITS, static fn (): string => (new \TaxmodStock\WordPress\Admin\UnitsPage())->render())),
             // D-1574, Live-Check 15: Logistik › Stammdaten › Materialgruppen, the modeller's node page in this template.
-            add_submenu_page(self::PARENT, __('Materialgruppen', 'taxmod-stock'), __('Materialgruppen', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::MATERIAL_GROUPS), Pages::MATERIAL_GROUPS, $page(Pages::MATERIAL_GROUPS, static fn (): string => (new MaterialGroupsPage())->render())),
-            add_submenu_page(self::PARENT, __('Gesamtbaum', 'taxmod-stock'), __('Gesamtbaum', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::WHOLE_TREE), Pages::WHOLE_TREE, $page(Pages::WHOLE_TREE, static fn (): string => (new \TaxmodStock\WordPress\Admin\WholeTreePage())->render())),
+            add_submenu_page(self::PARENT, __('Material groups', 'taxmod-stock'), __('Material groups', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::MATERIAL_GROUPS), Pages::MATERIAL_GROUPS, $page(Pages::MATERIAL_GROUPS, static fn (): string => (new MaterialGroupsPage())->render())),
+            add_submenu_page(self::PARENT, __('Whole tree', 'taxmod-stock'), __('Whole tree', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::WHOLE_TREE), Pages::WHOLE_TREE, $page(Pages::WHOLE_TREE, static fn (): string => (new \TaxmodStock\WordPress\Admin\WholeTreePage())->render())),
             // D-1558: the one rules page (the modeller's building block), Einstellungen › Regeln › one item per type.
-            add_submenu_page(self::PARENT, __('Regeln', 'taxmod-stock'), __('Regeln', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RULES), Pages::RULES, $page(Pages::RULES, static fn (): string => \Taxmod\WordPress\Admin\RulesPage::fromSetup()?->render()
-                ?? \Taxmod\WordPress\Admin\ListPage::page(__('Regeln', 'taxmod-stock'), [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('Im Modell ist noch kein Knoten «Regeln» eingerichtet.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION))),
+            add_submenu_page(self::PARENT, __('Rules', 'taxmod-stock'), __('Rules', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RULES), Pages::RULES, $page(Pages::RULES, static fn (): string => \Taxmod\WordPress\Admin\RulesPage::fromSetup()?->render()
+                ?? \Taxmod\WordPress\Admin\ListPage::page(__('Rules', 'taxmod-stock'), [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('No node «Rules» is set up in the model yet.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION))),
             // D-1555: Logistik › Einstellungen › Feldkatalog.
-            add_submenu_page(self::PARENT, __('Feldkatalog', 'taxmod-stock'), __('Feldkatalog', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::FIELD_CATALOGUE), Pages::FIELD_CATALOGUE, $page(Pages::FIELD_CATALOGUE, static fn (): string => (new FieldCataloguePage())->render())),
+            add_submenu_page(self::PARENT, __('Field catalogue', 'taxmod-stock'), __('Field catalogue', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::FIELD_CATALOGUE), Pages::FIELD_CATALOGUE, $page(Pages::FIELD_CATALOGUE, static fn (): string => (new FieldCataloguePage())->render())),
             // D-1666: Logistik › Datensatz, where the eye opens a record no page here keeps; no menu entry.
-            add_submenu_page(self::PARENT, __('Datensatz', 'taxmod-stock'), __('Datensatz', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RECORD), Pages::RECORD, $page(Pages::RECORD, static fn (): string => (new RecordPage())->render())),
+            add_submenu_page(self::PARENT, __('Record', 'taxmod-stock'), __('Record', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RECORD), Pages::RECORD, $page(Pages::RECORD, static fn (): string => (new RecordPage())->render())),
             // D-1085: Logistik › Einstellungen › Grundeinstellungen, inside the navigation.
-            add_submenu_page(self::PARENT, __('Grundeinstellungen', 'taxmod-stock'), __('Grundeinstellungen', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::SETTINGS), Pages::SETTINGS, $page(Pages::SETTINGS, static fn (): string => (new SettingsPage())->render())),
+            add_submenu_page(self::PARENT, __('Basic settings', 'taxmod-stock'), __('Basic settings', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::SETTINGS), Pages::SETTINGS, $page(Pages::SETTINGS, static fn (): string => (new SettingsPage())->render())),
         ];
 
         // D-1085: a connection module's page inside the navigation; one address for all of them, the module named in the query.
-        $moduleHook = add_submenu_page(self::PARENT, __('Logistik', 'taxmod-stock'), __('Logistik', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::MODULE), Pages::MODULE, $page(Pages::MODULE, static fn (): string => (new ModulePage())->render(ModulePage::requested())));
+        $moduleHook = add_submenu_page(self::PARENT, __('Logistics', 'taxmod-stock'), __('Logistics', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::MODULE), Pages::MODULE, $page(Pages::MODULE, static fn (): string => (new ModulePage())->render(ModulePage::requested())));
         $hooks[]    = $moduleHook;
 
         if (is_string($moduleHook) && $moduleHook !== '') {
@@ -2436,7 +2436,7 @@ final class Plugin
         }
 
         // The old address of the test rules leads to their tab on the one page (D-1558).
-        $oldTestRules = add_submenu_page(self::PARENT, __('Testregeln', 'taxmod-stock'), __('Testregeln', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::TEST_RULES), Pages::TEST_RULES, static function (): void {
+        $oldTestRules = add_submenu_page(self::PARENT, __('Test rules', 'taxmod-stock'), __('Test rules', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::TEST_RULES), Pages::TEST_RULES, static function (): void {
         });
         add_action('load-' . (string) $oldTestRules, static function (): void {
             wp_safe_redirect(\Taxmod\WordPress\Admin\RulesPage::url((int) RulesSetup::testRulesTab()));

@@ -147,7 +147,7 @@ final class UnitsPage
                     esc_html($menge['name']),
                     $bezug ? '<strong>' . esc_html($einheit['name']) . '</strong>' : esc_html($einheit['name']),
                     esc_html($einheit['symbol']),
-                    $bezug ? esc_html__('Reference unit', 'taxmod-stock') : ($einheit['factor'] === '' ? ($menge['reference'] === 0 ? '—' : '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>') : esc_html(ListPage::number($einheit['factor'], 12))),
+                    $bezug ? esc_html__('Reference unit', 'taxmod-stock') : ($einheit['factor'] === '' ? ($menge['reference'] === 0 ? '—' : '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>') : self::factorCell($einheit['factor'], $einheit['factorShown'] ?? '')),
                     esc_html($einheit['offset'] === '' || (float) $einheit['offset'] == 0.0 ? '' : ListPage::number($einheit['offset'], 12)),
                     esc_html($einheit['prefix'] ? __('yes', 'taxmod-stock') : __('no', 'taxmod-stock')),
                 ], Bar::buttons([[$this->unitDialog($mid, $uid, $einheit, $namen, $bezug), $this->referenceButton($uid, $einheit['name'], $bezug, $menge['reference'] === 0)]]), '');
@@ -178,7 +178,7 @@ final class UnitsPage
             $rows[] = ListPage::row(self::PREFIX_FORM, (string) $pid, [
                 esc_html($praefix['name']),
                 esc_html($praefix['symbol']),
-                $praefix['factor'] === '' ? '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>' : esc_html(ListPage::number($praefix['factor'], 12)),
+                $praefix['factor'] === '' ? '<span class="taxmod-alert">' . esc_html__('missing', 'taxmod-stock') . '</span>' : self::factorCell($praefix['factor'], $praefix['factorShown'] ?? ''),
             ], Bar::buttons([[$this->prefixDialog($pid, $praefix)]]), '');
         }
 
@@ -188,6 +188,15 @@ final class UnitsPage
             'bar'   => Bar::bulk(self::PREFIX_FORM, self::ACTION, [], '', '<div class="alignleft actions">' . Bar::buttons([[$this->prefixDialog(0, null)]]) . '</div>', false, pages: $seite['pages']),
             'table' => Table::list([[__('Prefix', 'taxmod-stock'), ''], [__('Symbol', 'taxmod-stock'), '6em'], [__('Factor', 'taxmod-stock'), '16em']], implode('', $seite['rows']), '', $seite['complete']),
         ];
+    }
+
+    /**
+     * A factor as the model shows it — the converter chosen at the prefixes or the quantity («10²⁴», Stefan 16.12.); the page formats
+     * nothing itself. Without one, the number. The cell sorts by the number either way.
+     */
+    private static function factorCell(string $factor, string $shown): string
+    {
+        return ListPage::sortedCell($shown !== '' && $shown !== $factor ? $shown : ListPage::number($factor, 12), $factor);
     }
 
     private function quantityDialog(): string

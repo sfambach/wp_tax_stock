@@ -3410,7 +3410,9 @@ final class StockService
         }
 
         $rows     = $this->table('purchase');
-        $money    = $this->table('money');
+        // Earth-e2e 16.12. (D-1777 red): a price part is a record of the price's own data element («Preis je Stück»), not of the
+        // money node — read by its id, as the parts are.
+        $money    = $this->moneyParts(array_map(static fn ($purchase): int => (int) ($rows->first((int) $purchase, $s->field('purchase_unit_price')) ?? 0), $purchases));
         $currency = $s->hasValue('currency_default') ? (string) $s->value('currency_default') : '';
         $date     = $s->hasField('order_date') ? substr((string) ($this->table('order')->first($order, $s->field('order_date')) ?? ''), 0, 10) : '';
         $out      = [];
@@ -3489,7 +3491,7 @@ final class StockService
             return [];
         }
 
-        $money = $this->recordsOf('money', $held);
+        $money = $this->moneyParts($held);
         $names = $this->firmNames ??= array_replace([], ...array_values($this->firms() ?: [[]]));
         $out   = [];
 
@@ -3815,13 +3817,26 @@ final class StockService
         return $choices;
     }
 
+    /**
+     * Earth-e2e 16.12.: money parts by their ids — whichever node holds them (the money node or a price's data element such as
+     * «Preis je Stück»), never a whole node read before, which may not hold parts of another node or written since.
+     *
+     * @param list<int> $parts
+     */
+    private function moneyParts(array $parts): Table
+    {
+        $parts = array_values(array_unique(array_filter(array_map('intval', $parts))));
+
+        return $parts === [] ? new Table([]) : ($this->modelRecords($parts) ?? new Table([]));
+    }
+
     /** D-1681: what a purchase cost in all — its price per bought unit (landed where known) times the units; 0 without a price. */
     public function purchaseTotal(int $purchase): float
     {
         $s     = $this->structure();
         $rows  = $this->table('purchase');
         $part  = $rows->first($purchase, $s->field('purchase_landed_price')) ?? $rows->first($purchase, $s->field('purchase_unit_price'));
-        $price = $part === null ? null : $this->table('money')->first((int) $part, $s->field('money_amount'));
+        $price = $part === null ? null : $this->moneyParts([(int) $part])->first((int) $part, $s->field('money_amount'));
         $count = (float) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 1);
 
         return is_numeric($price) ? (float) $price * ($count > 0.0 ? $count : 1.0) : 0.0;

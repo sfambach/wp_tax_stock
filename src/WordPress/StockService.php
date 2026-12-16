@@ -2120,7 +2120,7 @@ final class StockService
         }
 
         $purchases = $this->table('purchase');
-        $money     = $this->table('money');
+        $money     = $this->purchaseMoney();
         $out       = [];
 
         foreach ($purchases->ids() as $purchase) {
@@ -3779,7 +3779,7 @@ final class StockService
         $chosen  = $bookings->chosenThings();
         $pictures = $this->firstPictures($chosen);
         // E42: the rests after the receipt, so a rest takes the material just chosen or created for its purchase.
-        $rest    = $bookings->rests($order, $rests, $chosen, $this->table('order'), $this->table('purchase'), $this->table('money'));
+        $rest    = $bookings->rests($order, $rests, $chosen, $this->table('order'), $this->table('purchase'), $this->purchaseMoney($inOrder));
         $result  = $this->modelWrite([...$changes, ...$pictures, ...$rest]);
         // Booked: the lot holds the place now, the plan has done its work.
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
@@ -3828,6 +3828,73 @@ final class StockService
         $parts = array_values(array_unique(array_filter(array_map('intval', $parts))));
 
         return $parts === [] ? new Table([]) : ($this->modelRecords($parts) ?? new Table([]));
+    }
+
+    /**
+     * Earth-e2e 16.12. (D-1646 red): the money node's table with these parts added — a price part of a data element such as
+     * «Preis je Stück» is a record of that element, not of the money node, and `table('money')` alone misses it.
+     *
+     * @param list<int> $parts
+     */
+    public function moneyWith(array $parts): Table
+    {
+        $base    = $this->table('money');
+        $missing = array_values(array_filter(array_unique(array_map('intval', $parts)), static fn (int $part): bool => $part > 0 && ! $base->has($part)));
+
+        if ($missing === []) {
+            return $base;
+        }
+
+        $extra = $this->moneyParts($missing);
+        $rows  = [];
+
+        foreach ([$base, $extra] as $table) {
+            foreach ($table->ids() as $id) {
+                $rows[$id] = $table->valuesOf($id);
+            }
+        }
+
+        return new Table($rows);
+    }
+
+    /**
+     * The money table for these purchases (all where null): every price part they hold — price each, landed, total, shipping and
+     * fees — whatever node holds it.
+     *
+     * @param list<int>|null $purchases
+     */
+    public function purchaseMoney(?array $purchases = null): Table
+    {
+        $s      = $this->structure();
+        $rows   = $this->table('purchase');
+        $fields = array_map(static fn (string $key): int => $s->field($key), array_values(array_filter(
+            ['purchase_unit_price', 'purchase_landed_price', 'purchase_total_price', 'purchase_shipping_share', 'purchase_fees_share'],
+            static fn (string $key): bool => $s->hasField($key)
+        )));
+        $parts  = [];
+
+        foreach ($purchases ?? $rows->ids() as $purchase) {
+            foreach ($fields as $field) {
+                foreach ($rows->all((int) $purchase, $field) as $part) {
+                    $parts[] = (int) $part;
+                }
+            }
+        }
+
+        return $this->moneyWith($parts);
+    }
+
+    /**
+     * The money table for the value parts of these lots, whatever node holds them.
+     *
+     * @param list<int> $lots
+     */
+    public function lotMoney(array $lots): Table
+    {
+        $s     = $this->structure();
+        $table = $this->table('lot');
+
+        return $this->moneyWith($s->hasField('lot_value') ? array_map(static fn (int $lot): int => (int) ($table->first($lot, $s->field('lot_value')) ?? 0), $lots) : []);
     }
 
     /** D-1681: what a purchase cost in all — its price per bought unit (landed where known) times the units; 0 without a price. */
@@ -5818,7 +5885,7 @@ final class StockService
     {
         $s         = $this->structure();
         $purchases = $this->table('purchase');
-        $money     = $this->table('money');
+        $money     = $this->purchaseMoney(array_map('intval', $within));
         $changes   = [];
         $allowed   = array_flip($within);
 
@@ -5938,7 +6005,7 @@ final class StockService
 
         $lots   = $this->table('lot');
         $bought = $this->table('purchase');
-        $money  = $this->table('money');
+        $money  = $this->purchaseMoney(array_map('intval', $purchases));
         $marks  = [];
 
         foreach ($lots->ids() as $lot) {
@@ -5971,7 +6038,7 @@ final class StockService
         $this->checkThings(array_values(array_filter(array_map(static fn (SplitRow $r): ?int => $r->thing, $rows))));
         $this->checkGroups(array_values(array_filter(array_map(static fn (SplitRow $r): ?NewThing => $r->new, $rows))));
 
-        return $this->modelWrite(($this->bookings(current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->table('money')));
+        return $this->modelWrite(($this->bookings(current_time('Y-m-d')))->split($order, $purchase, $rows, $this->table('order'), $this->table('purchase'), $this->purchaseMoney(array_map('intval', $this->table('order')->all($order, $this->structure()->field('order_lines'))))));
     }
 
     /**

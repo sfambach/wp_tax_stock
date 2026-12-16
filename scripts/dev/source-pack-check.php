@@ -207,9 +207,19 @@ $pje = $antwort($schreibe([
 ]), 'data element');
 $el = $antwort($schreibe([
     ...$bestellung('oEl', ['kEl' => $kauf('EL-1', '4') + [(string) $r['k_preis'] => ['neu' => ['4234' => '1.25']]]]),
+    ...$bestellung('oElPack', ['kElPack' => $kauf('R-10', '3') + [(string) $r['k_preis'] => ['neu' => ['4234' => '6']]]]),
 ]), 'data');
 $kEl = (int) ((new StockService())->table('order')->all((int) $el['oEl'], $r['o_pos'])[0] ?? 0);
 $buche((int) $el['oEl'], [$kEl]);
+// Earth-e2e 16.12. (D-1646 red): 3 packs of 10 at 6 € go in as 30 pieces at 0,60 € — the price part of the data element too.
+$kElPack = (int) ((new StockService())->table('order')->all((int) $el['oElPack'], $r['o_pos'])[0] ?? 0);
+$buche((int) $el['oElPack'], [$kElPack]);
+$elDienst = new StockService();
+$elTeil   = (int) ($elDienst->table('purchase')->first($kElPack, $r['k_preis']) ?? 0);
+$elStk    = (float) ($elDienst->purchaseMoney([$kElPack])->first($elTeil, 4234) ?? 0);
+$elQuelle = array_values(array_filter($elDienst->storedPrices([$m['res']])[$m['res']] ?? [], static fn (array $p): bool => $p['number'] === 'R-10'))[0] ?? [];
+$pruefe($anzahl($kElPack) === '30' && abs($elStk - 0.6) < 1e-9 && abs((float) ($elQuelle['price'] ?? 0) - 0.6) < 1e-9,
+    'Earth-e2e 16.12.: a pack price in the data element is divided too — 30 pieces at 0.6, the source R-10 at 0.6 (' . $anzahl($kElPack) . ' · ' . $elStk . ' · ' . json_encode($elQuelle) . ')');
 $elPreis = array_values(array_filter((new StockService())->storedPrices([$m['res']])[$m['res']] ?? [], static fn (array $p): bool => $p['number'] === 'EL-1'))[0] ?? [];
 $pruefe(isset($pje['pje']) && $kEl > 0 && abs((float) ($elPreis['price'] ?? 0) - 1.25) < 1e-9,
     'Earth-e2e 16.12.: a price part of the data element «Preis je Stück» is found by the receipt and stored at the source (' . json_encode($elPreis) . ')');

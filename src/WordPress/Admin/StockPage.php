@@ -1280,7 +1280,7 @@ final class StockPage
     {
         $s      = $this->stock->structure();
         $lots   = $this->stock->table('lot');
-        $money  = $this->stock->table('money');
+        $money  = $this->stock->lotMoney($ledger->lotsOf($thing));
         $places = $this->stock->places();
         $lines  = [];
         $html   = '';
@@ -1830,7 +1830,7 @@ final class StockPage
             return $this->sourcesSection($thing, []) . '<p>' . esc_html__('Noch keine Bestellposition zeigt auf dieses Material.', 'taxmod-stock') . '</p>';
         }
 
-        $money   = $this->stock->table('money');
+        $money   = $this->stock->purchaseMoney($about);
         $orders  = $this->stock->table('order');
         $orderOf = $this->ordersOfPurchases();
         $name    = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
@@ -2145,7 +2145,7 @@ final class StockPage
         $s       = $this->stock->structure();
         $ledger  = $this->stock->ledger();
         $lots    = $this->stock->table('lot');
-        $money   = $this->stock->table('money');
+        $money   = $this->stock->lotMoney($ledger->lotsOf($thing));
         $places  = $this->stock->places();
         $moves   = $this->movements($ledger->lotsOf($thing), $thing);
         $flags   = $this->stock->reservedPlaces();

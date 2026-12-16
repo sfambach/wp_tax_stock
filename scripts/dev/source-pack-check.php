@@ -199,5 +199,20 @@ $pruefe((new StockService())->sourcePack($d['kLeer'], $d['oRest'], $m['res'])->f
 (new InboundService())->unbookFree($d['oRest'], [$d['kLeer']]);
 $pruefe($posten($d['kLeer']) === [] && $anzahl($d['kLeer']) === '5' && abs($preis($d['kLeer']) - 5.0) < 1e-9, 'D-1611: «Rückgängig» of a receipt without the mark leaves the purchase as it is (5 at 5, not 1 at 25)');
 
+// 5. Earth-e2e 16.12. (D-1777 red): live, «Preis je Stück» is a data element of its own under the money node, so a purchase's price
+// part is a record of that element, not of the money node — the receipt must still find it and store it at the source.
+$pje = $antwort($schreibe([
+    ['op' => 'create_node', 'ref' => 'pje', 'name' => '__Preis je Stück', 'parent' => (string) $money],
+    ['op' => 'retarget_field', 'node' => (string) $r['pur'], 'field' => (string) $r['k_preis'], 'target' => '@pje', 'drop_values' => true],
+]), 'data element');
+$el = $antwort($schreibe([
+    ...$bestellung('oEl', ['kEl' => $kauf('EL-1', '4') + [(string) $r['k_preis'] => ['neu' => ['4234' => '1.25']]]]),
+]), 'data');
+$kEl = (int) ((new StockService())->table('order')->all((int) $el['oEl'], $r['o_pos'])[0] ?? 0);
+$buche((int) $el['oEl'], [$kEl]);
+$elPreis = array_values(array_filter((new StockService())->storedPrices([$m['res']])[$m['res']] ?? [], static fn (array $p): bool => $p['number'] === 'EL-1'))[0] ?? [];
+$pruefe(isset($pje['pje']) && $kEl > 0 && abs((float) ($elPreis['price'] ?? 0) - 1.25) < 1e-9,
+    'Earth-e2e 16.12.: a price part of the data element «Preis je Stück» is found by the receipt and stored at the source (' . json_encode($elPreis) . ')');
+
 echo $fehler === 0 ? "source-pack-check: green\n" : "source-pack-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

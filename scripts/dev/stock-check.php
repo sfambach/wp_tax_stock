@@ -2821,6 +2821,64 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => []]);
     $pruefe((new StockService())->standardShops() === [], 'Stefan 16.12.: standard shops can be emptied again');
 
+    // Stefan 16.12. (Karte «Jetzt mitbauen», changes D-1314): the latest price stays at the «Bezugsquelle» — a shop's answer and a
+    // receipt write it (price each, from which quantity, of which day), a demand shows it in the shop's column without asking,
+    // marked «Gespeichert …»; it is no answer, so asking the shop again renews it; an older price never hides a newer one.
+    $preisFelder = $apply([
+        $field('qu_preis', (string) $c1Quellen['qu'], '__Preis je Stück', 4232, 'composition', '0..1'),
+        $field('qu_ab', (string) $c1Quellen['qu'], '__Ab Menge', 1171, 'composition', '0..1'),
+        $field('qu_vom', (string) $c1Quellen['qu'], '__Preis vom', 1183, 'composition', '0..1'),
+    ])['refs'] ?? [];
+    $opt = get_option('taxmod_stock_structure');
+    if (is_array($opt) && isset($preisFelder['qu_preis'], $preisFelder['qu_ab'], $preisFelder['qu_vom'])) {
+        $opt['fields'] += ['source_price' => (int) $preisFelder['qu_preis'], 'source_price_quantity' => (int) $preisFelder['qu_ab'], 'source_price_date' => (int) $preisFelder['qu_vom']];
+        update_option('taxmod_stock_structure', $opt);
+    }
+    $prDing = (new StockService())->createThing('__PREIS Teil', $r['teile']);
+    (new StockService())->saveSources($prDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__PREIS-1']]);
+    (new StockService())->reorder([$prDing => '1'], null, '__PREIS Bedarf');
+    $prDienst = new StockService();
+    $prBedarf = 0;
+    foreach ($prDienst->table('order')->ids() as $prOrder) {
+        if ($prDienst->purchasing()->isDemand((int) $prOrder, $prDienst->table('order')) && $prDienst->table('order')->first((int) $prOrder, $r['label']) === '__PREIS Bedarf') {
+            $prBedarf = (int) $prOrder;
+        }
+    }
+    (new StockService())->setAsked($prBedarf, [$apiFirma]);
+    $prPreis = '0.20';
+    $prFragen = 0;
+    $prFake  = static function (mixed $o, string $q) use ($apiShop, &$prPreis, &$prFragen): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        if ($q === '__PREIS-1') {
+            $prFragen++;
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => $q, 'stock' => 1000, 'currency' => 'EUR', 'breaks' => [[1, $prPreis]]]];
+        }
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $prFake, 10, 2);
+    $prErst    = (new StockService())->askShopApi($prBedarf, $apiFirma);
+    $prErstGes = (new StockService())->storedPrices([$prDing])[$prDing][0] ?? [];
+    delete_transient('taxmod_stock_cart_offers');
+    $prAngebot = array_values(array_filter((new StockService())->demandCartOffers($prBedarf)[0]['offers'] ?? [], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop));
+    $_GET      = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $prBedarf];
+    $prSeite   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET      = [];
+    $prPreis   = '0.18';
+    $prZweit   = (new StockService())->askShopApi($prBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $prFake, 10);
+    $prZweitGes = (new StockService())->storedPrices([$prDing])[$prDing][0] ?? [];
+    $pruefe(($prErst['stored'] ?? 0) === 1 && abs((float) ($prErstGes['price'] ?? 0) - 0.2) < 1e-9 && ($prErstGes['merchant'] ?? '') === $apiShop && ($prErstGes['date'] ?? '') === current_time('Y-m-d'),
+        'Stefan 16.12.: a shop\'s answer stays at the matching «Bezugsquelle» with its day (' . json_encode($prErstGes) . ')');
+    $pruefe(count($prAngebot) === 1 && TaxmodStock\Core\StoredSourcePrice::isStored($prAngebot[0]) && str_contains($prSeite, 'Gespeichert ' . current_time('d.m.Y')),
+        'Stefan 16.12.: without the shop\'s cached answer the demand shows the stored price, marked «Gespeichert …», without a call (' . json_encode($prAngebot) . ')');
+    $pruefe($prFragen === 2 && ($prZweit['stored'] ?? 0) === 1 && abs((float) ($prZweitGes['price'] ?? 0) - 0.18) < 1e-9,
+        'Stefan 16.12.: a stored price is no answer — asking the shop again renews it (' . $prFragen . ' · ' . json_encode($prZweitGes) . ')');
+    // The receipt's part (purchase number, firm of the order) is checked in source-pack-check.php.
+    $prAlt = (new StockService())->rememberSourcePrices([['thing' => $prDing, 'firm' => $apiFirma, 'number' => '__preis-1', 'price' => 0.5, 'quantity' => 1.0, 'date' => '2020-01-01']]);
+    $pruefe($prAlt === 0 && abs((float) (((new StockService())->storedPrices([$prDing])[$prDing][0] ?? [])['price'] ?? 0) - 0.18) < 1e-9,
+        'Stefan 16.12.: an older price never hides the newer one at the source');
+
     // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
     // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
     (new StockService())->setAsked($apiBedarf, [$apiFirma]);

@@ -12,7 +12,7 @@ final class OfferMatrix
 {
     /**
      * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>}> $lines
-     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, stock: ?int, short: bool}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>}
+     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, stock: ?int, short: bool, stored?: bool, note?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>}
      */
     public static function build(array $lines): array
     {
@@ -34,7 +34,9 @@ final class OfferMatrix
                 }
 
                 $stock = isset($offer['stock']) && is_numeric($offer['stock']) ? (int) $offer['stock'] : null;
-                $cell  = ['number' => trim((string) ($offer['number'] ?? '')), 'price' => (float) $price, 'total' => (float) $price * $quantity, 'stock' => $stock, 'short' => $stock !== null && $stock < $quantity];
+                $cell  = ['number' => trim((string) ($offer['number'] ?? '')), 'price' => (float) $price, 'total' => (float) $price * $quantity, 'stock' => $stock, 'short' => $stock !== null && $stock < $quantity]
+                    // Stefan 16.12.: a price stored at the source, not the shop's answer — shown with its day.
+                    + (StoredSourcePrice::isStored($offer) ? ['stored' => true, 'note' => trim((string) ($offer['description'] ?? ''))] : []);
 
                 if (! isset($cells[$shop]) || $cell['total'] < $cells[$shop]['total']) {
                     $cells[$shop] = $cell;

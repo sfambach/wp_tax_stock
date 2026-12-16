@@ -191,7 +191,7 @@ final class UnitsPage
     }
 
     /**
-     * A factor as the model shows it — the converter chosen at the prefixes or the quantity («10²⁴», Stefan 16.12.); the page formats
+     * D-1784: a factor as the model shows it — the converter chosen at the prefixes or the quantity («10²⁴», Stefan 16.12.); the page formats
      * nothing itself. Without one, the number. The cell sorts by the number either way.
      */
     private static function factorCell(string $factor, string $shown): string

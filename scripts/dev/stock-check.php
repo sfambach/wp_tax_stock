@@ -2975,6 +2975,19 @@ $restDialog = $restLos > 0 ? (string) (new ReflectionMethod(StockPage::class, 's
 unset($_GET['zerlegen']);
 $pruefe(str_contains($restDialog, 'data-open="taxmod-stock-split-' . $restLos . '-' . $r['lager'] . '"'), 'Stefan 13.12.: «?zerlegen=<lot>-<place>» on a cut length opens the «Zerlegen» dialog');
 
+// Earth e2e 16.12.: «lieferbar zuerst» — offers come through the supplier filter as the shop modules bring them; one in stock stands
+// before a cheaper one that cannot deliver, and one without a stock figure counts as deliverable.
+$angebote = static fn (mixed $offers, string $query): array => [
+    ['merchant' => '__sc Cheap', 'price' => '0.10', 'currency' => 'EUR', 'stock' => 0],
+    ['merchant' => '__sc Dear', 'price' => '0.50', 'currency' => 'EUR', 'stock' => 100],
+    ['merchant' => '__sc Unknown', 'price' => '0.30', 'currency' => 'EUR'],
+];
+add_filter('taxmod_supplier_offers', $angebote, 999, 2);
+$rang = array_column(\TaxmodStock\Core\OfferComparison::rank((array) apply_filters('taxmod_supplier_offers', [], 'BC547'), 5, static fn (): ?float => null), 'merchant');
+remove_filter('taxmod_supplier_offers', $angebote, 999);
+$pruefe(array_values(array_filter($rang, static fn (mixed $m): bool => str_starts_with((string) $m, '__sc '))) === ['__sc Unknown', '__sc Dear', '__sc Cheap'],
+    'Earth e2e 16.12.: deliverable offers first (unknown stock counts as deliverable), a cheaper one without stock below');
+
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";
 }

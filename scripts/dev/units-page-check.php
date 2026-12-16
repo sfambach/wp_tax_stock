@@ -89,5 +89,12 @@ $seite = (new UnitsPage($stock))->render();
 $pruefe(str_contains($seite, '__Datenmenge') && str_contains($seite, '__Bit') && str_contains($seite, 'Bezugseinheit') && str_contains($seite, '__kibi'), 'the page shows quantity, units, the reference unit and the prefixes');
 $pruefe(str_contains($seite, 'name="booking" value="einheit"') && str_contains($seite, 'name="booking" value="groesse"'), 'the page offers «+ Größe» and «+ Einheit»');
 
+// Stefan 16.12.: a factor reads as the converter chosen in the model says — the page formats nothing itself, and sorts by the number.
+wp_get_ability('taxmod/apply')->execute(['changes' => [
+    ['op' => 'set_setting', 'node' => (string) $stock->unitCatalogue()['prefixRoot'], 'attribute' => 'converter', 'value' => 'scientific'],
+]]);
+$seite = (new UnitsPage($stock))->render();
+$pruefe(str_contains($seite, 'data-taxmod-sort="1024">2¹⁰<'), 'with converter «scientific» at the prefixes, kibi reads 2¹⁰ and sorts by 1024');
+
 echo $fehler === 0 ? "\nAll checks passed.\n" : "\n{$fehler} check(s) failed.\n";
 exit($fehler === 0 ? 0 : 1);

@@ -32,7 +32,12 @@ final class Purchasing
 
     private readonly QuantityParts $quantities;
 
-    public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null)
+    /**
+     * @param (\Closure(): list<int>)|null $standardShops Stefan 16.12. (Karte «Jetzt bauen»): the firms every new demand starts
+     *                                              «Angefragt bei» with, so their columns stand from the start; asked only
+     *                                              when a demand is made
+     */
+    public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null, private readonly ?\Closure $standardShops = null)
     {
         $this->quantities = $quantities ?? QuantityParts::plain();
     }
@@ -1258,6 +1263,8 @@ final class Purchasing
 
         if ($merchant !== '') {
             $values[(string) $s->field('order_merchant')] = $merchant;
+        } elseif ($this->standardShops !== null && $s->hasField('order_asked') && ($shops = ($this->standardShops)()) !== []) {
+            $values[(string) $s->field('order_asked')] = ['values' => array_map('strval', $shops)];
         }
 
         return $values;

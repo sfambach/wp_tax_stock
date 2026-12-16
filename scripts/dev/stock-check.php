@@ -2776,6 +2776,51 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(count($bomVorab) === 1 && $bomVorab[0] === [$bomErste['__BOM-B'], $bomErste['__BOM-C']] && ! in_array($bomErste['__BOM-A'], $bomFragen, true) && $bomZweit['found'] === 2,
         'Stefan 16.12.: a position the shop already priced is neither named nor searched again (' . json_encode($bomVorab) . ' · ' . implode(',', $bomFragen) . ')');
 
+    // Stefan 16.12. (Karte «Jetzt bauen»): standard shops — the setting keeps firms of the register only, a new demand starts
+    // asked at them, an existing one keeps what it has; «Alle Shops abfragen» asks every shop of the demand like «Shop hinzufügen».
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma, '999999999', '']]);
+    $stdGesetzt = (new StockService())->standardShops();
+    $stdVorher  = (new StockService())->askedFirms($bomBedarf);
+    $stdDing    = (new StockService())->createThing('__STD Teil', $r['teile']);
+    (new StockService())->saveSources($stdDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__STD-1']]);
+    (new StockService())->reorder([$stdDing => '1'], null, '__STD Bedarf');
+    (new StockService())->reorder([$stdDing => '1'], $bomBedarf, '');
+    $stdDienst = new StockService();
+    $stdBedarf = 0;
+    foreach ($stdDienst->table('order')->ids() as $stdOrder) {
+        if ($stdDienst->purchasing()->isDemand((int) $stdOrder, $stdDienst->table('order')) && $stdDienst->table('order')->first((int) $stdOrder, $r['label']) === '__STD Bedarf') {
+            $stdBedarf = (int) $stdOrder;
+        }
+    }
+    $pruefe($stdGesetzt === [$apiFirma], 'Stefan 16.12.: the standard shops keep firms of the register only (' . implode(',', $stdGesetzt) . ')');
+    $pruefe($stdBedarf > 0 && (new StockService())->askedFirms($stdBedarf) === [$apiFirma] && (new StockService())->askedFirms($bomBedarf) === $stdVorher,
+        'Stefan 16.12.: a new demand starts asked at the standard shops; an existing demand keeps what it is asked at');
+    $_GET     = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $stdBedarf];
+    $stdSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET     = [];
+    $pruefe(str_contains($stdSeite, 'Alle Shops abfragen') && str_contains($stdSeite, 'name="op" value="askall"'), 'Stefan 16.12.: a demand asked at shops offers «Alle Shops abfragen»');
+    $stdFragen = [];
+    $stdFake   = static function (mixed $o, string $q) use ($apiShop, &$stdFragen): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $stdFragen[] = $q;
+        $o['list']   = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => $q . '-SHOP', 'maker_number' => $q, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.10']]]];
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $stdFake, 10, 2);
+    TaxmodStock\WordPress\Admin\Notice::take();
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'askAll'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $stdBedarf);
+    remove_filter('taxmod_supplier_offers', $stdFake, 10);
+    $stdHinweis = TaxmodStock\WordPress\Admin\Notice::take();
+    $stdPreise  = [];
+    foreach ((new StockService())->demandCartOffers($stdBedarf) as $line) {
+        $stdPreise = [...$stdPreise, ...array_map(static fn (array $o): string => (string) $o['number'], array_filter($line['offers'], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop))];
+    }
+    $pruefe($stdFragen !== [] && $stdPreise !== [] && str_contains($stdHinweis, 'Alle Shops: 1 Preis übernommen') && str_contains($stdHinweis, 'Nichts bestellt'),
+        'Stefan 16.12.: «Alle Shops abfragen» fills the columns of the demand\'s shops (' . wp_strip_all_tags($stdHinweis) . ')');
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => []]);
+    $pruefe((new StockService())->standardShops() === [], 'Stefan 16.12.: standard shops can be emptied again');
+
     // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
     // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
     (new StockService())->setAsked($apiBedarf, [$apiFirma]);

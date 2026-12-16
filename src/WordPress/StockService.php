@@ -142,6 +142,8 @@ final class StockService
 
     /** D-1375, his wish 2026-11-15: the price warning's share, in percent. */
     public const PRICE_WARN_PERCENT = 'taxmod_stock_price_warn_percent';
+    /** Stefan 16.12. (Karte «Jetzt bauen»): the firms a new demand is asked at from the start. */
+    public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
     /** Stefan 2026-11-22: whether goods may not go straight from one reserved area (a project box) into another; default no. */
     public const AREA_LOCK = 'taxmod_stock_area_lock';
 
@@ -10750,7 +10752,7 @@ final class StockService
     /** D-1027: purchasing — demand, source, order per supplier. */
     public function purchasing(): Purchasing
     {
-        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'), $this->quantityParts());
+        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'), $this->quantityParts(), $this->standardShops(...));
     }
 
     /**
@@ -11145,6 +11147,19 @@ final class StockService
     }
 
     /**
+     * Stefan 16.12. (Karte «Jetzt bauen»): the standard shops — firms of the register still there, in the order chosen.
+     *
+     * @return list<int>
+     */
+    public function standardShops(): array
+    {
+        $kept  = get_option(self::STANDARD_SHOPS, []);
+        $firms = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+        return is_array($kept) ? array_values(array_unique(array_filter(array_map('intval', $kept), static fn (int $firm): bool => isset($firms[$firm])))) : [];
+    }
+
+    /**
      * Stefan 10.12. «Angebot angefragt (BOM gedownloaded)»: the shops a demand's cart files were fetched for — the field with
      * the role `order_asked` («Angefragt bei», firms 0..n); without that field none (the step then shows nothing).
      *
@@ -11401,9 +11416,10 @@ final class StockService
      * an API answers nothing for its name in the first five searches and is not asked further. Positions the shop already priced
      * are skipped, so a second click goes on where a long first one stopped.
      *
+     * @param float $until the moment (microtime) to stop at, 0 for 20 s from now — «Alle Shops abfragen» shares one page's time
      * @return array{api: bool, asked: int, found: int, left: int, notes: array<string, string>}
      */
-    public function askShopApi(int $demand, int $firm): array
+    public function askShopApi(int $demand, int $firm, float $until = 0.0): array
     {
         $name = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
         $out  = ['api' => false, 'asked' => 0, 'found' => 0, 'left' => 0, 'notes' => []];
@@ -11423,7 +11439,7 @@ final class StockService
             return $rates[$currency];
         };
         $rows  = [];
-        $until = microtime(true) + 20.0;
+        $until = $until > 0.0 ? $until : microtime(true) + 20.0;
         $lines = $this->demandCartOffers($demand);
         $terms = [];
 

@@ -39,6 +39,27 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function a_new_demand_starts_asked_at_the_standard_shops_and_a_draft_of_a_supplier_does_not(): void
+    {
+        $raw                     = self::structure()->toArray();
+        $raw['fields']          += ['order_asked' => 7771];
+        $s                       = Structure::fromArray($raw);
+        $asked                   = 0;
+        $shops                   = static function () use (&$asked): array { $asked++; return [301, 302]; };
+        $demand                  = (new Purchasing($s, '2026-12-16', null, $shops))->reorder([3912 => ['label' => 'BC547C', 'quantity' => '5']], null, 'BOM', $this->orders(), $this->purchases());
+
+        self::assertSame(['values' => ['301', '302']], $demand[1]['values']['7771'], 'Stefan 16.12.: the standard shops as «Angefragt bei»');
+        self::assertSame(1, $asked);
+
+        $into = (new Purchasing($s, '2026-12-16', null, $shops))->reorder([3912 => ['label' => 'BC547C', 'quantity' => '2']], self::DEMAND, '', $this->orders(), $this->purchases());
+        self::assertSame(1, $asked, 'an existing demand keeps what it is asked at; the shops are not even looked up');
+        self::assertNotContains('7771', array_merge(...array_map(static fn (array $c): array => array_map('strval', array_keys((array) ($c['values'] ?? []))), $into)));
+
+        $none = (new Purchasing($s, '2026-12-16'))->reorder([3912 => ['label' => 'BC547C', 'quantity' => '5']], null, 'BOM', $this->orders(), $this->purchases());
+        self::assertArrayNotHasKey('7771', $none[1]['values'], 'without standard shops nothing is set');
+    }
+
+    #[Test]
     public function reorder_of_a_thing_already_in_the_demand_raises_its_quantity(): void
     {
         $s       = self::structure();

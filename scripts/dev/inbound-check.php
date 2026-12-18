@@ -51,7 +51,9 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
+use Taxmod\WordPress\Printing\PrintService;
 use TaxmodStock\WordPress\Admin\InboundPage;
+use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\Admin\Messages;
 use TaxmodStock\WordPress\InboundService;
@@ -292,6 +294,61 @@ $pruefe($stage('o4') === InboundStage::Arrived, '«Eingegangen am» from a deliv
 $pruefe($stage('o5') === InboundStage::Booked, 'status «eingegangen» is «Eingebucht»');
 $pruefe($stage('o6') === InboundStage::None, 'a draft stands in no stage');
 $pruefe($orders[$r['o1']]->overdue($s, '2026-10-28'), 'ordered four weeks ago without a number is overdue');
+
+// BAU-4 (Stefan 17.12., bugfixes before 1.0). Private parts reached by reflection, the page's own words checked as drawn.
+$privat = static function (object $on, string $method, mixed ...$args): mixed {
+    $m = new ReflectionMethod($on, $method);
+    $m->setAccessible(true);
+
+    return $m->invoke($on, ...$args);
+};
+$hinweis = static function (): string {
+    $n = get_transient(StockPage::NOTICE . get_current_user_id());
+    delete_transient(StockPage::NOTICE . get_current_user_id());
+
+    return is_array($n) ? $n['type'] . ': ' . $n['text'] : '';
+};
+
+// F32 «Rückfrage von Mouser … mit 'nem Ausrufezeichen bei 'ner Bestellung»: an open shop question of the order's number marks it.
+$fragen = [];
+add_filter('taxmod_inbox_questions', static function () use (&$fragen): array { return $fragen; }, 99, 2);
+$pruefe($privat(new InboundPage(), 'questionMark', $r['o1']) === '', 'F32: no open shop question, no «!»');
+$fragen = ['12-345' => [['id' => 7, 'platform' => 'Mouser', 'received' => '2026-12-16']]];
+$zeichen = (string) $privat(new InboundPage(), 'questionMark', $r['o1']);
+$pruefe(str_contains($zeichen, '>!') && str_contains($zeichen, 'page=taxmod-inbox') && str_contains($zeichen, 'Mouser'), 'F32: an open shop question of the order\'s number shows «!» linked to the inbox, naming the shop');
+$pruefe($privat(new InboundPage(), 'questionMark', $r['o2']) === '', 'F32: another order\'s question marks nothing here');
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
+$seite = (new InboundPage())->render();
+$pruefe(str_contains($seite, 'page=taxmod-inbox'), 'F32: the «!» stands at the order in the list «Bestellt» too, not only in its cell on «Angekommen»');
+$fragen = [];
+
+// F33 «ein Häkchen setzen, Etikett drucken»: the tick only with a print service, off unless ticked; ticked, the new lots go out.
+$druckdienst = get_option(PrintService::OPTION, []);
+update_option(PrintService::OPTION, [], false);
+$pruefe($privat(new StockPage(), 'printTick', 'f1') === '', 'F33: without a print service the booking dialog has no tick');
+set_transient(StockPage::NOTICE . get_current_user_id(), ['type' => 'success', 'text' => 'Booked.'], 60);
+$privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kauf8']]);
+$pruefe(str_starts_with($gesagt = $hinweis(), 'warning: Booked. ') && strlen($gesagt) > 17, 'F33: without a print service the booking\'s notice stays and says no label was printed (' . $gesagt . ')');
+PrintService::addService('__bau4');
+$haken = (string) $privat(new StockPage(), 'printTick', 'f1');
+$pruefe(str_contains($haken, 'name="print_labels"') && str_contains($haken, 'form="f1"') && ! str_contains($haken, 'checked'), 'F33: with a print service the tick «Etikett drucken» joins the booking form, off unless ticked');
+$gerendert = null;
+add_filter('taxmod_label_render', static function (mixed $answer, array $labels) use (&$gerendert): array {
+    $gerendert = $labels;
+
+    return ['labels' => count($labels)];
+}, 1, 2);
+$privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kauf8'], $r['kauf11']]);
+$gesagt = $hinweis();
+$regeln = array_filter([$r['lot8'], $r['lot11']], static fn (int $lot): bool => (new StockService())->labelRule('lot', (int) $r['et4000'], 0, $lot) !== null);
+$pruefe($regeln === [] ? $gerendert === null && str_contains($gesagt, '2') : array_column((array) $gerendert, 'code') === array_map(static fn (int $l): string => 'P-' . $l, array_values($regeln)),
+    'F33: the lots of the booked order items go out as P-<lot> by their print rule; those without one are counted (' . $gesagt . ')');
+update_option(PrintService::OPTION, $druckdienst, false);
+
+// F34 (design night check 18.12.): every settings section, «Purchasing» too, through the one section() helper.
+$pruefe($privat(new SettingsPage(), 'section', 'Purchasing', 'taxmod_stock_standard_shops_sent', '<p>x</p>') === '<h2>Purchasing</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1"><p>x</p>'
+    && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 1
+    && substr_count($quelle0, 'self::section(') === 5, 'F34: the five settings sections draw heading and sent marker through section(), none by hand');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
 $html = (new InboundPage())->render();

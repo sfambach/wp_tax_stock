@@ -656,7 +656,7 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -696,20 +696,14 @@ final class InboundPage
      */
     private function questionMark(int $order): string
     {
-        $stock = $this->inbound->stock();
-        $s     = $stock->structure();
-
-        if (! $s->hasField('order_number')) {
-            return '';
-        }
-
         if ($this->questions === null) {
             // No numbers: every open question at once — they are few, the orders on a page many.
             $answer          = apply_filters('taxmod_inbox_questions', [], []);
             $this->questions = is_array($answer) ? $answer : [];
         }
 
-        $number = $this->questions === [] ? '' : trim((string) $stock->table('order')->first($order, $s->field('order_number')));
+        // The number the order shows (the import's «Bestellnummer»), so the mark and the cell speak of the same order.
+        $number = $this->questions === [] ? '' : $this->inbound->orderFacts($order)['number'];
         $asked  = $number === '' ? [] : ($this->questions[$number] ?? []);
 
         if ($asked === []) {
@@ -737,7 +731,6 @@ final class InboundPage
         ]);
 
         return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
-            . $this->questionMark($order->id)
             . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');

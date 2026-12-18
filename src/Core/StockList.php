@@ -12,6 +12,8 @@ final class StockList
 {
     public const LOW = 'low';
     public const IN_STOCK = 'instock';
+    /** F42 step 2: only the retired materials (the list leaves them out otherwise). */
+    public const RETIRED = 'retired';
     public const ORDER_BY = ['name', 'stock'];
 
     public function __construct(

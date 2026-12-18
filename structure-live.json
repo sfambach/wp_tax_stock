@@ -194,7 +194,8 @@
         "test_filter_operator": 149000110579,
         "firm_cart_head": 149000111755,
         "firm_cart_line": 149000111756,
-        "firm_cart_link": 149000111757
+        "firm_cart_link": 149000111757,
+        "retired": 149000111899
     },
     "values": {
         "kind_receipt": 149000110122,

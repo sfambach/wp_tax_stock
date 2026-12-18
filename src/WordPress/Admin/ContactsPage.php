@@ -39,6 +39,8 @@ final class ContactsPage
     private const BULK_FORM = 'taxmod-stock-contacts-bulk';
     private const SEARCH    = 'taxmod-stock-contacts-search';
     private const PER_PAGE  = 50;
+    /** The tree overview's name for the open branches the modeller keeps per user (`ListPage::sideTree()`). */
+    private const TREE      = 'taxmod_stock_contacts';
 
     public function __construct(private readonly StockService $stock = new StockService())
     {
@@ -76,7 +78,15 @@ final class ContactsPage
                 return ['side' => '', 'main' => Screen::record(__('Contacts', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'))];
             }
 
-            return ['side' => '', 'main' => $page($html . $this->list($tree, $root, $node))];
+            // F21 (BAU-1), Stefan 18.12.2026 «wo der kleine Baum ist, große Baumansicht»: without a group the groups as the tree over
+            // the whole width, a group opened over the whole width with «Zurück zum Baum».
+            $search = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));
+
+            if (! isset($_GET['tab']) && $search === '' && ($overview = $this->overview($root)) !== '') {
+                return ['side' => '', 'main' => $page($html . $overview)];
+            }
+
+            return ['side' => '', 'main' => $page($html . StockPage::backToTree(self::url()) . $this->list($tree, $root, $node))];
         } catch (StockError $e) {
             return ['side' => '', 'main' => $page($html . '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>')];
         }
@@ -157,6 +167,24 @@ final class ContactsPage
     }
 
     /** @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree */
+    /** F21: the contact groups as the tree over the whole width, the search above it; a click opens the group's list. */
+    private function overview(int $root): string
+    {
+        $chooser = (string) apply_filters('taxmod_node_chooser', '', [
+            'name'     => 'taxmod_stock_contact_group',
+            'root'     => $root,
+            'inline'   => true,
+            'pick_url' => self::url(['tab' => '{id}']),
+        ]);
+
+        if ($chooser === '') {
+            return '';
+        }
+
+        return Bar::list('', '', ListPage::searchBox(self::SEARCH, '', __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $root]))
+            . StockPage::treeOverview(self::TREE, __('Contact groups', 'taxmod-stock'), $chooser, '', __('Click a group to see its contacts and those of the groups below.', 'taxmod-stock'));
+    }
+
     private function list(array $tree, int $root, int $node): string
     {
         $search = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));

@@ -2,7 +2,6 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
-use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\Navigation;
 use TaxmodStock\Core\ReturnPath;
 use TaxmodStock\Core\StockError;
@@ -146,35 +145,14 @@ final class LogisticsShell
     }
 
     /**
-     * D-1185, D-1472: the contact branch's nodes as items of the group «Kontakte» under Stammdaten — the group's head opens all
-     * contacts, a node with nodes below it a group whose head item is its own link. One read-tree per request.
+     * D-1472: «Kontakte» under Stammdaten. F21 (BAU-1), Stefan 18.12.2026 «wo der kleine Baum im Menü ist, große Baumansicht»:
+     * one item; the contact groups stand in the page's tree over the whole width, no longer as a small tree in the menu (D-1185).
      *
      * @return list<array<string, mixed>>
      */
     private static function contactItems(): array
     {
-        static $items = null;
-
-        if ($items !== null) {
-            return $items;
-        }
-
-        $group = __('Contacts', 'taxmod-stock');
-        $items = [['key' => 'contacts', 'label' => $group, 'page' => Pages::CONTACTS, 'tab' => '', 'path' => [$group], 'head' => true]];
-
-        try {
-            $stock = new StockService();
-            $tree  = $stock->contactTree();
-
-            foreach (Contacts::menu($tree, $stock->contactRoot()) as $node) {
-                $items[] = ['key' => 'contact-' . $node['node'], 'label' => $node['label'], 'page' => Pages::CONTACTS, 'tab' => (string) $node['node'],
-                    'path' => [$group, ...$node['path']], 'head' => $node['head']];
-            }
-        } catch (StockError) {
-            // Without the modeller's tree the area keeps its own page only; the page names what is missing.
-        }
-
-        return $items;
+        return [['key' => 'contacts', 'label' => __('Contacts', 'taxmod-stock'), 'page' => Pages::CONTACTS, 'tab' => '']];
     }
 
     /**

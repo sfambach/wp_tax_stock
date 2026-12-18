@@ -1325,5 +1325,12 @@ return [
         '‹ Back'                                                                       => '‹ Zurück',
         '€ per piece'                                                                  => '€ je Stück',
         '€/pc'                                                                         => '€/Stück',
+        // BAU-4 (F32, F33), Lager PR #538.
+        '%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.' => '%1$s hat eine Rückfrage (Mail vom %2$s); sie liegt im Eingang. Dort verwerfen, sobald beantwortet.',
+        '%d stock lot has no print rule; print its label at the lot.'                  => '%d Posten hat keine Druckregel; sein Etikett am Posten drucken.' . "\0" . '%d Posten haben keine Druckregel; ihre Etiketten am Posten drucken.',
+        'After booking in, each new stock lot\'s label goes to the print service, as its print rule says.' => 'Nach dem Einbuchen geht das Etikett jedes neuen Postens an den Druckdienst, so wie seine Druckregel es sagt.',
+        'Booked in, but no label printed: the print service is not set up.'           => 'Eingebucht, aber kein Etikett gedruckt: der Druckdienst ist nicht eingerichtet.',
+        'Labels'                                                                       => 'Etiketten',
+        'Print label'                                                                  => 'Etikett drucken',
     ],
 ];

@@ -72,6 +72,8 @@ final class RecordPage
             'name'      => $record <= 0 ? '' : ($word === '' ? '#' . $record : $word) . ' · #' . $record,
             'back'      => $back,
             'backLabel' => __('Back', 'taxmod-stock'),
+            // Stefan 2026-12-18: the head every record page has, here for any record the eye opens.
+            'head'      => $record > 0 ? ['record' => $record] : [],
             'bar'       => $bar,
             'details'   => $details,
             'sections'  => $sections,

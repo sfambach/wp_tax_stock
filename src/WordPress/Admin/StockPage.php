@@ -257,7 +257,7 @@ final class StockPage
         if ($this->opened !== null) {
             // The stock's own notices stand above the summary; the question and the scripts after the open view.
             $record             = $this->opened;
-            $record['summary']  = $html . $record['summary'];
+            $record['summary']  = $html . ($record['summary'] ?? '');
             $record['details'] .= $question . $this->script(false);
 
             return Screen::record(__('Material', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION);
@@ -1602,7 +1602,7 @@ final class StockPage
      * description, chips), the bar, the key figures, the views as tabs, the open view below and, on «Bestand», its lots as a
      * list card of their own (D-1675 (4)).
      *
-     * @return array{kind: string, name: string, back: string, backLabel: string, summary: string, bar: string, tiles: list<Tile>,
+     * @return array{kind: string, name: string, back: string, backLabel: string, head: array{record: int, line: string, text: string}, bar: string, tiles: list<Tile>,
      *               views: string, details: string, sections: list<array{title: string, html: string}>}
      */
     private function thingRecord(int $thing): array
@@ -1629,10 +1629,13 @@ final class StockPage
             ['verkauf', __('Sale', 'taxmod-stock')],
         ];
 
-        self::headStyle();
-        $summary = '<div class="taxmod-stock-head">'
-            . '<div class="taxmod-stock-head-text"><p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id of the thing */ __('No. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node) . '</p>'
-            . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing) . '</div>' . $this->headPictures($thing) . '</div>';
+        // Stefan 2026-12-18: the head every record page has, from the modeller — number and path (each group a link), the fields
+        // `head_fields` names, the description and chips below, the pictures right of them.
+        $head = [
+            'record' => $thing,
+            'line'   => esc_html(sprintf(/* translators: %d: record id of the thing */ __('No. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node),
+            'text'   => ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
+        ];
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.
         $edit = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA) ? ListPage::button(__('Edit', 'taxmod-stock'), $this->thingUrl($thing, 'bearbeiten'), icon: 'edit') : '';
@@ -1660,7 +1663,7 @@ final class StockPage
             // D-1373: «← Zur Liste» first in the bar, back to the list the material was opened from.
             'back'      => $this->lastList() . '#taxmod-stock-row-' . $thing,
             'backLabel' => __('To the list', 'taxmod-stock'),
-            'summary'   => $summary,
+            'head'      => $head,
             'bar'       => $bar,
             'tiles'     => $this->keyTiles($thing),
             'views'     => Screen::recordViews($tabs, $view === 'bearbeiten' ? 'daten' : $view, fn (string $slug): string => $this->thingUrl($thing, $slug)),
@@ -1678,57 +1681,6 @@ final class StockPage
         $this->opened = (new self($this->stock->scopedTo($thing)))->thingRecord($thing);
 
         return '';
-    }
-
-    /** How many pictures a head draws at most; the page shows of them as many as fit in one row. */
-    private const HEAD_PICTURES = 12;
-
-    /**
-     * The pictures of a material's head (Stefan 2026-12-12): directly right of the text, every picture of «Bilder» side by side, each
-     * shown whole. Asked for 64 × 64, WordPress answers with its size «thumbnail», which it cuts square itself — so the head
-     * takes «medium», the whole picture. A click opens the picture itself. No picture, no box.
-     */
-    private function headPictures(int $thing): string
-    {
-        $out = '';
-
-        foreach (array_slice($this->stock->pictures($thing), 0, self::HEAD_PICTURES) as $media) {
-            $image = (string) wp_get_attachment_image($media, 'medium', false, ['class' => 'taxmod-stock-head-image', 'loading' => 'lazy', 'decoding' => 'async']);
-            $url   = (string) wp_get_attachment_url($media);
-
-            if ($image === '' || $url === '') {
-                continue;
-            }
-
-            // Which tab the picture opens in is the one link rule's answer (D-1680): a file is no page of Taxmod, so a new one.
-            $tab   = \Taxmod\WordPress\Admin\Link::target($url, \Taxmod\WordPress\Admin\Link::currentArea());
-            $attrs = ['href' => esc_url($url), 'title' => $tab === '' ? __('View image large', 'taxmod-stock') : __('View image large (opens in a new tab)', 'taxmod-stock')]
-                + ($tab === '' ? [] : ['target' => $tab, 'rel' => 'noopener']);
-            $out  .= '<a' . implode('', array_map(static fn (string $name, string $value): string => ' ' . $name . '="' . esc_attr($value) . '"', array_keys($attrs), $attrs)) . '>' . $image . '</a>';
-        }
-
-        return $out === '' ? '' : '<div class="taxmod-stock-head-images">' . $out . '</div>';
-    }
-
-    /** The look of a material's summary (D-1676 (1), Stefan 2026-12-12): number and path, description, chips left; the pictures directly right of them. */
-    private static function headStyle(): void
-    {
-        if (wp_style_is('taxmod-stock-head')) {
-            return;
-        }
-
-        wp_register_style('taxmod-stock-head', false, [], (string) TAXMOD_STOCK_VERSION);
-        wp_enqueue_style('taxmod-stock-head');
-        wp_add_inline_style('taxmod-stock-head', '.taxmod-stock-head{display:flex;gap:16px;align-items:flex-start}.taxmod-stock-head p{margin:0}'
-            // His word 2026-12-12: «die Bilder sollen rechts neben den Text direkt, nicht an den rechten Rand» — the text is as wide
-            // as it is (at most 70 %), the pictures follow it and take the rest of the row.
-            . '.taxmod-stock-head-text{flex:0 1 auto;max-width:70%}'
-            // One row of the fixed height; a picture that does not fit any more wraps below it and is cut away whole.
-            . '.taxmod-stock-head-images{flex:1 1 0;min-width:128px;display:flex;flex-wrap:wrap;gap:8px;height:64px;overflow:hidden}'
-            . '.taxmod-stock-head-images a{flex:none;display:block;height:64px}'
-            // A picture keeps its shape: 64 px high, as wide as it is, at most two squares; nothing of it is cut.
-            . '.taxmod-stock-head-image{display:block;height:64px;width:auto;max-width:128px;object-fit:contain;border-radius:4px;background:#f0f0f1}'
-            . '.taxmod-stock-head .taxmod-stock-head-line{color:#50575e}.taxmod-stock-head .taxmod-stock-chips{margin-top:6px}');
     }
 
     /** The path of the head, each group a link to its group stock — his word: «damit ich auf display drücken kann sollte dann im gruppen bestand anzeigen». */
@@ -5418,10 +5370,14 @@ final class StockPage
             add_query_arg(['page' => self::PAGE, 'tab' => $tab], admin_url('admin.php')), $layout ? __('Stock structure', 'taxmod-stock') : __('Storage places', 'taxmod-stock'),
             $layout ? __('The storage place\'s data and structure: edit, create sub-places, move, reserve, label.', 'taxmod-stock')
                 : __('What lies at this storage place and below, per lot: transfer, book out, label.', 'taxmod-stock'))
-            . '<p>' . ltrim($marks) . ($marks === '' ? '' : ' · ') . esc_html__('Lies in', 'taxmod-stock') . ': ' . esc_html($parent > 0 ? $tree->pathOf($parent) : __('— top level —', 'taxmod-stock'))
-            . ($project === null ? '' : ' · ' . esc_html__('Project', 'taxmod-stock') . ': ' . esc_html($project))
-            // D-1150, his word 2026-11-04: «würde dir auch die id nennen aber die sehe ich nicht im lager layout detail sicht des platzes».
-            . ' · ' . esc_html__('Id', 'taxmod-stock') . ': ' . (int) $place . '</p>';
+            // Stefan 2026-12-18: the head every record page has — number (D-1150: «die id … im lager layout detail sicht des platzes»),
+            // where it lies, its project and marks, the fields `head_fields` names and the place's photo.
+            . (string) apply_filters('taxmod_record_head', '', $place, [
+                'line'  => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $place)) . ' · ' . esc_html__('Lies in', 'taxmod-stock') . ': '
+                    . esc_html($parent > 0 ? $tree->pathOf($parent) : __('— top level —', 'taxmod-stock')),
+                'facts' => $project === null ? [] : [[__('Project', 'taxmod-stock'), esc_html($project)]],
+                'text'  => $marks === '' ? '' : '<p>' . ltrim($marks) . '</p>',
+            ]);
     }
 
     /**
@@ -5927,7 +5883,8 @@ final class StockPage
                 'name'      => $types->nameOf($chosen),
                 'back'      => $list,
                 'backLabel' => __('All place types', 'taxmod-stock'),
-                'summary'   => '',
+                // Stefan 2026-12-18: the head every record page has — number, path, the fields `head_fields` names, its picture.
+                'head'      => ['record' => $chosen],
                 'bar'       => $form === '' ? Bar::buttons($copy) : '',
                 'details'   => ($form === '' ? self::editorMissing() : $form) . $this->placesOfType($chosen),
             ];

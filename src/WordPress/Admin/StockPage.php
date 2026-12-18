@@ -2334,11 +2334,12 @@ final class StockPage
             /* translators: 1: the order's record, 2: date, 3: the lots */
             $title = sprintf(__('Calculation order #%1$d of %2$s (%3$s)', 'taxmod-stock'), $b['order'], ListPage::date(substr((string) $b['date'], 0, 10)), $lotsShown);
 
-            $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>'
+            // Stefan 18.12. «was die aufschlüsselung so präsent da soll»: closed, the sum per board in the summary.
+            $html .= '<section class="taxmod-record-section"><details><summary><strong>' . esc_html($title) . '</strong> · ' . esc_html__('Sum per board', 'taxmod-stock') . ' ' . $euro($b['total']) . '</summary>'
                 . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Lot', 'taxmod-stock')], [__('Quantity per board', 'taxmod-stock'), GridMarkup::NUMBER],
                     [__('Unit price', 'taxmod-stock'), GridMarkup::NUMBER], [__('Source lot', 'taxmod-stock')], [__('Amount', 'taxmod-stock'), GridMarkup::NUMBER]], $rows)
                 . ($scrap === [] ? '' : '<p class="description">' . esc_html__('Scrap, not included:', 'taxmod-stock') . ' ' . implode(', ', $scrap) . '</p>')
-                . '</section>';
+                . '</details></section>';
         }
 
         return $html;

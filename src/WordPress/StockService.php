@@ -5035,8 +5035,12 @@ final class StockService
         };
     }
 
-    /** F42: deletes a material nothing needs, with its stock view, in one act — undoable via the recent changes. */
-    public function deleteThing(int $thing): void
+    /**
+     * F42: deletes a material nothing needs, with its stock view, in one act — undoable via the recent changes.
+     *
+     * @return array<string, mixed> the modeller's answer (its `act` takes it back)
+     */
+    public function deleteThing(int $thing): array
     {
         $this->checkThings([$thing]);
         $refused = $this->thingDeletionRefused($thing);
@@ -5046,7 +5050,8 @@ final class StockService
         }
 
         $lager = $this->lagerRecordOf($thing);
-        $this->modelWrite([
+
+        return $this->modelWrite([
             ...($lager === null ? [] : [['op' => 'remove_record', 'record' => (string) $lager]]),
             ['op' => 'remove_record', 'record' => (string) $thing],
         ]);
@@ -5067,8 +5072,12 @@ final class StockService
         };
     }
 
-    /** F42: deletes a place type no place uses, in one act — undoable via the recent changes. */
-    public function deletePlaceType(int $type): void
+    /**
+     * F42: deletes a place type no place uses, with its own parts (`type_parts`), in one act — undoable via the recent changes.
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function deletePlaceType(int $type): array
     {
         if (! $this->placeTypes()->has($type)) {
             throw StockError::notALocation($type);
@@ -5080,7 +5089,13 @@ final class StockService
             throw StockError::recordInUse($refused);
         }
 
-        $this->modelWrite([['op' => 'remove_record', 'record' => (string) $type]]);
+        $s     = $this->structure();
+        $parts = $s->hasField('type_parts') ? array_map('intval', $this->table('location_type')->all($type, $s->field('type_parts'))) : [];
+
+        return $this->modelWrite([
+            ['op' => 'remove_record', 'record' => (string) $type],
+            ...array_map(static fn (int $part): array => ['op' => 'remove_record', 'record' => (string) $part], array_values(array_filter($parts))),
+        ]);
     }
 
     /**
@@ -8091,8 +8106,8 @@ final class StockService
     }
 
     /**
-     * F37: whether this group composes the «Bezeichnung» of its materials from the group and their features (D-888). False on a
-     * modeller that does not say it (before the field «composed» of its door).
+     * F37: whether this group composes the «Bezeichnung» of its materials from the group and their features (D-888), as the
+     * modeller's door says (field «composed», modeller 0.2.415 = MIN_MODELLER).
      */
     public function labelComposedAt(int $group): bool
     {

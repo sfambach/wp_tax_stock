@@ -4424,7 +4424,7 @@ final class StockPage
             return '';
         }
 
-        $icon    = defined(ListPage::class . '::ICON_DELETE') ? ListPage::ICON_DELETE : 'trash';
+        $icon    = ListPage::ICON_DELETE;
         $refused = $this->stock->thingDeletionRefused($thing);
 
         if ($refused !== '') {
@@ -6060,7 +6060,11 @@ final class StockPage
     /** F42: «Löschen» of a place type — only while no place uses it; greyed with the reason otherwise. */
     private function deleteTypeDialog(int $type, string $name): string
     {
-        $icon    = defined(ListPage::class . '::ICON_DELETE') ? ListPage::ICON_DELETE : 'trash';
+        if (! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
+            return '';
+        }
+
+        $icon    = ListPage::ICON_DELETE;
         $refused = $this->stock->placeTypeDeletionRefused($type);
 
         if ($refused !== '') {

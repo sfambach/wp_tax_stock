@@ -1,0 +1,119 @@
+<?php declare(strict_types=1);
+
+/**
+ * Fahrplan 1.0, wave 1 (Abnahme 18.12.) against a real database:
+ * - F37 (Stefan 18.12. «Namensregel gewinnt»): in a group whose «Bezeichnung» is composed the dialog «Neues Material» asks
+ *   none and the material is created without one; elsewhere a name stays required. `labelRule` answers only with nonce and right.
+ * - F43: «M-…» found from the module opens the material page, not the record page; in the modeller it stays the modeller's.
+ * - F44: an area's own overview marks the area in the menu.
+ * - Ü1, E46: one line each (their logic is in PHPUnit: ConsistencyTest, CartFileTest, PurchasingTest).
+ *
+ *     php scripts/dev/fahrplan-1-0-check.php [path/to/wordpress]
+ *
+ * Runs inside the modeller's no-write clamp: nothing survives the run.
+ */
+
+$wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
+$modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
+$kind      = 'composition';
+
+define('WP_USE_THEMES', false);
+
+require rtrim($wordpress, '/') . '/wp-load.php';
+require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
+require_once ABSPATH . 'wp-admin/includes/template.php';
+require __DIR__ . '/../../vendor/autoload.php';
+
+use TaxmodStock\Core\StockError;
+use TaxmodStock\WordPress\Admin\CockpitPage;
+use TaxmodStock\WordPress\Admin\LogisticsShell;
+use TaxmodStock\WordPress\Admin\StockPage;
+use TaxmodStock\WordPress\StockService;
+
+wp_set_current_user(1);
+
+$fehler = 0;
+$pruefe = static function (bool $gut, string $was) use (&$fehler): void {
+    printf("  %s %s\n", $gut ? 'ok  ' : 'FAIL', $was);
+    $fehler += $gut ? 0 : 1;
+};
+
+require __DIR__ . '/lib/struktur.php';
+
+echo "F37 Namensregel\n";
+$g = (array) ($apply([
+    ['op' => 'create_node', 'ref' => 'g', 'name' => '__F37 Netzwerke', 'parent' => (string) $r['teile']],
+    $field('wert', '@g', '__F37 Wert', $text, 'composition', '0..1'),
+    ['op' => 'set_list', 'node' => '@g', 'field' => (string) $r['label'], 'attribute' => 'summary_fields', 'members' => ['@wert']],
+])['refs'] ?? []);
+$gruppe = (int) ($g['g'] ?? 0);
+$pruefe($gruppe > 0 && (new StockService())->labelComposedAt($gruppe), 'the modeller\'s door says the group composes the «Bezeichnung»');
+$pruefe(! (new StockService())->labelComposedAt((int) $r['teile']), 'a group without a naming rule does not');
+$neu = 0;
+try {
+    $neu = (new StockService())->createThing('', $gruppe);
+} catch (StockError $e) {
+    $neu = 0;
+}
+$pruefe($neu > 0 && (new StockService())->lagerRecordOf($neu) !== null, 'in the composed group a material is created without a typed name (with its stock view)');
+$ohne = '';
+try {
+    (new StockService())->createThing('', (int) $r['teile']);
+} catch (StockError $e) {
+    $ohne = $e->reason;
+}
+$pruefe($ohne !== '', 'without a naming rule a name stays required (' . $ohne . ')');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $gruppe];
+$html = (new StockPage())->render();
+$pruefe(str_contains($html, 'id="taxmod-stock-label-rule"') && str_contains($html, 'data-composed="1"'), 'the dialog opened in the composed group hides the name row from the start');
+
+// labelRule: the answer to the group chosen in the dialog — only with the nonce and the right to see.
+add_filter('wp_doing_ajax', '__return_true');
+add_filter('wp_die_ajax_handler', static fn (): callable => static function (): never {
+    throw new RuntimeException('json sent');
+});
+$frage = static function (array $get): array {
+    $_GET = $_REQUEST = $get;
+    ob_start();
+    try {
+        (new StockPage())->labelRule();
+    } catch (RuntimeException) {
+    }
+
+    return (array) json_decode((string) ob_get_clean(), true);
+};
+$antwort = $frage(['group' => $gruppe, '_ajax_nonce' => wp_create_nonce(StockPage::LABEL_RULE)]);
+$pruefe(($antwort['success'] ?? false) === true && ($antwort['data']['composed'] ?? null) === true, 'labelRule with nonce: composed');
+$antwort = $frage(['group' => (int) $r['teile'], '_ajax_nonce' => wp_create_nonce(StockPage::LABEL_RULE)]);
+$pruefe(($antwort['success'] ?? false) === true && ($antwort['data']['composed'] ?? null) === false, 'labelRule with nonce: not composed elsewhere');
+$antwort = $frage(['group' => $gruppe, '_ajax_nonce' => 'falsch']);
+$pruefe(($antwort['success'] ?? true) === false, 'labelRule without a valid nonce is refused');
+$sehen = static fn (array $all): array => [\Taxmod\WordPress\Rights::VIEW => false] + $all;
+add_filter('user_has_cap', $sehen, PHP_INT_MAX);
+$antwort = $frage(['group' => $gruppe, '_ajax_nonce' => wp_create_nonce(StockPage::LABEL_RULE)]);
+remove_filter('user_has_cap', $sehen, PHP_INT_MAX);
+$pruefe(($antwort['success'] ?? true) === false, 'labelRule without the right to see is refused');
+remove_all_filters('wp_doing_ajax');
+remove_all_filters('wp_die_ajax_handler');
+
+echo "F43 M-Suche\n";
+update_option(StockService::MATERIAL_IN, [(int) $r['teile']]);
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material'];
+$ziel = (string) apply_filters('taxmod_record_home', null, (int) $r['t1'], (int) $r['teile'], (int) $r['teile']);
+$pruefe(str_contains($ziel, 'thing=' . $r['t1']) && str_contains($ziel, 'view=daten'), 'from the module a material opens on its material page (' . $ziel . ')');
+$_GET = ['page' => 'taxmod'];
+$ziel = apply_filters('taxmod_record_home', null, (int) $r['t1'], (int) $r['teile'], (int) $r['teile']);
+$pruefe($ziel === null || $ziel === '', 'in the modeller it stays the modeller\'s (D-1666)');
+delete_option(StockService::MATERIAL_IN);
+
+echo "F44 Menü\n";
+$_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'stock'];
+$pruefe(str_contains(LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>'), 'aria-current="page">Bestand</a>'), 'the overview of «Bestand» marks «Bestand»');
+
+echo "Ü1, E46\n";
+$quelle = static fn (string $datei): string => (string) file_get_contents(dirname(__DIR__, 2) . '/' . $datei);
+$pruefe(str_contains($quelle('src/Core/Consistency.php'), 'kind_count'), 'Ü1: «overbooked» counts the minus lines of a stocktaking against the purchase they move away from');
+$pruefe(str_contains($quelle('src/WordPress/StockService.php'), '->earlierNumbers(') && str_contains($quelle('src/WordPress/Admin/PurchasePage.php'), 'byMakerNotice('), 'E46: the cart file takes the supplier\'s earlier number and names the positions that went with the maker\'s');
+
+echo $fehler === 0 ? "fahrplan-1-0-check: green\n" : "fahrplan-1-0-check: {$fehler} red\n";
+exit($fehler === 0 ? 0 : 1);

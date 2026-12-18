@@ -128,8 +128,8 @@ final class InboundService
 
     /**
      * How many lots wait for their test ({@see self::lotsToTest()} reads the whole book), kept until a lot, line, Vorgang or
-     * test rule changes or the model does (D-1738). ⚠️ *INFERRED: a material's own fields that a rule asks for are not watched;
-     * such a change shows in the count after the next booking, under «Test» itself at once.*
+     * test rule changes or the model does (D-1738). F5 (1.0): a rule asks for the material's own fields too, so the material
+     * branch (the nodes of the material chooser) is watched as well — a material edited counts again at once.
      */
     public function toTestCount(): int
     {
@@ -137,6 +137,7 @@ final class InboundService
         $tiles = \Taxmod\WordPress\Admin\Tiles::class;
         $count = fn (): array => ['n' => count($this->lotsToTest())];
         $nodes = array_map(static fn (string $node): int => $s->node($node), array_values(array_filter(['lot', 'line', 'transaction', 'test_rule', 'test_rule_filter'], static fn (string $node): bool => $s->hasNode($node))));
+        $nodes = [...$nodes, ...array_keys($this->stock->pickerTree())];
 
         return (int) ((class_exists($tiles) && method_exists($tiles, 'cachedCountsOf') ? $tiles::cachedCountsOf($nodes, 'inbound-to-test|' . TAXMOD_STOCK_VERSION, $count) : $count())['n'] ?? 0);
     }

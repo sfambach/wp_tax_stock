@@ -1371,8 +1371,19 @@ final class PurchasePage
                 . $this->apiCartButtons($order, $merchant)
                 . $this->otherCartForm($order, $merchant),
             /* translators: %s: the positions without article number */
-            'notice' => $cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>',
+            'notice' => ($cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>')
+                . self::byMakerNotice($cart),
         ];
+    }
+
+    /** E46: the positions that went into the cart with the maker's number, because the supplier's own is not known — said, not silent. */
+    private static function byMakerNotice(CartFile $cart): string
+    {
+        return $cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
+            /* translators: %s: the positions */
+            __('No item no. of this supplier known, in the cart with the manufacturer number: %s', 'taxmod-stock'),
+            implode(' · ', $cart->byMaker)
+        )) . '</p></div>';
     }
 
     /** Where the shop's cart made over its API is kept per draft, for the button that opens it (14 days). */
@@ -1940,7 +1951,7 @@ final class PurchasePage
                 $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
             }
 
-            return $html;
+            return $html . self::byMakerNotice($cart);
         }
 
         $html = '<p><label><strong>' . esc_html__('Cart list', 'taxmod-stock') . '</strong> <span class="description">'

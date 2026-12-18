@@ -141,6 +141,17 @@ final class ConsistencyTest extends TestCase
     }
 
     #[Test]
+    public function a_count_that_moves_a_purchase_onto_the_right_material_is_not_overbooked(): void
+    {
+        // Ü1: received 10 on the wrong material's lot, a count takes them off and books them on a new lot of the right one.
+        $lots  = new Table([50 => $this->lot(7, 60, 500), 51 => $this->lot(8, 60, 500)]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10]), 2 => $this->deal(203, '2026-11-02', [11, 12])];
+        $lines = [10 => $this->line(50, '10'), 11 => $this->line(50, '-10'), 12 => $this->line(51, '10')];
+
+        self::assertSame([], $this->withPurchases($lots, $deals, $lines, [500 => $this->purchase('10')])['overbooked']);
+    }
+
+    #[Test]
     public function a_cancelled_receipt_does_not_count_as_intake(): void
     {
         $lots  = new Table([50 => $this->lot(7, 60, 500)]);

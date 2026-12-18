@@ -21,4 +21,10 @@ final class LagerInput
         public readonly array $moreLocations = [],
     ) {
     }
+
+    /** Nothing given: the Lager record of a material that is only known so far (F27) — no unit, place, minimum or source. */
+    public static function none(): self
+    {
+        return new self(false, null, null, null);
+    }
 }

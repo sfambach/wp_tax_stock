@@ -29,8 +29,9 @@ final class MaterialCopy
             $changes[] = ['op' => 'set_values', 'record' => '@kopie', 'values' => [(string) $s->field('label') => trim($label)]];
         }
 
+        // F27: a copy is a material the stock knows, like its original — with a Lager record even where the original had none.
         if ($lager === null || ! $lagerRecords->has($lager)) {
-            return $changes;
+            return [...$changes, ...(new LagerChanges($s))->save('@kopie', null, LagerInput::none(), 'kopielager')];
         }
 
         $id    = static fn (string $key): ?int => $s->hasField($key) && ($v = $lagerRecords->first($lager, $s->field($key))) !== null && (int) $v > 0 ? (int) $v : null;

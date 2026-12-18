@@ -583,6 +583,20 @@ final class PurchasingTest extends TestCase
         (new Purchasing($s, '2026-12-07'))->setQuantity(self::ORDER, 73, '6', $this->orders(), $this->purchases(), [73 => true]);
     }
 
+    #[Test]
+    public function an_earlier_order_at_the_same_supplier_lends_its_article_number(): void
+    {
+        $s         = self::structure();
+        $purchases = $this->purchases();
+        $orders    = $this->orders();
+
+        $numbers = (new Purchasing($s, '2026-12-18'))->earlierNumbers('lcsc', [4100, 3912], self::ORDER, $orders, $purchases);
+        self::assertSame([4100 => 'C1234'], $numbers);
+
+        self::assertSame([], (new Purchasing($s, '2026-12-18'))->earlierNumbers('LCSC', [4100], self::DRAFT, $orders, $purchases));
+        self::assertSame([], (new Purchasing($s, '2026-12-18'))->earlierNumbers('Mouser', [4100], 0, $orders, $purchases));
+    }
+
     private function orders(): Table
     {
         $s = self::structure();

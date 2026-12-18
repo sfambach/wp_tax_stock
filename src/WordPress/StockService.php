@@ -5018,6 +5018,87 @@ final class StockService
     }
 
     /**
+     * F42 (Stefan 18.12. «Platz erst löschen, wenn leer; Material, wenn kein Bestand»): why a material cannot go — empty when
+     * it can. Anything but its own stock view still pointing at it (a lot, a purchase, a bill of materials, a sale …) keeps it:
+     * retiring such a material comes with the field «Stillgelegt» (konzept-f42-loeschen).
+     */
+    public function thingDeletionRefused(int $thing): string
+    {
+        $lager = $this->lagerRecordOf($thing);
+        $uses  = array_values(array_diff($this->modelReferrersOf([$thing])[$thing] ?? [], [$thing, ...($lager === null ? [] : [$lager])]));
+        $stock = $this->ledger()->stockOf($thing);
+
+        return match (true) {
+            $stock > 0.0 => __('it has stock', 'taxmod-stock'),
+            $uses !== [] => sprintf(/* translators: %d: number of records */ _n('%d record (booking, order item, bill of materials, sale …) refers to it', '%d records (bookings, order items, bills of materials, sales …) refer to it', count($uses), 'taxmod-stock'), count($uses)),
+            default      => '',
+        };
+    }
+
+    /**
+     * F42: deletes a material nothing needs, with its stock view, in one act — undoable via the recent changes.
+     *
+     * @return array<string, mixed> the modeller's answer (its `act` takes it back)
+     */
+    public function deleteThing(int $thing): array
+    {
+        $this->checkThings([$thing]);
+        $refused = $this->thingDeletionRefused($thing);
+
+        if ($refused !== '') {
+            throw StockError::recordInUse($refused);
+        }
+
+        $lager = $this->lagerRecordOf($thing);
+
+        return $this->modelWrite([
+            ...($lager === null ? [] : [['op' => 'remove_record', 'record' => (string) $lager]]),
+            ['op' => 'remove_record', 'record' => (string) $thing],
+        ]);
+    }
+
+    /** F42: why a place type cannot go — empty when it can: no place may use it, and nothing else point at it. */
+    public function placeTypeDeletionRefused(int $type): string
+    {
+        $s      = $this->structure();
+        $places = $this->table('location');
+        $used   = $s->hasField('location_place_type') ? count(array_filter($places->ids(), static fn (int $place): bool => (int) $places->first($place, $s->field('location_place_type')) === $type)) : 0;
+        $uses   = array_values(array_diff($this->modelReferrersOf([$type])[$type] ?? [], [$type, ...$places->ids()]));
+
+        return match (true) {
+            $used > 0    => sprintf(/* translators: %d: number of places */ _n('%d place is of this type', '%d places are of this type', $used, 'taxmod-stock'), $used),
+            $uses !== [] => sprintf(/* translators: %d: number of records */ _n('%d record refers to it', '%d records refer to it', count($uses), 'taxmod-stock'), count($uses)),
+            default      => '',
+        };
+    }
+
+    /**
+     * F42: deletes a place type no place uses, with its own parts (`type_parts`), in one act — undoable via the recent changes.
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function deletePlaceType(int $type): array
+    {
+        if (! $this->placeTypes()->has($type)) {
+            throw StockError::notALocation($type);
+        }
+
+        $refused = $this->placeTypeDeletionRefused($type);
+
+        if ($refused !== '') {
+            throw StockError::recordInUse($refused);
+        }
+
+        $s     = $this->structure();
+        $parts = $s->hasField('type_parts') ? array_map('intval', $this->table('location_type')->all($type, $s->field('type_parts'))) : [];
+
+        return $this->modelWrite([
+            ['op' => 'remove_record', 'record' => (string) $type],
+            ...array_map(static fn (int $part): array => ['op' => 'remove_record', 'record' => (string) $part], array_values(array_filter($parts))),
+        ]);
+    }
+
+    /**
      * D-1130: «Kopieren» of a material — its data and its Lager record, no stock; the sources without their numbers.
      *
      * @return int the copy of the thing
@@ -7997,17 +8078,40 @@ final class StockService
      */
     public function createThing(string $name, int $group): int
     {
-        if (trim($name) === '') {
+        if ($group < 1) {
+            throw StockError::thingWithoutGroup();
+        }
+
+        if (! isset($this->tree()[$group])) {
+            throw StockError::notAGroup($group);
+        }
+
+        // F37 (Stefan 18.12. «Namensregel gewinnt»): where the group composes the «Bezeichnung», the model writes it; a typed one is
+        // neither asked for nor written.
+        $composed = $this->labelComposedAt($group);
+
+        if (! $composed && trim($name) === '') {
             throw StockError::thingWithoutName();
         }
 
-        $this->checkGroups([new NewThing($group, $name)]);
+        // F27 (Abnahme 18.12.): the material list shows the materials the stock knows (a booking or a Lager record) — a new one
+        // without either was found nowhere. It gets its Lager record in the same write, empty but for the material.
         $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],
-            ['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]],
+            ...($composed ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]]]),
+            ...(new LagerChanges($this->structure()))->save('@d', null, LagerInput::none(), 'dlager'),
         ]);
 
         return (int) (((array) ($answer['refs'] ?? []))['d'] ?? 0) ?: throw StockError::nothingToBook();
+    }
+
+    /**
+     * F37: whether this group composes the «Bezeichnung» of its materials from the group and their features (D-888), as the
+     * modeller's door says (field «composed», modeller 0.2.415 = MIN_MODELLER).
+     */
+    public function labelComposedAt(int $group): bool
+    {
+        return $group > 0 && ! empty($this->modelFields($group)[$this->structure()->field('label')]['composed']);
     }
 
     /**
@@ -11997,6 +12101,7 @@ final class StockService
 
         $fields  = $this->partNumberFields();
         $record  = $fields === [] ? null : $this->modelRecords($things);
+        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'));
         // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
         $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
         $out     = [];
@@ -12017,6 +12122,11 @@ final class StockService
             // under does not go into this supplier's cart, his own (or the maker's) does.
             if ($firm > 0 && $thing > 0) {
                 $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
+            }
+
+            // E46: without a source of supply here, the number this supplier sold it under before — not silently the maker's.
+            if (trim($row['number']) === '' && isset($earlier[$thing])) {
+                $row['number'] = $earlier[$thing];
             }
 
             $out[] = $row + ['maker' => $maker, 'ref' => $thing > 0 ? (class_exists(\Taxmod\WordPress\Admin\ObjectNumber::class) ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : (string) $thing) : ''];

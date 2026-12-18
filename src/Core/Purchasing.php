@@ -969,6 +969,46 @@ final class Purchasing
     }
 
     /**
+     * E46 (e2e 18.12.): the article number a supplier sold each material under before — from the material's earlier positions in
+     * orders of that supplier, the newest first. One pass over the orders; a cart line without a source of supply takes it
+     * before it falls back on the maker's number.
+     *
+     * @param list<int> $things
+     * @return array<int, string> thing → the supplier's number
+     */
+    public function earlierNumbers(string $merchant, array $things, int $except, Table $orders, Table $purchases): array
+    {
+        $s        = $this->structure;
+        $merchant = mb_strtolower(trim($merchant));
+        $wanted   = array_fill_keys($things, true);
+        $out      = [];
+
+        if ($merchant === '' || $wanted === [] || ! $s->hasField('purchase_number') || ! $s->hasField('order_merchant')) {
+            return [];
+        }
+
+        $ids = $orders->ids();
+        rsort($ids);
+
+        foreach ($ids as $order) {
+            if ($order === $except || mb_strtolower(trim((string) $orders->first($order, $s->field('order_merchant')))) !== $merchant) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                $thing  = (int) ($purchases->first((int) $line, $s->field('purchase_model')) ?? 0);
+                $number = trim((string) $purchases->first((int) $line, $s->field('purchase_number')));
+
+                if ($number !== '' && isset($wanted[$thing]) && ! isset($out[$thing])) {
+                    $out[$thing] = $number;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * «Warenkorb einlesen»: the lines of a shop's cart file as positions of that supplier's draft — the open one, or a new one
      * named `$label`. A material already in the draft gets the quantity added; each position keeps the shop's article number.
      *

@@ -109,10 +109,15 @@ final class CopyTest extends TestCase
     }
 
     #[Test]
-    public function a_material_without_lager_view_or_own_label_is_only_duplicated(): void
+    public function a_material_without_lager_view_or_own_label_is_duplicated_with_an_empty_lager_view(): void
     {
-        self::assertSame([['op' => 'duplicate_record', 'ref' => 'kopie', 'record' => '7']],
-            (new MaterialCopy(Fixture::structure()))->copy(7, null, new Table([]), [], null));
+        // F27 (Abnahme 18.12.): the copy must be a material the stock knows, else the material list never finds it.
+        $s = Fixture::structure();
+        self::assertSame([
+            ['op' => 'duplicate_record', 'ref' => 'kopie', 'record' => '7'],
+            ['op' => 'create_record', 'ref' => 'kopielager', 'node' => $s->node('lager')],
+            ['op' => 'set_values', 'record' => '@kopielager', 'values' => [(string) $s->field('lager_thing') => '@kopie', (string) $s->field('lager_single') => '0']],
+        ], (new MaterialCopy($s))->copy(7, null, new Table([]), [], null));
     }
 
     #[Test]

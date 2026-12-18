@@ -656,7 +656,8 @@ $pruefe(str_contains($html, 'value="' . $r['teile'] . '" selected') && str_conta
 delete_user_meta(get_current_user_id(), 'taxmod_tree_state');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand'];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'Links eine Materialgruppe wählen') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174: «Gruppenbestand» waits for a group from the tree');
+// F21 (BAU-1), Stefan 17.12.2026: without a group the tree stands over the whole width (Baumübersicht), no list beside it.
+$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'class="taxmod-stock-tree-overview"') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174, F21: «Gruppenbestand» shows the tree over the whole width until a group is clicked');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 $html = (new StockPage())->render();
 $pruefeEtikett(! class_exists(Taxmod\Core\Renderer\DialogMarkup::class) || str_contains($html, 'value="materialetiketten-pdf"'), 'D-1202: the group stock offers the same bulk label print');
@@ -664,7 +665,11 @@ $pruefe(str_contains($html, 'LM2930T-5.0') && str_contains($html, 'Menge gesamt'
 // D-1174, his screenshot 2026-11-19 05:47: the group the tree holds for him is the list's group, also without «group» in the
 // address — never «Links eine Materialgruppe wählen» beside a chosen group.
 $ohneAdresse = (static function (): string { $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand']; return (new StockPage())->render(); })();
-$pruefe(str_contains($ohneAdresse, 'LM2930T-5.0') && ! str_contains($ohneAdresse, 'Links eine Materialgruppe wählen'), 'D-1174: the group kept in the tree shows its materials without «group» in the address');
+// F21 (BAU-1): «Zurück zum Baum» leads to the tree — a group from before is not opened again; the opened group has the way back.
+$pruefe(! str_contains($ohneAdresse, 'LM2930T-5.0') && str_contains($ohneAdresse, 'class="taxmod-stock-tree-overview"'), 'F21: «Gruppenbestand» without a group in the address is the tree, never the group opened before');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
+$mitGruppe = (new StockPage())->parts();
+$pruefe($mitGruppe['side'] === '' && str_contains($mitGruppe['main'], 'taxmod-tree-back') && str_contains($mitGruppe['main'], 'tab=gruppenbestand"') && ! str_contains($mitGruppe['main'], 'taxmod-stock-tree-overview'), 'F21: an opened group stands over the whole width with «Zurück zum Baum», no tree beside it');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 // D-1470, his report 2026-11-18 19:52: the current branch stands chosen in «Material in andere Gruppe …», the two bulk moves
 // name what they move, each row is an anchor the way back lands on, and the side column takes part when an act redraws the page.
@@ -913,11 +918,16 @@ $pruefe($teil > 0 && $teil !== $bc && $s->tableOf($r['teile'])->first($teil, $r[
 $pruefe($lager !== null && $lager !== $s->things()->lagerOf($bc) && $s->table('lager')->first($lager, $r['m_min']) === '7' && $s->table('lager')->first($lager, $r['m_ort']) === (string) $schrank && $s->table('lager')->first($lager, $r['m_einz']) === '1', 'the copy has a Lager view of its own with the same minimum, place and single flag');
 $pruefe($s->ledger()->stockOf($teil) === 0.0 && $s->ledger()->stockOf($bc) === $bestand, 'the copy has no stock; the original keeps its own');
 
+// F21 (BAU-1), Stefan 17.12.2026: the tree over the whole width (Baumübersicht), a click opens the place over the whole width.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur'];
+$uebersicht = (new StockPage())->parts();
+$pruefe($uebersicht['side'] === '' && str_contains($uebersicht['main'], 'class="taxmod-stock-tree-overview"') && str_contains($uebersicht['main'], 'taxmod-record-tree') && str_contains($uebersicht['main'], 'data-taxmod-drag="1"') && str_contains($uebersicht['main'], 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($uebersicht['main'], '__Kiste (1)'), 'F21: Lagerstruktur is the tree over the whole width, a click opens a place, the count follows the name');
+$pruefe(str_contains($uebersicht['main'], 'data-taxmod-drop-record="0"') && str_contains($uebersicht['main'], 'taxmod-stock-drop-place') && str_contains($uebersicht['main'], 'for="taxmod-stock-new-place-0"') && str_contains($uebersicht['main'], 'id="taxmod-stock-new-place-0"'), 'F21: in the tree the top level takes a drop, a drop asks first, «Neuer Lagerort» opens its dialog there');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'taxmod-record-tree') && str_contains($html, 'data-taxmod-drag="1"') && str_contains($html, 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($html, '__Kiste (1)'), 'Lagerstruktur: the tree on the left, a click opens a place, the count follows the name');
+$pruefe(str_contains($html, 'taxmod-tree-back') && ! str_contains($html, 'data-taxmod-pick=') && ! str_contains($html, 'id="taxmod-stock-new-place-0"'), 'F21: an opened place stands alone with «Zurück zum Baum», no tree and no second «Neuer Lagerort» beside it');
 $pruefe(str_contains($html, '>Lagerort – __Kiste<') && str_contains($html, 'Lager › __Schrank › __Schublade 2') && str_contains($html, 'Umlagerungen') && str_contains($html, 'taxmod-stock-move-place-' . $kiste) && str_contains($html, 'taxmod-stock-new-place-' . $kiste), 'Lagerstruktur: the place on the right with where it lies, its moves and its actions');
-$pruefe(str_contains($html, 'data-taxmod-drop-record="0"') && str_contains($html, 'taxmod-stock-drop-place') && str_contains($html, 'name="return_ort" value="' . $kiste . '"'), 'Lagerstruktur: the top level takes a drop, a drop asks first, the forms come back to the place');
+$pruefe(str_contains($html, 'name="return_ort" value="' . $kiste . '"'), 'Lagerstruktur: the forms come back to the place');
 $pruefe(! str_contains($html, 'name="parent[' . $kiste . ']" value="' . $kiste . '"'), 'Verschieben does not offer the box itself');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $schrank];
 $html = (new StockPage())->render();
@@ -927,9 +937,10 @@ $pruefe(str_contains($html, 'taxmod-stock-children-move') && str_contains($html,
 $pruefe(! has_filter('taxmod_label_formats') || (preg_match('/<option value="vorlage-\d+"[^>]*>Material 40×30 · 40 × 30 mm<\/option>.*<option value="holder62"/s', $html) === 1 && ! str_contains($html, 'leer: 2 bei beweglichen, sonst 1')
     && (str_contains($html, 'leer: je Ort die Anzahl seiner Druckregel') || str_contains($html, 'wie in der Druckregel'))), 'D-1380, INF-137: the Unterorte\'s «Etiketten drucken …» offers the label templates before the shipped formats, and the count says what the print rules hold');
 $parts = (new StockPage())->parts();
-$pruefe(str_contains($parts['side'], 'taxmod-record-tree') && str_contains($parts['side'], 'data-taxmod-drop-record="0"') && str_contains($parts['side'], 'for="taxmod-stock-new-place-0"') && ! str_contains($parts['main'], 'data-taxmod-pick=') && str_contains($parts['main'], 'id="taxmod-stock-new-place-0"'), 'D-1092: the tree goes under the navigation, the right side is only the place; «Neuer Lagerort» opens its dialog from there');
+// F21 (BAU-1) replaces D-1092 «the tree under the navigation»: nothing stands beside the navigation any more.
+$pruefe($parts['side'] === '' && ! str_contains($parts['main'], 'data-taxmod-pick='), 'F21: no tree under the navigation, the opened place alone');
 $framed = LogisticsShell::wrap(StockPage::PAGE, $parts['main'], $parts['side']);
-$pruefe(str_contains($framed, 'class="taxmod-shell has-side"') && strpos($framed, 'class="taxmod-shell-side"') > strpos($framed, 'class="taxmod-shell-nav"') && strpos($framed, 'class="taxmod-shell-side"') < strpos($framed, 'class="taxmod-shell-main"'), 'D-1092: in the frame the tree is a second box in the navigation column');
+$pruefe(! str_contains($framed, 'class="taxmod-shell has-side"') && ! str_contains($framed, 'class="taxmod-shell-side"'), 'F21: in the frame no second box in the navigation column');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $schrank];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'data-taxmod-stock-lot="' . $posten . ':' . $kiste . ':' . rtrim(rtrim(number_format($menge, 3, '.', ''), '0'), '.') . ':' . $bc . '"') && str_contains($html, '__Schublade 2 › __Kiste') && str_contains($html, 'BC547C'), 'Lagerorte: what lies at the place and below it, each row draggable onto a place');
@@ -994,7 +1005,9 @@ $fuerAll = $wpdb->num_queries - $vorher;
 $pruefe(is_array($einer) && $einer === [$gruppe => $imLager] && is_array($alle) && ($alle[$gruppe] ?? null) === $imLager
     && (count($knoten) < 2 || isset($alle[$oben][$r['t1']])) && $fuerAll <= $fuerEin,
     "things_in_stock with 'nodes': node → thing → free pieces, the same as one node at a time, no more queries for more nodes ({$fuerEin}/{$fuerAll})");
-$pruefe(str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'Lagerorte: a lot dropped on a place asks for the Umbuchung; no structure actions here');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte'];
+$html = (new StockPage())->render();
+$pruefe(str_contains($html, 'class="taxmod-stock-tree-overview"') && str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'F21: Lagerorte is the tree over the whole width, a lot dropped on a place asks for the Umbuchung; no structure actions here');
 
 // D-1143: the finished board — a material created for it, brought into stock naming the order, cancelled again.
 add_filter(TaxmodStock\WordPress\Plugin::BOOK_OUTPUT, [TaxmodStock\WordPress\Plugin::class, 'bookOutput'], 10, 2);
@@ -1998,6 +2011,13 @@ $zwei   = (int) ($artSaetze['zwei'] ?? 0);
 $drei   = (int) ($artSaetze['drei'] ?? 0);
 $regal  = (int) ((new StockService())->createPlace('__Regal', $schrank, false, 0, false, $zwei)['refs']['ort'] ?? 0);
 $faecher = (new StockService())->locationTree()->childrenOf($regal);
+// F22 (BAU-1), Stefan 17.12.2026 «wie viele Plätze nutzen das»: the count of a type leads to the list of its places.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'platzarten'];
+$artenListe = (new StockPage())->render();
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'platzarten', 'typ' => (string) ($artSaetze['fach'] ?? 0)];
+$artSeite = (new StockPage())->parts()['main'];
+$pruefe($regal > 0 && str_contains($artenListe, 'typ=' . (int) ($artSaetze['fach'] ?? 0) . '#taxmod-stock-type-places') && str_contains($artSeite, 'id="taxmod-stock-type-places"') && preg_match('~tab=lagerstruktur(&amp;|&#038;)ort=' . (int) ($faecher[0] ?? 0) . '"~', $artSeite) === 1,
+    'F22: a place type\'s count is a link to its places, listed on the type\'s page with a link each');
 (new StockService())->moveLot($weLot, $weBox, $faecher[1] ?? 0, '1', '2026-11-13', 'D3 vorher');
 $claim  = apply_filters('taxmod_claimed_fields', [], $regal, (int) $r['lo']);
 try {

@@ -264,7 +264,6 @@ return [
         'Choice list'                                                                    => 'Auswahlliste',
         'Choice lists'                                                                   => 'Auswahllisten',
         'Choose a material group on the left: everything in it and in the groups below is shown.' => 'Links eine Materialgruppe wählen: angezeigt wird alles darin und in den Gruppen darunter.',
-        'Choose a place on the left. Places and lots can be dragged onto a place in the tree.' => 'Links einen Ort wählen. Orte und Posten lassen sich auf einen Ort im Baum ziehen.',
         'Choose from stock'                                                              => 'Aus Bestand wählen',
         'Choose in the tree'                                                             => 'Im Baum wählen',
         'Choose material in the tree'                                                    => 'Material im Baum wählen',
@@ -1325,5 +1324,10 @@ return [
         '‹ Back'                                                                       => '‹ Zurück',
         '€ per piece'                                                                  => '€ je Stück',
         '€/pc'                                                                         => '€/Stück',
+        'Back to the tree'                                                               => 'Zurück zum Baum',
+        'Click a place to open it. Places and lots can be dragged onto a place in the tree.' => 'Einen Ort anklicken, um ihn zu öffnen. Orte und Posten lassen sich auf einen Ort im Baum ziehen.',
+        'Click a place to see what lies there and below.'                                => 'Einen Ort anklicken, um zu sehen, was dort und darunter liegt.',
+        'Click a group to see everything in it and in the groups below.'                 => 'Eine Gruppe anklicken, um alles darin und in den Gruppen darunter zu sehen.',
+        '%d place of this type'                                                          => '%d Platz dieser Art' . "\0" . '%d Plätze dieser Art',
     ],
 ];

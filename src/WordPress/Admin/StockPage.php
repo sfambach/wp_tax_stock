@@ -198,8 +198,8 @@ final class StockPage
     }
 
     /**
-     * D-1092: the page split for the logistics frame — `side` goes into the left column under the navigation (the place
-     * tree on «Lagerorte» and «Lagerstruktur», empty elsewhere), `main` is the page.
+     * D-1092: the page split for the logistics frame — `side` goes into the left column under the navigation, `main` is the
+     * page. F21 (BAU-1): the trees of «Lagerorte», «Lagerstruktur» and «Gruppenbestand» stand in the page now, so `side` stays empty.
      *
      * @return array{side: string, main: string}
      */
@@ -1094,21 +1094,23 @@ final class StockPage
      */
     private function groupStock(StockList $list): string
     {
-        $group  = $this->sideChosen(self::GROUP_TREE, absint($_GET['group'] ?? 0));
+        $group  = absint($_GET['group'] ?? 0);
         $group  = isset($this->stock->tree()[$group]) ? $group : 0;
-        $pick   = add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => '{id}'], admin_url('admin.php'));
-        $tree   = $this->stock->groupChooser('taxmod_stock_group', $group, '', $pick);
+        $back   = add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand'], admin_url('admin.php'));
 
-        $this->side = $tree !== ''
-            ? ListPage::sideTree(self::GROUP_TREE, __('Material groups', 'taxmod-stock'), $tree, '', 'taxmod-stock-places')
-            : '<div class="taxmod-stock-places"><div class="taxmod-stock-places-head"><p class="taxmod-shell-title">'
-                . esc_html__('Material groups', 'taxmod-stock') . '</p></div>'
-                . $tree
-                . '</div>' . $this->placeTreeScript();
+        // F21 (BAU-1), Stefan 17.12.2026: the tree over the whole width, a group opened over the whole width with «Zurück zum Baum».
+        if ($group > 0) {
+            $newGroup = $this->newGroupDialog($group);
 
-        $newGroup = $group > 0 ? $this->newGroupDialog($group) : '';
+            return $this->backToTree($back) . '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($newGroup === '' ? '' : Bar::buttons([[$newGroup]]))
+                . $this->groupProperties($group) . $this->materialList($list, true, $group);
+        }
 
-        return ($group > 0 ? '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($newGroup === '' ? '' : Bar::buttons([[$newGroup]])) . $this->groupProperties($group) : '') . $this->materialList($list, true, $group);
+        $pick = add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => '{id}'], admin_url('admin.php'));
+        $tree = $this->stock->groupChooser('taxmod_stock_group', 0, '', $pick);
+
+        return $tree === '' ? $this->materialList($list, true, 0)
+            : $this->treeOverview(self::GROUP_TREE, __('Material groups', 'taxmod-stock'), $tree, '', __('Click a group to see everything in it and in the groups below.', 'taxmod-stock'));
     }
 
     /**
@@ -5182,64 +5184,56 @@ final class StockPage
     }
 
     /**
-     * D-1090: the places as the modeller's tree on the left, the chosen place on the right — in the structure its data and
-     * actions, in «Lagerorte» what lies there and below. A modeller without the tree on the page keeps the table.
+     * D-1090: the places as the modeller's tree, the chosen place on its own — in the structure its data and actions, in
+     * «Lagerorte» what lies there and below. A modeller without the tree on the page keeps the table.
+     *
+     * F21 (BAU-1), Stefan 17.12.2026: «Baumübersicht statt Liste» as on Stammdaten › Materialgruppen (D-1610, D-1704) — without a
+     * place the tree takes the whole width, a click opens the place over the whole width, «Zurück zum Baum» leads back; no tree
+     * in the left column any more. The tree keeps its open branches per user (`ListPage::sideTree()`).
      */
     private function locationSplit(bool $edit): string
     {
         $tab   = $edit ? 'lagerstruktur' : 'lagerorte';
         $tree  = $this->stock->locationTree();
         $rows  = LocationStock::of($this->stock->structure(), $this->stock->table('lot'), $this->stock->ledger(), $this->stock->places());
-        $place = $this->sideChosen(self::PLACE_TREE, absint($_GET['ort'] ?? 0));
+        $place = absint($_GET['ort'] ?? 0);
         $place = $this->stock->table('location')->has($place) ? $place : 0;
-        $left  = $this->placeTree($tab, $place, $tree, $rows);
+
+        if ($place > 0) {
+            return $this->backToTree(add_query_arg(['page' => self::PAGE, 'tab' => $tab], admin_url('admin.php')))
+                . '<div class="taxmod-stock-split">' . ($edit ? $this->placeDetails($place, $tree, $rows) : $this->placeStock($place, $tree)) . '</div>';
+        }
+
+        $left = $this->placeTree($tab, 0, $tree, $rows);
 
         if ($left === '') {
             return $this->locationList($edit);
         }
 
-        $right = match (true) {
-            $place === 0 => '<p class="description">' . esc_html__('Choose a place on the left. Places and lots can be dragged onto a place in the tree.', 'taxmod-stock') . '</p>'
-                // Stefan 07.12.2026: «Platzbestand» without a place opens on what is still to be counted — no menu item of its own (D-1472/D-1650 keep four tiles).
-                . ($edit ? '' : $this->inventoryOpenSection() . $this->unplacedStock($rows)),
-            $edit        => $this->placeDetails($place, $tree, $rows),
-            default      => $this->placeStock($place, $tree),
-        };
-
-        // D-1092: the tree is the left column's second box, under the navigation; the right side is only the place.
         $newPlace = $edit ? '<label class="button button-small" for="taxmod-stock-new-place-0">' . esc_html__('+ New storage place', 'taxmod-stock') . '</label>' : ''; // G20: Schalter eines Aufklappers (label for=), kein Knopf, Lager
         $top      = $edit ? '<div class="taxmod-stock-places-top" data-taxmod-drop-record="0">' . esc_html__('— top level —', 'taxmod-stock') . '</div>' : '';
-        // The architecture thread 2026-11-09: the side tree is the modeller's one building block (expand/collapse all, kept state).
-        $this->side = ListPage::sideTree(self::PLACE_TREE, __('Storage places', 'taxmod-stock'), $top . $left, $newPlace, 'taxmod-stock-places');
 
-        return '<div class="taxmod-stock-split">' . $right . '</div>'
-            // The opener of «Neuer Lagerort» stands in the tree's box; its dialog stays here, outside the sticky column.
-            . ($edit ? '<div class="taxmod-stock-drop-dialogs">' . $this->newPlaceDialog(0, $tab) . '</div>' : '')
-            . $this->dropDialogs($tab, $place, $tree);
+        return $this->treeOverview(self::PLACE_TREE, __('Storage places', 'taxmod-stock'), $top . $left, $newPlace,
+                $edit ? __('Click a place to open it. Places and lots can be dragged onto a place in the tree.', 'taxmod-stock') : __('Click a place to see what lies there and below.', 'taxmod-stock'))
+            // Stefan 07.12.2026: «Platzbestand» without a place opens on what is still to be counted — under the tree.
+            . ($edit ? '<div class="taxmod-stock-drop-dialogs">' . $this->newPlaceDialog(0, $tab) . '</div>' : $this->inventoryOpenSection() . $this->unplacedStock($rows))
+            . $this->dropDialogs($tab, 0, $tree);
     }
 
     /**
-     * His word 2026-11-09: «hier fange ich immer neu an» — the branch named by the request, else the one he left (modeller
-     * 0.2.34); an older modeller only knows the request.
+     * F21 (BAU-1): the one tree of a page over the whole width (D-1610 «Baumübersicht»), drawn by the modeller's side-tree block —
+     * title, the page's buttons, «Expand all», «Collapse all», the open branches kept per user.
      */
-    private function sideChosen(string $tree, int $chosen): int
+    private function treeOverview(string $name, string $title, string $chooser, string $buttons = '', string $hint = ''): string
     {
-        return ListPage::treeChosen($tree, $chosen);
+        return ($hint === '' ? '' : '<p class="description">' . esc_html($hint) . '</p>')
+            . '<div class="taxmod-stock-tree-overview">' . ListPage::sideTree($name, $title, $chooser, $buttons, 'taxmod-stock-places') . '</div>';
     }
 
-    /**
-     * D-1092: in the narrow column a long name ends in «…» and shows whole on hover; the chosen place is scrolled into view
-     * inside the tree's box, not the page. Only for a modeller before `ListPage::sideTree()`, which does the same.
-     */
-    private function placeTreeScript(): string
+    /** F21 (BAU-1): «Zurück zum Baum» above an opened entry, as on Stammdaten › Materialgruppen (D-1704). */
+    private function backToTree(string $url): string
     {
-        return '<script>(function(){function run(){var box=document.querySelector(".taxmod-stock-places");if(!box){return;}'
-            . 'box.querySelectorAll(".taxmod-tree-label").forEach(function(l){var row=l.closest(".taxmod-tree-row");if(row){row.title=row.textContent.trim();}});'
-            . 'var on=box.querySelector(".taxmod-chooser-row input[type=radio]:checked"),list=box.querySelector(".taxmod-chooser-tree");if(!on||!list){return;}'
-            . 'var row=on.closest(".taxmod-tree-row"),r=row.getBoundingClientRect(),l=list.getBoundingClientRect(),head=box.querySelector(".taxmod-tree-search"),top=l.top+(head?head.offsetHeight:0);'
-            . 'if(r.top<top||r.bottom>l.bottom){list.scrollTop+=r.top-top-(l.bottom-top)/3;}}'
-            . 'document.addEventListener("taxmod:replaced",run);'
-            . 'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",run);}else{run();}})();</script>';
+        return '<div class="taxmod-record-bar taxmod-tree-back">' . ListPage::button(__('Back to the tree', 'taxmod-stock'), $url, icon: 'arrow-left-alt2') . '</div>';
     }
 
     /**
@@ -5812,7 +5806,7 @@ final class StockPage
                 'backLabel' => __('All place types', 'taxmod-stock'),
                 'summary'   => '',
                 'bar'       => $form === '' ? Bar::buttons($copy) : '',
-                'details'   => $form === '' ? self::editorMissing() : $form,
+                'details'   => ($form === '' ? self::editorMissing() : $form) . $this->placesOfType($chosen),
             ];
 
             return '';
@@ -5843,7 +5837,8 @@ final class StockPage
                 . '<td' . ($depth > 0 ? ' class="taxmod-depth-indent" style="--taxmod-depth:' . esc_attr((string) $depth) . '"' : '') . '>' . ($depth > 0 ? '└ ' : '') . '<a href="' . $link . '"><strong>' . esc_html($name) . '</strong></a></td>'
                 . '<td>' . esc_html($types->isMovable($type) ? __('yes', 'taxmod-stock') : __('no', 'taxmod-stock')) . '</td>'
                 . '<td>' . esc_html($parts === '' ? '—' : $parts) . '</td>'
-                . '<td>' . esc_html((string) ($used[$type] ?? 0)) . '</td>'
+                // F22 (BAU-1), Stefan 17.12.2026: the count leads to the list of the places of this type.
+                . '<td>' . (($used[$type] ?? 0) > 0 ? \Taxmod\WordPress\Admin\Link::to(add_query_arg('typ', $type, $list) . '#taxmod-stock-type-places', (string) $used[$type]) : '0') . '</td>'
                 . '<td class="taxmod-right taxmod-nowrap">' . $this->copyTypeDialog($type, $name) . ' ' . ListPage::button(__('Edit', 'taxmod-stock'), add_query_arg('typ', $type, $list)) . '</td></tr>';
         }
 
@@ -5859,6 +5854,43 @@ final class StockPage
 
         return $html . Bar::buttons([[$dialog]])
             . \Taxmod\WordPress\Admin\Table::list([...($images ? [[__('Image', 'taxmod-stock'), '52px']] : []), [__('Place type', 'taxmod-stock'), ''], [__('Movable', 'taxmod-stock'), '7em'], [__('Parts', 'taxmod-stock'), ''], [__('Places', 'taxmod-stock'), '5em']], $body === '' ? $this->noItems($images ? 6 : 5) : $body);
+    }
+
+    /**
+     * F22 (BAU-1), Stefan 17.12.2026 «wie viele Plätze nutzen das» — the places of one type, each leading to its layout and its stock.
+     */
+    private function placesOfType(int $type): string
+    {
+        $s = $this->stock->structure();
+
+        if (! $s->hasField('location_place_type')) {
+            return '';
+        }
+
+        $places = $this->stock->table('location');
+        $tree   = $this->stock->locationTree();
+        $found  = [];
+
+        foreach ($places->ids() as $place) {
+            if ((int) $places->first($place, $s->field('location_place_type')) === $type) {
+                $found[$place] = $tree->pathOf($place);
+            }
+        }
+
+        natcasesort($found);
+        $body = '';
+
+        foreach ($found as $place => $path) {
+            $project = $tree->projectOf($place);
+            $body   .= '<tr><th scope="row" class="check-column"></th>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerstruktur', 'ort' => $place], admin_url('admin.php')), $path) . '</td>'
+                . '<td>' . esc_html($project ?? '') . '</td>'
+                . '<td class="taxmod-right taxmod-nowrap">' . ListPage::iconButton('location', __('To the stock view', 'taxmod-stock'), add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))) . '</td></tr>';
+        }
+
+        return '<div id="taxmod-stock-type-places" class="taxmod-space-above-half">'
+            . Bar::list(sprintf(/* translators: %d: number of places */ _n('%d place of this type', '%d places of this type', count($found), 'taxmod-stock'), count($found)))
+            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), ''], [__('Project', 'taxmod-stock'), '12em']], $body === '' ? $this->noItems(2) : $body) . '</div>';
     }
 
     /** D-1130: «Kopieren» of a kind of place — its name proposed with «(Kopie)», in the shared dialog. */
@@ -6319,7 +6351,7 @@ final class StockPage
 
         return '<p>' . esc_html__('Storage places whose content is not counted yet, with all places in them. Counting happens by stocktaking at the material; then «Stocktaking closed» here. Back: «Reopen stocktaking» at the storage place.', 'taxmod-stock') . '</p>'
             . $bar
-            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), '22em'], [__('Lies in', 'taxmod-stock'), ''], [__('Lot', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(4) : $body);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), '22em'], [__('Lies in', 'taxmod-stock'), ''], [__('Lot', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(2) : $body);
     }
 
     /**
@@ -6379,7 +6411,7 @@ final class StockPage
         return '<h3 class="taxmod-space-above-1-5em">' . esc_html__('Stocktaking closed', 'taxmod-stock') . '</h3>'
             . '<p>' . esc_html__('Storage places whose stocktaking was closed. «Reopen stocktaking» sets the flag back.', 'taxmod-stock') . '</p>'
             . $bar
-            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), '22em'], [__('Lies in', 'taxmod-stock'), ''], [__('Lot', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(4) : $body);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), '22em'], [__('Lies in', 'taxmod-stock'), ''], [__('Lot', 'taxmod-stock'), '6em']], $body === '' ? $this->noItems(2) : $body);
     }
 
     /** The list «Inventur offen» on the start of «Platzbestand», only while a place carries the mark. */

@@ -30,6 +30,13 @@ final class CockpitPage
     /** Filter `(string $html, string $area): string` — the process bar a module draws atop an area's overview (D-1258). */
     public const PROCESS_BAR = 'taxmod_logistics_process_bar';
 
+    /**
+     * Filter `(list<array{0: string, 1: int|null, 2: string, 3?: list<string>, 4?: bool}> $tiles): list<…>` — tiles a module
+     * adds to «what is due»: label, count, link, lines, red. Notices of other plugins are hidden on these pages (design 7.3), so a
+     * module's warning that needs him (Taxmod Mail: mails no reader understood, 2026-12-18) stands here instead.
+     */
+    public const DUE_TILES = 'taxmod_logistics_due_tiles';
+
     /** How many of the last created records a tile names (D-1134: «od er5»). */
     private const LATEST = 5;
 
@@ -216,7 +223,29 @@ final class CockpitPage
             $tiles[] = [__('Test', 'taxmod-stock'), $counts['test'], InboundPage::url(['tab' => 'test'])];
         }
 
-        return [...$tiles, $this->consistencyTile()];
+        $tiles = [...$tiles, $this->consistencyTile()];
+        $added = apply_filters(self::DUE_TILES, []);
+
+        // A module's tile is taken only in the shape the grid draws; anything else is left out rather than breaking the page.
+        foreach (is_array($added) ? $added : [] as $tile) {
+            if (self::fits($tile)) {
+                $tiles[] = $tile;
+            }
+        }
+
+        return $tiles;
+    }
+
+    /** Whether a module's tile has the shape {@see self::tiles()} draws: label, count or null, address, lines of text, red. */
+    private static function fits(mixed $tile): bool
+    {
+        if (! is_array($tile) || ! is_string($tile[0] ?? null) || ! is_string($tile[2] ?? null) || ! (is_int($tile[1] ?? null) || (array_key_exists(1, $tile) && $tile[1] === null))) {
+            return false;
+        }
+
+        $lines = $tile[3] ?? [];
+
+        return is_array($lines) && array_is_list($lines) && array_filter($lines, 'is_string') === $lines && (! array_key_exists(4, $tile) || is_bool($tile[4]));
     }
 
     /**

@@ -55,7 +55,8 @@ final class CockpitPage
                 ? $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
                     . '<h2 id="' . esc_attr(PeriodPage::ANCHOR) . '" class="taxmod-tiles-heading">' . esc_html__('Period', 'taxmod-stock') . '</h2>'
                     . (new PeriodPage($this->inbound->stock()))->render()
-                : $this->processBar($found['key'], $group) . $this->tiles($this->overviewTiles($found, $group))
+                // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.
+                : $this->processBar($found['key'], $group) . ($found['key'] === 'inbound' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
                     // D-1385, his correction 2026-11-15: the material search on the page «Bestand» opens, below its tiles;
                     // D-1472: «Stammdaten» holds the material now, so its page carries the same search.
                     . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : '');
@@ -82,7 +83,7 @@ final class CockpitPage
             $counts = $this->stageCounts();
 
             // D-1303: a module may add its own line below, the production's receipt line.
-            return (string) apply_filters(self::PROCESS_BAR, InboundPage::processBar($counts, $counts['test'] ?? null, ''), $area);
+            return (string) apply_filters(self::PROCESS_BAR, InboundPage::processBar($counts, $counts['test'] ?? null, '', $counts['all'] ?? null), $area);
         }
 
         return (string) apply_filters(self::PROCESS_BAR, '', $area);
@@ -182,14 +183,17 @@ final class CockpitPage
         $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line', 'transaction', 'lager']);
 
         return method_exists(Tiles::class, 'cachedCountsOf')
-            ? Tiles::cachedCountsOf($nodes, 'stock.inbound.stages.' . current_time('Y-m-d H') . '.' . $this->inbound->stock()->inboundArchiveDays(), fn (): array => $this->countStages())
+            ? Tiles::cachedCountsOf($nodes, 'stock.inbound.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d H') . '.' . $this->inbound->stock()->inboundArchiveDays(), fn (): array => $this->countStages())
             : Tiles::cachedCounts(Tiles::MODEL, 'stock.inbound.stages.' . current_time('Y-m-d'), fn (): array => $this->countStages());
     }
 
     /** @return array<string, int> */
     private function countStages(): array
     {
-        $counts = array_count_values(array_merge([], ...array_values(array_map(static fn (array $at): array => array_map(static fn (InboundStage $st): string => $st->value, $at[1]), $this->inbound->stageMap(current_time('Y-m-d'))))));
+        $map    = $this->inbound->stageMap(current_time('Y-m-d'));
+        $counts = array_count_values(array_merge([], ...array_values(array_map(static fn (array $at): array => array_map(static fn (InboundStage $st): string => $st->value, $at[1]), $map))));
+        // F46: «Alle» counts the orders not archived, each once.
+        $counts['all'] = count(array_filter($map, static fn (array $at): bool => $at[0] !== InboundStage::Archived));
 
         if ($this->inbound->tests()->isConfigured()) {
             $counts['test'] = $this->inbound->toTestCount();

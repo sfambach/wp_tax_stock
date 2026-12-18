@@ -721,7 +721,7 @@ final class PurchasePage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('add', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ListPage::dialogAction('taxmod-stock-add-' . $order, __('Add position', 'taxmod-stock'), __('Add position', 'taxmod-stock'),
-                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPicker('thing')
+                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPicker('thing', true)
                 . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Quantity', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>',
                 'op', 'add', __('Add', 'taxmod-stock'))
             . '</form>';

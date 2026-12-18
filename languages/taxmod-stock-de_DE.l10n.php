@@ -319,6 +319,7 @@ return [
         'Create'                                                                         => 'Anlegen',
         'Create a new variant of this material'                                          => 'Neue Variante dieses Materials anlegen',
         'Create new material'                                                            => 'Neues Material anlegen',
+        'Create «%s»'                                                                    => '«%s» anlegen',
         'Create new variant'                                                             => 'Neue Variante anlegen',
         'Create orders'                                                                  => 'Bestellungen erzeugen',
         'Create record'                                                                  => 'Satz anlegen',

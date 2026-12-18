@@ -11105,7 +11105,7 @@ final class StockService
      *
      * @return array<string, mixed>
      */
-    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock): array
+    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock, string $url = ''): array
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
         $firm  = null;
@@ -11132,7 +11132,7 @@ final class StockService
         if ($euro !== null && is_numeric($euro)) {
             $kept = get_transient(self::CART_OFFERS);
             set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
-                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
             unset($this->demandOffers[$demand]);
         }
 

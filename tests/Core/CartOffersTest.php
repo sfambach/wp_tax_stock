@@ -28,6 +28,16 @@ final class CartOffersTest extends TestCase
     }
 
     #[Test]
+    public function an_assigned_offer_keeps_its_page_on_the_shop(): void
+    {
+        $kept = CartOffers::remember([], 'AliExpress', [['number' => '1005006804400237', 'quantity' => '1', 'price' => 2.39, 'url' => 'https://de.aliexpress.com/item/1005006804400237.html']], 'd', 0, 'Auswahl');
+        $kept = CartOffers::remember($kept, 'Mouser', [['number' => 'M1', 'quantity' => '1', 'price' => 1.0, 'url' => 'ftp://x']], 'd', 0);
+
+        self::assertSame('https://de.aliexpress.com/item/1005006804400237.html', CartOffers::find($kept, '1005006804400237', 1)[0]['url']);
+        self::assertArrayNotHasKey('url', CartOffers::find($kept, 'M1', 1)[0]);
+    }
+
+    #[Test]
     public function the_same_shop_and_number_replaces_the_older_price(): void
     {
         $kept = CartOffers::remember([], 'Mouser', [['number' => 'A1', 'quantity' => '1', 'price' => 2.0]], 'd1', 0);

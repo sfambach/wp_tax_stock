@@ -151,7 +151,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
-                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock')),
+                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url'))),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 // Stefan 08.12. «bestellung zurück nach bedarf geht nicht?»: the ticked positions, or all, back as one act (D-1611).
@@ -1188,7 +1188,7 @@ final class PurchasePage
                 '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assign', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
-                . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '">'
+                . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '"><input type="hidden" name="url" value="' . esc_attr($text('url')) . '">'
                 . '<input type="hidden" name="euro" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '">'
                 . '<input type="hidden" name="stock" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '">'
                 . ListPage::iconButton('yes', sprintf(/* translators: %s: merchant */ __('Assign: into the column %s, position stays in the demand', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
@@ -1726,9 +1726,14 @@ final class PurchasePage
             }
 
             $value   = wp_json_encode(['merchant' => $shop, 'number' => $cell['number'], 'price' => (string) $cell['price']]) ?: '';
+            // Stefan 18.12. «kein Link zu AliExpress»: the number opens the shop's product page — the offer's own, else the
+            // firm's «Produkt-Link» (D-1249).
+            $link    = (string) ($cell['url'] ?? '') !== '' ? (string) $cell['url']
+                : (string) \TaxmodStock\Core\PlatformLink::filled($this->stock->linkTemplates($shop)['product'], $cell['number']);
+            $number  = $link === '' ? esc_html($cell['number']) : \Taxmod\WordPress\Admin\Link::to($link, $cell['number']);
             $cells[] = ListPage::field(InputKind::Choice, 'pick[' . $line . ']', ($matrix['pick'][$line] ?? '') === $shop ? $value : '',
                 ['form' => $form, 'choices' => [$value => ListPage::money($cell['total'])]])
-                . '<br><span class="description">' . esc_html($cell['stock'] === null ? $cell['number'] : sprintf(/* translators: %d: stock */ __('Stock %d', 'taxmod-stock'), $cell['stock'])) . '</span>'
+                . '<br><span class="description">' . ($cell['stock'] === null ? $number : esc_html(sprintf(/* translators: %d: stock */ __('Stock %d', 'taxmod-stock'), $cell['stock'])) . ($cell['number'] === '' ? '' : ' · ' . $number)) . '</span>'
                 . ($cell['short'] ? ' <strong>' . esc_html__('too little', 'taxmod-stock') . '</strong>' : '')
                 // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
                 . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Price stored at the source, not queried again. «Query all shops» fetches the current one.', 'taxmod-stock') . '">'

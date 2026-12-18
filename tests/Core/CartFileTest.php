@@ -91,10 +91,12 @@ final class CartFileTest extends TestCase
         $own = CartFile::build('Mouser Part Number,Manufacturer Part Number,Quantity', '{nr},{hnr},{menge}', $rows);
         self::assertSame(['Mouser Part Number,Manufacturer Part Number,Quantity', '291-10K-RC,MFR-25FBF52-10K,50', ',MCP23009-E/SO,1'], $own->lines);
         self::assertSame(['Ohne alles'], $own->missing);
+        self::assertSame([], $own->byMaker);
 
         $inPlace = CartFile::build('LCSC Part Number,Quantity', '{nr},{menge}', $rows);
         self::assertSame(['LCSC Part Number,Quantity', '291-10K-RC,50', 'MCP23009-E/SO,1'], $inPlace->lines);
         self::assertSame(['Ohne alles'], $inPlace->missing);
+        self::assertSame(['MCP23009'], $inPlace->byMaker);
     }
 
     #[Test]

@@ -12020,6 +12020,7 @@ final class StockService
 
         $fields  = $this->partNumberFields();
         $record  = $fields === [] ? null : $this->modelRecords($things);
+        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'));
         // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
         $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
         $out     = [];
@@ -12040,6 +12041,11 @@ final class StockService
             // under does not go into this supplier's cart, his own (or the maker's) does.
             if ($firm > 0 && $thing > 0) {
                 $row['number'] = SupplierNumber::at($row['number'], $firm, $sources[$thing] ?? [])->number;
+            }
+
+            // E46: without a source of supply here, the number this supplier sold it under before — not silently the maker's.
+            if (trim($row['number']) === '' && isset($earlier[$thing])) {
+                $row['number'] = $earlier[$thing];
             }
 
             $out[] = $row + ['maker' => $maker, 'ref' => $thing > 0 ? (class_exists(\Taxmod\WordPress\Admin\ObjectNumber::class) ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : (string) $thing) : ''];

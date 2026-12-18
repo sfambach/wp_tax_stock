@@ -1326,6 +1326,8 @@ return [
         '‹ Back'                                                                       => '‹ Zurück',
         '€ per piece'                                                                  => '€ je Stück',
         '€/pc'                                                                         => '€/Stück',
+        'Contact groups' => 'Kontaktgruppen',
+        'Click a group to see its contacts and those of the groups below.' => 'Eine Gruppe anklicken, um ihre Kontakte und die der Gruppen darunter zu sehen.',
         'Back to the tree'                                                               => 'Zurück zum Baum',
         'Click a place to open it. Places and lots can be dragged onto a place in the tree.' => 'Einen Ort anklicken, um ihn zu öffnen. Orte und Posten lassen sich auf einen Ort im Baum ziehen.',
         'Click a place to see what lies there and below.'                                => 'Einen Ort anklicken, um zu sehen, was dort und darunter liegt.',

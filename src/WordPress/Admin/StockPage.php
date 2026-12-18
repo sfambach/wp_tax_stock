@@ -5347,14 +5347,14 @@ final class StockPage
      * F21 (BAU-1): the one tree of a page over the whole width (D-1610 «Baumübersicht»), drawn by the modeller's side-tree block —
      * title, the page's buttons, «Expand all», «Collapse all», the open branches kept per user.
      */
-    private function treeOverview(string $name, string $title, string $chooser, string $buttons = '', string $hint = ''): string
+    public static function treeOverview(string $name, string $title, string $chooser, string $buttons = '', string $hint = ''): string
     {
         return ($hint === '' ? '' : '<p class="description">' . esc_html($hint) . '</p>')
             . '<div class="taxmod-stock-tree-overview">' . ListPage::sideTree($name, $title, $chooser, $buttons, 'taxmod-stock-places') . '</div>';
     }
 
     /** F21 (BAU-1): «Zurück zum Baum» above an opened entry, as on Stammdaten › Materialgruppen (D-1704). */
-    private function backToTree(string $url): string
+    public static function backToTree(string $url): string
     {
         return '<div class="taxmod-record-bar taxmod-tree-back">' . ListPage::button(__('Back to the tree', 'taxmod-stock'), $url, icon: 'arrow-left-alt2') . '</div>';
     }

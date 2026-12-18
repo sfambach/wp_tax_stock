@@ -2368,13 +2368,25 @@ final class StockService
 
     /**
      * Only these records of a node — one query, not the whole node (CD-7). Falls back to the whole node if the
-     * modeller cannot read single records.
+     * modeller cannot read single records. The node read whole before serves only when it holds every record asked for:
+     * parts of a data element below the node (a calculation's «Stundenlohn», a price's «Preis je Stück») are records of
+     * that element, not of the node (Stefan 18.12., Kalkulation «ohne Preis» and 0 €/h after the money node was read whole).
      *
      * @param list<int> $records
      */
     public function recordsOf(string $node, array $records): Table
     {
-        return $records === [] ? new Table([]) : ($this->tables[$this->structure()->node($node)] ?? $this->modelRecords($records) ?? $this->table($node));
+        if ($records === []) {
+            return new Table([]);
+        }
+
+        $read = $this->tables[$this->structure()->node($node)] ?? null;
+
+        if ($read !== null && array_filter($records, static fn ($id): bool => ! $read->has((int) $id)) === []) {
+            return $read;
+        }
+
+        return $this->modelRecords($records) ?? $read ?? $this->table($node);
     }
 
     /** @return array<int, string> record id → its label */

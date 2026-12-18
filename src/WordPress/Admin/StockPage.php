@@ -4492,7 +4492,11 @@ final class StockPage
             // Stefan 30.11. «indem man dann einzelne Filter entfernt, kriegt man vielleicht mehr Materialien»: with every chip removed and
             // nothing typed, the picker shows the stock of the wanted material's own branch of the tree — the widest the chips narrow.
             $branch = ! empty($_GET['where']) && $chips === [] && $term === '' && $preferred !== [];
+            // Scan-Engine (Stefan 2026-12-18): an EAN or a part number off a distributor's label names its materials directly.
+            $scanned = $term === '' ? [] : ScanSearch::records($term);
+            $scanned = $scanned === [] ? [] : $this->stock->thingHits($scanned);
             $hits   = match (true) {
+                $scanned !== []       => $scanned,
                 empty($_GET['stock']) => $this->stock->searchThings($term, 30, ! empty($_GET['groups'])),
                 $branch               => $this->stock->branchStock($preferred, $many),
                 $chips === []         => $this->stock->stockHits($term, $many),

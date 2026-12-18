@@ -14,4 +14,19 @@ final class ScanSearch
     {
         return class_exists(\Taxmod\WordPress\Draw\ScanButton::class) ? ['scan' => 'text'] : [];
     }
+
+    /**
+     * The records the modeller's scan engine finds for a scanned or typed code — a label code, an EAN, a part number off a
+     * distributor's label ({@see \Taxmod\WordPress\Printing\ScanLookup}); empty with an older modeller.
+     *
+     * @return list<int>
+     */
+    public static function records(string $term): array
+    {
+        if (! class_exists(\Taxmod\WordPress\Printing\ScanLookup::class)) {
+            return [];
+        }
+
+        return \Taxmod\WordPress\Printing\ScanLookup::records(\Taxmod\WordPress\Printing\ScanLookup::read($term));
+    }
 }

@@ -184,7 +184,7 @@ final class SettingsPage
         $rows[] = ['label' => __('Stocktaking, consumption', 'taxmod-stock'), 'control' => '', 'hint' => __('These tabs have no rows to expand.', 'taxmod-stock')];
 
         // D-1521: name | field | explanation in three columns.
-        return '<h2>' . esc_html__('Tab view', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_views_sent" value="1">' . ListPage::settings($rows);
+        return self::section(__('Tab view', 'taxmod-stock'), 'taxmod_stock_views_sent', ListPage::settings($rows));
     }
 
     /** D-972: the place for a purchase without material; the place of a group is set in its Lager view (D-1259). */
@@ -192,12 +192,11 @@ final class SettingsPage
     {
         $stock = new StockService();
 
-        return '<h2>' . esc_html__('Put-away', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_places_sent" value="1">'
-            . ListPage::settings([['label' => __('Storage place for order items without material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
+        return self::section(__('Put-away', 'taxmod-stock'), 'taxmod_stock_places_sent', ListPage::settings([['label' => __('Storage place for order items without material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
                 'hint' => __('Goods in suggests the material\'s storage place, otherwise the default storage place of its group (set in the group\'s stock view, inherited downwards), otherwise the structure\'s default place, otherwise this one.', 'taxmod-stock')],
                 // His word 2026-11-22: «mach sie schaltbar und nimm sie standardmäßig raus».
                 ['label' => __('Block transfers between reserved areas', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'taxmod_stock_area_lock', '1', ['checked' => $stock->locksBetweenAreas()]),
-                'hint' => __('Ticked: goods from a reserved area (e.g. a project container) do not go directly into another, only via a free place. Reserved lots always stay blocked.', 'taxmod-stock')]]);
+                'hint' => __('Ticked: goods from a reserved area (e.g. a project container) do not go directly into another, only via a free place. Reserved lots always stay blocked.', 'taxmod-stock')]]));
     }
 
     /**
@@ -221,7 +220,7 @@ final class SettingsPage
         $rows[] = ['label' => $in === [] ? __('Material is in', 'taxmod-stock') : '', 'hint' => $in === [] ? $hint : '',
             'control' => $stock->branchChooser('taxmod_stock_material_in[' . count($in) . ']') . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_material_in_add', '1')];
 
-        return '<h2>' . esc_html__('Material', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_material_in_sent" value="1">' . ListPage::settings($rows);
+        return self::section(__('Material', 'taxmod-stock'), 'taxmod_stock_material_in_sent', ListPage::settings($rows));
     }
 
     /** D-1002, D-1111: the goods receipt's test place and its archive; which groups are tested is a group property (D-1259). */
@@ -231,7 +230,7 @@ final class SettingsPage
         $settings = $stock->testSettings();
 
         // D-1521: name | field | explanation in three columns.
-        return '<h2>' . esc_html__('Test after goods in', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_tests_sent" value="1">'
+        return self::section(__('Test after goods in', 'taxmod-stock'), 'taxmod_stock_tests_sent', ''
             // D-1541: what needs a test is said by the test rules; until the first rule, by the group property (D-1259).
             . '<p>' . esc_html__('Used stock lots that a test rule fits (Settings › Test rules) appear after goods in under Logistics › Goods in › Test; new goods do not. As long as there is no rule, «Test after goods in» at the group still applies.', 'taxmod-stock') . '</p>'
             . ListPage::settings([
@@ -253,7 +252,18 @@ final class SettingsPage
                 // D-1303: where finished boards come in, an ordinary place the setting names.
                 ['label' => __('Production goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
                     'hint' => __('Finished boards from manufacturing arrive here.', 'taxmod-stock')],
-            ]);
+            ]));
+    }
+
+    /**
+     * One titled part of the settings form (Nachtcheck 18.12., G24): its heading and the marker that says it was sent, so
+     * {@see save()} only touches the parts on the page. The heading is drawn here once, not by hand in every part.
+     *
+     * @param string $body escaped HTML (CD-8)
+     */
+    private static function section(string $title, string $sent, string $body): string
+    {
+        return '<h2>' . esc_html($title) . '</h2><input type="hidden" name="' . esc_attr($sent) . '" value="1">' . $body;
     }
 
     /**
@@ -281,7 +291,7 @@ final class SettingsPage
         $rows[] = ['label' => $shops === [] ? __('Default shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
             'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
 
-        return '<h2>' . esc_html__('Purchasing', 'taxmod-stock') . '</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1">' . ListPage::settings($rows);
+        return self::section(__('Purchasing', 'taxmod-stock'), 'taxmod_stock_standard_shops_sent', ListPage::settings($rows));
     }
 
     /** @param array<string, mixed> $post already unslashed */

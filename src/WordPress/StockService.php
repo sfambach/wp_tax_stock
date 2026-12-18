@@ -2374,7 +2374,19 @@ final class StockService
      */
     public function recordsOf(string $node, array $records): Table
     {
-        return $records === [] ? new Table([]) : ($this->tables[$this->structure()->node($node)] ?? $this->modelRecords($records) ?? $this->table($node));
+        if ($records === []) {
+            return new Table([]);
+        }
+
+        // Stefan 18.12. «preise leer obwohl vorher vorhanden»: a node's table read whole lacks the parts kept at a data element
+        // (a calculation's «Stückpreis», «Stundenlohn» … are money records of their element) — use it only when it holds them all.
+        $cached = $this->tables[$this->structure()->node($node)] ?? null;
+
+        if ($cached !== null && array_filter($records, static fn ($id): bool => (int) $id > 0 && ! $cached->has((int) $id)) === []) {
+            return $cached;
+        }
+
+        return $this->modelRecords($records) ?? $cached ?? $this->table($node);
     }
 
     /** @return array<int, string> record id → its label */

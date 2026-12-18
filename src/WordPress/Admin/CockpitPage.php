@@ -228,12 +228,24 @@ final class CockpitPage
 
         // A module's tile is taken only in the shape the grid draws; anything else is left out rather than breaking the page.
         foreach (is_array($added) ? $added : [] as $tile) {
-            if (is_array($tile) && is_string($tile[0] ?? null) && is_string($tile[2] ?? null) && (is_int($tile[1] ?? null) || ($tile[1] ?? false) === null)) {
+            if (self::fits($tile)) {
                 $tiles[] = $tile;
             }
         }
 
         return $tiles;
+    }
+
+    /** Whether a module's tile has the shape {@see self::tiles()} draws: label, count or null, address, lines of text, red. */
+    private static function fits(mixed $tile): bool
+    {
+        if (! is_array($tile) || ! is_string($tile[0] ?? null) || ! is_string($tile[2] ?? null) || ! (is_int($tile[1] ?? null) || (array_key_exists(1, $tile) && $tile[1] === null))) {
+            return false;
+        }
+
+        $lines = $tile[3] ?? [];
+
+        return is_array($lines) && array_is_list($lines) && array_filter($lines, 'is_string') === $lines && (! array_key_exists(4, $tile) || is_bool($tile[4]));
     }
 
     /**

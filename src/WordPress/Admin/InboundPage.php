@@ -64,6 +64,9 @@ final class InboundPage
     /** Built once per request: it indexes every lot and line. */
     private ?\TaxmodStock\Core\Ledger $ledger = null;
 
+    /** @var array<string, list<array{id: int, platform: string, received: string}>>|null F32: open shop questions by order number, read once */
+    private ?array $questions = null;
+
     /**
      * Nacht-Review 12.12. (lager-rest Nr. 13, D14): the tab the page drew — an order opened without `tab`, or by an old one, stands
      * at its own stage; the menu marks that stage ({@see LogisticsShell::wrap()}). '' before the page is drawn.
@@ -683,7 +686,41 @@ final class InboundPage
             : \Taxmod\WordPress\Admin\Link::to($facts['link'], $facts['number']));
         $first  = $facts['platform'] === '' && $number === '' ? esc_html($label) : implode(' · ', array_filter([esc_html($facts['platform']), $number]));
 
-        return $first . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
+        return $first . $this->questionMark($order->id) . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
+    }
+
+    /**
+     * F32, Stefan 17.12. «Rückfrage von Mouser … mit 'nem Ausrufezeichen bei 'ner Bestellung»: an order whose shop asked
+     * something (an open mail of kind «other» in the inbox) carries «!», linked to the inbox; discarding the mail there clears it.
+     * The open questions are read once per page; without a modeller that answers, nothing shows.
+     */
+    private function questionMark(int $order): string
+    {
+        $stock = $this->inbound->stock();
+        $s     = $stock->structure();
+
+        if (! $s->hasField('order_number')) {
+            return '';
+        }
+
+        if ($this->questions === null) {
+            // No numbers: every open question at once — they are few, the orders on a page many.
+            $answer          = apply_filters('taxmod_inbox_questions', [], []);
+            $this->questions = is_array($answer) ? $answer : [];
+        }
+
+        $number = $this->questions === [] ? '' : trim((string) $stock->table('order')->first($order, $s->field('order_number')));
+        $asked  = $number === '' ? [] : ($this->questions[$number] ?? []);
+
+        if ($asked === []) {
+            return '';
+        }
+
+        $last = end($asked);
+        /* translators: 1: shop, 2: date the mail came in */
+        $title = sprintf(__('%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.', 'taxmod-stock'), $last['platform'], ListPage::date($last['received']));
+
+        return ' ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => \Taxmod\WordPress\Plugin::INBOX_PAGE], admin_url('admin.php')), '!', 'taxmod-error taxmod-semibold', $title);
     }
 
     private function orderLine(InboundOrder $order, string $label, string $today, string $tab): string
@@ -700,6 +737,7 @@ final class InboundPage
         ]);
 
         return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
+            . $this->questionMark($order->id)
             . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');

@@ -639,6 +639,12 @@ final class StockPage
                 Notice::remember('warning', sprintf(__('Put away, but not reserved (%s). The goods are free in stock; reserve them in staging if needed.', 'taxmod-stock'), implode('; ', $missed)));
             }
 
+            // F33, Stefan 17.12. «ein Häkchen setzen, Etikett drucken»: ticked, the new lots' labels go to the print service as the print button would.
+            if ($kind === 'wareneingang' && ! empty($_POST['print_labels'])) {
+                // Read afresh: the lots were written by the booking just now, after this page read its books.
+                (new self(new StockService()))->printReceivedLabels(array_keys($this->receiptChoices()));
+            }
+
             $open = $kind === 'zuordnen' ? (int) array_key_first(array_filter(array_map('absint', (array) ($_POST['newgroup'] ?? [])))) : 0;
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],
@@ -2898,6 +2904,79 @@ final class StockPage
         $this->printLabels($labels, $toService, $url, 'material-etiketten');
     }
 
+    /** F33: «Etikett drucken» in the booking dialog, off unless ticked — nothing prints unasked. */
+    private function printTick(string $formId): string
+    {
+        if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
+            return '';
+        }
+
+        return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'print_labels', '1', ['form' => $formId]) . ' '
+            . esc_html__('Print label', 'taxmod-stock') . '</label>', 'hint' => __('After booking in, each new stock lot\'s label goes to the print service, as its print rule says.', 'taxmod-stock')]]);
+    }
+
+    /**
+     * F33: the labels of the lots these purchases brought in — each by its print rule (label, printer, copies), as «Etikett drucken»
+     * at the lot would (D-1519); a lot no rule holds for is left and said. Queued for the print service; the booking stands either way.
+     *
+     * @param list<int> $purchases
+     */
+    private function printReceivedLabels(array $purchases): void
+    {
+        if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
+            Notice::append('warning', __('Booked in, but no label printed: the print service is not set up.', 'taxmod-stock'));
+            return;
+        }
+
+        $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
+        $lots    = array_values(array_unique(array_merge([], ...array_map(static fn (int $p): array => array_map('intval', $inbound->lotsOf($p)), $purchases))));
+        $thingOf = array_filter($this->stock->thingsOfLots($lots));
+        $names   = $this->stock->recordLabels(array_values(array_unique($thingOf)));
+        $this->stock->rememberLots(array_keys($thingOf));
+        $base     = $this->stock->labelTemplates();
+        $printers = method_exists($base, 'printerList') ? $base->printerList() : [];
+        $charges  = $this->charges(array_keys($thingOf));
+        $labels   = [];
+        $without  = 0;
+
+        foreach ($thingOf as $lot => $thing) {
+            $rule = $this->stock->labelRule('lot', $thing, 0, $lot);
+
+            if ($rule === null || $base->get($rule['label']) === null) {
+                $without++;
+                continue;
+            }
+
+            $dialog = $base->preferring($rule['printer'])->dialog($rule['label'], self::ruleOrigin($rule) + ['record' => $thing,
+                'values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $charges[$lot] ?? LabelKind::Lot->code($lot))]]);
+
+            if ($rule['printer'] > 0 && isset($printers[$rule['printer']])) {
+                $dialog['printer'] = array_diff_key($printers[$rule['printer']], ['allows' => 1, 'roll_name' => 1]);
+            }
+
+            $labels[] = [
+                'code'     => LabelKind::Lot->code($lot),
+                'title'    => (string) ($names[$thing] ?? '#' . $thing),
+                'copies'   => min(50, max(1, (int) ($rule['copies'] ?? $dialog['copies'] ?? 1))),
+                'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1]),
+            ];
+        }
+
+        $answer = $labels === [] ? null : apply_filters('taxmod_label_render', null, $labels, 'service');
+
+        if ($labels !== [] && ! is_array($answer)) {
+            Notice::append('error', $answer instanceof \WP_Error ? $answer->get_error_message() : __('Labels need the module «Taxmod Labels».', 'taxmod-stock'));
+        } elseif ($labels !== []) {
+            $total = (int) ($answer['labels'] ?? count($labels));
+            Notice::append('success', sprintf(/* translators: %d: number of labels */ _n('%d label is waiting for the print service.', '%d labels are waiting for the print service.', $total, 'taxmod-stock'), $total));
+        }
+
+        if ($without > 0) {
+            /* translators: %d: number of stock lots */
+            Notice::append('warning', sprintf(_n('%d stock lot has no print rule; print its label at the lot.', '%d stock lots have no print rule; print their labels at the lot.', $without, 'taxmod-stock'), $without));
+        }
+    }
+
     /**
      * D-1439: the labels drawn by the labels module — its one render path, a list of labels; the stock draws none itself. Ends
      * the request: back to $url with a notice, or the PDF. Without the labels module it says so and nothing breaks.
@@ -4600,9 +4679,9 @@ final class StockPage
             // D-1440: on «Angekommen» the purchases of all orders; one without a place goes to «Lagerort Wareneingang».
             $asks['taxmod-stock-book-' . $order] = $order > 0
                 ? $ask('taxmod-stock-book-' . $order, __('Book goods in …', 'taxmod-stock'), __('Book in ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>', 'wareneingang', __('Book in', 'taxmod-stock'))
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>' . $this->printTick($formId), 'wareneingang', __('Book in', 'taxmod-stock'))
                 : $ask('taxmod-stock-book-' . $order, __('Put away ticked …', 'taxmod-stock'), __('Put away ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>', 'wareneingang', __('Put away', 'taxmod-stock'));
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $this->printTick($formId), 'wareneingang', __('Put away', 'taxmod-stock'));
         }
 
         if (! $unbookOnly) {

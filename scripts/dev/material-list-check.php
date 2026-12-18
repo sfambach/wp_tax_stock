@@ -29,6 +29,10 @@ foreach ([
     // D-1568: the other names come in one read for the whole list (CD-7), and only where the structure names the field.
     'the search does not read the other names once for the list' => str_contains($page, "\$this->stock->fieldWords(array_keys(\$all), ['thing_aliases'])['thing_aliases'] ?? []"),
     'a row does not carry its other names as search words'       => str_contains($page, "'words' => isset(\$aliases[\$id]) ? [\$aliases[\$id]] : []"),
+    // F26 (Stefan 17.12.2026 22:31): «Neues Material» on every material list, not only «Kopieren».
+    'F26: a material list offers no «Neues Material»'          => str_contains($page, "\$create = \$this->createDrawn ? '' : \$this->newMaterialDialog(\$group);") && str_contains($page, "'booking', 'materialanlegen'"),
+    'F26: «Neues Material» does not open the new material'     => str_contains($page, "'materialanlegen' => ['material', ['thing' => \$copy, 'view' => 'bearbeiten']],"),
+    'F26: Gruppenbestand has no «Neues Material» beside «Neue Untergruppe»' => str_contains($page, '$bar      = array_values(array_filter([$newGroup, $newThing]));'),
     'the other names are not an optional structure field'        => str_contains($structure, "        'thing_aliases',\n"),
 ] as $what => $green) {
     if (! $green) {

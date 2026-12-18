@@ -305,7 +305,7 @@ final class InboundPage
         uasort($shown, static fn (InboundOrder $a, InboundOrder $b): int => strcmp((string) $b->orderedOn, (string) $a->orderedOn) ?: $b->id <=> $a->id);
 
         // D-1500 (D-1462): the search stands in the list's one bar, on the right — not in a row of its own above it.
-        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'));
+        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'), ...ScanSearch::args());
         $html      = $bar;
 
         // D-1440, his words 2026-11-18 11:33/11:36: «oder ich zeige gleich die Position», «einbuchen … sollte das Teil des

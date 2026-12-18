@@ -2103,7 +2103,8 @@ final class StockPage
             $text   = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
             $number = $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number'));
             $rows[] = [esc_html($text('merchant')), $number, esc_html($text('name') !== '' ? $text('name') : $text('description')),
-                esc_html($unit($offer) === '' ? '—' : $unit($offer) . ' ' . $text('currency')), esc_html((string) (int) ($offer['stock'] ?? 0))];
+                esc_html($unit($offer) === '' ? '—' : $unit($offer) . ' ' . $text('currency')),
+                esc_html(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '—')];
         }
 
         return $html . \Taxmod\WordPress\Admin\Table::plain([[__('Supplier', 'taxmod-stock')], [__('Item no.', 'taxmod-stock')], [__('Description', 'taxmod-stock')],

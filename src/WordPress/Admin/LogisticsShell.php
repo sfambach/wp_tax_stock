@@ -337,6 +337,18 @@ final class LogisticsShell
         return ['url' => $url, 'label' => $label === '' ? __('previous page', 'taxmod-stock') : $label];
     }
 
+    /**
+     * F44: the page is an area's own overview of tiles (D-1128) — not a list that only keeps its area open, like a search
+     * begun on «Bestand» (D-1581), which marks no point.
+     *
+     * @param array{area: string, item: string, group?: string} $active
+     */
+    private static function onAreaOverview(array $active): bool
+    {
+        return $active['item'] === '' && (string) ($active['group'] ?? '') === ''
+            && sanitize_key((string) ($_GET['page'] ?? '')) === CockpitPage::PAGE && sanitize_key((string) ($_GET[CockpitPage::AREA] ?? '')) !== '';
+    }
+
     /** @param array{area: string, item: string, group?: string} $active `group`: the open group's path, joined by «/» */
     private static function menu(Navigation $navigation, array $active): string
     {
@@ -355,7 +367,7 @@ final class LogisticsShell
             $link  = $area['url'] ?? ($single ? self::url($area['items'][0]) : ($head !== null ? self::url($head) : CockpitPage::overviewUrl($area['key'])));
             $html .= '<li class="taxmod-shell-area' . ($here ? ' is-open' : '') . '"><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', $link)) . '"'
                 // F44 (Abnahme 18.12.): an area's overview (D-1128) marks no item, so the area itself is the marked point of the menu.
-                . ($here && ($single || ($active['item'] === '' && (string) ($active['group'] ?? '') === '')) ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($area['label']) . '</a>';
+                . ($here && ($single || self::onAreaOverview($active)) ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($area['label']) . '</a>';
 
             if (! $single && $area['items'] !== []) {
                 $html .= self::items($area['items'], 0, $here ? $active['item'] : '', $area['key'], $here ? (string) ($active['group'] ?? '') : '');

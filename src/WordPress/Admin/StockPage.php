@@ -1644,7 +1644,7 @@ final class StockPage
         $bar = Bar::buttons([
             [$edit, ListPage::button(__('Reorder', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
                 $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label)],
-            [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'))],
+            [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value)],
         ]);
 
         $stock   = $view === 'bestand' ? $this->stockView($thing) : ['details' => '', 'sections' => []];
@@ -4446,7 +4446,11 @@ final class StockPage
             // Stefan 30.11. «indem man dann einzelne Filter entfernt, kriegt man vielleicht mehr Materialien»: with every chip removed and
             // nothing typed, the picker shows the stock of the wanted material's own branch of the tree — the widest the chips narrow.
             $branch = ! empty($_GET['where']) && $chips === [] && $term === '' && $preferred !== [];
+            // Scan-Engine (Stefan 2026-12-18): an EAN or a part number off a distributor's label names its materials directly.
+            $scanned = $term === '' ? [] : \Taxmod\WordPress\Printing\ScanLookup::records(\Taxmod\WordPress\Printing\ScanLookup::read($term));
+            $scanned = $scanned === [] ? [] : $this->stock->thingHits($scanned);
             $hits   = match (true) {
+                $scanned !== []       => $scanned,
                 empty($_GET['stock']) => $this->stock->searchThings($term, 30, ! empty($_GET['groups'])),
                 $branch               => $this->stock->branchStock($preferred, $many),
                 $chips === []         => $this->stock->stockHits($term, $many),
@@ -7767,7 +7771,7 @@ final class StockPage
             Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, ListPage::filters(self::FILTER_FORM, $filters) . $more, true, $asking, self::SEARCH_SPOT)
         );
 
-        return str_replace(self::SEARCH_SPOT, ListPage::searchBox(self::FILTER_FORM, $list->search, $placeholder, $hidden, __('Search', 'taxmod-stock')), $bar);
+        return str_replace(self::SEARCH_SPOT, ListPage::searchBox(self::FILTER_FORM, $list->search, $placeholder, $hidden, __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value), $bar);
     }
 
     /**

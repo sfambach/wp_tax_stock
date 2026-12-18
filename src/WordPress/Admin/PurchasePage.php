@@ -103,7 +103,7 @@ final class PurchasePage
 
         if ($this->opened !== null) {
             $record            = $this->opened;
-            $record['summary'] = $html . $record['summary'];
+            $record['summary'] = $html . ($record['summary'] ?? '');
 
             return \Taxmod\WordPress\Admin\Screen::record(__('Purchasing', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION);
         }
@@ -294,7 +294,10 @@ final class PurchasePage
      */
     private function purchaseView(int $purchase): array
     {
-        $word = (string) ($this->stock->recordsOf('purchase', [$purchase])->first($purchase, $this->stock->structure()->field('label')) ?? '#' . $purchase);
+        $table = $this->stock->recordsOf('purchase', [$purchase]);
+        $word  = (string) ($table->first($purchase, $this->stock->structure()->field('label')) ?? '#' . $purchase);
+        // His choice 2026-12-18: an order item has no pictures of its own — its head shows the material's.
+        $thing = (int) ($table->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
 
         return [
@@ -303,7 +306,7 @@ final class PurchasePage
             // Nacht-Review 12.12. (lager-rest Nr. 17): back to where it was opened (`return`, e.g. Material › Einkauf), else the purchasing page.
             'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
             'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
-            'summary'   => '',
+            'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];
     }
@@ -343,6 +346,8 @@ final class PurchasePage
             // Nacht-Review 12.12. (lager-rest Nr. 16): back into the list it was opened from.
             'back'      => self::url(['tab' => $from]),
             'backLabel' => ['beendet' => __('To «Finished»', 'taxmod-stock'), 'archiviert' => __('To «Archived»', 'taxmod-stock')][$from] ?? __('To the demand', 'taxmod-stock'),
+            // Stefan 2026-12-18: the head every record page has; a demand has no pictures of its own, so its materials' stand in.
+            'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))]], 'pictures' => $this->linePictures($lines, $purchases)],
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
             'status'    => $this->demandSteps($demand, $lines, $orders, $purchases),
@@ -357,6 +362,19 @@ final class PurchasePage
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>')
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form, $matrix, $move),
         ];
+    }
+
+    /**
+     * The materials of these positions, each once and in their order — whose pictures a head shows for an order or a demand.
+     *
+     * @param list<int> $lines
+     * @return list<int>
+     */
+    private function linePictures(array $lines, Table $purchases): array
+    {
+        $field = $this->stock->structure()->field('purchase_model');
+
+        return array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) ($purchases->first($line, $field) ?? 0), $lines))));
     }
 
     private function body(): string
@@ -802,11 +820,16 @@ final class PurchasePage
             [__('Ordered on', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
             [__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
         ];
-        $summary = '<p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order))
-            . ($firm === null ? '' : ' · ' . $facts[0][1]) . '</p>'
-            . ($head === [] ? '<p>' . implode(' · ', array_map(static fn (array $f): string => esc_html($f[0]) . ': <strong>' . $f[1] . '</strong>', $facts)) . '</p>'
-                // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
-                : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
+        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
+        // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
+        $recordHead = [
+            'record'   => $order,
+            'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order)) . ($firm === null ? '' : ' · ' . $facts[0][1]),
+            'facts'    => $head === [] ? $facts : [],
+            'pictures' => [...($firm === null ? [] : [(int) $firm['record']]), ...$this->linePictures($lines, $purchases)],
+        ];
+        // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
+        $summary = ($head === [] ? '' : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
             . $saveForm;
 
         return [
@@ -814,6 +837,7 @@ final class PurchasePage
             'name'      => $label === '' ? '#' . $order : $label,
             'back'      => self::url(['tab' => $tab]),
             'backLabel' => sprintf(/* translators: %s: tab */ __('Back to «%s»', 'taxmod-stock'), $names[$tab]),
+            'head'      => $recordHead,
             'summary'   => $summary,
             // D-1500/D-1675: the order's place in the purchasing steps; a dropped one stands beside them.
             'status'    => \Taxmod\WordPress\Admin\StatusBar::status([['bedarf', __('Demand', 'taxmod-stock')], ['bestellen', __('Draft', 'taxmod-stock')], ['bestellt', __('Ordered', 'taxmod-stock')], ['beendet', __('Received', 'taxmod-stock')]], $tab),
@@ -1154,7 +1178,8 @@ final class PurchasePage
             $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
                 esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description'))
                     . ((int) ($offer['variants'] ?? 0) > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: other packagings of the same part at this shop */ _n('%d more packaging (more expensive for this quantity)', '%d more packagings (more expensive for this quantity)', (int) $offer['variants'], 'taxmod-stock'), (int) $offer['variants'])) . '</span>' : ''),
-                esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
+                // An offer without a stock figure (AliExpress search) is unknown, not «0» (Earth e2e 18.12.).
+                esc_html(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '—'), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
                 esc_html((string) $offer['buy']),
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),

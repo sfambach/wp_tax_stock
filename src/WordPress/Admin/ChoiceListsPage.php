@@ -200,9 +200,30 @@ final class ChoiceListsPage
             'name'      => $tree[$node]['name'],
             'back'      => self::url(['tab' => $up === $root ? '' : (string) $up]),
             'backLabel' => __('Back', 'taxmod-stock'),
+            // Stefan 2026-12-18: the head every record page has — a list is a node, so its number, its path and how many values it holds.
+            'head'      => [
+                'line'  => esc_html(sprintf(/* translators: %d: node id */ __('No. %d', 'taxmod-stock'), $node)) . ' · ' . esc_html($this->pathOf($tree, $root, $node)),
+                'facts' => [[__('Values', 'taxmod-stock'), esc_html((string) count($children))]],
+            ],
             'details'   => Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $toolbar, false)
                 . Table::list([[__('Value', 'taxmod-stock'), ''], [__('Below', 'taxmod-stock'), '8em'], [__('Used', 'taxmod-stock'), '8em']], $body),
         ];
+    }
+
+    /**
+     * The names from below the lists' root down to the node, joined by «›».
+     *
+     * @param array<int, array{name: string, parent: int, class: string, hidden: bool}> $tree
+     */
+    private function pathOf(array $tree, int $root, int $node): string
+    {
+        $names = [];
+
+        for ($at = $node; $at !== $root && isset($tree[$at]) && count($names) < 32; $at = (int) $tree[$at]['parent']) {
+            array_unshift($names, $tree[$at]['name']);
+        }
+
+        return implode(' › ', $names);
     }
 
     /**

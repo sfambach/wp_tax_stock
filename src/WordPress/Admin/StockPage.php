@@ -160,6 +160,8 @@ final class StockPage
     public const THING_SEARCH = 'taxmod_stock_thing_search';
     /** D-1504: the unit word of one material, for the quantity beside a chooser — shown only, never read back. */
     public const THING_UNIT = 'taxmod_stock_thing_unit';
+    /** F37: whether a group composes the «Bezeichnung» of its materials — the dialog «Neues Material» then asks for none. */
+    public const LABEL_RULE = 'taxmod_stock_label_rule';
     public const THING_NODES  = 'taxmod_stock_thing_nodes';
     public const THING_BRANCH = 'taxmod_stock_thing_branch';
     /** D-1299: the lot chooser of Ausbuchen — search and a group's lots. */
@@ -2729,12 +2731,33 @@ final class StockPage
 
         $body = self::actForm([
             ['label' => __('Group', 'taxmod-stock'), 'control' => $chooser],
-            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . SimilarHint::element('material', 'name'),
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40, 'id' => 'taxmod-stock-new-name']) . SimilarHint::element('material', 'name'),
                 'hint' => __('Created at once; its fields are filled in the material view that opens.', 'taxmod-stock')],
-        ]);
+        ]) . self::labelRuleNote($group > 0 && $this->stock->labelComposedAt($group));
 
         return $this->formStart('materialanlegen') . ListPage::dialogAction('taxmod-stock-new-material', __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'),
             $body, 'booking', 'materialanlegen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW')) . '</form>';
+    }
+
+    /**
+     * F37 (Stefan 18.12. «Namensregel gewinnt»): in a group that composes the «Bezeichnung» the dialog asks for none — the row
+     * hides and is no longer required as soon as such a group is chosen. Without the script the server ignores a typed name there.
+     */
+    private static function labelRuleNote(bool $composedNow): string
+    {
+        $url = add_query_arg(['action' => self::LABEL_RULE, '_ajax_nonce' => wp_create_nonce(self::LABEL_RULE)], admin_url('admin-post.php'));
+        wp_register_script('taxmod-stock-label-rule', false, [], (string) TAXMOD_STOCK_VERSION, true);
+        wp_enqueue_script('taxmod-stock-label-rule');
+        wp_add_inline_script('taxmod-stock-label-rule', '(function(){var name=document.getElementById("taxmod-stock-new-name");if(!name){return;}'
+            . 'var f=name.form,row=name.closest(".taxmod-form-row"),note=document.getElementById("taxmod-stock-label-rule"),url=' . wp_json_encode($url) . ';'
+            . 'function show(c){name.required=!c;if(c){name.value="";}if(row){row.hidden=c;}if(note){note.hidden=!c;}}'
+            . 'show(!!(note&&note.dataset.composed==="1"));'
+            . 'document.addEventListener("change",function(e){var t=e.target;if(t.name!=="group"||!t.value||(t.form!==f&&!(f&&f.contains(t)))){return;}'
+            . 'fetch(url+"&group="+encodeURIComponent(t.value),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(a){if(a&&a.success){show(!!a.data.composed);}}).catch(function(){});});'
+            . '})();');
+
+        return '<p id="taxmod-stock-label-rule" class="description" data-composed="' . ($composedNow ? '1' : '0') . '"' . ($composedNow ? '' : ' hidden') . '>'
+            . esc_html__('The designation is composed from the group and the features of the material.', 'taxmod-stock') . '</p>';
     }
 
     private function newGroupDialog(int $parent): string
@@ -4536,6 +4559,23 @@ final class StockPage
         $thing = $this->stock->ledger()->thingOf($picked) ?? $picked;
 
         wp_send_json_success(['unit' => $this->stock->unitWords([$thing])[$thing] ?? '']);
+    }
+
+    /** admin-post handler of {@see self::LABEL_RULE}: capability → nonce → validate → the answer; read only. */
+    public function labelRule(): void
+    {
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            wp_send_json_error([], 403);
+        }
+
+        Acts::ajaxNonce(self::LABEL_RULE);
+        $group = absint($_GET['group'] ?? 0);
+
+        if ($group <= 0) {
+            wp_send_json_error([], 400);
+        }
+
+        wp_send_json_success(['composed' => $this->stock->labelComposedAt($group)]);
     }
 
     /** admin-post handler for the groups of the tree beside the material search (D-1011): capability → nonce → act. */

@@ -7997,17 +7997,40 @@ final class StockService
      */
     public function createThing(string $name, int $group): int
     {
-        if (trim($name) === '') {
+        if ($group < 1) {
+            throw StockError::thingWithoutGroup();
+        }
+
+        if (! isset($this->tree()[$group])) {
+            throw StockError::notAGroup($group);
+        }
+
+        // F37 (Stefan 18.12. «Namensregel gewinnt»): where the group composes the «Bezeichnung», the model writes it; a typed one is
+        // neither asked for nor written.
+        $composed = $this->labelComposedAt($group);
+
+        if (! $composed && trim($name) === '') {
             throw StockError::thingWithoutName();
         }
 
-        $this->checkGroups([new NewThing($group, $name)]);
+        // F27 (Abnahme 18.12.): the material list shows the materials the stock knows (a booking or a Lager record) — a new one
+        // without either was found nowhere. It gets its Lager record in the same write, empty but for the material.
         $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],
-            ['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]],
+            ...($composed ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]]]),
+            ...(new LagerChanges($this->structure()))->save('@d', null, LagerInput::none(), 'dlager'),
         ]);
 
         return (int) (((array) ($answer['refs'] ?? []))['d'] ?? 0) ?: throw StockError::nothingToBook();
+    }
+
+    /**
+     * F37: whether this group composes the «Bezeichnung» of its materials from the group and their features (D-888). False on a
+     * modeller that does not say it (before the field «composed» of its door).
+     */
+    public function labelComposedAt(int $group): bool
+    {
+        return $group > 0 && ! empty($this->modelFields($group)[$this->structure()->field('label')]['composed']);
     }
 
     /**

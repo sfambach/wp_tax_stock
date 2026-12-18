@@ -454,6 +454,7 @@ return [
         'Group'                                                                          => 'Gruppe',
         'Group created.'                                                                 => 'Gruppe angelegt.',
         'Material created: fill in its fields now.'                                     => 'Material angelegt: jetzt seine Felder füllen.',
+        'The designation is composed from the group and the features of the material.' => 'Die Bezeichnung wird aus Gruppe und Merkmalen des Materials gerechnet.',
         'Created at once; its fields are filled in the material view that opens.'   => 'Wird sofort angelegt; die Felder werden in der Materialansicht gefüllt, die sich öffnet.',
         'Group saved.'                                                                   => 'Gruppe gespeichert.',
         'Group stock'                                                                    => 'Gruppenbestand',

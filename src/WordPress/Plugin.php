@@ -288,6 +288,7 @@ final class Plugin
             add_action('admin_post_' . StockPage::MAKER, static fn () => Acts::json(static fn () => (new StockPage())->maker()));
             add_action('admin_post_' . StockPage::THING_SEARCH, static fn () => Acts::json(static fn () => (new StockPage())->thingSearch()));
             add_action('admin_post_' . StockPage::THING_UNIT, static fn () => Acts::json(static fn () => (new StockPage())->thingUnit()));
+            add_action('admin_post_' . StockPage::LABEL_RULE, static fn () => Acts::json(static fn () => (new StockPage())->labelRule()));
             add_action('admin_post_' . MaterialPicker::PLACES, static fn () => Acts::json(static fn () => MaterialPicker::placesAnswer()));
             add_action('admin_post_' . StockPage::THING_NODES, static fn () => Acts::json(static fn () => (new StockPage())->thingNodes()));
             add_action('admin_post_' . StockPage::THING_BRANCH, static fn () => Acts::json(static fn () => (new StockPage())->thingBranch()));
@@ -549,6 +550,8 @@ final class Plugin
             'lot'      => array_values(self::lotLink($record))[0] ?? $url,
             'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
             'lager'    => StockPage::thingUrl($record, 'bestand'),
+            // D-1666 kept: in the modeller a material stays the modeller's; on the module's pages it opens on its material page.
+            'thing'    => self::onOwnPage() ? StockPage::thingUrl($record, 'daten') : $url,
             'sale'     => add_query_arg(['page' => Pages::MODULE, 'module' => 'taxmod-verkauf'], admin_url('admin.php')),
             'contact'  => ContactsPage::url(['tab' => (string) ($own > 0 ? $own : $node), 'kontakt' => (string) $record]),
             // D-1666: every other record that exists opens on this module's record page, never on the modeller's.
@@ -592,6 +595,13 @@ final class Plugin
             // D-1666: the contact branch is the one the structure names (D-1184), not a node found by its name.
             $contacts               = $stock->contactRoot();
             self::$homes['contact'] = $contacts > 0 ? array_fill_keys(array_keys(\Taxmod\WordPress\ModelDoor::shared()->tree($contacts)), true) : [];
+            // F43 (Abnahme 18.12.): a material opens on its material page, not on the record page — asked last, the branches above
+            // never lie under «Material».
+            self::$homes['thing']   = [];
+
+            foreach ($stock->materialRoots() as $branch) {
+                self::$homes['thing'] += array_fill_keys(array_keys(\Taxmod\WordPress\ModelDoor::shared()->tree($branch)), true);
+            }
         }
 
         foreach (self::$homes as $key => $nodes) {

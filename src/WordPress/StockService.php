@@ -5057,6 +5057,70 @@ final class StockService
         ]);
     }
 
+    /**
+     * F42 step 2 (Stefan 18.12.): the materials laid still — kept for the records that point at them, left out of lists, search
+     * and choosers. One read of the field «Stillgelegt» for all materials (CD-7); empty while the model has no such field.
+     *
+     * @return array<int, true> material → laid still
+     */
+    public function retiredThings(): array
+    {
+        if ($this->retired !== null) {
+            return $this->retired;
+        }
+
+        if (! $this->structure()->hasField('retired')) {
+            return $this->retired = [];
+        }
+
+        $words = $this->fieldWords(array_keys($this->things()->all()), ['retired'])['retired'] ?? [];
+
+        return $this->retired = array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    private ?array $retired = null;
+
+    /** F42 step 2: whether a material can be laid still — the model has the field and nothing of it is in stock. */
+    public function thingRetireRefused(int $thing): string
+    {
+        return match (true) {
+            ! $this->structure()->hasField('retired') => __('the model has no field «Retired»', 'taxmod-stock'),
+            $this->ledger()->stockOf($thing) > 0.0     => __('it has stock', 'taxmod-stock'),
+            default                                    => '',
+        };
+    }
+
+    /**
+     * F42 step 2: lays materials still or brings them back (D-1611), all in one act; a material with stock is not laid still.
+     *
+     * @param list<int> $things
+     * @return array<string, mixed> the modeller's answer (its `act` takes it back)
+     */
+    public function retireThings(array $things, bool $retire): array
+    {
+        $things = array_values(array_unique(array_filter($things)));
+
+        if ($things === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings($things);
+
+        foreach ($retire ? $things : [] as $thing) {
+            $refused = $this->thingRetireRefused($thing);
+
+            if ($refused !== '') {
+                throw StockError::cannotRetire('#' . $thing . ': ' . $refused);
+            }
+        }
+
+        $relation      = (string) $this->structure()->field('retired');
+        $answer        = $this->modelWrite(array_map(static fn (int $thing): array => ['op' => 'set_values', 'record' => (string) $thing, 'values' => [$relation => $retire ? '1' : '0']], $things));
+        $this->retired = null;
+
+        return $answer;
+    }
+
     /** F42: why a place type cannot go — empty when it can: no place may use it, and nothing else point at it. */
     public function placeTypeDeletionRefused(int $type): string
     {

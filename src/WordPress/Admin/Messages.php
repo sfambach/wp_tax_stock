@@ -168,6 +168,7 @@ final class Messages
             'place_in_use'              => sprintf(__('This storage place is still needed: %s', 'taxmod-stock'), $error->detail),
             /* translators: %s: what still needs it */
             'record_in_use'             => sprintf(__('Cannot be deleted: %s', 'taxmod-stock'), $error->detail),
+            'cannot_retire'             => sprintf(__('Cannot be retired: %s', 'taxmod-stock'), $error->detail),
             'no_subject'                => __('No valid reference: a project or a sale.', 'taxmod-stock'),
             'not_an_order_of_project'   => __('Only an order of this project gets something assigned from a project container.', 'taxmod-stock'),
             'no_consumption_kind'       => __('Please choose the kind of consumption (e.g. operating supplies).', 'taxmod-stock'),

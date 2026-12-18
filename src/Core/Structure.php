@@ -72,6 +72,8 @@ final class Structure
         'lager_sources', 'source_firm', 'source_number', 'firm_name',
         // D-1568: the other names of a material («DB9», «Sub-D 9»), which the material search also finds.
         'thing_aliases',
+        // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
+        'retired',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.

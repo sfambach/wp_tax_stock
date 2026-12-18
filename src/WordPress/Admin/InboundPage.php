@@ -94,6 +94,11 @@ final class InboundPage
      */
     public static function orderUrl(int $order, string $tab): string
     {
+        // F46: «Alle» stays «Alle», and an order opened without a tab opens there.
+        if ($tab === self::ALL || $tab === '') {
+            return self::url(['tab' => self::ALL, 'order' => $order]);
+        }
+
         $inbound = new InboundService();
         $stock   = $inbound->stock();
 
@@ -243,28 +248,30 @@ final class InboundPage
         $stages  = array_map(static fn (array $at): InboundStage => $at[0], $map);
         // D-1411: every tab an order stands in through one of its purchases.
         $tabsOf  = array_map(static fn (array $at): array => $at[1], $map);
-        $tab     = sanitize_key((string) ($_GET['tab'] ?? InboundStage::Arrived->value));
+        $open    = absint($_GET['order'] ?? 0);
+        // F46, Stefan 18.12.: «Alle» is where an order opens — every purchase with its status; a tab asked for stays.
+        $tab     = sanitize_key((string) ($_GET['tab'] ?? ($open > 0 ? self::ALL : InboundStage::Arrived->value)));
         $tab     = in_array($tab, self::tabSlugs(), true) ? $tab : InboundStage::Arrived->value;
         $search  = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));
         $filter  = sanitize_key((string) ($_GET['filter'] ?? ''));
-        $open    = absint($_GET['order'] ?? 0);
         $counts  = array_count_values(array_merge([], ...array_values(array_map(static fn (array $sts): array => array_map(static fn (InboundStage $st): string => $st->value, $sts), $tabsOf))));
         $testing = $this->inbound->tests()->isConfigured();
 
         // His word 2026-11-09: «oben ist der blaue Pfeil ist immer noch bei bestellt» — an opened order stands at its own stage.
-        if ($open > 0 && isset($stages[$open]) && in_array($stages[$open]->value, self::tabSlugs(), true) && ! in_array(InboundStage::tryFrom($tab), $tabsOf[$open], true)) {
+        if ($tab !== self::ALL && $open > 0 && isset($stages[$open]) && in_array($stages[$open]->value, self::tabSlugs(), true) && ! in_array(InboundStage::tryFrom($tab), $tabsOf[$open], true)) {
             $tab = $stages[$open]->value;
         }
 
         self::$shownTab = $tab;
+        $total          = count(array_filter($stages, static fn (InboundStage $stage): bool => $stage !== InboundStage::Archived));
 
         if ($tab === self::TEST) {
             $toTest = $this->inbound->lotsToTest();
 
-            return self::processBar($counts, count($toTest), $tab) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
+            return self::processBar($counts, count($toTest), $tab, $total) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
         }
 
-        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab);
+        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
         $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
         $orders  = $this->inbound->ordersOf($open > 0 && isset($stages[$open]) ? [...$inTab, $open] : $inTab);
         $labels  = $this->inbound->labelsOf(array_keys($orders));
@@ -273,6 +280,10 @@ final class InboundPage
         if ($open > 0 && isset($orders[$open])) {
             $here  = InboundStage::tryFrom($tab);
             $stage = $here !== null && in_array($here, $tabsOf[$open], true) ? $here : $stages[$open];
+
+            if ($tab === self::ALL) {
+                return $bar . $this->detailView($orders[$open], $stages[$open], $labels[$open] ?? '#' . $open, $today, $tab);
+            }
 
             // D-1448, his word 2026-11-18 17:29: «Angekommen» has no order view; an old link to one lands on the list, at its rows.
             // D-1452: nor has «Eingebucht».
@@ -303,6 +314,13 @@ final class InboundPage
 
         // Newest order first; one without a date at the end.
         uasort($shown, static fn (InboundOrder $a, InboundOrder $b): int => strcmp((string) $b->orderedOn, (string) $a->orderedOn) ?: $b->id <=> $a->id);
+
+        // F46 «wie bei Bestand» (D-1329): a search under «Alle» with exactly one hit — a scanned tracking number — opens that order.
+        if ($tab === self::ALL && trim($search) !== '' && count($shown) === 1) {
+            $one = (int) array_key_first($shown);
+
+            return $bar . $this->detailView($shown[$one], $stages[$one], $labels[$one] ?? '#' . $one, $today, $tab);
+        }
 
         // D-1500 (D-1462): the search stands in the list's one bar, on the right — not in a row of its own above it.
         $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
@@ -656,7 +674,8 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
+            // F46: an order opens under «Alle», every purchase with its status.
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -730,7 +749,7 @@ final class InboundPage
             $counts['booked'] > 0 ? esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d booked', 'taxmod-stock'), $counts['booked'])) : '',
         ]);
 
-        return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
+        return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => self::ALL, 'order' => $order->id]), $label) . '</strong>'
             . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');
@@ -755,7 +774,9 @@ final class InboundPage
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).
             // Earth 2026-12-03 (order 88525): with the one table the whole-order «privat» stands here, drawn with the page and not
             // only once the positions have loaded.
-            . (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)]))
+            // F46 (D-1329 «wie bei Bestand»): under «Alle» the order's acts and the search for the next order, without going back.
+            . ($tab === self::ALL ? Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab), [self::orderSearch('')]])
+                : (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)])))
             . '<div class="taxmod-order-overview">'
             // D-1665: the order's facts through the shared grid.
             . \Taxmod\WordPress\Admin\Table::plain([], [
@@ -768,7 +789,7 @@ final class InboundPage
                 ...$fact(__('Order items', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, of which %2$d booked', 'taxmod-stock'), $counts['total'], $counts['booked']))),
             ], '', 'taxmod-max-40em')
             . (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) ? $this->materialPictures($order->id) : '') . '</div>'
-            . $this->details($order, $stage, $tab, true)
+            . $this->details($order, $stage, $tab, true, $tab === self::ALL)
             . (new StockPage($this->inbound->stock()))->script(true);
     }
 
@@ -1080,9 +1101,10 @@ final class InboundPage
         return '<span class="taxmod-stock-price-warning-line"' . ($hidden ? ' hidden' : '') . '><br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Please check: pack price instead of unit price, or price slipped?', 'taxmod-stock') . '">⚠ ' . $shown . '</span></span>';
     }
 
-    private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open): string
+    /** @param bool $every F46: every purchase of the order, each with its own status (the view «Alle») */
+    private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open, bool $every = false): string
     {
-        if ($stage === InboundStage::Arrived) {
+        if ($stage === InboundStage::Arrived && ! $every) {
             $pick = implode(',', array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['pick'] ?? '')))))));
 
             return '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-stage="' . esc_attr($stage->value) . '"' . ($pick === '' ? '' : ' data-pick="' . esc_attr($pick) . '"') . '></div>';
@@ -1091,9 +1113,10 @@ final class InboundPage
         $labels    = $this->inbound->stock()->labels('purchase');
         $s         = $this->inbound->stock()->structure();
         // D-1411: a tab shows the purchases that stand in it.
-        $purchases = $order->purchasesIn($stage, array_map('intval', $this->inbound->stock()->table('order')->all($order->id, $s->field('order_lines'))));
-        $done      = in_array($stage, [InboundStage::Booked, InboundStage::Archived], true);
-        $merged    = $purchases !== [] && in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true);
+        $lines     = array_map('intval', $this->inbound->stock()->table('order')->all($order->id, $s->field('order_lines')));
+        $purchases = $every ? $lines : $order->purchasesIn($stage, $lines);
+        $done      = ! $every && in_array($stage, [InboundStage::Booked, InboundStage::Archived], true);
+        $merged    = ! $every && $purchases !== [] && in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true);
         $rows      = '';
         $table     = $this->inbound->stock()->table('purchase');
         $parts     = [];
@@ -1164,6 +1187,7 @@ final class InboundPage
             $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td class="taxmod-normal-wrap">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
                 . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . '</td>'
                 . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
+                . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
                 . '<td class="taxmod-right">' . esc_html($count > 0.0 ? ListPage::number($count) : '—') . '</td>'
                 . '<td class="taxmod-right">' . esc_html($words['purchase_unit_price'][$purchase] ?? $shown($each)) . self::priceWarning($warned[$purchase] ?? null) . '</td>'
                 . '<td class="taxmod-right">' . esc_html($words['purchase_total_price'][$purchase] ?? $shown($total)) . '</td>'
@@ -1174,6 +1198,7 @@ final class InboundPage
         $columns = array_merge(
             [[__('Order item', 'taxmod-stock')]],
             $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Storage place', 'taxmod-stock'), '12em'], [__('Booked in on', 'taxmod-stock'), '8em']] : [],
+            $every ? [[__('Status', 'taxmod-stock'), '8em']] : [],
             [[__('Quantity', 'taxmod-stock'), '5em'], [__('Price per piece', 'taxmod-stock'), '7em'], [__('Total', 'taxmod-stock'), '7em']]
         );
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
@@ -1196,6 +1221,27 @@ final class InboundPage
         }
 
         return $html;
+    }
+
+    /**
+     * F46: a purchase's own stage, linked to the view of the order in that stage, where its work is done (an order without
+     * purchase statuses gives every purchase its own stage).
+     */
+    private function statusCell(InboundOrder $order, int $purchase, InboundStage $stage): string
+    {
+        $own = ($order->purchases[$purchase] ?? null)?->stage() ?? $stage;
+
+        return \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $own->value, 'order' => $order->id]) . '#taxmod-stock-purchase-' . $purchase, self::stageName($own));
+    }
+
+    /**
+     * F46 (D-1329 «wie bei Bestand»): the search over every order not archived — order number, supplier, tracking number — with
+     * the camera; it lands under «Alle», a single hit opens its order.
+     */
+    public static function orderSearch(string $value, string $placeholder = ''): string
+    {
+        return ListPage::searchBox('taxmod-stock-order-search', $value, $placeholder === '' ? __('Find next order …', 'taxmod-stock') : $placeholder,
+            ['page' => self::PAGE, 'tab' => self::ALL], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
     }
 
     /**
@@ -1280,8 +1326,9 @@ final class InboundPage
      *
      * @param array<string, int> $counts orders per stage, by the stage's tab
      * @param int|null           $toTest the lots waiting for their test, null when testing is not set up
+     * @param int|null           $total  F46: the orders not archived, counted on «Alle»; null draws «Alle» without a count
      */
-    public static function processBar(array $counts, ?int $toTest, string $active): string
+    public static function processBar(array $counts, ?int $toTest, string $active, ?int $total = null): string
     {
         $tabs = array_map(static fn (InboundStage $stage): array => [$stage->value, self::stageName($stage), $counts[$stage->value] ?? 0], InboundStage::tabs());
 
@@ -1293,7 +1340,8 @@ final class InboundPage
         $tabs[] = [InboundStage::Archived->value, self::stageName(InboundStage::Archived), $counts[InboundStage::Archived->value] ?? 0];
         $url    = static fn (string $slug): string => self::url(['tab' => $slug]);
 
-        return StatusBar::process($tabs, $active, $url);
+        // F46, Stefan 18.12.: «Alle» closes the row after «Archiviert», with a straight end — every order not archived.
+        return StatusBar::process($tabs, $active, $url, [], $total === null ? [self::ALL, __('All', 'taxmod-stock')] : [self::ALL, __('All', 'taxmod-stock'), $total]);
     }
 
     private static function stageName(InboundStage $stage): string

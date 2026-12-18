@@ -239,7 +239,9 @@ $pruefe(substr_count($uebersicht, 'class="taxmod-tile-figure"') === 2, 'D-1134: 
 // D-1258, his word «auf den hauptseiten mit den tiles sollte als erstes die prozess kette stehen also für we und für wa».
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'inbound'];
 $uebersicht = (new CockpitPage())->render();
-$pruefe(str_contains($uebersicht, 'class="taxmod-steps"') && strpos($uebersicht, 'class="taxmod-steps"') < strpos($uebersicht, 'taxmod-tile-label"') && ! str_contains($uebersicht, 'taxmod-steps-all'), 'D-1258: the Wareneingang overview opens with its process bar, before the tiles, no «Alle» arrow');
+// F46 (Stefan 18.12., changes D-1258): the bar ends in «Alle» with its straight end, the order search below it, no tiles.
+$pruefe(str_contains($uebersicht, 'class="taxmod-steps"') && str_contains($uebersicht, 'taxmod-steps-total') && ! str_contains($uebersicht, 'taxmod-tile-label"')
+    && strpos($uebersicht, 'class="taxmod-steps"') < strpos($uebersicht, 'taxmod-stock-order-search'), 'F46: the Wareneingang overview is its process bar ending in «Alle» and the order search, no tiles');
 $haken = static fn (string $html, string $area): string => $area === 'outbound' ? '<nav class="taxmod-steps">WA</nav>' : $html;
 add_filter(CockpitPage::PROCESS_BAR, $haken, 10, 2);
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'outbound'];

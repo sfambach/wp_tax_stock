@@ -527,6 +527,13 @@ $pruefe($tabsOf() === ['shipped'], 'D-1411: an order on its way stands under «V
 $kaeufe = (new StockService())->table('purchase');
 $pruefe($tabsOf() === ['shipped', 'arrived'] && substr((string) $kaeufe->first($r['kaufP1'], $r['k_ank']), 0, 10) === '2026-11-16' && in_array($kaeufe->first($r['kaufP2'], $r['k_ank']), [null, ''], true)
     && substr((string) (new StockService())->table('order')->first($r['o10'], $r['o_ein']), 0, 10) === '2026-11-16', 'D-1411: one purchase arrived — it carries the day, the order stands under «Versendet» and «Angekommen»');
+// F46 (D9, Stefan 18.12.): an order opened without a tab stands under «Alle» — every purchase with its own status, the search beside.
+$_GET = ['page' => InboundPage::PAGE, 'order' => $r['o10']];
+$alle = (new InboundPage())->render();
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
+$pruefe(str_contains($alle, 'HDMI-Adapter') && str_contains($alle, 'OLED-Anzeige') && preg_match('#taxmod-steps-total"><a class="taxmod-step is-active#', $alle) === 1
+    && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP1'] . '">Angekommen</a>') && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP2'] . '">Versendet</a>')
+    && str_contains($alle, 'taxmod-stock-order-search'), 'F46: «Alle» shows the order partly arrived with both purchases, each with its status, and the search for the next order');
 $hier = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, false, [], 'arrived');
 $weg  = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, true, [], 'shipped');
 $pruefe(str_contains($hier, 'value="' . $r['kaufP1'] . '" checked') && ! str_contains($hier, 'HDMI') === false && ! str_contains($hier, 'OLED-Anzeige') && str_contains($weg, 'OLED-Anzeige') && ! str_contains($weg, 'HDMI-Adapter'),

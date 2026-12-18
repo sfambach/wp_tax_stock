@@ -1154,7 +1154,8 @@ final class PurchasePage
             $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
                 esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description'))
                     . ((int) ($offer['variants'] ?? 0) > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: other packagings of the same part at this shop */ _n('%d more packaging (more expensive for this quantity)', '%d more packagings (more expensive for this quantity)', (int) $offer['variants'], 'taxmod-stock'), (int) $offer['variants'])) . '</span>' : ''),
-                esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
+                // An offer without a stock figure (AliExpress search) is unknown, not «0» (Earth e2e 18.12.).
+                esc_html(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '—'), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
                 esc_html((string) $offer['buy']),
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),

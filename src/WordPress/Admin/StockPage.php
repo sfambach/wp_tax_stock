@@ -1955,7 +1955,7 @@ final class StockPage
                 $text     = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
                 // Stefan 13.12. «keine Preise»: shops like Mouser answer with price breaks only — the one for a single piece.
                 $unit     = \TaxmodStock\Core\OfferComparison::pick((array) ($offer['breaks'] ?? []), 1) ?? $text('price');
-                $said     = trim($text('merchant') . ' ' . ($unit === '' ? '—' : $unit . ' ' . $text('currency'))) . ' · ' . sprintf(/* translators: %d: pieces in stock */ __('%d in stock', 'taxmod-stock'), (int) ($offer['stock'] ?? 0));
+                $said     = trim($text('merchant') . ' ' . ($unit === '' ? '—' : $unit . ' ' . $text('currency'))) . (isset($offer['stock']) && is_numeric($offer['stock']) ? ' · ' . sprintf(/* translators: %d: pieces in stock */ __('%d in stock', 'taxmod-stock'), (int) $offer['stock']) : '');
                 $rows[$i] = $text('url') === '' ? esc_html($said) : \Taxmod\WordPress\Admin\Link::to($text('url'), $said);
             }
         }
@@ -2077,9 +2077,10 @@ final class StockPage
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
         }
 
-        // Stefan 13.12. «nicht verfügbare rausfiltern»: only what a shop has in stock; how many were left out is said.
+        // Stefan 13.12. «nicht verfügbare rausfiltern»: only what a shop has in stock; how many were left out is said. An offer
+        // without a stock figure (AliExpress search) is not known to be out of stock and stays (Earth e2e 18.12., as #534).
         $all   = count($found);
-        $found = array_values(array_filter($found, static fn (array $o): bool => (int) ($o['stock'] ?? 0) > 0));
+        $found = array_values(array_filter($found, static fn (array $o): bool => ! isset($o['stock']) || ! is_numeric($o['stock']) || (int) $o['stock'] > 0));
 
         if ($all > count($found)) {
             $html .= '<p class="description">' . esc_html(sprintf(/* translators: %d: offers left out */ _n('%d hits without stock hidden.', '%d hits without stock hidden.', $all - count($found), 'taxmod-stock'), $all - count($found))) . '</p>';

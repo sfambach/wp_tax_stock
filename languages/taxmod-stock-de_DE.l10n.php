@@ -451,6 +451,8 @@ return [
         'Goods-in storage place'                                                         => 'Lagerort Wareneingang',
         'Group'                                                                          => 'Gruppe',
         'Group created.'                                                                 => 'Gruppe angelegt.',
+        'Material created: fill in its fields now.'                                     => 'Material angelegt: jetzt seine Felder füllen.',
+        'Created at once; its fields are filled in the material view that opens.'   => 'Wird sofort angelegt; die Felder werden in der Materialansicht gefüllt, die sich öffnet.',
         'Group saved.'                                                                   => 'Gruppe gespeichert.',
         'Group stock'                                                                    => 'Gruppenbestand',
         'Hang sub-places into the parent place'                                          => 'Unterorte in den übergeordneten Ort hängen',

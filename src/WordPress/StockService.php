@@ -8006,6 +8006,10 @@ final class StockService
      */
     public function createThing(string $name, int $group): int
     {
+        if (trim($name) === '') {
+            throw StockError::thingWithoutName();
+        }
+
         $this->checkGroups([new NewThing($group, $name)]);
         $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],

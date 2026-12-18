@@ -395,6 +395,8 @@ final class StockPage
                 'uebernehmen' => $this->stock->takeOver(absint($_POST['group'] ?? 0), $this->takeOverRequest(absint($_POST['parent'] ?? 0)), TakeOver::skipped(self::ids('skip'), self::ids('shown'), self::ids('selected'))),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
                 'gruppeanlegen' => $copy = $this->stock->createGroup(absint($_POST['group'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? '')))),
+                // F26 (Stefan 17.12. 22:31): a new material straight from a material list, not only by copying one.
+                'materialanlegen' => $copy = $this->stock->createThing(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0)),
                 'sammelumbuchen' => $this->stock->moveThings(
                     array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))),
                     absint($_POST['location'] ?? 0),
@@ -558,6 +560,7 @@ final class StockPage
                 'variantegruppe'  => __('Assigned: the material is now a variant of the group; number, stock and labels stay. Back: «Release from variant group».', 'taxmod-stock'),
                 'varianteloesen', 'sammelvariantenloesen' => __('Released: the material is free again and carries the parent material\'s values itself; number, stock and labels stay. The parent material stays.', 'taxmod-stock'),
                 'gruppeanlegen'  => __('Group created.', 'taxmod-stock'),
+                'materialanlegen' => __('Material created: fill in its fields now.', 'taxmod-stock'),
                 'sammelumbuchen' => __('Transferred: all chosen materials now lie at the new place, as one transaction «Transfer».', 'taxmod-stock'),
                 'postenumbuchen' => __('Transferred: the chosen lots now lie entirely at the new place, as one transaction «Transfer».', 'taxmod-stock'),
                 'eingangumbuchen' => __('Transferred: the order item\'s lots now lie entirely at the new place, as one transaction «Transfer».', 'taxmod-stock'),
@@ -649,6 +652,7 @@ final class StockPage
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
+                'materialanlegen' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'neuevariante' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'variantegruppe', 'varianteloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
@@ -694,6 +698,7 @@ final class StockPage
                 'platzart'          => ['platzarten', []],
                 'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
+                'materialanlegen'   => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
                 'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
@@ -783,8 +788,12 @@ final class StockPage
         // His screenshot 2026-11-19 05:47: on «Gruppenbestand» the group is the one the tree holds (kept per user), not only the address's.
         $group  = $branch && $chosen > 0 ? $chosen : absint($_GET['group'] ?? 0);
 
+        // F26: «Neues Material» above every material list (Material, Gruppenbestand, Stammdaten › Materialgruppen).
+        $create = $this->createDrawn ? '' : $this->newMaterialDialog($group);
+        $create = $create === '' ? '' : Bar::buttons([[$create]]);
+
         if ($all === []) {
-            return '<p>' . esc_html__('No material yet. A stocktaking or a goods in brings the first.', 'taxmod-stock') . '</p>';
+            return $create . '<p>' . esc_html__('No material yet. A stocktaking or a goods in brings the first.', 'taxmod-stock') . '</p>';
         }
 
         // D-1174: on «Gruppenbestand» the group holds the groups below it; their technical data differ, so no such columns.
@@ -895,7 +904,7 @@ final class StockPage
             return $this->openThing($one);
         }
 
-        $html    = ($branch ? $this->groupTotals(array_values(array_filter($rows, static fn (array $row): bool => empty($row['parent'])))) : '') . $this->tools($tab, $list, [
+        $html    = $create . ($branch ? $this->groupTotals(array_values(array_filter($rows, static fn (array $row): bool => empty($row['parent'])))) : '') . $this->tools($tab, $list, [
             ['filter', $this->materialFilters(), $list->filter, __('Filter', 'taxmod-stock')],
             ...($branch ? [] : [['group', ['' => __('All groups', 'taxmod-stock')] + $groups, $group > 0 ? (string) $group : '', __('Group', 'taxmod-stock')]]),
         ], ['group' => $group > 0 ? (string) $group : '', self::ASKS_STOCK => self::asksStock() ? '1' : '', 'orderby' => $view->orderBy === 'name' ? '' : $view->orderBy, 'order' => $view->descending ? 'desc' : ''],
@@ -1113,8 +1122,12 @@ final class StockPage
                 . '</div>' . $this->placeTreeScript();
 
         $newGroup = $group > 0 ? $this->newGroupDialog($group) : '';
+        // F26: «Neues Material» beside «Neue Untergruppe», not under the group's properties.
+        $newThing = $group > 0 ? $this->newMaterialDialog($group) : '';
+        $this->createDrawn = $newThing !== '';
+        $bar      = array_values(array_filter([$newGroup, $newThing]));
 
-        return ($group > 0 ? '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($newGroup === '' ? '' : Bar::buttons([[$newGroup]])) . $this->groupProperties($group) : '') . $this->materialList($list, true, $group);
+        return ($group > 0 ? '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($bar === [] ? '' : Bar::buttons([$bar])) . $this->groupProperties($group) : '') . $this->materialList($list, true, $group);
     }
 
     /**
@@ -2737,6 +2750,36 @@ final class StockPage
     }
 
     /** D8, D-1331: «+ Neue Untergruppe» of the group chosen in «Gruppenbestand»; nothing while the modeller cannot make one. */
+    /**
+     * F26, Stefan 17.12.2026 22:31 «kein Anlegen-Knopf unter Material … einziger Weg heute: Material kopieren»: «Neues Material»
+     * on every material list — group (preset where the list shows one) and designation asked, the material made at once and
+     * opened to fill its fields, as «Kopieren» does.
+     */
+    /** F26: «Neues Material» already stands in the page's own bar (Gruppenbestand), so the list draws none. */
+    private bool $createDrawn = false;
+
+    private function newMaterialDialog(int $group): string
+    {
+        if (! current_user_can(StockRights::ofKind('materialanlegen'))) {
+            return '';
+        }
+
+        $chooser = $this->stock->groupChooser('group', isset($this->stock->tree()[$group]) ? $group : 0, '', '', true);
+
+        if ($chooser === '') {
+            return '';
+        }
+
+        $body = self::actForm([
+            ['label' => __('Group', 'taxmod-stock'), 'control' => $chooser],
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40]) . SimilarHint::element('material', 'name'),
+                'hint' => __('Created at once; its fields are filled in the material view that opens.', 'taxmod-stock')],
+        ]);
+
+        return $this->formStart('materialanlegen') . ListPage::dialogAction('taxmod-stock-new-material', __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'),
+            $body, 'booking', 'materialanlegen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW')) . '</form>';
+    }
+
     private function newGroupDialog(int $parent): string
     {
         if (! $this->stock->canCreateGroup()) {

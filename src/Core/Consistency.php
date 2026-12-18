@@ -211,8 +211,12 @@ final class Consistency
         $received    = [];
         $lotsOf      = [];
 
+        $count       = $this->s->value('kind_count');
+
         foreach ($this->transactions->ids() as $deal) {
-            if (! in_array($this->kindOf($deal), $intakeKinds, true)) {
+            $kind = $this->kindOf($deal);
+
+            if (! in_array($kind, $intakeKinds, true)) {
                 continue;
             }
 
@@ -221,7 +225,20 @@ final class Consistency
                 $quantity = (float) $this->lines->first($line, $this->s->field('line_quantity'));
                 $purchase = $lot > 0 && $this->lots->has($lot) ? $this->purchaseOf($lot) : 0;
 
-                if (isset($cancelled[$line]) || $quantity <= self::NOTHING || $purchase <= 0) {
+                if (isset($cancelled[$line]) || $purchase <= 0) {
+                    continue;
+                }
+
+                // Ü1 (Bestellposition 137323, 18.12.): a count that takes pieces of the purchase off one lot and books them onto a
+                // lot of the right material, both naming the purchase, moved them — it brought nothing in. A count's minus counts
+                // against the purchase; a receipt's own minus stays out, as before.
+                if ($quantity < -self::NOTHING && $kind === $count) {
+                    $received[$purchase] = ($received[$purchase] ?? 0.0) + $quantity;
+
+                    continue;
+                }
+
+                if ($quantity <= self::NOTHING) {
                     continue;
                 }
 
@@ -234,6 +251,10 @@ final class Consistency
         ksort($received);
 
         foreach ($received as $purchase => $quantity) {
+            if (! isset($lotsOf[$purchase])) {
+                continue;
+            }
+
             $bought = (float) $this->purchases->first($purchase, $this->s->field('purchase_quantity'));
             $lots   = array_keys($lotsOf[$purchase]);
             sort($lots);

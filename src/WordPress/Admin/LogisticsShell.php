@@ -354,7 +354,8 @@ final class LogisticsShell
             $head  = array_values(array_filter($area['items'], static fn (array $item): bool => ! empty($item['opens_area'])))[0] ?? null;
             $link  = $area['url'] ?? ($single ? self::url($area['items'][0]) : ($head !== null ? self::url($head) : CockpitPage::overviewUrl($area['key'])));
             $html .= '<li class="taxmod-shell-area' . ($here ? ' is-open' : '') . '"><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', $link)) . '"'
-                . ($here && $single ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($area['label']) . '</a>';
+                // F44 (Abnahme 18.12.): an area's overview (D-1128) marks no item, so the area itself is the marked point of the menu.
+                . ($here && ($single || ($active['item'] === '' && (string) ($active['group'] ?? '') === '')) ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($area['label']) . '</a>';
 
             if (! $single && $area['items'] !== []) {
                 $html .= self::items($area['items'], 0, $here ? $active['item'] : '', $area['key'], $here ? (string) ($active['group'] ?? '') : '');

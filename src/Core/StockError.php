@@ -124,6 +124,12 @@ final class StockError extends \RuntimeException
         return new self('place_in_use', $reasons);
     }
 
+    /** F42: a material or a place type that something still needs cannot be deleted; the reason says what. */
+    public static function recordInUse(string $reasons): self
+    {
+        return new self('record_in_use', $reasons);
+    }
+
     /** D-1328: a strip of `$from` poles cannot give pieces of `$poles`. */
     public static function cutNotPossible(int $poles, int $from): self
     {

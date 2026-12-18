@@ -5018,6 +5018,72 @@ final class StockService
     }
 
     /**
+     * F42 (Stefan 18.12. «Platz erst löschen, wenn leer; Material, wenn kein Bestand»): why a material cannot go — empty when
+     * it can. Anything but its own stock view still pointing at it (a lot, a purchase, a bill of materials, a sale …) keeps it:
+     * retiring such a material comes with the field «Stillgelegt» (konzept-f42-loeschen).
+     */
+    public function thingDeletionRefused(int $thing): string
+    {
+        $lager = $this->lagerRecordOf($thing);
+        $uses  = array_values(array_diff($this->modelReferrersOf([$thing])[$thing] ?? [], [$thing, ...($lager === null ? [] : [$lager])]));
+        $stock = $this->ledger()->stockOf($thing);
+
+        return match (true) {
+            $stock > 0.0 => __('it has stock', 'taxmod-stock'),
+            $uses !== [] => sprintf(/* translators: %d: number of records */ _n('%d record (booking, order item, bill of materials, sale …) refers to it', '%d records (bookings, order items, bills of materials, sales …) refer to it', count($uses), 'taxmod-stock'), count($uses)),
+            default      => '',
+        };
+    }
+
+    /** F42: deletes a material nothing needs, with its stock view, in one act — undoable via the recent changes. */
+    public function deleteThing(int $thing): void
+    {
+        $this->checkThings([$thing]);
+        $refused = $this->thingDeletionRefused($thing);
+
+        if ($refused !== '') {
+            throw StockError::recordInUse($refused);
+        }
+
+        $lager = $this->lagerRecordOf($thing);
+        $this->modelWrite([
+            ...($lager === null ? [] : [['op' => 'remove_record', 'record' => (string) $lager]]),
+            ['op' => 'remove_record', 'record' => (string) $thing],
+        ]);
+    }
+
+    /** F42: why a place type cannot go — empty when it can: no place may use it, and nothing else point at it. */
+    public function placeTypeDeletionRefused(int $type): string
+    {
+        $s      = $this->structure();
+        $places = $this->table('location');
+        $used   = $s->hasField('location_place_type') ? count(array_filter($places->ids(), static fn (int $place): bool => (int) $places->first($place, $s->field('location_place_type')) === $type)) : 0;
+        $uses   = array_values(array_diff($this->modelReferrersOf([$type])[$type] ?? [], [$type, ...$places->ids()]));
+
+        return match (true) {
+            $used > 0    => sprintf(/* translators: %d: number of places */ _n('%d place is of this type', '%d places are of this type', $used, 'taxmod-stock'), $used),
+            $uses !== [] => sprintf(/* translators: %d: number of records */ _n('%d record refers to it', '%d records refer to it', count($uses), 'taxmod-stock'), count($uses)),
+            default      => '',
+        };
+    }
+
+    /** F42: deletes a place type no place uses, in one act — undoable via the recent changes. */
+    public function deletePlaceType(int $type): void
+    {
+        if (! $this->placeTypes()->has($type)) {
+            throw StockError::notALocation($type);
+        }
+
+        $refused = $this->placeTypeDeletionRefused($type);
+
+        if ($refused !== '') {
+            throw StockError::recordInUse($refused);
+        }
+
+        $this->modelWrite([['op' => 'remove_record', 'record' => (string) $type]]);
+    }
+
+    /**
      * D-1130: «Kopieren» of a material — its data and its Lager record, no stock; the sources without their numbers.
      *
      * @return int the copy of the thing

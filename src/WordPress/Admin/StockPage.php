@@ -282,7 +282,7 @@ final class StockPage
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
         // Review 10.12. (H1): only rows that sent their tick «aus Artikeltext» are converted and price-checked by the text's count.
         $this->stock->acceptTextPacks(array_map('absint', array_keys(array_filter((array) ($_POST['pack_text'] ?? [])))));
-        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
         // Review 12.12.2026: «reservieren-<Ort>» (D-1082, the flag of a place) and «reservieren» (a reservation of material) met in one
         // arm of the matches below, and the first arm won: the flag was never set, the booking refused it for want of a subject. The
@@ -496,6 +496,9 @@ final class StockPage
                 // D-1130: «Kopieren» — the copy's id is what the page goes back to.
                 'ortkopieren'  => $copy = $this->stock->copyPlace($rowPurchase, sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), ! empty($_POST['below'])),
                 'kopieren'     => $copy = $this->stock->copyThing($thing),
+                // F42: deleting a material or a place type nothing needs.
+                'materialloeschen' => $this->stock->deleteThing($thing),
+                'artloeschen'  => $this->stock->deletePlaceType($rowPurchase),
                 'sammelnichteinlagern' => array_map(fn (int $purchase): array => $this->stock->closeWithoutStock($multi ? absint(((array) ($_POST['order_of'] ?? []))[$purchase] ?? 0) : absint($_POST['order'] ?? 0), $purchase, sanitize_text_field(wp_unslash((string) ($_POST['bulk_reason'] ?? '')))),
                     array_values(array_filter(array_map('absint', (array) ($_POST['purchases'] ?? [])))) ?: throw StockError::nothingToBook()),
                 // His word 2026-11-29: «Rückgängig» per position takes back just that purchase; the order's others stay booked.
@@ -582,6 +585,8 @@ final class StockPage
                 'ortkopieren'    => __('Copied: the new place carries the old one\'s fields, but nothing of what lies there.', 'taxmod-stock'),
                 // Nacht-Review 12.12. (lager-stockpage Nr. 3, D-1701): with goods moved the act is a booking and no Undo takes it back.
                 'ortloeschen'    => __('Deleted: whatever lay there is now in the parent place. An empty place comes back via the list of recent changes; if goods were transferred, the step is a booking and cannot go back that way.', 'taxmod-stock'),
+                'materialloeschen' => __('Deleted: the material and its stock view are in the bin; back via the list of recent changes.', 'taxmod-stock'),
+                'artloeschen'    => __('Deleted: the place type is in the bin; back via the list of recent changes.', 'taxmod-stock'),
                 'kopieren'       => __('Copied: the new material carries the old one\'s data and stock view, but no stock; please enter order numbers again.', 'taxmod-stock'),
                 'ortreservieren' => __('Reserved for production: everything that lies there and below is reserved.', 'taxmod-stock'),
                 'freigeben'      => __('Mark removed: whatever lies there is no longer reserved.', 'taxmod-stock'),
@@ -668,6 +673,8 @@ final class StockPage
                 'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
+                'artloeschen'  => ['platzarten', []],
+                'materialloeschen' => ['material', []],
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
                 'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
@@ -698,7 +705,8 @@ final class StockPage
             $back = match ($kind) {
                 'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
-                'artkopieren'       => ['platzarten', array_filter(['typ' => $rowPurchase])],
+                'artkopieren', 'artloeschen' => ['platzarten', array_filter(['typ' => $rowPurchase])],
+                'materialloeschen'  => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'materialanlegen'   => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
@@ -1645,7 +1653,7 @@ final class StockPage
         // D-1668 (3): no highlighted main button, so «Nachbestellen» is drawn like the others.
         $bar = Bar::buttons([
             [$edit, ListPage::button(__('Reorder', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
-                $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label)],
+                $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label), $this->deleteThingDialog($thing)],
             [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value)],
         ]);
 
@@ -4406,6 +4414,36 @@ final class StockPage
             . '</form>';
     }
 
+    /**
+     * F42 (Stefan 18.12.): «Löschen» of a material — only while nothing needs it (no stock, no booking, order item, bill of
+     * materials, sale); greyed with the reason otherwise, never refused without a word (F41). Back via the recent changes.
+     */
+    private function deleteThingDialog(int $thing): string
+    {
+        if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return '';
+        }
+
+        $icon    = defined(ListPage::class . '::ICON_DELETE') ? ListPage::ICON_DELETE : 'trash';
+        $refused = $this->stock->thingDeletionRefused($thing);
+
+        if ($refused !== '') {
+            $why = sprintf(/* translators: %s: the reason */ __('Cannot be deleted: %s', 'taxmod-stock'), $refused);
+
+            return ListPage::iconButton($icon, $why, disabled: $why);
+        }
+
+        $body = '<p>' . esc_html__('Delete this material with its stock view?', 'taxmod-stock') . '</p>'
+            . '<p class="description">' . esc_html__('Nothing refers to it. Back via the list of recent changes.', 'taxmod-stock') . '</p>';
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-delete-' . $thing, __('Delete', 'taxmod-stock'), __('Delete material', 'taxmod-stock'), $body, 'booking', 'materialloeschen', __('Delete', 'taxmod-stock'), '', $icon)
+            . '</form>';
+    }
+
     /** D-1073: «Verschieben» — the material into another group of the tree, asked in the shared dialog. */
     private function moveDialog(int $thing, int $node): string
     {
@@ -5920,7 +5958,7 @@ final class StockPage
         if ($chosen > 0 && $types->has($chosen)) {
             $back = add_query_arg('typ', $chosen, $list);
             // D-1308: «Kopieren» in the toolbar; D-1521: the way back stands before the title in the one head.
-            $copy = [[$this->copyTypeDialog($chosen, $types->nameOf($chosen))]];
+            $copy = [[$this->copyTypeDialog($chosen, $types->nameOf($chosen)), $this->deleteTypeDialog($chosen, $types->nameOf($chosen))]];
             $form = (string) apply_filters('taxmod_record_editor', '', $chosen, $back, $copy);
 
             // D7, his word «Kopf in einer Zeile»: «Platzart – Name», drawn as the modeller's record page (D-1665, D-1675).
@@ -6017,6 +6055,26 @@ final class StockPage
         return '<div id="taxmod-stock-type-places" class="taxmod-space-above-half">'
             . Bar::list(sprintf(/* translators: %d: number of places */ _n('%d place of this type', '%d places of this type', count($found), 'taxmod-stock'), count($found)))
             . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), ''], [__('Project', 'taxmod-stock'), '12em']], $body === '' ? $this->noItems(2) : $body) . '</div>';
+    }
+
+    /** F42: «Löschen» of a place type — only while no place uses it; greyed with the reason otherwise. */
+    private function deleteTypeDialog(int $type, string $name): string
+    {
+        $icon    = defined(ListPage::class . '::ICON_DELETE') ? ListPage::ICON_DELETE : 'trash';
+        $refused = $this->stock->placeTypeDeletionRefused($type);
+
+        if ($refused !== '') {
+            $why = sprintf(/* translators: %s: the reason */ __('Cannot be deleted: %s', 'taxmod-stock'), $refused);
+
+            return ListPage::iconButton($icon, $why, disabled: $why);
+        }
+
+        $body = '<p>' . esc_html(sprintf(/* translators: %s: the place type */ __('Delete place type «%s»?', 'taxmod-stock'), $name)) . '</p>'
+            . '<p class="description">' . esc_html__('No place uses it. Back via the list of recent changes.', 'taxmod-stock') . '</p>';
+
+        return $this->formStart('platzarten')
+            . ListPage::dialogAction('taxmod-stock-delete-type-' . $type, __('Delete', 'taxmod-stock'), __('Delete place type', 'taxmod-stock'), $body, 'booking', 'artloeschen-' . $type, __('Delete', 'taxmod-stock'), '', $icon)
+            . '</form>';
     }
 
     /** D-1130: «Kopieren» of a kind of place — its name proposed with «(Kopie)», in the shared dialog. */

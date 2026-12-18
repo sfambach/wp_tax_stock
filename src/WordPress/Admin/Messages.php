@@ -166,6 +166,8 @@ final class Messages
             'sale_too_large'            => sprintf(__('Lot #%s does not have that much rest for this sale.', 'taxmod-stock'), $error->detail),
             'no_backfill_place'         => sprintf(__('No storage place for the late recording of material #%s: neither given nor set at the material, at its group or as «Storage place for order items without material».', 'taxmod-stock'), $error->detail),
             'place_in_use'              => sprintf(__('This storage place is still needed: %s', 'taxmod-stock'), $error->detail),
+            /* translators: %s: what still needs it */
+            'record_in_use'             => sprintf(__('Cannot be deleted: %s', 'taxmod-stock'), $error->detail),
             'no_subject'                => __('No valid reference: a project or a sale.', 'taxmod-stock'),
             'not_an_order_of_project'   => __('Only an order of this project gets something assigned from a project container.', 'taxmod-stock'),
             'no_consumption_kind'       => __('Please choose the kind of consumption (e.g. operating supplies).', 'taxmod-stock'),

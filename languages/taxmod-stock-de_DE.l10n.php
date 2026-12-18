@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Values' => 'Werte',
         '#%1$s cannot be deleted: other records still refer to its positions — %2$s. Remove these references first; nothing was written.' => '#%1$s lässt sich nicht löschen: auf seine Positionen verweisen noch andere Sätze — %2$s. Erst diese Verweise entfernen; nichts wurde geschrieben.',
         '#%s is neither a base unit nor a prefix.'                                       => '#%s ist keine Basiseinheit und kein Vorsatz.',
         '#%s is no open demand (order «Draft» without supplier).'                      => '#%s ist kein offener Bedarf (Bestellung «Entwurf» ohne Händler).',

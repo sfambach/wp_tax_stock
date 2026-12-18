@@ -136,6 +136,9 @@ foreach ((array) ($felder['refs'] ?? []) as $id) {
 }
 
 $apply([['op' => 'set_values', 'record' => (string) $ref('chip'), 'values' => $mehr]]);
+// Since 18.12. the record view and its head share the modeller's screen until the next write: the first page after the write builds it
+// again, so it is measured warm here as above — the fields are what is compared, not the screen.
+$messe();
 $breit = $messe();
 $pruefe(count($mehr) === 8 && $breit <= $warm, "acht Felder mehr kosten keine Abfrage mehr ({$warm} → {$breit}, CD-7)");
 

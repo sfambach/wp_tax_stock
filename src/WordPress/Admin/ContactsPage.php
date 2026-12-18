@@ -265,6 +265,8 @@ final class ContactsPage
             'name'      => $word,
             'back'      => self::url(['tab' => (string) $node]),
             'backLabel' => __('To the list', 'taxmod-stock'),
+            // Stefan 2026-12-18: the head every record page has — number, group, the fields `head_fields` names, the logo or photo.
+            'head'      => ['record' => $contact],
             'bar'       => $form === '' ? Bar::buttons($undo) : '',
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];

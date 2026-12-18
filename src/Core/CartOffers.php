@@ -24,7 +24,7 @@ final class CartOffers
      * The kept offers with this read cart's lines added; a line of the same shop and number replaces the older one.
      *
      * @param array<string, array<string, mixed>>                                                                     $kept
-     * @param list<array{number: string, quantity: string, maker?: string, price?: ?float, stock?: ?int, thing?: ?int}> $rows
+     * @param list<array{number: string, quantity: string, maker?: string, price?: ?float, stock?: ?int, thing?: ?int, url?: string}> $rows
      * @return array<string, array<string, mixed>>
      */
     public static function remember(array $kept, string $merchant, array $rows, string $date, int $now, string $source = 'Warenkorb-Datei'): array
@@ -46,6 +46,7 @@ final class CartOffers
                 'currency'     => 'EUR',
                 'stock'        => isset($row['stock']) && is_int($row['stock']) ? $row['stock'] : null,
                 'description'  => sprintf('%s %s', $source, $date),
+                'url'          => preg_match('#^https?://#i', trim((string) ($row['url'] ?? ''))) === 1 ? trim((string) $row['url']) : null,
                 'until'        => $now + self::DAYS * 86400,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }

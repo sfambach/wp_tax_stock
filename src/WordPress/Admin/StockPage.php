@@ -7259,13 +7259,20 @@ final class StockPage
      *
      * @param int|null $purchase D-1111: the receipt row whose «Material» dialog the chosen word opens; null: a plain word
      */
-    private function recordPicker(string $name, ?int $value, string $word, ?int $purchase = null, string $placeholder = '', bool $wrap = false): string
+    private function recordPicker(string $name, ?int $value, string $word, ?int $purchase = null, string $placeholder = '', bool $wrap = false, bool $create = false): string
     {
+        // Stefan 18.12. «Material anlegen geht auch nicht»: a chooser that may create offers the modeller's «+» (F26b) — the tree dialog
+        // with the typed name, the group chosen on its left; the new material is chosen at once.
+        $create = $create && current_user_can(StockRights::ofKind('materialanlegen'));
+
         return \Taxmod\WordPress\Admin\RecordPick::remote($name, $value, $word, [
             'search' => $placeholder === '' ? __('Find material …', 'taxmod-stock') : $placeholder,
             'tree'   => __('Choose in the tree', 'taxmod-stock'),
             'clear'  => __('Reset', 'taxmod-stock'),
-        ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase);
+        ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase, '', [],
+            /* translators: %s: the name typed in the search */
+            $create ? ['create' => __('Create «%s»', 'taxmod-stock'), 'new' => __('Create new material', 'taxmod-stock')] : [])
+            . ($create ? \Taxmod\WordPress\Admin\RecordPick::words() : '');
     }
 
     /**
@@ -7298,15 +7305,22 @@ final class StockPage
     }
 
     /** Stefan 2026-11-14 «einfach ein Material wählen»: the material chooser of the stock with what it needs, for another page. */
-    public function materialPicker(string $name): string
+    public function materialPicker(string $name, bool $required = false): string
     {
-        return $this->recordPicker($name, null, '') . $this->modellerAssets(false);
+        $picker = $this->recordPicker($name, null, '', create: true);
+
+        // Stefan 18.12. «kann hinzufügen auswählen obwohl das material nicht gefunden wird»: required, its form's button stays off
+        // until a material is chosen ({@see self::unitScript()}).
+        return ($required ? '<span class="' . self::NEEDS_MATERIAL . '">' . $picker . '</span>' : $picker) . $this->modellerAssets(false);
     }
+
+    /** The wrapper of a required material chooser: its form cannot be sent without a material. */
+    private const NEEDS_MATERIAL = 'taxmod-stock-needs-material';
 
     /** The material chooser alone, for a page that already drew {@see self::materialPicker()} once. */
     public function materialChooser(string $name): string
     {
-        return $this->recordPicker($name, null, '');
+        return $this->recordPicker($name, null, '', create: true);
     }
 
     /** D-1619: the words and endpoints the modeller's one tree dialog reads for materials, for a picker on another module's page. */
@@ -7377,7 +7391,12 @@ final class StockPage
             . 'function put(r){var t=r.target;if(!t||t.type!=="radio"||!t.closest(".taxmod-record-choice")||!t.value){return;}'
             . 'var box=t.closest("tr,.taxmod-dialog-panel,form");var u=box&&box.querySelector(".taxmod-quantity-unit");if(!u){return;}'
             . 'fetch(url+"&thing="+encodeURIComponent(t.value),{credentials:"same-origin"}).then(function(a){return a.json();}).then(function(a){if(a&&a.success){u.textContent=a.data.unit||"";}}).catch(function(){});}'
-            . 'document.addEventListener("change",put);document.addEventListener("taxmod-record-picked",put);})();</script>';
+            // A required chooser ({@see self::materialPicker()}): the submit buttons of its form stay off until a material is chosen.
+            . 'function need(){document.querySelectorAll(' . wp_json_encode('.' . self::NEEDS_MATERIAL) . ').forEach(function(w){var f=w.closest("form");'
+            . 'var r=w.querySelector(\'input[type="radio"]:checked\');if(f){f.querySelectorAll(\'button[type="submit"]\').forEach(function(b){b.disabled=!(r&&r.value);});}});}'
+            . 'document.addEventListener("change",function(r){put(r);need();});document.addEventListener("taxmod-record-picked",function(r){put(r);need();});'
+            . 'document.addEventListener("click",function(){setTimeout(need,0);});'
+            . 'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",need);}else{need();}})();</script>';
     }
 
     /**

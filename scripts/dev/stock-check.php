@@ -2948,6 +2948,24 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe((new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $zuVorher
         && in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true) && (float) ($zuSpalte[0]['price'] ?? 0) === 0.5,
         'Stefan 12.12.: «Zuordnen» in 🔍 puts number and price into the shop\'s column; the position stays in the demand');
+
+    // Stefan 18.12. «kein Link zu AliExpress»: «Zuordnen» keeps the offer's page (http/https only) and the shop's column of
+    // the demand links the number to it (the cheapest of the shop stands there); a javascript: address is dropped.
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-LINK', 'MK-LI', '0.2', null, 'https://example.test/item/__API-LINK.html');
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-JS', 'MK-JS', '0.3', null, 'javascript:alert(1)');
+    $liOffers = [];
+    foreach ((new StockService())->demandCartOffers($apiBedarf) as $liLine) {
+        if ($liLine['purchase'] === $apiZeile) {
+            $liOffers = array_column($liLine['offers'], null, 'number');
+        }
+    }
+    $pruefe(($liOffers['__API-LINK']['url'] ?? '') === 'https://example.test/item/__API-LINK.html' && isset($liOffers['__API-JS']) && ! isset($liOffers['__API-JS']['url']),
+        'Stefan 18.12.: «Zuordnen» stores the offer\'s page (http/https only, javascript: dropped)');
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $apiBedarf];
+    $liSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    $pruefe(str_contains($liSeite, 'href="https://example.test/item/__API-LINK.html"') && ! str_contains($liSeite, 'href="javascript:'),
+        'Stefan 18.12. «kein Link zu AliExpress»: the shop\'s column of the demand links the number to the offer\'s page');
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     delete_transient('taxmod_stock_cart_offers');
 }

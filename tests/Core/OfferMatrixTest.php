@@ -29,4 +29,16 @@ final class OfferMatrixTest extends TestCase
         self::assertEqualsWithDelta(1.24, $m['sums']['LCSC']['total'], 1e-9);
         self::assertSame([], $m['rows'][3]);
     }
+
+    #[Test]
+    public function a_cell_keeps_the_shops_page_of_its_offer(): void
+    {
+        $m = OfferMatrix::build([['purchase' => 1, 'quantity' => 1.0, 'offers' => [
+            ['merchant' => 'AliExpress', 'number' => '1005006804400237', 'price' => '2.39', 'url' => 'https://de.aliexpress.com/item/1005006804400237.html'],
+            ['merchant' => 'Mouser', 'number' => 'M1', 'price' => '3.10', 'url' => 'javascript:alert(1)'],
+        ]]]);
+
+        self::assertSame('https://de.aliexpress.com/item/1005006804400237.html', $m['rows'][1]['AliExpress']['url']);
+        self::assertArrayNotHasKey('url', $m['rows'][1]['Mouser']);
+    }
 }

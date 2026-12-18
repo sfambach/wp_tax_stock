@@ -419,6 +419,7 @@ return [
         'Find material or lot …'                                                       => 'Material oder Posten suchen …',
         'Find material …'                                                              => 'Material suchen …',
         'Find material, lot or group …'                                                => 'Material, Posten oder Gruppe suchen …',
+        'Find next order …'                                                            => 'Nächste Bestellung suchen …',
         'Find next material …'                                                         => 'Nächstes Material suchen …',
         'Find stock lot …'                                                             => 'Bestandsposten suchen …',
         'Finding'                                                                        => 'Befund',

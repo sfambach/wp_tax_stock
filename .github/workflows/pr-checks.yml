@@ -11,6 +11,7 @@ concurrency:
 
 jobs:
   grenzlauf:
-    uses: sfambach/wp-taxonomy-modeler/.github/workflows/grenzlauf.yml@main
+    uses: sfambach/wp-taxonomy-modeler/.github/workflows/grenzlauf.yml@claude/project-thread-nlz2gw
     with:
       shards: 4
+      ci_ref: claude/project-thread-nlz2gw

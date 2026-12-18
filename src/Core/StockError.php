@@ -130,6 +130,12 @@ final class StockError extends \RuntimeException
         return new self('record_in_use', $reasons);
     }
 
+    /** F42 step 2: a material that cannot be laid still, with the reason. */
+    public static function cannotRetire(string $reason): self
+    {
+        return new self('cannot_retire', $reason);
+    }
+
     /** D-1328: a strip of `$from` poles cannot give pieces of `$poles`. */
     public static function cutNotPossible(int $poles, int $from): self
     {

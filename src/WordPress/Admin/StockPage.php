@@ -395,6 +395,9 @@ final class StockPage
                 'varianteloesen'  => $this->stock->releaseVariants([$thing]),
                 'sammelvariantenloesen' => $this->stock->releaseVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 'uebernehmen' => $this->stock->takeOver(absint($_POST['group'] ?? 0), $this->takeOverRequest(absint($_POST['parent'] ?? 0)), TakeOver::skipped(self::ids('skip'), self::ids('shown'), self::ids('selected'))),
+                // F42 step 2: laid still and back, at the material and ticked in the list.
+                'materialstilllegen', 'materialaktivieren' => $this->stock->retireThings([$thing], $kind === 'materialstilllegen'),
+                'sammelstilllegen', 'sammelaktivieren' => $this->stock->retireThings(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $kind === 'sammelstilllegen'),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
                 'gruppeanlegen' => $copy = $this->stock->createGroup(absint($_POST['group'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? '')))),
                 // F26 (Stefan 17.12. 22:31): a new material straight from a material list, not only by copying one.
@@ -559,6 +562,8 @@ final class StockPage
                         ? __('Transferred; whatever still lies at the old place is booked in there by stocktaking. Back: «Cancel booking» at the transactions, for transfer and stocktaking.', 'taxmod-stock')
                             : __('Transferred: one transaction «Transfer» with issue at the old and receipt at the new place.', 'taxmod-stock')),
                 'sammelverschieben' => __('Moved: the chosen materials are now in the new group.', 'taxmod-stock'),
+                'materialstilllegen', 'sammelstilllegen' => __('Retired: left out of lists, search and choosers; records still show it. Back: «Reactivate».', 'taxmod-stock'),
+                'materialaktivieren', 'sammelaktivieren' => __('Reactivated: shown again in lists, search and choosers.', 'taxmod-stock'),
                 'uebernehmen'    => __('Taken over: the chosen materials are now in this group.', 'taxmod-stock'),
                 'sammelvarianten' => __('Combined: the chosen materials are now variants of one material; numbers, stock and labels stay. Back: «Release from variant group».', 'taxmod-stock'),
                 'neuevariante'    => __('New variant created: please fill in its fields «Per variant». Back: delete the variant while it has no stock.', 'taxmod-stock'),
@@ -707,6 +712,8 @@ final class StockPage
                 'platzart'          => ['platzarten', []],
                 'artkopieren', 'artloeschen' => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'materialloeschen'  => ['material', ['thing' => $thing, 'view' => 'daten']],
+                'materialstilllegen', 'materialaktivieren' => ['material', ['thing' => $thing, 'view' => 'daten']],
+                'sammelstilllegen', 'sammelaktivieren' => ['material', []],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'materialanlegen'   => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
@@ -847,7 +854,15 @@ final class StockPage
         // D-1568: the search also finds a material by its other names («DB9», «Sub-D 9») — read once for all, never per row (CD-7).
         $aliases = $waits ? [] : $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
 
+        // F42 step 2: retired materials stand only under the filter «Retired», and only they.
+        $retired = $waits ? [] : $this->stock->retiredThings();
+        $asksRetired = $list->filter === StockList::RETIRED;
+
         foreach ($waits ? [] : array_keys($all) as $id) {
+            if (isset($retired[$id]) !== $asksRetired) {
+                continue;
+            }
+
             $node = $things->nodeOf($id);
 
             if ($node !== null) {
@@ -926,7 +941,7 @@ final class StockPage
             /* translators: %d: number of materials */
             _n('%d material', '%d materials', count($shown), 'taxmod-stock'),
             count($shown)
-        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->materialLabelsAsk());
+        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->materialLabelsAsk() + $this->bulkRetireAsk($list->filter === StockList::RETIRED));
         $body    = $waits ? ($branch ? '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($visible) + 2)) . '">'
             . esc_html__('Choose a material group on the left: everything in it and in the groups below is shown.', 'taxmod-stock') . '</td></tr>'
             : ListPage::searchPrompt(count($visible), $url([ListPage::SHOW_ALL => '1']), count($all))) : ($shown === [] ? ($branch && $list->search === '' && $list->filter === ''
@@ -1644,7 +1659,8 @@ final class StockPage
         $head = [
             'record' => $thing,
             'line'   => esc_html(sprintf(/* translators: %d: record id of the thing */ __('No. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node),
-            'text'   => ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
+            'text'   => (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
+                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
         ];
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.
@@ -4425,7 +4441,22 @@ final class StockPage
         }
 
         $icon    = ListPage::ICON_DELETE;
+
+        // F42 step 2: a material laid still comes back here (D-1611).
+        if (isset($this->stock->retiredThings()[$thing])) {
+            return $this->retireForm($thing, 'materialaktivieren', __('Reactivate', 'taxmod-stock'), __('Reactivate material', 'taxmod-stock'),
+                '<p>' . esc_html__('Show this material again in lists, search and choosers?', 'taxmod-stock') . '</p>', 'undo');
+        }
+
         $refused = $this->stock->thingDeletionRefused($thing);
+
+        // F42 step 2: nothing in stock, but records point at it — it is laid still instead of deleted, the records keep it.
+        if ($refused !== '' && $this->stock->thingRetireRefused($thing) === '') {
+            $body = '<p>' . esc_html(sprintf(/* translators: %s: what refers to it */ __('It cannot be deleted: %s. Retire it instead?', 'taxmod-stock'), $refused)) . '</p>'
+                . '<p class="description">' . esc_html__('A retired material is left out of lists, search and choosers; bookings, orders and sales still show it. Back: «Reactivate» here or in the material list under «Retired».', 'taxmod-stock') . '</p>';
+
+            return $this->retireForm($thing, 'materialstilllegen', __('Retire', 'taxmod-stock'), __('Retire material', 'taxmod-stock'), $body, $icon);
+        }
 
         if ($refused !== '') {
             $why = sprintf(/* translators: %s: the reason */ __('Cannot be deleted: %s', 'taxmod-stock'), $refused);
@@ -4442,6 +4473,37 @@ final class StockPage
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-delete-' . $thing, __('Delete', 'taxmod-stock'), __('Delete material', 'taxmod-stock'), $body, 'booking', 'materialloeschen', __('Delete', 'taxmod-stock'), '', $icon)
             . '</form>';
+    }
+
+    /** F42 step 2: the one form of «Stilllegen» and «Wieder aktivieren» at a material. */
+    private function retireForm(int $thing, string $kind, string $button, string $title, string $body, string $icon): string
+    {
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-' . $kind . '-' . $thing, $button, $title, $body, 'booking', $kind, $button, '', $icon)
+            . '</form>';
+    }
+
+    /**
+     * F42 step 2: «Stilllegen» and its way back «Wieder aktivieren» for the ticked materials (D-1611: row, bulk and list).
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkRetireAsk(bool $retired): array
+    {
+        if (! $this->stock->structure()->hasField('retired') || ! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return [];
+        }
+
+        [$id, $kind, $label, $title, $text] = $retired
+            ? ['taxmod-stock-bulk-reactivate', 'sammelaktivieren', __('Reactivate …', 'taxmod-stock'), __('Reactivate materials', 'taxmod-stock'), __('The ticked materials are shown again in lists, search and choosers.', 'taxmod-stock')]
+            : ['taxmod-stock-bulk-retire', 'sammelstilllegen', __('Retire …', 'taxmod-stock'), __('Retire materials', 'taxmod-stock'), __('The ticked materials are left out of lists, search and choosers; their records still show them. A material with stock is not retired, and then none is. Back: «Reactivate» under «Retired».', 'taxmod-stock')];
+        $body = '<p class="description taxmod-flush-top">' . esc_html($text) . '</p>'
+            . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
+
+        return [$id => [$label, '<div class="alignleft actions">' . ListPage::dialogAction($id, $label, $title, $body, 'booking', $kind, $retired ? __('Reactivate', 'taxmod-stock') : __('Retire', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
     }
 
     /** D-1073: «Verschieben» — the material into another group of the tree, asked in the shared dialog. */
@@ -4519,6 +4581,9 @@ final class StockPage
             };
             $first     = $preferred === [] ? [] : array_map(static fn (array $hit): array => $hit + ['preferred' => true], $this->stock->thingHits($preferred));
             $hits      = [...$first, ...array_values(array_filter($hits, static fn (array $hit): bool => ! in_array($hit['id'], $preferred, true)))];
+            // F42 step 2: a retired material is no hit — not even scanned or preferred.
+            $retired   = $this->stock->retiredThings();
+            $hits      = array_values(array_filter($hits, static fn (array $hit): bool => ! isset($retired[(int) $hit['id']])));
 
             // D-1500: a hit with stock says its quantity in the material's own unit — shown only; bookings take the unit of the material.
             $units = $this->stock->unitWords(array_map(static fn (array $hit): int => (int) $hit['id'], $hits));
@@ -4642,7 +4707,9 @@ final class StockPage
         Acts::ajaxNonce(self::THING_BRANCH);
 
         try {
-            $things = $this->stock->branchThings(absint($_GET['node'] ?? 0));
+            $retired = $this->stock->retiredThings();
+            // F42 step 2: a group opened in the tree dialog leaves its retired materials out.
+            $things  = array_values(array_filter($this->stock->branchThings(absint($_GET['node'] ?? 0)), static fn (array $hit): bool => ! isset($retired[(int) $hit['id']])));
             // Live-Check 02.12.: the tree dialog shows «node» beside the material — the group's name, as the search gives it, not its id.
             $tree   = $this->stock->pickerTree();
             $things = array_map(static fn (array $hit): array => ['node' => (string) ($tree[$hit['node']]['name'] ?? '')] + $hit, $things);
@@ -7917,7 +7984,7 @@ final class StockPage
             ''                  => __('All materials', 'taxmod-stock'),
             StockList::IN_STOCK => __('Only with stock', 'taxmod-stock'),
             StockList::LOW      => __('Under minimum stock', 'taxmod-stock'),
-        ];
+        ] + ($this->stock->structure()->hasField('retired') ? [StockList::RETIRED => __('Retired', 'taxmod-stock')] : []);
     }
 
     /** @return array{0: string, 1: string, 2: string, 3: ''|'asc'|'desc'} a sortable column for the shared list page */

@@ -1352,6 +1352,7 @@ $vergleich = static fn (mixed $o, string $q, int $n): array => ['list' => [
     ['merchant' => '__Teuer', 'number' => 'T-1', 'price' => '0.50', 'currency' => 'EUR', 'min' => 1, 'stock' => 9],
     ['merchant' => '__Staffel', 'number' => 'S-1', 'price' => '0.05', 'currency' => 'EUR', 'min' => 10, 'mult' => 10, 'stock' => 99],
     ['merchant' => '__Ohne', 'number' => 'O-1', 'price' => '', 'currency' => '', 'stock' => 0],
+    ['merchant' => '__Unbekannt', 'number' => 'U-1', 'price' => '0.60', 'currency' => 'EUR', 'stock' => null],
 ], 'errors' => []];
 add_filter('taxmod_supplier_offers', $vergleich, 10, 3);
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $einBedarf, 'purchase' => $mengeZeile[1] ?? '0'];
@@ -1361,6 +1362,9 @@ remove_filter('taxmod_supplier_offers', $vergleich, 10);
 $pos = static fn (string $m): int => (int) strpos($angeboteSeite, $m);
 $pruefe($angeboteSeite !== '' && $pos('__Staffel') < $pos('__Teuer') && $pos('__Teuer') < $pos('__Ohne') && str_contains($angeboteSeite, '>Bestellmenge</th>') && str_contains($angeboteSeite, '>Gesamt</th>'),
     'Stefan 05.12.: «Angebote» lists the suppliers cheapest total first (10 × 0.05 before 3 × 0.50), without price last, with «Bestellmenge» (Nacht-Review 12.12., was «Kaufmenge») and «Gesamt»');
+$unbekAngebot = preg_match('~__Unbekannt</td>.*?</tr>~s', $angeboteSeite, $m) === 1 ? $m[0] : '';
+$pruefe($unbekAngebot !== '' && $pos('__Teuer') < $pos('__Unbekannt') && $pos('__Unbekannt') < $pos('__Ohne') && (bool) preg_match('~<td[^>]*>—</td>~', $unbekAngebot) && ! preg_match('~<td[^>]*>0</td>~', $unbekAngebot),
+    'e2e 18.12. (AliExpress): an offer without a stock figure counts as deliverable (#534) and shows «—», not «0»');
 $pruefe(str_contains($angeboteSeite, 'title="Bestellen bei __Staffel"') && ! str_contains($angeboteSeite, '>Bestellen bei __Staffel</button>'),
     'E44 (e2e 12.12.): «Bestellen bei …» is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
 
@@ -2091,7 +2095,9 @@ $_GET     = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string)
 $ohneNr   = (new StockPage())->render();
 $_GET['angebote'] = '1';
 // Stefan 13.12. «keine Preise»: a shop answering with price breaks only (Mouser) shows the single piece's price.
-$staffel  = static fn (mixed $o, string $q): array => ['list' => [['merchant' => '__Mouser', 'number' => '650-X', 'breaks' => [[1, '0.37'], [10, '0.21']], 'currency' => 'EUR', 'stock' => 9], ['merchant' => '__Mouser', 'number' => '650-LEER', 'breaks' => [[1, '0.10']], 'currency' => 'EUR', 'stock' => 0]], 'errors' => []];
+$staffel  = static fn (mixed $o, string $q): array => ['list' => [['merchant' => '__Mouser', 'number' => '650-X', 'breaks' => [[1, '0.37'], [10, '0.21']], 'currency' => 'EUR', 'stock' => 9], ['merchant' => '__Mouser', 'number' => '650-LEER', 'breaks' => [[1, '0.10']], 'currency' => 'EUR', 'stock' => 0],
+    // AliExpress search: stock unknown (null) — stays in the list, shown «—» (Earth e2e 18.12.).
+    ['merchant' => '__AliExpress', 'number' => '1005-UNBEK', 'breaks' => [[1, '0.20']], 'currency' => 'EUR', 'stock' => null]], 'errors' => []];
 add_filter('taxmod_supplier_offers', $staffel, 20, 2);
 $gesucht  = (new StockPage())->render();
 remove_filter('taxmod_supplier_offers', $staffel, 20);
@@ -2104,6 +2110,9 @@ $pruefe((new StockService())->sourcesOf((new StockService())->things()->lagerOf(
     && str_contains($knopf($html), 'title="Fragt die angebundenen Händler') && str_contains($gesucht, 'Gefundene Angebote') && str_contains($gesucht, 'Gesucht mit:') && str_contains($gesucht, '0.37 EUR') && ! str_contains($gesucht, '650-LEER') && str_contains($gesucht, '1 Treffer ohne Lagerbestand ausgeblendet')
     && str_contains($zeileBtn, 'title="Eine weitere leere Zeile'),
     'Stefan 13.12.: «Angebote holen» explains itself; without a source number it searches by maker number/name and lists the hits; «+ Zeile» has a tooltip');
+$unbekZeile = preg_match('~1005-UNBEK.*?</tr>~s', $gesucht, $m) === 1 ? $m[0] : '';
+$pruefe($unbekZeile !== '' && (bool) preg_match('~>—</td>\s*</tr>~', $unbekZeile) && ! str_contains($gesucht, '650-LEER'),
+    'e2e 18.12. (AliExpress): a hit without a stock figure stays in «Gefundene Angebote» and shows «—»; stock 0 stays hidden');
 $pruefe(StockService::searchableName('Rückstellsicherung (PTC) · 500 mA · 1812') === 'PTC 500mA 1812' && StockService::searchableName('10 kΩ · ±1 % · 0207') === '10k 1% 0207'
     && StockService::searchableName('Sicherung · 1,1 A') === 'Sicherung 1.1A',
     'Stefan 13.12. (Mouser «Invalid Character»): the search name has no brackets, no words outside ASCII, a decimal point');

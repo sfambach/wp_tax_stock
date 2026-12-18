@@ -33,10 +33,12 @@ final class OfferComparisonTest extends TestCase
             ['merchant' => 'Cheap', 'price' => '0.10', 'currency' => 'EUR', 'stock' => 0],
             ['merchant' => 'Dear', 'price' => '0.50', 'currency' => 'EUR', 'stock' => 100],
             ['merchant' => 'Unknown', 'price' => '0.30', 'currency' => 'EUR'],
+            // AliExpress search: the key is there, its value unknown (Earth e2e 18.12.).
+            ['merchant' => 'AliExpress', 'price' => '0.40', 'currency' => 'EUR', 'stock' => null],
             ['merchant' => 'Few', 'price' => '0.05', 'currency' => 'EUR', 'stock' => 2],
         ], 5, static fn (): ?float => null);
 
-        self::assertSame(['Unknown', 'Dear', 'Few', 'Cheap'], array_column($ranked, 'merchant'));
+        self::assertSame(['Unknown', 'AliExpress', 'Dear', 'Few', 'Cheap'], array_column($ranked, 'merchant'));
     }
 
     public function testOnTheSameTotalAnOfferInStockComesFirst(): void

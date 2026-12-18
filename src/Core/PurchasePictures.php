@@ -2,6 +2,8 @@
 
 namespace TaxmodStock\Core;
 
+use Taxmod\Core\Model\TitlePicture;
+
 /**
  * A purchase's picture into its material (D-1264): the same media reference, no file copied — automatically while the
  * material has none, on request appended behind its pictures, never twice.

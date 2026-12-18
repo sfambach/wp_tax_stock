@@ -227,7 +227,8 @@ final class ContactsPage
         // D-1308: «Anlegen zurücknehmen» in the bar.
         $undo   = [[$this->undoForm($contact, $node)]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $contact, $back, $undo);
-        $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Contact', 'taxmod-stock'));
+        $group  = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Contact', 'taxmod-stock'));
+        $word   = $group;
         // Nacht-Review 12.12. (lager-rest Nr. 30): the page is named after the contact, not after its group.
         $label  = trim((string) ($this->stock->recordLabels([$contact])[$contact] ?? ''));
         $word   = $label !== '' ? $label : $word;
@@ -237,6 +238,12 @@ final class ContactsPage
             'name'      => $word,
             'back'      => self::url(['tab' => (string) $node]),
             'backLabel' => __('To the list', 'taxmod-stock'),
+            // Stefan 2026-12-18: the modeller's one record head — number, the contact group as a link to its list, the pictures.
+            'head'      => [
+                'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $contact)) . ' · '
+                    . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => (string) $node]), $group),
+                'picturesOf' => [$contact],
+            ],
             'bar'       => $form === '' ? Bar::buttons($undo) : '',
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];

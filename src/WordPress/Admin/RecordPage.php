@@ -55,10 +55,17 @@ final class RecordPage
         $record = absint(wp_unslash((string) ($_GET[\Taxmod\WordPress\Admin\NodesScreen::openRecordArgument()] ?? '0')));
         $title  = __('Record', 'taxmod-stock');
         $word   = '';
+        $head   = [];
 
         if ($record > 0) {
             try {
                 $word = $this->stock->recordLabels([$record])[$record] ?? '';
+                // Stefan 2026-12-18: the modeller's one record head — number and pictures. Where the record lies the view below
+                // says; the material tree knows only materials, and reading it here cost a query per field (CD-7).
+                $head = [
+                    'line'       => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $record)),
+                    'picturesOf' => [$record],
+                ];
             } catch (StockError) {
                 $word = '';
             }
@@ -69,9 +76,10 @@ final class RecordPage
         // D-1665: the page type «Satz» — head «← Datensatz – Name», the bar, the details, the folded sections.
         $page = static fn (string $details, string $bar = '', array $sections = []): string => Screen::record($title, [
             'kind'      => $title,
-            'name'      => $record <= 0 ? '' : ($word === '' ? '#' . $record : $word) . ' · #' . $record,
+            'name'      => $record <= 0 ? '' : ($word === '' ? '#' . $record : $word),
             'back'      => $back,
             'backLabel' => __('Back', 'taxmod-stock'),
+            'head'      => $head,
             'bar'       => $bar,
             'details'   => $details,
             'sections'  => $sections,

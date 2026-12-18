@@ -43,7 +43,7 @@ use TaxmodStock\Core\Pack;
 use TaxmodStock\Core\PriceSuggestion;
 use TaxmodStock\Core\TakeOver;
 use TaxmodStock\Core\GroupStock;
-use TaxmodStock\Core\TitlePicture;
+use Taxmod\Core\Model\TitlePicture;
 use TaxmodStock\Core\FitLevel;
 use TaxmodStock\Core\PlaceFit;
 use TaxmodStock\Core\BlockedStock;

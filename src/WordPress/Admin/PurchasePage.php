@@ -802,11 +802,17 @@ final class PurchasePage
             [__('Ordered on', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
             [__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
         ];
-        $summary = '<p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order))
-            . ($firm === null ? '' : ' · ' . $facts[0][1]) . '</p>'
-            . ($head === [] ? '<p>' . implode(' · ', array_map(static fn (array $f): string => esc_html($f[0]) . ': <strong>' . $f[1] . '</strong>', $facts)) . '</p>'
-                // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
-                : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
+        // Stefan 2026-12-18: the modeller's one record head — number and supplier, the head's facts, the pictures of the
+        // positions' materials (his choice: an object without pictures of its own shows those of what it refers to).
+        $things  = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), $lines))));
+        $top     = [
+            'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order)) . ($firm === null ? '' : ' · ' . $facts[0][1]),
+            // An open order edits supplier, number and date in the form below; the head keeps only what the form has not.
+            'facts'    => $head === [] ? $facts : [$facts[3]],
+            'picturesOf' => $things,
+        ];
+        // D-1665 (G24): an open order's head fields in the renderer's form layout, not a table of its own.
+        $summary = ($head === [] ? '' : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
             . $saveForm;
 
         return [
@@ -814,6 +820,7 @@ final class PurchasePage
             'name'      => $label === '' ? '#' . $order : $label,
             'back'      => self::url(['tab' => $tab]),
             'backLabel' => sprintf(/* translators: %s: tab */ __('Back to «%s»', 'taxmod-stock'), $names[$tab]),
+            'head'      => $top,
             'summary'   => $summary,
             // D-1500/D-1675: the order's place in the purchasing steps; a dropped one stands beside them.
             'status'    => \Taxmod\WordPress\Admin\StatusBar::status([['bedarf', __('Demand', 'taxmod-stock')], ['bestellen', __('Draft', 'taxmod-stock')], ['bestellt', __('Ordered', 'taxmod-stock')], ['beendet', __('Received', 'taxmod-stock')]], $tab),

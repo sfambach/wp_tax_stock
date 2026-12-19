@@ -165,6 +165,9 @@ final class Plugin
     // D-1794: live node presets, make_group and dissolve_group (modeller PR #849).
     public const MIN_MODELLER = '0.2.419';
 
+    /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
+    public const PRESET_MODELLER = '0.2.420';
+
     public static function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins»: WordPress matches that header against the folder name, and the
@@ -288,6 +291,7 @@ final class Plugin
             add_action('admin_post_' . StockPage::POSITIONS, static fn () => Acts::json(static fn () => (new StockPage())->positions()));
             add_action('admin_post_' . StockPage::ASSIGN, static fn () => Acts::json(static fn () => self::serially(static fn () => (new StockPage())->assign(), true)));
             add_action('admin_post_' . StockPage::GROUP_PROPERTIES, static fn () => Acts::run(static fn () => (new StockPage())->saveGroupProperties()));
+            add_action('admin_post_' . StockPage::GROUP_PRESET, static fn () => Acts::run(static fn () => (new StockPage())->makeGroupPreset()));
             add_action('admin_post_' . StockPage::MAKER, static fn () => Acts::json(static fn () => (new StockPage())->maker()));
             add_action('admin_post_' . StockPage::THING_SEARCH, static fn () => Acts::json(static fn () => (new StockPage())->thingSearch()));
             add_action('admin_post_' . StockPage::THING_UNIT, static fn () => Acts::json(static fn () => (new StockPage())->thingUnit()));

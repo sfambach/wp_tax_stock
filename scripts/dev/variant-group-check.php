@@ -110,6 +110,21 @@ preg_match_all("/return \\['(taxmod-stock-bulk-[a-z0-9-]+)' => \\[/", (string) f
 $doppelt = array_keys(array_filter(array_count_values($keys[1]), static fn (int $n): bool => $n > 1));
 $pruefe($keys[1] !== [] && $doppelt === [], 'every bulk action has a key of its own' . ($doppelt === [] ? '' : ' — twice: ' . implode(', ', $doppelt)));
 
+// Stefan 19.12. «bau die Einstellung auch im Lager»: the group page edits the switch and the preset itself.
+$_GET   = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => $group];
+$seite  = (new StockPage())->render();
+$pruefe(str_contains($seite, 'id="taxmod-stock-group-live"') && str_contains($seite, '<option value="1" selected'), 'the group page shows «Vorbelegung lebend», set at the group');
+
+if ($stock->knowsGroupPresets()) {
+    $preset = $stock->presetRecord($group);
+    $pruefe($preset > 0 && str_contains($seite, 'taxmod-stock-group-preset') && str_contains($seite, 'value="' . $preset . '"'), 'the group page opens the group\'s preset in the record editor');
+    $_GET   = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => $m];
+    $ohne   = (new StockPage())->render();
+    $pruefe($stock->presetRecord($m) === 0 && str_contains($ohne, 'value="' . StockPage::GROUP_PRESET . '"'), 'a group without a preset offers «Vorbelegung anlegen»');
+} else {
+    echo "  SKIP the modeller does not open a group's preset (PRESET_MODELLER)\n";
+}
+
 try {
     $stock->dissolveGroups([$c]);
     $pruefe(false, 'Gruppe auflösen refuses a material outside a group');

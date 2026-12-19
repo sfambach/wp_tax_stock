@@ -2756,7 +2756,9 @@ final class StockPage
     private function bulkGroupAsVariantsAsk(): array
     {
         $body = '<p class="description taxmod-flush-top">' . esc_html__('A new group in the group the ticked materials share takes over what they all hold alike as its preset; the materials move into it and follow the preset as long as they hold no value of their own. What differs stays at each material. Numbers, stock and labels stay. Can be undone.', 'taxmod-stock') . '</p>'
-            . '<label class="taxmod-block">' . esc_html__('Name of the variant group', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'group_name', '', ['required' => true, 'size' => 40, 'form' => self::BULK_FORM]) . '</label>'
+            // e2e 19.12.: no `required` — the field belongs to the bulk form while its dialog is closed, so the browser refused
+            // every bulk action of the list; the service refuses an empty name (group_without_name).
+            . '<label class="taxmod-block">' . esc_html__('Name of the variant group', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'group_name', '', ['size' => 40, 'form' => self::BULK_FORM]) . '</label>'
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return ['taxmod-stock-bulk-variant-group' => [__('Combine into variant group …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variant-group', __('Combine into variant group …', 'taxmod-stock'), __('Combine into variant group', 'taxmod-stock'), $body, 'booking', 'sammelgruppe', __('Combine', 'taxmod-stock'), self::BULK_FORM) . '</div>']];

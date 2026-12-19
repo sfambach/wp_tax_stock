@@ -62,6 +62,17 @@ $html = (new StockPage())->render();
 remove_filter(StockService::USAGE_FILTER, $stand, 99);
 $pruefe(str_contains($html, '__NE555') && ! str_contains($html, '__LM358') && str_contains($html, '__Projekt · __Rev 1') && str_contains($html, 'https://example.test/r/71'), 'Bestand › Abfrage lists the SOP material with the project and revision that use it, linked');
 
+$asked = false;
+$merke = static function (mixed $given, mixed $args) use (&$asked, $stand): array {
+    $asked = true;
+    return $stand($given, $args);
+};
+add_filter(StockService::USAGE_FILTER, $merke, 99, 2);
+$_GET['scope'] = ['bestellt'];
+(new StockPage())->render();
+remove_filter(StockService::USAGE_FILTER, $merke, 99);
+$pruefe($asked, 'with only «Ordered» ticked the column «In parts lists» is still filled from the parts lists');
+
 $bestand = array_values(array_filter(LogisticsShell::navigation()->areas(), static fn (array $a): bool => $a['key'] === 'stock'))[0]['items'] ?? [];
 $pruefe(in_array('abfrage', array_column($bestand, 'tab'), true), 'Bestand has the item «Abfrage»');
 

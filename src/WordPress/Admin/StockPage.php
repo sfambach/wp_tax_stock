@@ -1235,7 +1235,7 @@ final class StockPage
     {
         $labels  = $this->stock->queryThings($group, $where);
         $figures = $this->stock->queryFigures(array_keys($labels));
-        $usage   = in_array(StockQuery::SCOPE_PARTS, $scopes, true) || $scopes === [] ? $this->stock->usageOf(array_keys($labels)) : [];
+        $usage   = $this->stock->usageOf(array_keys($labels));
         $found   = StockQuery::rows($labels, $figures['stock'], $figures['held'], $figures['ordered'], $usage, $scopes);
         $body    = '';
 

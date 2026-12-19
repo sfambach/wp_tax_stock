@@ -437,6 +437,17 @@ $assignForm = (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->inv
 $pruefe(str_contains($assignForm, 'class="taxmod-stock-assign"') && str_contains($assignForm, 'value="zuordnen"') && ! str_contains($assignForm, 'value="Wareneingang buchen"') && str_contains($assignForm, 'thing[' . $r['kaufE'] . ']'), 'it only keeps the choice: nothing can be booked before the order arrives');
 // D-1400, his word 2026-11-16 «nicht möglich zu sagen dass einzelne teile angekommen sind»: what arrived is ticked, nothing is ticked for him.
 $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="purchases\[\]" value="\d+" checked/', $assignForm), 'D-1400: on its way the one table says which purchases arrived, none ticked beforehand');
+// Stefan 19.12. «suchen von material oder anlegen wie in we maske»: «Als Set einlagern» drawn as he sees it — the set material and
+// every row in the receipt's material field (search · tree · «+» in the modeller's tree dialog), no group/name columns of its own,
+// and the storage place chosen in the dialog, not a tree standing in the form.
+$setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
+$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*>(?:(?!<\/form>).)*?name="head"/s', $setForm) === 1
+    && preg_match_all('/taxmod-record-browse-create/', $setForm) >= 1 + 5
+    && ! str_contains($setForm, 'name="head_name"') && ! str_contains($setForm, 'name="head_group"') && ! str_contains($setForm, '[group]"'),
+    'Stefan 19.12.: «Als Set einlagern» takes the set material and every row as the receipt does (field with «+» in the tree dialog)');
+// The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
+$pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
+    'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');
 $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [(int) $r['kaufE']]);
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');
 // His word 2026-11-29 «mal private vorbelegen»: the reason opens as «privat», in the bulk dialog as in each row's.
@@ -464,8 +475,9 @@ $plugin = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugi
 $pruefe(str_contains($plugin, "'admin_post_' . StockPage::ASSIGN"), 'the choice is saved without a reload, under its own action');
 $stockPage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
 $pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 2 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
-// D-1681: the set form's rows are a third «Neues Material» (split, set rows, inventory head), each under «Material».
-$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 3 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
+// D-1681: split rows and inventory rows each make a «Neues Material» under «Material»; the set form creates through the
+// receipt's material field instead (Stefan 19.12. «wie in we maske»), its «+» in the modeller's tree dialog.
+$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 2 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
 // D-1254: no act ends on an empty page.
 preg_match_all("/add_action\('admin_post_' \. [A-Za-z]+::[A-Z_]+, (.*)\);/", $plugin, $handlers);
 $pruefe($handlers[1] !== [] && array_filter($handlers[1], static fn (string $h): bool => ! str_starts_with($h, 'static fn () => Acts::run(') && ! str_starts_with($h, 'static fn () => Acts::json(')) === [], 'D-1254: every handler runs through Acts, a failure becomes a message on the page it came from');

@@ -3962,8 +3962,15 @@ final class StockPage
                 default                                          => '',
             };
 
+            // Stefan 19.12. «was gerade nicht umkehrbar ist, erscheint grau, mit dem Hinweis, welcher Status-Rücksprung nötig ist»:
+            // a Vorgang whose way back lies elsewhere shows the ↶ greyed, once, its tooltip naming that way.
+            if ($storno === '' && $deal !== null && ! isset($offered[$deal]) && current_user_can(StockRights::CANCEL)) {
+                $offered[$deal] = true;
+                $storno         = ' ' . ListPage::iconButton(ListPage::ICON_UNDO, '', disabled: $this->wayBack($s, $deals, $deal, $kind));
+            }
+
             // W1-01: each Vorgang offering its Storno can also be ticked for «Vorgänge stornieren …» of the Bestand's bulk bar.
-            if ($storno !== '') {
+            if ($storno !== '' && ($counted || $transfer || $consumed)) {
                 $booking = $counted ? 'inventurstorno' : ($transfer ? 'storno' : 'verbrauchstorno');
                 $storno  = ' ' . ListPage::field(InputKind::Tick, 'stornos[]', $deal . ':' . ($counted ? $line : 0) . ':' . $booking, ['form' => self::LOT_FORM, 'label' => __('Select for cancellation', 'taxmod-stock')]) . $storno;
             }
@@ -3982,6 +3989,24 @@ final class StockPage
         }
 
         return array_map(static fn (string $html): string => '<ul class="taxmod-flush taxmod-space-above-4px">' . $html . '</ul>', $out);
+    }
+
+    /**
+     * Stefan 19.12.: where a Vorgang without its own Storno here is taken back — the step to go back to, in the module that
+     * booked it (D-1611, D-1701). The Vorgang's link (its origin) opens that page.
+     */
+    private function wayBack(\TaxmodStock\Core\Structure $s, Table $deals, int $deal, int $kind): string
+    {
+        $order     = $s->hasField('transaction_order') ? (int) $deals->first($deal, $s->field('transaction_order')) : 0;
+        $reference = $s->hasField('transaction_reference') ? (int) $deals->first($deal, $s->field('transaction_reference')) : 0;
+
+        return match (true) {
+            $kind === $s->value('kind_receipt') && $order > 0      => __('Not cancellable here: cancel the goods in at its order (Wareneingang › «Cancel booking»).', 'taxmod-stock'),
+            $kind === $s->value('kind_receipt') && $reference > 0  => __('Not cancellable here: go back a step where it was booked — a build order «Back to build», a sale «back from Handed over».', 'taxmod-stock'),
+            $s->hasValue('kind_sale') && $kind === $s->value('kind_sale') => __('Not cancellable here: in the sale, move «Handed over» back one step; that cancels the goods out.', 'taxmod-stock'),
+            $s->hasValue('kind_relocation') && $kind === $s->value('kind_relocation') => __('Not cancellable here: move the container back to its old place.', 'taxmod-stock'),
+            default                                                => __('Not cancellable on its own.', 'taxmod-stock'),
+        };
     }
 
     /**

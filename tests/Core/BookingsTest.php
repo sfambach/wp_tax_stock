@@ -582,6 +582,27 @@ final class BookingsTest extends TestCase
         (new Bookings(Fixture::structure(), '2026-11-15'))->correction([['lot' => 900, 'thing' => 0, 'purchase' => 0, 'place' => 70, 'quantity' => '0', 'value' => null, 'name' => 'x']], 'K', 'n');
     }
 
+    #[Test]
+    public function a_finished_board_taken_back_whole_is_the_storno_of_its_receipt_line(): void
+    {
+        $s       = Fixture::structure();
+        $values  = $this->valuesByNode((new Bookings($s, '2026-12-19'))->output([], [['lot' => 880, 'place' => 3001, 'quantity' => 1.0, 'reverses' => 881]], 3001, 777, 'Auftrag A-777'));
+        $line    = $values[$s->node('line')];
+
+        self::assertSame('881', $line[(string) $s->field('line_reverses')]);
+        self::assertSame('-1', $line[(string) $s->field('line_quantity')]);
+        self::assertSame((string) $s->value('kind_receipt'), $values[$s->node('transaction')][(string) $s->field('transaction_kind')]);
+    }
+
+    #[Test]
+    public function a_part_of_a_finished_lot_taken_back_names_no_line(): void
+    {
+        $s    = Fixture::structure();
+        $line = $this->valuesByNode((new Bookings($s, '2026-12-19'))->output([], [['lot' => 880, 'place' => 3001, 'quantity' => 1.0]], 3001, 777, 'Auftrag A-777'))[$s->node('line')];
+
+        self::assertArrayNotHasKey((string) $s->field('line_reverses'), $line);
+    }
+
     private function valuesByNode(array $changes): array
     {
         $nodeOf = [];

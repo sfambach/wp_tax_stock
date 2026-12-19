@@ -8124,6 +8124,8 @@ final class StockService
 
         $this->checkThings(array_keys($lines));
         $plan   = OutputPlan::rows($lines, $this->producedFor($reference));
+        // D-1701 «Buchungen nur per Storno»: a lot taken back whole is the Storno of the receipt line that brought it in.
+        $plan['back'] = $this->asStorno($plan['back'], $this->outputLinesFor($reference));
         $labels = $this->recordLabels(array_column($plan['new'], 'thing'));
         $new    = array_map(static fn (array $r): array => $r + ['name' => $labels[$r['thing']] ?? $title], $plan['new']);
 
@@ -9426,6 +9428,62 @@ final class StockService
         return $out;
     }
 
+    /**
+     * D-1701: per lot the receipt line that brought it in for `$reference` and is not cancelled yet, with its quantity — the
+     * line a take-back names as the one it cancels.
+     *
+     * @return array<int, array{line: int, quantity: float}>
+     */
+    private function outputLinesFor(int $reference): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('transaction_reference') || ! $s->hasField('line_reverses')) {
+            return [];
+        }
+
+        [$deals, $lines] = $this->dealsNaming([$reference]);
+        $paired          = (new Storno($s))->pairedLines($lines);
+        $out             = [];
+
+        foreach ($deals->ids() as $deal) {
+            if ((int) $deals->first($deal, $s->field('transaction_reference')) !== $reference || (int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_receipt')) {
+                continue;
+            }
+
+            foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+                $lot      = (int) $lines->first($line, $s->field('line_lot'));
+                $quantity = (float) $lines->first($line, $s->field('line_quantity'));
+
+                if ($lot > 0 && $quantity > 0.0 && ! isset($paired[$line]) && ! isset($out[$lot])) {
+                    $out[$lot] = ['line' => $line, 'quantity' => $quantity];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1701: a take-back row that empties a lot as its receipt line brought it in names that line («Storno von»); a part of a
+     * lot stays a plain line, there is no half Storno.
+     *
+     * @param list<array{lot: int, place: int, quantity: float}>   $back
+     * @param array<int, array{line: int, quantity: float}>        $received
+     * @return list<array{lot: int, place: int, quantity: float, reverses?: int}>
+     */
+    private function asStorno(array $back, array $received): array
+    {
+        $taken = [];
+
+        foreach ($back as $row) {
+            $taken[$row['lot']] = ($taken[$row['lot']] ?? 0) + 1;
+        }
+
+        return array_map(static fn (array $row): array => $taken[$row['lot']] === 1 && isset($received[$row['lot']]) && abs($received[$row['lot']]['quantity'] - $row['quantity']) < 1e-9
+            ? $row + ['reverses' => $received[$row['lot']]['line']] : $row, $back);
+    }
+
     /** @var array<int, int>|null lot → the order whose receipt brought it in */
     private ?array $produced = null;
 
@@ -10427,11 +10485,13 @@ final class StockService
 
         /* translators: %s: record id of the sale taken back */
         $title   = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
-        $changes = ($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now);
+        // One Bookings for the whole act: its refs count on, so the Vorgänge of this write never share one.
+        $book    = $this->bookings($now);
+        $changes = $book->cancelConsumption($rows, $title, $who . ', ' . $now);
         $quota   = $this->quotaTakenBy($sale, $deals, $lines);
 
         // D-1720: the whole act back — what the sale took of an offer's quota is reserved for the offer again.
-        $this->modelWrite($quota === [] ? $changes : [...$changes, ...($this->bookings($now))->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
+        $this->modelWrite($quota === [] ? $changes : [...$changes, ...$book->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
     }

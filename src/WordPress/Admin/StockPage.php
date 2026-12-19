@@ -3951,7 +3951,10 @@ final class StockPage
             $kind     = $deal === null ? 0 : (int) $deals->first($deal, $s->field('transaction_kind'));
             $place    = $where === null ? 0 : (int) $lines->first($line, $where);
             $transfer = $deal !== null && $s->hasValue('kind_transfer') && $kind === $s->value('kind_transfer');
-            $consumed = $deal !== null && in_array($kind, $s->consumptionKinds(), true) && $s->hasField('line_reverses');
+            // Earth-e2e 19.12.: a sale's goods out counts as consumption but is taken back in the sale («Handed over» one step back),
+            // so it gets the greyed way back below, not a Storno of its own.
+            $sold     = $s->hasValue('kind_sale') && $kind === $s->value('kind_sale');
+            $consumed = $deal !== null && ! $sold && in_array($kind, $s->consumptionKinds(), true) && $s->hasField('line_reverses');
             $counted  = $deal !== null && $kind === $s->value('kind_count') && $s->hasField('line_reverses');
             // One Storno per Umbuchung or consumption, at its first line on this lot; a count only for this lot's position.
             // Idealbild P0: a count that put stock in waits for its Folgebuchungen; an Umbuchung names them as a hint.
@@ -4218,15 +4221,17 @@ final class StockPage
             : __('A click between two pins cuts there. A click on a cut takes it back.', 'taxmod-stock');
         $drawing = '<div class="taxmod-stock-split-head">' . esc_html__('Cuts', 'taxmod-stock') . ' <span class="description">' . esc_html($how) . '</span></div>'
             . '<div class="taxmod-stock-split" data-columns="' . esc_attr((string) $columns) . '" data-rows="' . esc_attr((string) $strip['rows'])
-            . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value=""></div>';
+            // Earth-e2e 19.12. (Lagerort 67972): the drawing may stand outside its form in the page — its fields name the form, and the
+            // script finds the form by its id.
+            . '" data-loss="' . esc_attr((string) $strip['loss']) . '" data-min="2" data-form="' . esc_attr($form) . '"' . $open . '><div class="taxmod-stock-split-strip"></div><div class="taxmod-stock-split-labels"></div><input type="hidden" name="pattern" value="" form="' . esc_attr($form) . '"></div>';
         $rows    = [
             // Stefan 2026-12-01 «was bedeutet leiste so zerlegen ?»: the number of strips cut with this one pattern.
             // Stefan 2026-12-05 «habe 59 leisten anstatt eine zerstückelt»: one strip proposed, at most what the lot holds here.
-            ['label' => __('Number of strips', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', '1', ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true]),
+            ['label' => __('Number of strips', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'strips', '1', ['min' => 1, 'max' => $most, 'step' => 1, 'required' => true, 'form' => $form]),
                 /* translators: %s: strips at this place */
                 'hint' => sprintf(__('This many strips are split with this cutting pattern. %s lie at this place.', 'taxmod-stock'), ListPage::number($quantity))],
             ['label' => __('Result', 'taxmod-stock'), 'control' => '<div class="taxmod-stock-split-result">—</div>'],
-            ['label' => __('Additional loss (pins)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'extra_loss', '0', ['min' => 0, 'step' => 1]),
+            ['label' => __('Additional loss (pins)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'extra_loss', '0', ['min' => 0, 'step' => 1, 'form' => $form]),
                 'hint' => __('In case something broke while breaking.', 'taxmod-stock')],
         ];
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
@@ -4306,6 +4311,10 @@ final class StockPage
             . '[data-cut]:hover::after,.taxmod-stock-split-gap.cut::after{content:"\2702";position:absolute;left:50%;top:-20px;transform:translateX(-50%);font-size:14px;color:#1d2327;pointer-events:none}'
             . '.taxmod-stock-split-gap.lower::after,.taxmod-stock-split-pin.lower[data-cut]:hover::after{content:none}.taxmod-stock-split-labels div{text-align:center;font-size:12px;color:#646970}');
         wp_add_inline_script('taxmod-stock-split', '(function(){var w=' . wp_json_encode($words) . ';function f(t,n){return t.replace("%d",n);}'
+            // Earth-e2e 19.12.: the form by the id the drawing names, its fields by name (also those that only name it); the result
+            // in the dialog the drawing stands in.
+            . 'function formOf(b){return document.getElementById(b.dataset.form)||b.closest("form");}function panelOf(b){return b.closest(".taxmod-dialog-panel")||formOf(b);}'
+            . 'function field(form,name){var e=form&&form.elements?form.elements.namedItem(name):null;return e?e.value:"";}'
             . 'function plan(c,cuts,loss,min){var used=0,seg=[];cuts.forEach(function(p,i){seg.push({k:"p"+(i%2),n:p,i:i});used+=p;seg.push({k:"loss",n:loss,m:i});used+=loss;});var left=c-used;'
             . 'if(cuts.length&&left<=0&&left+loss===0){seg.pop();left=0;}if(left<0)return null;if(left>0)seg.push({k:left<min?"scrap":"rest",n:left});return {seg:seg,left:left};}'
             . 'function draw(box){var c=+box.dataset.columns,r=+box.dataset.rows,loss=+box.dataset.loss,min=+box.dataset.min,cuts=box._cuts||(box._cuts=[]),p=plan(c,cuts,loss,min);'
@@ -4315,14 +4324,14 @@ final class StockPage
             . 'if(on&&g.k==="loss"){d.dataset.merge=g.m;d.title=w.cut;}if(on&&g.k!=="loss"){d.dataset.cut=1;d.dataset.at=i+1;if(g.i!==undefined)d.dataset.piece=g.i;d.title=w.here;}s.appendChild(d);col++;'
             . 'if(!on&&pin<c){var x=document.createElement("div");x.style.gridRow=row+1;x.style.gridColumn=col;x.className="taxmod-stock-split-gap"+(row?" lower":"");if(i===g.n-1){x.className+=" cut";x.title=w.cut;if(g.i!==undefined)x.dataset.merge=g.i;}else{x.dataset.cut=1;x.dataset.at=i+1;if(g.i!==undefined)x.dataset.piece=g.i;x.title=w.here;}s.appendChild(x);col++;}pin++;}'
             . 'if(!row){var t=document.createElement("div");t.style.gridColumn=from+" / "+(on?col:col-(pin<=c?1:0));t.textContent=g.k==="loss"?"":(g.k==="scrap"?"":(r>1?r+"×"+g.n:(g.k==="rest"?f(w.rest,g.n):f(w.piece,g.n))));l.appendChild(t);}});}'
-            . 'box.querySelector("input[name=pattern]").value=cuts.join(",");var form=box.closest("form"),n=+(form.querySelector("input[name=strips]").value||1),out={};cuts.forEach(function(k){out[k]=(out[k]||0)+1;});if(p.left>=min)out[p.left]=(out[p.left]||0)+1;'
-            . 'var lost=(p.seg.filter(function(g){return g.k==="loss";}).length*loss+(p.left<min?p.left:0))*r*n+(+(form.querySelector("input[name=extra_loss]").value||0));'
-            . 'form.querySelector(".taxmod-stock-split-result").textContent=cuts.length?Object.keys(out).sort(function(a,b){return b-a;}).map(function(k){return (out[k]*n)+" × "+(r>1?r+"×"+k:f(w.piece,k));}).join(", ")+" · "+f(w.loss,lost):w.none;}'
+            . 'box.querySelector("input[name=pattern]").value=cuts.join(",");var form=formOf(box),put=panelOf(box),n=+(field(form,"strips")||1),out={};cuts.forEach(function(k){out[k]=(out[k]||0)+1;});if(p.left>=min)out[p.left]=(out[p.left]||0)+1;'
+            . 'var lost=(p.seg.filter(function(g){return g.k==="loss";}).length*loss+(p.left<min?p.left:0))*r*n+(+(field(form,"extra_loss")||0));var res=put&&put.querySelector(".taxmod-stock-split-result");if(!res)return;'
+            . 'res.textContent=cuts.length?Object.keys(out).sort(function(a,b){return b-a;}).map(function(k){return (out[k]*n)+" × "+(r>1?r+"×"+k:f(w.piece,k));}).join(", ")+" · "+f(w.loss,lost):w.none;}'
             . 'document.addEventListener("click",function(e){var box=e.target.closest(".taxmod-stock-split");if(!box)return;var loss=+box.dataset.loss,cuts=box._cuts||(box._cuts=[]),m=e.target.closest("[data-merge]");'
             . 'if(m){var i=+m.dataset.merge;if(i+1<cuts.length)cuts.splice(i,2,cuts[i]+loss+cuts[i+1]);else cuts.splice(i,1);draw(box);return;}var d=e.target.closest("[data-cut]");if(!d)return;var at=+d.dataset.at,first=loss>0?at-1:at;if(first<1)return;'
             . 'if(d.dataset.piece!==undefined){var j=+d.dataset.piece,rest=cuts[j]-first-loss;if(rest>0)cuts.splice(j,1,first,rest);}else cuts.push(first);draw(box);});'
-            . 'document.addEventListener("input",function(e){var form=e.target.closest("form");var box=form&&form.querySelector(".taxmod-stock-split");if(box)draw(box);});'
-            . 'function all(r){(r||document).querySelectorAll(".taxmod-stock-split").forEach(function(b){draw(b);if(b.dataset.open){var o=document.getElementById(b.dataset.open);if(o){o.checked=true;}delete b.dataset.open;}});}'
+            . 'document.addEventListener("input",function(e){var t=e.target,id=t.form?t.form.id:"",box=id?document.querySelector(".taxmod-stock-split[data-form=\""+id+"\"]"):null;if(box)draw(box);});'
+            . 'function all(r){(r||document).querySelectorAll(".taxmod-stock-split").forEach(function(b){if(!b.querySelector(".taxmod-stock-split-strip"))return;draw(b);if(b.dataset.open){var o=document.getElementById(b.dataset.open);if(o){o.checked=true;}delete b.dataset.open;}});}'
             // D-1408: a dialog the modeller swapped in after an act is drawn again.
             . 'document.addEventListener("taxmod:replaced",function(e){all(e.target&&e.target.querySelectorAll?e.target:document);});if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){all();});else all();})();');
     }

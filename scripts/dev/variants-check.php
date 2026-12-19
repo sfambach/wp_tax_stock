@@ -114,11 +114,19 @@ if ($stock->knowsJoinVariants()) {
         return (new \TaxmodStock\WordPress\Admin\StockPage())->render();
     };
     $frei = $kopf($c);
-    $pruefe(str_contains($frei, 'Neue Variante') && str_contains($frei, 'Zu Variantengruppe') && ! str_contains($frei, 'Aus Variantengruppe lösen'), 'a free material\'s head: «Neue Variante» and «Zu Variantengruppe …»');
     $var  = $kopf((int) ($r['a'] ?? 0));
-    $pruefe(str_contains($var, 'Neue Variante') && ! str_contains($var, 'Zu Variantengruppe') && str_contains($var, 'Aus Variantengruppe lösen'), 'a variant\'s head: «Neue Variante» and the way back «Aus Variantengruppe lösen»');
     $elt  = $kopf($parent);
-    $pruefe(str_contains($elt, 'Neue Variante') && ! str_contains($elt, 'Zu Variantengruppe') && ! str_contains($elt, 'Aus Variantengruppe lösen'), 'a parent\'s head: «Neue Variante» only');
+
+    if ($stock->knowsLiveGroups()) {
+        // D-1794: groups replace variants — no new variant any more; an old variant keeps its way out until it is moved.
+        $pruefe(! str_contains($frei, 'Neue Variante') && ! str_contains($frei, 'Zu Variantengruppe') && ! str_contains($frei, 'Aus Variantengruppe lösen'), 'D-1794: a free material\'s head has no variant acts');
+        $pruefe(! str_contains($var, 'Neue Variante') && str_contains($var, 'Aus Variantengruppe lösen'), 'D-1794: a variant\'s head keeps only the way back «Aus Variantengruppe lösen»');
+        $pruefe(! str_contains($elt, 'Neue Variante') && ! str_contains($elt, 'Aus Variantengruppe lösen'), 'D-1794: a parent\'s head has no variant acts');
+    } else {
+        $pruefe(str_contains($frei, 'Neue Variante') && str_contains($frei, 'Zu Variantengruppe') && ! str_contains($frei, 'Aus Variantengruppe lösen'), 'a free material\'s head: «Neue Variante» and «Zu Variantengruppe …»');
+        $pruefe(str_contains($var, 'Neue Variante') && ! str_contains($var, 'Zu Variantengruppe') && str_contains($var, 'Aus Variantengruppe lösen'), 'a variant\'s head: «Neue Variante» and the way back «Aus Variantengruppe lösen»');
+        $pruefe(str_contains($elt, 'Neue Variante') && ! str_contains($elt, 'Zu Variantengruppe') && ! str_contains($elt, 'Aus Variantengruppe lösen'), 'a parent\'s head: «Neue Variante» only');
+    }
 
     try {
         $stock->joinVariants((int) ($r['b'] ?? 0), [$c]);

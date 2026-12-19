@@ -388,6 +388,10 @@ final class StockPage
                     $today,
                     $this->title(__('Reservation', 'taxmod-stock'), $today)
                 ),
+                // D-1794: a variant group is a node of its own whose presets live; the way back dissolves it.
+                'sammelgruppe' => $this->stock->groupAsVariants(sanitize_text_field(wp_unslash((string) ($_POST['group_name'] ?? ''))), array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
+                'sammelgruppeaufloesen' => $this->stock->dissolveGroups(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
+                'gruppeaufloesen' => $this->stock->dissolveGroups([$thing]),
                 'sammelvarianten' => $this->stock->makeVariants(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))))),
                 // D-1765: «Neue Variante», «Zu Variantengruppe», «Aus Variantengruppe lösen» — data only, the modeller writes.
                 'neuevariante'    => $copy = $this->stock->addVariant($thing),
@@ -565,6 +569,8 @@ final class StockPage
                 'materialstilllegen', 'sammelstilllegen' => __('Retired: left out of lists, search and choosers; records still show it. Back: «Reactivate».', 'taxmod-stock'),
                 'materialaktivieren', 'sammelaktivieren' => __('Reactivated: shown again in lists, search and choosers.', 'taxmod-stock'),
                 'uebernehmen'    => __('Taken over: the chosen materials are now in this group.', 'taxmod-stock'),
+                'sammelgruppe' => __('Combined: the chosen materials now stand in a variant group of their own; what they hold alike is the group\'s preset, numbers, stock and labels stay. Back: «Dissolve group».', 'taxmod-stock'),
+                'sammelgruppeaufloesen', 'gruppeaufloesen' => __('Dissolved: the materials stand in the group above again and carry the group\'s values themselves; numbers, stock and labels stay.', 'taxmod-stock'),
                 'sammelvarianten' => __('Combined: the chosen materials are now variants of one material; numbers, stock and labels stay. Back: «Release from variant group».', 'taxmod-stock'),
                 'neuevariante'    => __('New variant created: please fill in its fields «Per variant». Back: delete the variant while it has no stock.', 'taxmod-stock'),
                 'variantegruppe'  => __('Assigned: the material is now a variant of the group; number, stock and labels stay. Back: «Release from variant group».', 'taxmod-stock'),
@@ -666,7 +672,7 @@ final class StockPage
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'materialanlegen' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'neuevariante' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
-                'variantegruppe', 'varianteloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
+                'variantegruppe', 'varianteloesen', 'gruppeaufloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
@@ -728,7 +734,7 @@ final class StockPage
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'verbrauch'         => ['verbrauch', ['thing' => $thing]],
                 'kopieren'          => ['material', ['thing' => $thing, 'view' => 'daten']],
-                'neuevariante', 'variantegruppe', 'varianteloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
+                'neuevariante', 'variantegruppe', 'varianteloesen', 'gruppeaufloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
@@ -942,7 +948,7 @@ final class StockPage
             /* translators: %d: number of materials */
             _n('%d material', '%d materials', count($shown), 'taxmod-stock'),
             count($shown)
-        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->materialLabelsAsk() + $this->bulkRetireAsk($list->filter === StockList::RETIRED));
+        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->bulkDissolveGroupsAsk() + $this->materialLabelsAsk() + $this->bulkRetireAsk($list->filter === StockList::RETIRED));
         $body    = $waits ? ($branch ? '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($visible) + 2)) . '">'
             . esc_html__('Choose a material group on the left: everything in it and in the groups below is shown.', 'taxmod-stock') . '</td></tr>'
             : ListPage::searchPrompt(count($visible), $url([ListPage::SHOW_ALL => '1']), count($all))) : ($shown === [] ? ($branch && $list->search === '' && $list->filter === ''
@@ -958,6 +964,8 @@ final class StockPage
         $thumbs = $images ? ListPage::thumbnails($this->stock->titleImages(array_column($page, 'id'))) : [];
         $this->prefetchRowFacts(array_column($page, 'id'));
         $mayRelease = $parentOf !== [] && $this->stock->knowsJoinVariants() && current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA);
+        // D-1794 (D-1611 «Zeile»): a material in a variant group carries the way back in its row; one read for the page.
+        $inGroup    = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA) ? $this->stock->liveGroups(array_column($page, 'groupId')) : [];
 
         foreach ($page as $row) {
             $id    = $row['id'];
@@ -997,7 +1005,8 @@ final class StockPage
             // material's own words when it prints, so the rows cost no query each.
             $print = $this->materialLabel($id, (string) ($row['cells']['name'] ?? ''));
             // D-1765, Prüftor 13.12. (D-1611 «Zeile»): a variant's row carries its way back out of the group.
-            $move  = (isset($parentOf[$id]) && $mayRelease ? $this->releaseVariantDialog($id, '-list') . ' ' : '') . $move;
+            $move  = (isset($parentOf[$id]) && $mayRelease ? $this->releaseVariantDialog($id, '-list') . ' ' : '')
+                . (isset($inGroup[(int) ($row['groupId'] ?? 0)]) ? $this->dissolveGroupDialog($id, '-list') . ' ' : '') . $move;
             // D-1462: the row carries what the search looked at, so the head narrows by the same words.
             $body .= ListPage::row(self::BULK_FORM, (string) $id, $cells, $move . ($print === '' ? '' : $print . ' ') . ListPage::iconButton('visibility', __('Open', 'taxmod-stock'), html_entity_decode($link)), ListPage::lazyDetails(self::DETAILS_MATERIAL, ['thing' => $id]), $open, ListView::searched($row));
         }
@@ -2632,6 +2641,10 @@ final class StockPage
      */
     private function bulkVariantsAsk(): array
     {
+        if ($this->stock->knowsLiveGroups()) {
+            return $this->bulkGroupAsVariantsAsk();
+        }
+
         if (! $this->stock->knowsVariants()) {
             return [];
         }
@@ -2641,6 +2654,57 @@ final class StockPage
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return ['taxmod-stock-bulk-variants' => [__('Combine as variants …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variants', __('Combine as variants …', 'taxmod-stock'), __('Combine as variants', 'taxmod-stock'), $body, 'booking', 'sammelvarianten', __('Combine', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /**
+     * D-1794 «Zu Variantengruppe zusammenfassen»: the ticked materials go into a new group of their own, named here; what they
+     * hold alike becomes the group's living preset.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkGroupAsVariantsAsk(): array
+    {
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('A new group in the group the ticked materials share takes over what they all hold alike as its preset; the materials move into it and follow the preset as long as they hold no value of their own. What differs stays at each material. Numbers, stock and labels stay. Can be undone.', 'taxmod-stock') . '</p>'
+            . '<label class="taxmod-block">' . esc_html__('Name of the variant group', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'group_name', '', ['required' => true, 'size' => 40, 'form' => self::BULK_FORM]) . '</label>'
+            . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
+
+        return ['taxmod-stock-bulk-group' => [__('Combine into variant group …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-group', __('Combine into variant group …', 'taxmod-stock'), __('Combine into variant group', 'taxmod-stock'), $body, 'booking', 'sammelgruppe', __('Combine', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /**
+     * D-1794 «Gruppe auflösen» for the ticked materials (D-1611: row, bulk and overview): their groups dissolve — every material of
+     * them carries the group's values itself again and stands in the group above.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkDissolveGroupsAsk(): array
+    {
+        if (! $this->stock->knowsLiveGroups()) {
+            return [];
+        }
+
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('The variant groups of the ticked materials dissolve: all their materials carry the group\'s values themselves again and stand in the group above; the emptied group goes to the trash. Numbers, stock and labels stay. Tick only materials in variant groups.', 'taxmod-stock') . '</p>'
+            . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
+
+        return ['taxmod-stock-bulk-group-dissolve' => [__('Dissolve group …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-group-dissolve', __('Dissolve group …', 'taxmod-stock'), __('Dissolve group', 'taxmod-stock'), $body, 'booking', 'sammelgruppeaufloesen', __('Dissolve', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /**
+     * D-1794 «Gruppe auflösen» of the group one material stands in — in its head and in its row of the material list.
+     */
+    private function dissolveGroupDialog(int $thing, string $where): string
+    {
+        $id = 'taxmod-stock-group-dissolve-' . $thing . $where;
+
+        return '<form id="' . esc_attr($id . '-form') . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . ($where === '' ? '' : '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '">')
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction($id, __('Dissolve group', 'taxmod-stock'), __('Dissolve variant group', 'taxmod-stock'),
+                '<p>' . esc_html__('The variant group this material stands in dissolves: all its materials carry the group\'s values themselves again and stand in the group above; the emptied group goes to the trash. Numbers, stock and labels stay.', 'taxmod-stock') . '</p>',
+                'booking', 'gruppeaufloesen', __('Dissolve', 'taxmod-stock'), '', 'editor-unlink', tooltip: __('Dissolve the variant group', 'taxmod-stock'))
+            . '</form>';
     }
 
     /**
@@ -2670,7 +2734,19 @@ final class StockPage
      */
     private function variantDialogs(int $thing): array
     {
-        if (! $this->stock->knowsJoinVariants() || ! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+        if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return [];
+        }
+
+        // D-1794: groups replace variants — no new variant any more; old variants keep their way out until they are moved.
+        if ($this->stock->knowsLiveGroups()) {
+            return array_values(array_filter([
+                $this->stock->knowsJoinVariants() && $this->stock->variantRoleOf($thing)['parent'] > 0 ? $this->releaseVariantDialog($thing, '') : '',
+                $this->stock->liveGroupOf($thing) > 0 ? $this->dissolveGroupDialog($thing, '') : '',
+            ]));
+        }
+
+        if (! $this->stock->knowsJoinVariants()) {
             return [];
         }
 

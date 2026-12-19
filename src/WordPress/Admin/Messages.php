@@ -87,6 +87,9 @@ final class Messages
             'choose_variant'            => sprintf(__('The material has variants; a variant is put away. Please assign a variant at the order item — %s', 'taxmod-stock'), $error->detail),
             'variants_need_two'         => __('Tick at least two materials to combine them as variants.', 'taxmod-stock'),
             'variants_two_groups'       => __('The ticked materials belong to two variant groups. Please tick only materials of one group and free ones.', 'taxmod-stock'),
+            'group_without_name'        => __('Please name the variant group.', 'taxmod-stock'),
+            /* translators: %s: material numbers */
+            'not_in_a_live_group'       => sprintf(__('Not in a variant group with live presets, nothing to dissolve: %s', 'taxmod-stock'), $error->detail),
             'not_a_variant'             => sprintf(__('No variant, nothing to release: %s', 'taxmod-stock'), $error->detail),
             /* translators: %s: lot numbers */
             'no_standard_place'         => sprintf(__('Without default storage place: %s. Choose the target for these lots with «Transfer to …».', 'taxmod-stock'), $error->detail),

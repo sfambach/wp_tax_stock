@@ -105,6 +105,12 @@ $frei  = (new StockPage())->render();
 $pruefe(str_contains($liste, 'taxmod-stock-group-dissolve-' . $a . '-list') && str_contains($frei, 'taxmod-stock-row-' . $c) && ! str_contains($frei, 'taxmod-stock-group-dissolve-' . $c . '-list'), 'the material list: a grouped material\'s row has «Gruppe auflösen», a free one none');
 $pruefe(str_contains($liste, 'value="sammelgruppe"') && str_contains($liste, 'value="sammelgruppeaufloesen"') && str_contains($liste, 'value="sammelverschieben"'), 'the material list offers both bulk actions, beside «Material in andere Gruppe» (e2e 19.12.: one key hid the other)');
 
+// e2e 19.12.: a `required` control of a closed dialog that belongs to the bulk form makes the browser refuse every bulk action
+// (checkValidity() false, onsubmit never runs) — no control of the bulk form may be required.
+preg_match_all('/<(?:input|select|textarea)\b[^>]*\bform="taxmod-stock-bulk"[^>]*>/', $liste, $teile);
+$pflicht = array_filter($teile[0], static fn (string $tag): bool => preg_match('/\srequired(?:[\s=>\/])/', $tag) === 1);
+$pruefe($teile[0] !== [] && $pflicht === [], 'the bulk form holds no required control, so every bulk action submits' . ($pflicht === [] ? '' : ' — ' . implode(' ', $pflicht)));
+
 // e2e 19.12.: the bulk asks are joined by `+`, so two with the same key hide one another without a word — every key once.
 preg_match_all("/return \\['(taxmod-stock-bulk-[a-z0-9-]+)' => \\[/", (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/StockPage.php'), $keys);
 $doppelt = array_keys(array_filter(array_count_values($keys[1]), static fn (int $n): bool => $n > 1));

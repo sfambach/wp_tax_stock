@@ -638,6 +638,33 @@ final class InboundService
         return $out;
     }
 
+    /**
+     * Stefan 19.12. (Amazon 302-1841943-4257117 of 2014, «landete direkt im Archiv statt im Eingang»): an order from before
+     * the start day that is reported delivered now — taken from the import inbox — comes in under «Angekommen» like any
+     * other: its open purchases get today as their own «Angekommen am», as «Zurück in Wareneingang» does (D-1638). An order
+     * with a purchase dated or not open is left where it is; one the report does not move on (already delivered or received)
+     * too — {@see StockService::orderEvent()} writes these changes only with the status.
+     *
+     * @return list<array<string, mixed>> the changes, for the caller to write with the status
+     */
+    public function arrivesNow(int $id, string $today): array
+    {
+        $s     = $this->stock->structure();
+        $order = $this->ordersOf([$id])[$id] ?? null;
+
+        if ($order === null || ! $this->isHistory($order) || $order->purchases === [] || $order->ownArrival !== [] || ! $s->hasField('purchase_arrived_on')) {
+            return [];
+        }
+
+        foreach ($order->purchases as $status) {
+            if (! $status->isOpen()) {
+                return [];
+            }
+        }
+
+        return $this->changes()->purchasesFetched($order, array_keys($order->purchases), [], $today);
+    }
+
     /** Ordered before the receipt's start day: history (D-1008), which only a fetched-back purchase brings forward. */
     private function isHistory(InboundOrder $order): bool
     {

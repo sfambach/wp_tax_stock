@@ -1679,7 +1679,8 @@ final class Plugin
     public static function orderEvent(mixed $order, mixed $event): void
     {
         try {
-            self::writing()->orderEvent(absint($order), sanitize_key((string) $event));
+            $arrives = sanitize_key((string) $event) === 'delivered' ? (new InboundService(self::writing()))->arrivesNow(absint($order), current_time('Y-m-d')) : [];
+            self::writing()->orderEvent(absint($order), sanitize_key((string) $event), $arrives);
         } catch (StockError $refused) {
             // CD-10: not silenced — the import goes on, the refusal is logged for the order.
             error_log(sprintf('taxmod-stock: status of order %d after «%s» not set: %s', absint($order), sanitize_key((string) $event), $refused->getMessage()));

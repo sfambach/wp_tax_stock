@@ -822,6 +822,22 @@ $pruefe($stufe() === InboundStage::Arrived, '13.12.: «Zurück in Wareneingang»
 (new InboundService())->markNotArrived($r['o8']);
 wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
 $pruefe($stufe() === InboundStage::Archived, '13.12.: and back again, history as before');
+// Stefan 19.12. (Amazon 302-1841943-4257117 of 2014): an old order reported delivered now — taken from the import inbox —
+// stands under «Angekommen», not in the archive; reported once more, nothing changes.
+$karte8 = get_option(StockService::OPTION);
+if (! (new StockService())->structure()->hasValue('status_delivered')) {
+    $zug = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'zug', 'name' => '__zugestellt', 'parent' => (string) $r['stat']]]]);
+    update_option(StockService::OPTION, array_replace_recursive($karte8, ['values' => ['status_delivered' => (int) ($zug['refs']['zug'] ?? 0)]]));
+}
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+\TaxmodStock\WordPress\Plugin::orderEvent($r['o8'], 'delivered');
+$pruefe($stufe() === InboundStage::Arrived && substr((string) (new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), 0, 10) === current_time('Y-m-d'),
+    '19.12.: an order from before the start day taken now as delivered stands under «Angekommen»');
+(new InboundService())->markNotArrived($r['o8']);
+\TaxmodStock\WordPress\Plugin::orderEvent($r['o8'], 'delivered');
+$pruefe($stufe() === InboundStage::Archived, '19.12.: the same report again for an order already delivered leaves it in the archive');
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+update_option(StockService::OPTION, $karte8);
 // D-1639 (Prüftor 02.12.): the archive days run from the latest receipt Vorgang a Storno did not take back.
 $karte = get_option(StockService::OPTION);
 update_option(StockService::OPTION, array_replace_recursive($karte, ['fields' => ['transaction_date' => $r['v_dat'], 'line_reverses' => $r['p_storno']]]));

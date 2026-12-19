@@ -2770,17 +2770,11 @@ final class StockPage
     private static function labelRuleNote(bool $composedNow): string
     {
         $url = add_query_arg(['action' => self::LABEL_RULE, '_ajax_nonce' => wp_create_nonce(self::LABEL_RULE)], admin_url('admin-post.php'));
-        wp_register_script('taxmod-stock-label-rule', false, [], (string) TAXMOD_STOCK_VERSION, true);
-        wp_enqueue_script('taxmod-stock-label-rule');
-        wp_add_inline_script('taxmod-stock-label-rule', '(function(){var name=document.getElementById("taxmod-stock-new-name");if(!name){return;}'
-            . 'var f=name.form,row=name.closest(".taxmod-form-row"),note=document.getElementById("taxmod-stock-label-rule"),url=' . wp_json_encode($url) . ';'
-            . 'function show(c){name.required=!c;if(c){name.value="";}if(row){row.hidden=c;}if(note){note.hidden=!c;}}'
-            . 'show(!!(note&&note.dataset.composed==="1"));'
-            . 'document.addEventListener("change",function(e){var t=e.target;if(t.name!=="group"||!t.value||(t.form!==f&&!(f&&f.contains(t)))){return;}'
-            . 'fetch(url+"&group="+encodeURIComponent(t.value),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(a){if(a&&a.success){show(!!a.data.composed);}}).catch(function(){});});'
-            . '})();');
+        // Design check 19.12.: the script is an asset of its own, nothing inline in the page; a failed answer says so via taxmodMessage.
+        wp_enqueue_script('taxmod-stock-label-rule', plugins_url('assets/label-rule.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), wp_script_is('taxmod-messages', 'registered') ? ['taxmod-messages'] : [], (string) TAXMOD_STOCK_VERSION, true);
 
-        return '<p id="taxmod-stock-label-rule" class="description" data-composed="' . ($composedNow ? '1' : '0') . '"' . ($composedNow ? '' : ' hidden') . '>'
+        return '<p id="taxmod-stock-label-rule" class="description" data-composed="' . ($composedNow ? '1' : '0') . '" data-url="' . esc_url($url) . '"'
+            . ' data-failed="' . esc_attr__('Could not check the naming rule of the group; the designation stays asked.', 'taxmod-stock') . '"' . ($composedNow ? '' : ' hidden') . '>'
             . esc_html__('The designation is composed from the group and the features of the material.', 'taxmod-stock') . '</p>';
     }
 
@@ -5453,7 +5447,7 @@ final class StockPage
     public static function treeOverview(string $name, string $title, string $chooser, string $buttons = '', string $hint = ''): string
     {
         return ($hint === '' ? '' : '<p class="description">' . esc_html($hint) . '</p>')
-            . '<div class="taxmod-stock-tree-overview">' . ListPage::sideTree($name, $title, $chooser, $buttons, 'taxmod-stock-places') . '</div>';
+            . '<div class="taxmod-card taxmod-stock-tree-overview">' . ListPage::sideTree($name, $title, $chooser, $buttons, 'taxmod-stock-places') . '</div>';
     }
 
     /** F21 (BAU-1): «Zurück zum Baum» above an opened entry, as on Stammdaten › Materialgruppen (D-1704). */

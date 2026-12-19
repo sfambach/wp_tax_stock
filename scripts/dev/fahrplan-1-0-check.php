@@ -66,6 +66,11 @@ $pruefe($ohne !== '', 'without a naming rule a name stays required (' . $ohne . 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $gruppe];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'id="taxmod-stock-label-rule"') && str_contains($html, 'data-composed="1"'), 'the dialog opened in the composed group hides the name row from the start');
+// Design check 19.12.: the script is an asset file, not inline in the page; a failed answer is reported, never swallowed.
+$js     = (string) file_get_contents(__DIR__ . '/../../assets/label-rule.js');
+$inline = (string) (wp_scripts()->get_data('taxmod-stock-label-rule', 'after') ? implode('', (array) wp_scripts()->get_data('taxmod-stock-label-rule', 'after')) : '');
+$pruefe(str_contains($html, 'data-url="') && str_contains($html, 'data-failed="') && $inline === '' && str_contains((string) (wp_scripts()->registered['taxmod-stock-label-rule']->src ?? ''), 'assets/label-rule.js')
+    && str_contains($js, '.catch( failed )') && str_contains($js, 'taxmodMessage') && ! preg_match('/catch\(\s*function\s*\(\)\s*\{\s*\}\s*\)/', $js), 'the naming-rule script is the asset assets/label-rule.js, no inline script; a failure goes to taxmodMessage');
 
 // labelRule: the answer to the group chosen in the dialog — only with the nonce and the right to see.
 add_filter('wp_doing_ajax', '__return_true');

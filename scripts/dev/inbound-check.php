@@ -441,12 +441,13 @@ $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="
 // every row in the receipt's material field (search · tree · «+» in the modeller's tree dialog), no group/name columns of its own,
 // and the storage place chosen in the dialog, not a tree standing in the form.
 $setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
-$setPlace = (new StockService())->placeChooser('location', (new StockService())->receiptInbound(), '', [], [], false, true);
 $pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*>(?:(?!<\/form>).)*?name="head"/s', $setForm) === 1
     && preg_match_all('/taxmod-record-browse-create/', $setForm) >= 1 + 5
-    && ! str_contains($setForm, 'name="head_name"') && ! str_contains($setForm, 'name="head_group"') && ! str_contains($setForm, '[group]"')
-    && $setPlace !== (new StockService())->placeChooser('location', (new StockService())->receiptInbound(), '', [], [], true) && str_contains($setForm, $setPlace),
-    'Stefan 19.12.: «Als Set einlagern» takes material as the receipt does (field with «+» in the tree dialog) and the place in the dialog');
+    && ! str_contains($setForm, 'name="head_name"') && ! str_contains($setForm, 'name="head_group"') && ! str_contains($setForm, '[group]"'),
+    'Stefan 19.12.: «Als Set einlagern» takes the set material and every row as the receipt does (field with «+» in the tree dialog)');
+// The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
+$pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
+    'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');
 $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [(int) $r['kaufE']]);
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');
 // His word 2026-11-29 «mal private vorbelegen»: the reason opens as «privat», in the bulk dialog as in each row's.

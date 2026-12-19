@@ -663,7 +663,7 @@ delete_user_meta(get_current_user_id(), 'taxmod_tree_state');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand'];
 $html = (new StockPage())->render();
 // F21 (BAU-1), Stefan 17.12.2026: without a group the tree stands over the whole width (Baumübersicht), no list beside it.
-$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'class="taxmod-stock-tree-overview"') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174, F21: «Gruppenbestand» shows the tree over the whole width until a group is clicked');
+$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'class="taxmod-card taxmod-stock-tree-overview"') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174, F21: «Gruppenbestand» shows the tree over the whole width until a group is clicked');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 $html = (new StockPage())->render();
 $pruefeEtikett(! class_exists(Taxmod\Core\Renderer\DialogMarkup::class) || str_contains($html, 'value="materialetiketten-pdf"'), 'D-1202: the group stock offers the same bulk label print');
@@ -672,7 +672,7 @@ $pruefe(str_contains($html, 'LM2930T-5.0') && str_contains($html, 'Menge gesamt'
 // address — never «Links eine Materialgruppe wählen» beside a chosen group.
 $ohneAdresse = (static function (): string { $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand']; return (new StockPage())->render(); })();
 // F21 (BAU-1): «Zurück zum Baum» leads to the tree — a group from before is not opened again; the opened group has the way back.
-$pruefe(! str_contains($ohneAdresse, 'LM2930T-5.0') && str_contains($ohneAdresse, 'class="taxmod-stock-tree-overview"'), 'F21: «Gruppenbestand» without a group in the address is the tree, never the group opened before');
+$pruefe(! str_contains($ohneAdresse, 'LM2930T-5.0') && str_contains($ohneAdresse, 'class="taxmod-card taxmod-stock-tree-overview"'), 'F21: «Gruppenbestand» without a group in the address is the tree, never the group opened before');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 $mitGruppe = (new StockPage())->parts();
 $pruefe($mitGruppe['side'] === '' && str_contains($mitGruppe['main'], 'taxmod-tree-back') && str_contains($mitGruppe['main'], 'tab=gruppenbestand"') && ! str_contains($mitGruppe['main'], 'taxmod-stock-tree-overview'), 'F21: an opened group stands over the whole width with «Zurück zum Baum», no tree beside it');
@@ -931,7 +931,7 @@ $pruefe($s->ledger()->stockOf($teil) === 0.0 && $s->ledger()->stockOf($bc) === $
 // F21 (BAU-1), Stefan 17.12.2026: the tree over the whole width (Baumübersicht), a click opens the place over the whole width.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur'];
 $uebersicht = (new StockPage())->parts();
-$pruefe($uebersicht['side'] === '' && str_contains($uebersicht['main'], 'class="taxmod-stock-tree-overview"') && str_contains($uebersicht['main'], 'taxmod-record-tree') && str_contains($uebersicht['main'], 'data-taxmod-drag="1"') && str_contains($uebersicht['main'], 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($uebersicht['main'], '__Kiste (1)'), 'F21: Lagerstruktur is the tree over the whole width, a click opens a place, the count follows the name');
+$pruefe($uebersicht['side'] === '' && str_contains($uebersicht['main'], 'class="taxmod-card taxmod-stock-tree-overview"') && str_contains($uebersicht['main'], 'taxmod-record-tree') && str_contains($uebersicht['main'], 'data-taxmod-drag="1"') && str_contains($uebersicht['main'], 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($uebersicht['main'], '__Kiste (1)'), 'F21: Lagerstruktur is the tree over the whole width, a click opens a place, the count follows the name');
 $pruefe(str_contains($uebersicht['main'], 'data-taxmod-drop-record="0"') && str_contains($uebersicht['main'], 'taxmod-stock-drop-place') && str_contains($uebersicht['main'], 'for="taxmod-stock-new-place-0"') && str_contains($uebersicht['main'], 'id="taxmod-stock-new-place-0"'), 'F21: in the tree the top level takes a drop, a drop asks first, «Neuer Lagerort» opens its dialog there');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
 $html = (new StockPage())->render();
@@ -1017,7 +1017,7 @@ $pruefe(is_array($einer) && $einer === [$gruppe => $imLager] && is_array($alle) 
     "things_in_stock with 'nodes': node → thing → free pieces, the same as one node at a time, no more queries for more nodes ({$fuerEin}/{$fuerAll})");
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte'];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'class="taxmod-stock-tree-overview"') && str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'F21: Lagerorte is the tree over the whole width, a lot dropped on a place asks for the Umbuchung; no structure actions here');
+$pruefe(str_contains($html, 'class="taxmod-card taxmod-stock-tree-overview"') && str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'F21: Lagerorte is the tree over the whole width, a lot dropped on a place asks for the Umbuchung; no structure actions here');
 
 // D-1143: the finished board — a material created for it, brought into stock naming the order, cancelled again.
 add_filter(TaxmodStock\WordPress\Plugin::BOOK_OUTPUT, [TaxmodStock\WordPress\Plugin::class, 'bookOutput'], 10, 2);

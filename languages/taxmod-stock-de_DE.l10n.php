@@ -456,6 +456,7 @@ return [
         'Material created: fill in its fields now.'                                     => 'Material angelegt: jetzt seine Felder füllen.',
         'No item no. of this supplier known, in the cart with the manufacturer number: %s' => 'Keine Artikelnr. dieses Lieferanten bekannt, mit Herstellernummer im Warenkorb: %s',
         'The designation is composed from the group and the features of the material.' => 'Die Bezeichnung wird aus Gruppe und Merkmalen des Materials gerechnet.',
+        'Could not check the naming rule of the group; the designation stays asked.' => 'Die Namensregel der Gruppe ließ sich nicht prüfen; die Bezeichnung bleibt abgefragt.',
         'Created at once; its fields are filled in the material view that opens.'   => 'Wird sofort angelegt; die Felder werden in der Materialansicht gefüllt, die sich öffnet.',
         'Group saved.'                                                                   => 'Gruppe gespeichert.',
         'Group stock'                                                                    => 'Gruppenbestand',

@@ -493,8 +493,9 @@ final class LogisticsShell
             // e2e 12.12. (0.64.390): a quantity box in a list is as wide as a quantity, so «Position» keeps the room (Bedarf, 1137 px).
             . '.taxmod-shell-main .wp-list-table input[type="number"][name^="quantity["]{width:6em;max-width:100%}'
             . self::sideStyle()
-            // F21 (BAU-1): the tree overview over the whole width — a card like the side box, the tree unbounded (the page scrolls, not the tree).
-            . '.taxmod-stock-tree-overview{margin:0 0 16px;padding:8px 0 4px;background:#fff;border:1px solid #c3c4c7;border-radius:8px}'
+            // F21 (BAU-1): the tree overview over the whole width — the modeller's card (.taxmod-card, design check 19.12.), flush for the
+            // tree; the tree unbounded (the page scrolls, not the tree).
+            . '.taxmod-page .taxmod-card.taxmod-stock-tree-overview{margin:0 0 16px;padding:8px 0 4px}'
             . '.taxmod-stock-tree-overview .taxmod-record-tree,.taxmod-stock-tree-overview .taxmod-chooser{max-height:none;overflow:visible;min-width:0;width:100%;padding:0}'
             . '.taxmod-stock-tree-overview .taxmod-chooser-tree{max-height:none;overflow:visible;min-width:0;border:0;border-top:1px solid #dcdcde;border-radius:0;margin:0;padding:4px 8px}'
             . '.taxmod-stock-tree-overview .taxmod-tree-search{padding:6px 12px}'

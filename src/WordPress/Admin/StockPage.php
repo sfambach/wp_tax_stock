@@ -5497,7 +5497,25 @@ final class StockPage
             // D-1095: the places' own order among their siblings; with the field a drop above or below a row reorders.
             'rank'         => array_filter(array_map(static fn (int $id): ?int => $tree->orderOf($id), array_combine(array_keys($this->stock->places()), array_keys($this->stock->places()))), static fn (?int $rank): bool => $rank !== null),
             'rank_drop'    => $s->hasField('location_order'),
+            'row_actions'  => $tab === 'lagerstruktur' ? $this->placeRowActions() : [],
         ]);
+    }
+
+    /**
+     * F50 (Stefan 19.12. «Unterort anlegen und so weiter als Button hinter jedem Knoten»): behind every place of the tree its acts,
+     * each opening the place's own dialog on its layout page; only what the user may do.
+     *
+     * @return list<array{icon: string, label: string, url: string}>
+     */
+    private function placeRowActions(): array
+    {
+        $at = static fn (string $dialog): string => add_query_arg(['page' => self::PAGE, 'tab' => 'lagerstruktur', 'ort' => '{id}', 'taxmod_dialog' => $dialog . '{id}'], admin_url('admin.php'));
+
+        return array_values(array_filter([
+            current_user_can(StockRights::ofKind('ort')) ? ['icon' => 'plus-alt2', 'label' => __('New sub-place', 'taxmod-stock'), 'url' => $at('taxmod-stock-new-place-')] : null,
+            current_user_can(StockRights::ofKind('lagerstruktur')) ? ['icon' => 'move', 'label' => __('Move', 'taxmod-stock'), 'url' => $at('taxmod-stock-move-place-')] : null,
+            current_user_can(StockRights::ofKind('lagerstruktur')) ? ['icon' => 'trash', 'label' => __('Delete', 'taxmod-stock'), 'url' => $at('taxmod-stock-delete-place-')] : null,
+        ]));
     }
 
     /**

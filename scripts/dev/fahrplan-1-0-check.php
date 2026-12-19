@@ -115,6 +115,16 @@ echo "F44 Menü\n";
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'stock'];
 $pruefe(str_contains(LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>'), 'aria-current="page">Bestand</a>'), 'the overview of «Bestand» marks «Bestand»');
 
+echo "F50 Akte je Platz im Baum\n";
+// Stefan 19.12. «Unterort anlegen und so weiter als Button hinter jedem Knoten»: the tree asks the modeller for acts per row.
+$akte = (new \ReflectionMethod(StockPage::class, 'placeRowActions'))->invoke(new StockPage());
+$urls = implode(' ', array_column($akte, 'url'));
+$pruefe(count($akte) === 3 && str_contains($urls, 'taxmod_dialog=taxmod-stock-new-place-{id}') && str_contains($urls, 'taxmod-stock-move-place-{id}') && str_contains($urls, 'taxmod-stock-delete-place-{id}'), 'behind every place: new sub-place, move, delete — each opens its dialog on the place\'s page');
+$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), '\'row_actions\'  => $tab === \'lagerstruktur\' ? $this->placeRowActions()'), 'the place tree hands them to the modeller (row_actions), only in the layout, not in «Lagerorte» (F21)');
+wp_set_current_user(0);
+$pruefe((new \ReflectionMethod(StockPage::class, 'placeRowActions'))->invoke(new StockPage()) === [], 'without the rights no act');
+wp_set_current_user(1);
+
 echo "Ü1, E46\n";
 $quelle = static fn (string $datei): string => (string) file_get_contents(dirname(__DIR__, 2) . '/' . $datei);
 $pruefe(str_contains($quelle('src/Core/Consistency.php'), 'kind_count'), 'Ü1: «overbooked» counts the minus lines of a stocktaking against the purchase they move away from');

@@ -134,6 +134,8 @@ final class Plugin
     public const MOVE_LOTS   = 'taxmod_stock_move_lots';
     /** D-1433 (E): the label button of one lot, the stock page's own (D-1296). */
     public const LOT_LABEL_BUTTON = 'taxmod_stock_lot_label_button';
+    /** F49 (Stefan 19.12.): «Neue Projektbox» for a project's page — `['project' => id, 'name' => proposal, 'origin' => url back]`. */
+    public const PROJECT_BOX_DIALOG = 'taxmod_stock_project_box_dialog';
     /** D-1425: the prices of what a build takes, and the calculation a finished lot carries. */
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
@@ -427,6 +429,7 @@ final class Plugin
         add_filter(self::BOOKINGS_OF, [self::class, 'bookingsOf'], 10, 2);
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
+        add_filter(self::PROJECT_BOX_DIALOG, [self::class, 'projectBoxDialog'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
         add_filter(self::LOT_PRICES, [self::class, 'lotPrices'], 10, 2);
@@ -1274,6 +1277,22 @@ final class Plugin
      * @param mixed $previous a button another callback drew already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
      */
+    /** F49: the dialog «Neue Projektbox» of the stock page, for the production's project page. */
+    public static function projectBoxDialog(mixed $previous, mixed $args): string
+    {
+        if (is_string($previous) && $previous !== '') {
+            return $previous;
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new StockPage())->projectBoxDialog(absint($args['project'] ?? 0), (string) ($args['name'] ?? ''), (string) ($args['origin'] ?? ''));
+        } catch (StockError) {
+            return '';
+        }
+    }
+
     public static function lotLabelButton(mixed $previous, mixed $args): string
     {
         if (is_string($previous) && $previous !== '') {

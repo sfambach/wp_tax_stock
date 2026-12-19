@@ -1820,12 +1820,13 @@ final class StockPage
         ];
 
         // Stefan 2026-12-18: the head every record page has, from the modeller — number and path (each group a link), the fields
-        // `head_fields` names, the description and chips below, the pictures right of them.
+        // `head_fields` names, the description and chips below, the pictures right of them. Stefan 2026-12-19: the description in
+        // larger type (class from the modeller's head).
         $head = [
             'record' => $thing,
             'line'   => esc_html(sprintf(/* translators: %d: record id of the thing */ __('No. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node),
             'text'   => (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
-                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
+                . ($about === '' ? '' : '<p class="taxmod-record-head-about">' . esc_html($about) . '</p>') . $this->chips($thing),
         ];
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.

@@ -1121,7 +1121,7 @@ final class Bookings
         $this->start();
 
         foreach ($rows as $row) {
-            $this->line($title, $row->lot === null ? '' : (string) $row->lot, Quantity::positive($row->quantity), null, null, null, $row->thing, $row->position);
+            $this->line($title, $row->lot === null ? '' : (string) $row->lot, Quantity::positive($row->quantity), null, $row->place, null, $row->thing, $row->position);
         }
 
         $deadline = $this->deadline($deadline);

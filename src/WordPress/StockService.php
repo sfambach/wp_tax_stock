@@ -5788,7 +5788,7 @@ final class StockService
 
                 if ($left > 0.000001 && $there > 0.000001) {
                     $part  = min($there, $left);
-                    $out[] = new ReservationRow($row->thing, DecimalText::stored($part), $lot, $row->position);
+                    $out[] = new ReservationRow($row->thing, DecimalText::stored($part), $lot, $row->position, $place);
                     $left -= $part;
                 }
             }
@@ -5822,7 +5822,9 @@ final class StockService
 
             foreach ($head['positions'] as $line => $position) {
                 $out[$head['subject']][] = ['deal' => $deal, 'line' => $line, 'thing' => $position['thing'], 'lot' => $position['lot'], 'quantity' => $position['quantity'], 'places' => $position['lot'] === null ? [] : $ledger->placesOf($position['lot']),
-                    'position' => $lines === null ? 0 : (int) $lines->first($line, $s->field('line_position'))];
+                    'position' => $lines === null ? 0 : (int) $lines->first($line, $s->field('line_position')),
+                    // F58: where it was reserved, when it was taken at a place (0: the lot as a whole).
+                    'place' => $s->hasField('line_location') ? (int) $book->first($line, $s->field('line_location')) : 0];
             }
         }
 

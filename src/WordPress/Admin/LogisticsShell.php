@@ -76,6 +76,8 @@ final class LogisticsShell
             ['key' => 'stock', 'label' => __('Stock', 'taxmod-stock'), 'items' => [
                 // D-1174: a node of the material tree is a group; its stock holds every group below it.
                 $item('group-stock', __('Group stock', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
+                // Stefan 19.12.2026: stock questions — a group, conditions on its fields, stock, parts lists and orders.
+                $item('stock-query', __('Stock query', 'taxmod-stock'), Pages::STOCK, 'abfrage'),
                 $item('use', __('Consumption', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
                 $item('reservations', __('Reservations', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
                 $item('places', __('Place stock', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),

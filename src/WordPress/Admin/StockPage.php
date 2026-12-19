@@ -11,6 +11,7 @@ use Taxmod\Core\Renderer\DialogMarkup;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Draw\SelectMarkup;
+use TaxmodStock\Core\StockQuery;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\Bar;
@@ -141,7 +142,7 @@ final class StockPage
     private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
-    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
+    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
@@ -237,6 +238,7 @@ final class StockPage
                 // D-1195: one material reads only its own purchases, lots and bookings.
                 'material'  => $thing > 0 ? $this->openThing($thing) : $this->materialList($list),
                 'gruppenbestand' => $this->groupStock($list),
+                'abfrage'   => $this->stockQuery(),
                 'inventur'  => $this->inventoryForm(),
                 'verbrauch' => $this->consumptionForm($thing, absint($_GET['lot'] ?? 0), absint($_GET['place'] ?? 0)),
                 'lagerorte' => $this->locationSplit(false),
@@ -1157,6 +1159,95 @@ final class StockPage
 
         return $tree === '' ? $this->materialList($list, true, 0)
             : $this->treeOverview(self::GROUP_TREE, __('Material groups', 'taxmod-stock'), $tree, '', __('Click a group to see everything in it and in the groups below.', 'taxmod-stock'));
+    }
+
+    /**
+     * Stock questions (Stefan 19.12.2026, card «Ja, wie vorgeschlagen»): a group from the material tree, conditions on its
+     * fields (e.g. «Bauform» SOP, a choice matching what lies below it) and the scopes — stock, the projects' parts lists,
+     * wanted or ordered. One row per material. The question stands in the address, so it can be sent on.
+     */
+    private function stockQuery(): string
+    {
+        $group = absint($_GET['group'] ?? 0);
+        $group = isset($this->stock->tree()[$group]) ? $group : 0;
+        $base  = ['page' => self::PAGE, 'tab' => 'abfrage'];
+
+        if ($group === 0) {
+            $tree = $this->stock->groupChooser('taxmod_stock_query_group', 0, '', add_query_arg($base + ['group' => '{id}'], admin_url('admin.php')));
+
+            return self::treeOverview(self::GROUP_TREE, __('Material groups', 'taxmod-stock'), $tree, '', __('Choose the group to ask about; the groups below it are included.', 'taxmod-stock'));
+        }
+
+        $fields = $this->stock->queryFields($group);
+        $input  = is_array($_GET['q'] ?? null) ? array_map(static fn (mixed $v): string => sanitize_text_field(wp_unslash((string) (is_scalar($v) ? $v : ''))), $_GET['q']) : [];
+        $scopes = StockQuery::scopes($_GET['scope'] ?? []);
+        $asked  = isset($_GET['ask']);
+        $rows   = [];
+
+        foreach ($fields as $relation => $field) {
+            $id      = 'taxmod-stock-query-' . $relation;
+            $control = $field['op'] === 'fits'
+                ? SelectMarkup::of('q[' . $relation . ']', array_map('strval', $field['options']), ($input[$relation] ?? '') === '' ? null : $input[$relation], attributes: ['id' => $id], nothingWord: __('any', 'taxmod-stock'))
+                : '<input type="text" id="' . esc_attr($id) . '" name="q[' . esc_attr((string) $relation) . ']" value="' . esc_attr($input[$relation] ?? '') . '" size="20">';
+            $rows[]  = ['label' => $field['name'], 'for' => $id, 'control' => $control,
+                'hint' => $field['op'] === 'contains' ? __('Contains this text.', 'taxmod-stock') : ($field['op'] === 'fits' ? __('This value or one below it.', 'taxmod-stock') : '')];
+        }
+
+        $names = [StockQuery::SCOPE_STOCK => __('In stock', 'taxmod-stock'), StockQuery::SCOPE_PARTS => __('In the projects\' parts lists', 'taxmod-stock'), StockQuery::SCOPE_ORDERED => __('Wanted or ordered', 'taxmod-stock')];
+        $ticks = '';
+
+        foreach ($names as $key => $word) {
+            if ($key === StockQuery::SCOPE_PARTS && ! $this->stock->knowsUsage()) {
+                continue;
+            }
+
+            $ticks .= '<label><input type="checkbox" name="scope[]" value="' . esc_attr($key) . '"' . checked(in_array($key, $scopes, true), true, false) . '> ' . esc_html($word) . '</label> ';
+        }
+
+        $rows[] = ['label' => __('Show material', 'taxmod-stock'), 'control' => $ticks, 'hint' => __('Nothing ticked: every material found.', 'taxmod-stock')];
+        $hidden = '';
+
+        foreach ($base + ['group' => (string) $group, 'ask' => '1'] as $name => $value) {
+            $hidden .= '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr((string) $value) . '">';
+        }
+
+        $html = self::backToTree(add_query_arg($base, admin_url('admin.php'))) . '<h2>' . esc_html($this->stock->path($group)) . '</h2>'
+            . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-stock-query">' . $hidden
+            . self::actForm($rows, ListPage::button(__('Ask', 'taxmod-stock'), primary: true)) . '</form>';
+
+        return $asked ? $html . $this->stockQueryResult($group, StockQuery::where($fields, $input), $scopes) : $html;
+    }
+
+    /**
+     * @param list<array{field: int, op: string, value: int|string}> $where
+     * @param list<string> $scopes
+     */
+    private function stockQueryResult(int $group, array $where, array $scopes): string
+    {
+        $labels  = $this->stock->queryThings($group, $where);
+        $figures = $this->stock->queryFigures(array_keys($labels));
+        $usage   = in_array(StockQuery::SCOPE_PARTS, $scopes, true) || $scopes === [] ? $this->stock->usageOf(array_keys($labels)) : [];
+        $found   = StockQuery::rows($labels, $figures['stock'], $figures['held'], $figures['ordered'], $usage, $scopes);
+        $body    = '';
+
+        foreach ($found as $row) {
+            $uses = array_map(static fn (array $use): string => ($use['url'] !== '' ? \Taxmod\WordPress\Admin\Link::to($use['url'], $use['project_label'] . ' · ' . $use['revision_label']) : esc_html($use['project_label'] . ' · ' . $use['revision_label']))
+                . ' (' . esc_html(ListPage::number($use['count'])) . ')', $row['usage']);
+            $body .= ListPage::row(self::BULK_FORM, (string) $row['thing'], [
+                \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $row['name'] . ' (' . \Taxmod\WordPress\Admin\ObjectNumber::text('M', $row['thing']) . ')'),
+                esc_html(ListPage::number($row['stock'])),
+                esc_html(ListPage::number($row['free'])),
+                esc_html(ListPage::number($row['ordered'])),
+                esc_html(ListPage::number($row['needed'])),
+                $uses === [] ? '—' : implode('<br>', $uses),
+            ], '', '');
+        }
+
+        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="7">' . esc_html__('No material matches.', 'taxmod-stock') . '</td></tr>';
+
+        return '<p class="description">' . esc_html(sprintf(/* translators: %d: number of materials */ _n('%d material', '%d materials', count($found), 'taxmod-stock'), count($found))) . '</p>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('In stock', 'taxmod-stock'), '7em'], [__('Available', 'taxmod-stock'), '7em'],
+                [__('Wanted / ordered', 'taxmod-stock'), '9em'], [__('In parts lists', 'taxmod-stock'), '9em'], [__('Projects', 'taxmod-stock'), '']], $body);
     }
 
     /**

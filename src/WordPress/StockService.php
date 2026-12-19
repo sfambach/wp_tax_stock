@@ -1818,6 +1818,145 @@ final class StockService
         return $this->withStock(array_slice(array_values($hits), 0, $limit));
     }
 
+    /** Stock questions: what the manufacturing answers for «where do the projects' parts lists use these materials». */
+    public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
+
+    /**
+     * Stock questions (Stefan 19.12.2026): the materials in `$group` and the groups below it that meet every condition, asked
+     * of the modeller's own query (D-1477 for choices), page by page.
+     *
+     * @param list<array{field: int, op: string, value: int|string}> $where
+     * @return array<int, string> material → its name
+     */
+    public function queryThings(int $group, array $where): array
+    {
+        $ability = function_exists('wp_get_ability') ? wp_get_ability('taxmod/query') : null;
+
+        if ($ability === null || $group <= 0) {
+            return [];
+        }
+
+        $out    = [];
+        $offset = 0;
+
+        do {
+            $answer = $ability->execute(['node' => $group, 'where' => $where, 'limit' => 500, 'offset' => $offset]);
+
+            if (! is_array($answer)) {
+                throw StockError::fromModel($answer instanceof \WP_Error ? $answer->get_error_message() : __('The modeller did not answer the query.', 'taxmod-stock'));
+            }
+
+            foreach ((array) ($answer['records'] ?? []) as $record) {
+                $out[(int) $record['id']] = (string) ($record['word'] ?? '#' . $record['id']);
+            }
+
+            $offset += 500;
+        } while ($offset < (int) ($answer['total'] ?? 0));
+
+        return $out;
+    }
+
+    /**
+     * Stock questions: per material what is in stock, what is reserved or blocked of it and what is wanted or ordered — one
+     * ledger, one read of the orders (CD-7).
+     *
+     * @param list<int> $things
+     * @return array{stock: array<int, float>, held: array<int, float>, ordered: array<int, float>}
+     */
+    public function queryFigures(array $things): array
+    {
+        $ledger = $this->ledger();
+        $held   = $this->unavailableByThing();
+        $open   = $this->purchasing()->openQuantities($this->table('order'), $this->table('purchase'));
+        $out    = ['stock' => [], 'held' => [], 'ordered' => []];
+
+        foreach ($things as $thing) {
+            $out['stock'][$thing]   = $ledger->stockOf($thing);
+            $out['held'][$thing]    = (float) ($held[$thing] ?? 0.0);
+            $out['ordered'][$thing] = (float) ($open[$thing] ?? 0.0);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stock questions: where the projects' parts lists use these materials, as the manufacturing answers; nothing without it.
+     *
+     * @param list<int> $things
+     * @return array<int, list<array{project: int, project_label: string, revision: int, revision_label: string, count: float, url: string}>>
+     */
+    public function usageOf(array $things): array
+    {
+        $answer = $things === [] ? [] : apply_filters(self::USAGE_FILTER, null, ['things' => array_values($things)]);
+        $out    = [];
+
+        foreach (is_array($answer) ? $answer : [] as $thing => $uses) {
+            foreach (is_array($uses) ? $uses : [] as $use) {
+                if (is_array($use) && (int) ($use['revision'] ?? 0) > 0) {
+                    $out[(int) $thing][] = [
+                        'project'        => (int) ($use['project'] ?? 0),
+                        'project_label'  => (string) ($use['project_label'] ?? ''),
+                        'revision'       => (int) $use['revision'],
+                        'revision_label' => (string) ($use['revision_label'] ?? ''),
+                        'count'          => (float) ($use['count'] ?? 0),
+                        'url'            => (string) ($use['url'] ?? ''),
+                    ];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** Whether the manufacturing answers {@see usageOf()}. */
+    public function knowsUsage(): bool
+    {
+        return has_filter(self::USAGE_FILTER);
+    }
+
+    /**
+     * Stock questions: the fields of a group a condition can be set on ({@see StockQuery::conditionFields()}), and for each
+     * choice the nodes it offers, by path.
+     *
+     * @return array<int, array{name: string, target: int, op: string, options: array<int, string>}>
+     */
+    public function queryFields(int $group): array
+    {
+        $out = [];
+
+        foreach (\TaxmodStock\Core\StockQuery::conditionFields($this->modelFields($group)) as $relation => $field) {
+            $options = [];
+
+            if ($field['op'] === 'fits' && $field['target'] > 0) {
+                $tree = $this->modelTree($field['target']);
+
+                foreach ($tree as $node => $row) {
+                    if ($node !== $field['target'] && ! $row['hidden']) {
+                        $options[$node] = self::pathIn($tree, $node, $field['target']);
+                    }
+                }
+
+                asort($options, SORT_NATURAL | SORT_FLAG_CASE);
+            }
+
+            $out[$relation] = $field + ['options' => $options];
+        }
+
+        return $out;
+    }
+
+    /** @param array<int, array{name: string, parent: int}> $tree */
+    private static function pathIn(array $tree, int $node, int $root): string
+    {
+        $names = [];
+
+        for ($at = $node, $guard = 0; $at !== $root && isset($tree[$at]) && $guard < 20; $at = (int) $tree[$at]['parent'], $guard++) {
+            array_unshift($names, $tree[$at]['name']);
+        }
+
+        return implode(' › ', $names);
+    }
+
     /** @return array<int, string> every node under the root of things, with its name — whether it holds material or not */
     public function modelNames(): array
     {

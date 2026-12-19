@@ -1473,6 +1473,7 @@ $resAll    = apply_filters('taxmod_stock_release', null, ['subject' => $auftrag]
 $resEnd    = apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$auftrag]]);
 $t1Pos     = array_values(array_filter(is_array($resOf) ? ($resOf[$auftrag] ?? []) : [], static fn (array $p): bool => $p['thing'] === $bc))[0] ?? [];
 $pruefe(($t1Pos['lot'] ?? null) !== null && isset($t1Pos['places'][$t1Ort]), 'D-1301: a row naming a place reserves the lot lying there, which stays where it is');
+$pruefe(($t1Pos['place'] ?? null) === $t1Ort && ($resOf[$auftrag] ?? [[]])[array_search($r['t1'], array_column($resOf[$auftrag] ?? [], 'thing'), true) ?: 0]['place'] === 0, 'F58: a reservation taken at a place names it; one taken without names none');
 $pruefe(is_array($resAnswer) && count($resLines) === 2 && is_array($resPart) && count($resAfter[$auftrag] ?? []) === 1 && is_array($resAll) && ($resEnd[$auftrag] ?? null) === [], 'D-1301: reserve two positions in one call, release one, then the rest; reservations_of reads each step' . ($resAnswer instanceof WP_Error ? ': ' . $resAnswer->get_error_message() : ''));
 
 // D-1387 (asked by the manufacturing 2026-11-15): a row reserved at a place keeps its position, and picking it into the

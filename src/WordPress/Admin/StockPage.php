@@ -4835,6 +4835,8 @@ final class StockPage
             }
 
             $group = empty($_GET['where']) ? [] : $this->stock->groupPaths($ids);
+            // Stefan 19.12. «auch hier sehe ich die Bestandsnummer nicht»: hits of the same name differ by their number.
+            $hits  = empty($_GET['where']) ? $hits : array_map(static fn (array $hit): array => ['word' => (string) $hit['word'] . ' · #' . (int) $hit['id']] + $hit, $hits);
 
             wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
                 + (empty($_GET['where']) ? [] : ['places' => $where[(int) $hit['id']] ?? []])

@@ -2549,6 +2549,24 @@ $filter  = static fn (string $wert, string $op): mixed => wp_get_ability('taxmod
 $fx      = $filter($name, (string) ($tr['trop_eq'] ?? ''));
 $mit     = (new StockService())->testRequired([$platine]);
 $gelesen = array_merge(...array_map(static fn (array $b): array => $b['filters'], (new StockService())->testRules()->book));
+// F5 (1.0): the cached «zu testen» count follows a material's own field a rule asks for at once — no booking needed.
+$f5Lot   = 0;
+if ($ziel > 0 && $name !== '' && ! is_wp_error($fx)) {
+    $f5Vor   = (new StockService())->table('lot')->ids();
+    (new StockService())->bookCorrection([['thing' => $platine, 'place' => $ziel, 'quantity' => '1']], 'F5 Wächter', '2026-11-20');
+    $f5Lot   = (int) (array_values(array_diff((new StockService())->table('lot')->ids(), $f5Vor))[0] ?? 0);
+    // The lot carries the material's name in the same field; another name there leaves the decision to the material's own value.
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $f5Lot, 'values' => [$lblFeld => '__F5 Posten']]]]);
+    $f5Mit   = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $platine, 'values' => [$lblFeld => $name . ' F5']]]]);
+    $f5Ohne  = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $platine, 'values' => [$lblFeld => $name]]]]);
+    $f5Wieder = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    $pruefe($f5Lot > 0 && $f5Ohne === $f5Mit - 1 && $f5Wieder === $f5Mit,
+        "F5: the «to test» count follows a material field a rule asks for at once, without a booking ({$f5Mit} → {$f5Ohne} → {$f5Wieder})");
+} else {
+    echo "  skip F5: no place or name for the board\n";
+}
 $fy      = $filter('__passt nicht', (string) ($tr['trop_eq'] ?? ''));
 $ohne    = (new StockService())->testRequired([$platine]);
 $pruefe($name !== '' && ! is_wp_error($fx) && ! is_wp_error($fy) && ($mit[$platine] ?? false) === true && ($ohne[$platine] ?? true) === false

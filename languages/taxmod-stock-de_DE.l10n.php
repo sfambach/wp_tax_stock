@@ -6,6 +6,10 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Stands in' => 'Steht in',
+        'The type of the real box, e.g. «Smartbox klein».' => 'Die Platzart der echten Box, z. B. «Smartbox klein».',
+        '+ New project box' => '+ Neue Projektbox',
+        'New project box' => 'Neue Projektbox',
         'Values' => 'Werte',
         '#%1$s cannot be deleted: other records still refer to its positions — %2$s. Remove these references first; nothing was written.' => '#%1$s lässt sich nicht löschen: auf seine Positionen verweisen noch andere Sätze — %2$s. Erst diese Verweise entfernen; nichts wurde geschrieben.',
         '#%s is neither a base unit nor a prefix.'                                       => '#%s ist keine Basiseinheit und kein Vorsatz.',

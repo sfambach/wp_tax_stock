@@ -1006,7 +1006,8 @@ final class StockService
     /** D-1794: whether the modeller reads a node's presets live — then variant groups are nodes of the tree. */
     public function knowsLiveGroups(): bool
     {
-        return method_exists(ModelDoor::shared(), 'livePresetsOf') && isset(ModelDoor::properties()[self::LIVE_PRESETS]);
+        // D-1422: gated by the modeller's version, not by its methods.
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::MIN_MODELLER, '>=');
     }
 
     /**

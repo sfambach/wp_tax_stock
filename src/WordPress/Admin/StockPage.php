@@ -2759,7 +2759,7 @@ final class StockPage
             . '<label class="taxmod-block">' . esc_html__('Name of the variant group', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Line, 'group_name', '', ['required' => true, 'size' => 40, 'form' => self::BULK_FORM]) . '</label>'
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
-        return ['taxmod-stock-bulk-group' => [__('Combine into variant group …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-group', __('Combine into variant group …', 'taxmod-stock'), __('Combine into variant group', 'taxmod-stock'), $body, 'booking', 'sammelgruppe', __('Combine', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+        return ['taxmod-stock-bulk-variant-group' => [__('Combine into variant group …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-variant-group', __('Combine into variant group …', 'taxmod-stock'), __('Combine into variant group', 'taxmod-stock'), $body, 'booking', 'sammelgruppe', __('Combine', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
     }
 
     /**

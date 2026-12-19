@@ -1000,6 +1000,223 @@ final class StockService
         return $this->modelWrite([['op' => 'make_variants', 'records' => $things]]);
     }
 
+    /** The group property (D-1259) of the modeller that turns a node's presets live (D-1794). */
+    private const LIVE_PRESETS = 'live_presets';
+
+    /** D-1794: whether the modeller reads a node's presets live — then variant groups are nodes of the tree. */
+    public function knowsLiveGroups(): bool
+    {
+        // D-1422: gated by the modeller's version, not by its methods.
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::MIN_MODELLER, '>=');
+    }
+
+    /**
+     * D-1794: which of these nodes are variant groups — their own «Vorbelegung lebend» is on (an inherited one is not a group).
+     *
+     * @param list<int> $nodes
+     * @return array<int, true> node id → true
+     */
+    public function liveGroups(array $nodes): array
+    {
+        $nodes = array_values(array_unique(array_filter(array_map('intval', $nodes))));
+
+        if ($nodes === [] || ! $this->knowsLiveGroups()) {
+            return [];
+        }
+
+        return array_fill_keys(array_keys(array_filter(ModelDoor::shared()->ownPropertiesOf($nodes, self::LIVE_PRESETS), static fn ($on): bool => $on === true)), true);
+    }
+
+    /** D-1794: the variant group this material stands in, 0 if none. */
+    public function liveGroupOf(int $thing): int
+    {
+        $node = (int) ($this->modelNodesOf([$thing])[$thing] ?? 0);
+
+        return isset($this->liveGroups([$node])[$node]) ? $node : 0;
+    }
+
+    /**
+     * D-1794 «Zu Variantengruppe zusammenfassen»: a new node named `$name` in the node the materials share, with «Vorbelegung
+     * lebend» on; what every material holds alike becomes the group's preset and leaves the materials, what differs stays at each.
+     * The materials move into the group — numbers, stock and labels stay. One act, undo_act takes it back.
+     *
+     * ```mermaid
+     * flowchart LR
+     *   M["ticked materials"] --> C["shared node"] --> G["new node + switch on"]
+     *   M --> E{"same value at all?"}
+     *   E -->|yes| P["preset of the group, cleared at the materials"]
+     *   E -->|no| O["stays at each material"]
+     * ```
+     *
+     * @param list<int> $things
+     * @return array<string, mixed> the modeller's answer; `refs.group` is the new node
+     */
+    public function groupAsVariants(string $name, array $things): array
+    {
+        $name   = trim($name);
+        $things = array_values(array_unique(array_filter($things)));
+
+        if (count($things) < 2) {
+            throw StockError::variantsNeedTwo();
+        }
+
+        if ($name === '') {
+            throw StockError::groupWithoutName();
+        }
+
+        $this->checkThings($things);
+
+        $door   = ModelDoor::shared();
+        $nodeOf = $this->modelNodesOf($things);
+        $paths  = $door->pathsOf(array_values(array_unique($nodeOf)));
+        $shared = $this->sharedNode(array_values(array_intersect_key($paths, array_flip($nodeOf))));
+        $equal  = $this->equalPlainValues($shared, $things, $door->storedValuesOf($things));
+
+        $changes = [['op' => 'make_group', 'parent' => $shared, 'name' => $name, 'ref' => 'group']
+            + ($equal === [] ? [] : ['presets' => array_map(static fn (array $values): array => count($values) === 1 ? [$values[0]] : $values, $equal)])];
+
+        foreach ($things as $thing) {
+            $changes[] = ['op' => 'move_record', 'record' => $thing, 'node' => '@group', 'anywhere' => true];
+
+            if ($equal !== []) {
+                $changes[] = ['op' => 'set_values', 'record' => $thing, 'values' => array_fill_keys(array_keys($equal), '')];
+            }
+        }
+
+        return $this->modelWrite($changes);
+    }
+
+    /**
+     * D-1794 «Gruppe auflösen», the way back: every material of the groups these materials stand in gets the group's presets
+     * written back where it holds none, moves to the node above, and the emptied group goes to the trash (its preset record with
+     * it, restorable). One act, undo_act takes it back.
+     *
+     * @param list<int> $things
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function dissolveGroups(array $things): array
+    {
+        $things = array_values(array_unique(array_filter($things)));
+
+        if ($things === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings($things);
+
+        $door   = ModelDoor::shared();
+        $nodeOf = $this->modelNodesOf($things);
+        $groups = array_values(array_unique($nodeOf));
+        $own    = $door->ownPropertiesOf($groups, self::LIVE_PRESETS);
+        $loose  = array_values(array_filter($things, static fn (int $thing): bool => ($own[$nodeOf[$thing] ?? 0] ?? false) !== true));
+
+        if ($loose !== []) {
+            throw StockError::notInALiveGroup($loose);
+        }
+
+        $paths   = $door->pathsOf($groups);
+        $members = [];
+
+        foreach ($groups as $group) {
+            foreach ($door->userRecordsOf($group) as $record) {
+                $members[$record] = $group;
+            }
+        }
+
+        $presets = $door->livePresetsOf(array_keys($members));
+        $stored  = $door->storedValuesOf(array_keys($members));
+        $changes = [];
+
+        foreach ($members as $record => $group) {
+            $path   = $paths[$group] ?? [];
+            $parent = count($path) > 1 ? $path[count($path) - 2] : 0;
+            $back   = [];
+
+            foreach ($presets[$record] ?? [] as $field => $preset) {
+                // Only what this group presets goes back; a preset from above keeps living there.
+                if ($preset['node'] === $group && ($stored[$record][$field] ?? []) === $preset['values']) {
+                    $back[$field] = $preset['values'];
+                }
+            }
+
+            $changes[] = ['op' => 'move_record', 'record' => $record, 'node' => $parent, 'anywhere' => true];
+
+            if ($back !== []) {
+                $changes[] = ['op' => 'set_values', 'record' => $record, 'values' => $back];
+            }
+        }
+
+        foreach ($groups as $group) {
+            $changes[] = ['op' => 'dissolve_group', 'node' => $group];
+        }
+
+        return $this->modelWrite($changes);
+    }
+
+    /**
+     * The deepest node in every one of these paths.
+     *
+     * @param list<list<int>> $paths
+     */
+    private function sharedNode(array $paths): int
+    {
+        $shared = array_shift($paths) ?? [];
+
+        foreach ($paths as $path) {
+            $same = [];
+
+            foreach ($shared as $i => $node) {
+                if (($path[$i] ?? null) !== $node) {
+                    break;
+                }
+
+                $same[] = $node;
+            }
+
+            $shared = $same;
+        }
+
+        return (int) (end($shared) ?: 0);
+    }
+
+    /**
+     * The plain fields of the shared node (a value, a choice — no parts, no record, nothing calculated or composed) on which every
+     * material holds the same values.
+     *
+     * @param list<int>                         $things
+     * @param array<int, array<int, list<string>>> $values record → field → stored values
+     * @return array<int, list<string>> field → the shared values
+     */
+    private function equalPlainValues(int $node, array $things, array $values): array
+    {
+        $out = [];
+
+        foreach (ModelDoor::shared()->fields($node) as $field => $facts) {
+            $plain = ($facts['type'] !== null || $facts['kind'] === 'aggregation') && ! $facts['records'] && ! $facts['composed']
+                && ! in_array('calculate', $facts['addons'], true) && $facts['kind'] !== 'setting';
+
+            if (! $plain) {
+                continue;
+            }
+
+            $first = $values[$things[0]][$field] ?? [];
+
+            if ($first === []) {
+                continue;
+            }
+
+            foreach ($things as $thing) {
+                if (($values[$thing][$field] ?? []) !== $first) {
+                    continue 2;
+                }
+            }
+
+            $out[$field] = $first;
+        }
+
+        return $out;
+    }
+
     /** D-1765: whether the modeller can add a material to an existing variant group and take it out again. */
     public function knowsJoinVariants(): bool
     {

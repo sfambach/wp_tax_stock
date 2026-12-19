@@ -162,7 +162,8 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '0.2.417';
+    // D-1794: live node presets, make_group and dissolve_group (modeller PR #849).
+    public const MIN_MODELLER = '0.2.419';
 
     public static function boot(): void
     {

@@ -285,6 +285,18 @@ final class StockError extends \RuntimeException
         return new self('not_a_variant', implode(', ', array_map(static fn (int $id): string => '#' . $id, $things)));
     }
 
+    /** D-1794: a variant group needs a name — it becomes a node of the tree. */
+    public static function groupWithoutName(): self
+    {
+        return new self('group_without_name', '');
+    }
+
+    /** D-1794: «Gruppe auflösen» only for materials standing in a group with live presets. */
+    public static function notInALiveGroup(array $things): self
+    {
+        return new self('not_in_a_live_group', implode(', ', array_map(static fn (int $id): string => '#' . $id, $things)));
+    }
+
     /** Stefan 30.11.: «An Standard-Lagerort» — these lots' materials have none (outside the goods receipt); a target is chosen. */
     public static function noStandardPlace(array $lots): self
     {

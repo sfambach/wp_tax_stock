@@ -103,4 +103,25 @@ final class LedgerTest extends TestCase
 
         self::assertSame([60], (new \TaxmodStock\Core\Ledger($s, $lots, $lines))->misplaced());
     }
+    #[Test]
+    public function the_other_lots_of_the_material_at_the_place_are_named_and_the_moved_ones_are_not(): void
+    {
+        $s     = Fixture::structure();
+        $lots  = new Table([
+            1 => [$s->field('lot_thing') => ['50'], $s->field('lot_date') => ['2026-12-19 00:00:00']],
+            2 => [$s->field('lot_thing') => ['50'], $s->field('lot_date') => ['2026-12-19 00:00:00']],
+            3 => [$s->field('lot_thing') => ['50'], $s->field('lot_date') => ['2026-12-19 00:00:00']],
+            4 => [$s->field('lot_thing') => ['60'], $s->field('lot_date') => ['2026-12-19 00:00:00']],
+        ]);
+        $lines = new Table([
+            80 => [$s->field('line_lot') => ['1'], $s->field('line_quantity') => ['120'], $s->field('line_location') => ['7']],
+            81 => [$s->field('line_lot') => ['2'], $s->field('line_quantity') => ['120'], $s->field('line_location') => ['7']],
+            82 => [$s->field('line_lot') => ['3'], $s->field('line_quantity') => ['5'], $s->field('line_location') => ['8']],
+            83 => [$s->field('line_lot') => ['4'], $s->field('line_quantity') => ['1'], $s->field('line_location') => ['7']],
+        ]);
+        $ledger = new Ledger($s, $lots, $lines);
+
+        self::assertSame([2 => 120.0], $ledger->otherLotsAt([1], 7), 'same material, same place; another place and another material stay out');
+        self::assertSame([], $ledger->otherLotsAt([1, 2], 7), 'all moved, none left');
+    }
 }

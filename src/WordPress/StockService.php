@@ -11193,6 +11193,18 @@ final class StockService
         return $this->writeTransfer([new TransferRow($lot, $from, $location, $quantity)], $today, $title, $this->ledger(), $emptySource, $found);
     }
 
+    /**
+     * Umbuchung #140497: the other lots of the moved lots' material still lying at the place, which «Quelle danach leer»
+     * would book out besides the moved ones.
+     *
+     * @param list<int> $moved
+     * @return array<int, float> lot → rest at the place
+     */
+    public function otherLotsAt(array $moved, int $place): array
+    {
+        return $this->ledger()->otherLotsAt($moved, $place);
+    }
+
     /** D-1438: what the system holds of the lot's material at the place — all its lots there together. */
     public function restOfThingAt(int $lot, int $place): float
     {
@@ -11271,6 +11283,52 @@ final class StockService
         }
 
         return $this->modelWrite($changes);
+    }
+
+    /**
+     * Umbuchung #140497, answer «Alle mitnehmen»: the moved quantity as asked (oldest of $lots first) and every other lot of the
+     * material at the place whole along with it — one Vorgang «Umbuchung»; the place is empty after it, nothing booked out.
+     *
+     * @param list<int> $lots
+     * @return array<string, mixed>
+     */
+    public function moveLotsWithOthers(array $lots, int $from, int $location, string $quantity, string $today, string $title): array
+    {
+        $ledger = $this->ledger();
+        $others = $ledger->otherLotsAt($lots, $from);
+        $this->guardUnblocked([...$lots, ...array_keys($others)]);
+
+        if (! $this->table('location')->has($location)) {
+            throw StockError::notALocation($location);
+        }
+
+        $left = (float) DecimalText::typed($quantity);
+        $rows = [];
+        sort($lots);
+
+        foreach ($lots as $lot) {
+            if (! $this->table('lot')->has($lot)) {
+                throw StockError::noLot($lot);
+            }
+
+            $take = min($left, $ledger->restAt($lot, $from));
+
+            if ($take > 0.0) {
+                $rows[] = new TransferRow($lot, $from, $location, DecimalText::stored($take));
+                $left  -= $take;
+            }
+        }
+
+        if ($rows === [] || $left > 1e-9) {
+            throw StockError::nothingToBook();
+        }
+
+        foreach ($others as $lot => $rest) {
+            $rows[] = new TransferRow($lot, $from, $location, DecimalText::stored($rest));
+        }
+
+        // «Quelle danach leer» still holds for the rest of the moved lots themselves.
+        return $this->writeTransfer($rows, $today, $title, $ledger, true);
     }
 
     /**

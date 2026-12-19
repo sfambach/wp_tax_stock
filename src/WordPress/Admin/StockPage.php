@@ -118,6 +118,8 @@ final class StockPage
     private const LOT_FILTER_FORM = 'taxmod-stock-lot-filter';
     /** D-1438: the Umbuchung held back by the question «Platz leer?», per user, until the page draws it. */
     private const EMPTY_QUESTION = 'taxmod_stock_empty_question_';
+    /** Umbuchung #140497: the Umbuchung held back by the question «Weitere Posten am Platz?», per user. */
+    private const OTHERS_QUESTION = 'taxmod_stock_others_question_';
 
     /** D-1147: the source name under which the material list's rows draw their lots when opened. */
     public const DETAILS_MATERIAL = 'stock-material';
@@ -231,7 +233,7 @@ final class StockPage
         $html = Notice::take(self::NOTICE, true);
         // His word 2026-11-21: «die null durchgangs abfrage dialog ist immer hinter dem umbuchen dialog» — the question is
         // drawn after the page, so it stacks on top of every other dialog.
-        $question = $this->sourceEmptyQuestion();
+        $question = $this->sourceEmptyQuestion() . $this->otherLotsQuestion();
 
         try {
             $thing = absint($_GET['thing'] ?? 0);
@@ -337,6 +339,12 @@ final class StockPage
             $this->askIfSourceEmpty();
         }
 
+        // Umbuchung #140497 (Stefan 19.12. «er hat wohl die anderen beiden positionen storniert»): «Quelle danach leer» while
+        // other lots of the material still lie at the place is held back — the question names them; none is booked out unasked.
+        if ($kind === 'umbuchen' && $emptySource && ($_POST['others_checked'] ?? '') !== '1') {
+            $this->askAboutOtherLots();
+        }
+
         // D-1438: «Noch dort» of that question — booked back in at the old place with the Umbuchung, in one write.
         $found = $kind === 'umbuchen' && ($_POST['source_answer'] ?? '') === 'noch' && is_array($_POST['menge'] ?? null) ? $this->stock->consumptionTyped($_POST['menge'], [])['quantity'] : '';
 
@@ -417,7 +425,15 @@ final class StockPage
                     $today,
                     $this->title(__('Transfer', 'taxmod-stock'), $today)
                 ),
-                'umbuchen'     => isset($_POST['lots']) && str_contains((string) $_POST['lots'], ',') ? $this->stock->moveLots(
+                // Umbuchung #140497: «Alle mitnehmen» moves the other lots of the material at the place along, whole.
+                'umbuchen'     => $emptySource && ($_POST['others_answer'] ?? '') === 'mit' ? $this->stock->moveLotsWithOthers(
+                    self::postedLots(),
+                    absint($_POST['from'] ?? 0),
+                    absint($_POST['location'] ?? 0),
+                    sanitize_text_field(wp_unslash((string) ($_POST['quantity'] ?? ''))),
+                    $today,
+                    $this->title(__('Transfer', 'taxmod-stock'), $today)
+                ) : (isset($_POST['lots']) && str_contains((string) $_POST['lots'], ',') ? $this->stock->moveLots(
                     array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) $_POST['lots'])))))),
                     absint($_POST['from'] ?? 0),
                     absint($_POST['location'] ?? 0),
@@ -435,7 +451,7 @@ final class StockPage
                     $this->title(__('Transfer', 'taxmod-stock'), $today),
                     $emptySource,
                     $found
-                ),
+                )),
                 'reservieren'  => $this->stock->reserve(
                     absint($_POST['subject'] ?? 0),
                     sanitize_text_field(wp_unslash((string) ($_POST['deadline'] ?? ''))),
@@ -565,11 +581,13 @@ final class StockPage
                 'umhaengen'      => __('Re-hung: the place now lies there, with everything that lies in it.', 'taxmod-stock'),
                 'orteverschieben' => __('Moved: the chosen places now lie there, with everything that lies in them.', 'taxmod-stock'),
                 // Nacht-Review 12.12., A7 (D-1701): a booking goes back by Storno only — no text promises an Undo.
-                'umbuchen'       => $emptySource
+                'umbuchen'       => $emptySource && ($_POST['others_answer'] ?? '') === 'mit'
+                    ? __('Transferred together with the other lots of the material at the old place. Back: «Cancel booking» at the transactions.', 'taxmod-stock')
+                    : ($emptySource
                     ? __('Transferred; the rest at the old place is booked out to 0 by stocktaking. Back: «Cancel booking» at the transactions, for transfer and stocktaking.', 'taxmod-stock')
                     : ((float) DecimalText::typed($found) > 0.0
                         ? __('Transferred; whatever still lies at the old place is booked in there by stocktaking. Back: «Cancel booking» at the transactions, for transfer and stocktaking.', 'taxmod-stock')
-                            : __('Transferred: one transaction «Transfer» with issue at the old and receipt at the new place.', 'taxmod-stock')),
+                            : __('Transferred: one transaction «Transfer» with issue at the old and receipt at the new place.', 'taxmod-stock'))),
                 'sammelverschieben' => __('Moved: the chosen materials are now in the new group.', 'taxmod-stock'),
                 'materialstilllegen', 'sammelstilllegen' => __('Retired: left out of lists, search and choosers; records still show it. Back: «Reactivate».', 'taxmod-stock'),
                 'materialaktivieren', 'sammelaktivieren' => __('Reactivated: shown again in lists, search and choosers.', 'taxmod-stock'),
@@ -2601,6 +2619,123 @@ final class StockPage
         }
 
         return $html;
+    }
+
+    /** The lots an «Umbuchen» names: the line's lots (D-1181) or its one lot. @return list<int> */
+    private static function postedLots(): array
+    {
+        $lots = isset($_POST['lots']) ? array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) $_POST['lots'])))))) : [];
+
+        return $lots !== [] ? $lots : array_values(array_filter([absint($_POST['lot'] ?? 0)]));
+    }
+
+    /**
+     * Umbuchung #140497: an «Umbuchen» with «Quelle danach leer» while other lots of its material still lie at the place is held
+     * back like D-1438 — the posted fields wait per user, the page comes back with the question open. Nothing is booked.
+     */
+    private function askAboutOtherLots(): void
+    {
+        $lots = self::postedLots();
+        $from = absint($_POST['from'] ?? 0);
+
+        if ($lots === [] || $from <= 0) {
+            return;
+        }
+
+        $others = $this->stock->otherLotsAt($lots, $from);
+
+        if ($others === []) {
+            return;
+        }
+
+        set_transient(self::OTHERS_QUESTION . get_current_user_id(), [
+            'thing'      => absint($_POST['thing'] ?? 0),
+            'lot'        => $lots[0],
+            'lots'       => count($lots) > 1 ? implode(',', $lots) : '',
+            'from'       => $from,
+            'location'   => absint($_POST['location'] ?? 0),
+            'quantity'   => sanitize_text_field(wp_unslash((string) ($_POST['quantity'] ?? ''))),
+            'return_tab' => sanitize_key((string) ($_POST['return_tab'] ?? '')),
+            'return_ort' => absint($_POST['return_ort'] ?? 0),
+            'others'     => $others,
+        ], HOUR_IN_SECONDS);
+
+        wp_safe_redirect(wp_get_referer() ?: add_query_arg(['page' => self::PAGE, 'tab' => 'material'], admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * Umbuchung #140497: the question for the held-back Umbuchung — «Alle mitnehmen» moves the other lots along, «Trotzdem
+     * ausbuchen» books them out by stocktaking as D-1438 does, «Abbrechen» books nothing.
+     */
+    private function otherLotsQuestion(): string
+    {
+        $key  = self::OTHERS_QUESTION . get_current_user_id();
+        $held = get_transient($key);
+
+        if (! is_array($held) || ! is_array($held['others'] ?? null)) {
+            return '';
+        }
+
+        delete_transient($key);
+
+        $thing  = (int) $held['thing'];
+        $from   = (int) $held['from'];
+        $this->prefetchRowFacts([$thing]);
+        $name   = $this->rowFacts['name'][$thing] ?? '';
+        $name   = $name === '' ? '#' . $thing : $name;
+        $place  = $this->stock->places()[$from] ?? '#' . $from;
+        $hidden = '<input type="hidden" name="source_empty" value="1"><input type="hidden" name="others_checked" value="1">';
+
+        foreach (['thing', 'lot', 'lots', 'from', 'location', 'quantity', 'return_tab', 'return_ort'] as $field) {
+            if ((string) $held[$field] !== '' && (string) $held[$field] !== '0') {
+                $hidden .= '<input type="hidden" name="' . esc_attr($field) . '" value="' . esc_attr((string) $held[$field]) . '">';
+            }
+        }
+
+        $items = '';
+        $sum   = 0.0;
+
+        foreach ($held['others'] as $lot => $rest) {
+            $sum   += (float) $rest;
+            $items .= '<li>' . esc_html(LabelKind::Lot->code((int) $lot) . ' · ' . ListPage::number((float) $rest)) . '</li>';
+        }
+
+        $switch = 'taxmod-stock-other-lots-' . (int) $held['lot'] . '-' . $from;
+        $body   = '<p>' . esc_html(sprintf(
+            /* translators: 1: number of lots, 2: material, 3: place, 4: their quantity */
+            __('%1$d more lot(s) of %2$s still lie at %3$s (together %4$s). «Source empty afterwards» would book them out to 0 by stocktaking.', 'taxmod-stock'),
+            count($held['others']),
+            $name,
+            $place,
+            ListPage::number($sum)
+        )) . '</p><ul>' . $items . '</ul>' . $hidden;
+        $foot   = '<input type="hidden" name="booking" value="umbuchen">'
+            . ListPage::button(__('Move them along', 'taxmod-stock'), '', true, 'others_answer', 'mit')
+            . ListPage::button(__('Book them out anyway', 'taxmod-stock'), '', false, 'others_answer', 'aus');
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . DialogMarkup::of(
+                $switch,
+                '',
+                esc_html(sprintf(
+                    /* translators: 1: material, 2: place */
+                    __('More lots at the place? %1$s at %2$s', 'taxmod-stock'),
+                    $name,
+                    $place
+                )),
+                $body,
+                $foot,
+                'screen-reader-text',
+                '',
+                __('Cancel', 'taxmod-stock'),
+                true
+            )
+            . '</form>'
+            . '<script>(function(){function only(){var me=document.getElementById(' . wp_json_encode($switch) . ');if(!me){return;}'
+            . 'document.querySelectorAll(".taxmod-dialog-switch:checked").forEach(function(sw){if(sw!==me){sw.checked=false;}});me.checked=true;}'
+            . 'document.addEventListener("DOMContentLoaded",only);window.addEventListener("pageshow",only);})();</script>';
     }
 
     /**

@@ -198,6 +198,30 @@ final class Ledger
     }
 
     /**
+     * Umbuchung #140497 (Stefan 19.12. «er hat wohl die anderen beiden positionen storniert»): the other lots of the moved
+     * lots' material that still lie at the place — what «Quelle danach leer» (D-1438) would book out besides the moved ones.
+     *
+     * @param list<int> $moved
+     * @return array<int, float> lot → rest at the place, oldest first
+     */
+    public function otherLotsAt(array $moved, int $place): array
+    {
+        $others = [];
+
+        foreach (array_unique(array_filter(array_map(fn (int $lot): ?int => $this->thingOf($lot), $moved))) as $thing) {
+            foreach ($this->lotsOf($thing) as $lot) {
+                $rest = $this->restAt($lot, $place);
+
+                if (! in_array($lot, $moved, true) && $rest > 1e-9) {
+                    $others[$lot] = $rest;
+                }
+            }
+        }
+
+        return $others;
+    }
+
+    /**
      * The lots of a thing, oldest first (receipt date, then id).
      *
      * @return list<int>

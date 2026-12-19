@@ -3951,7 +3951,10 @@ final class StockPage
             $kind     = $deal === null ? 0 : (int) $deals->first($deal, $s->field('transaction_kind'));
             $place    = $where === null ? 0 : (int) $lines->first($line, $where);
             $transfer = $deal !== null && $s->hasValue('kind_transfer') && $kind === $s->value('kind_transfer');
-            $consumed = $deal !== null && in_array($kind, $s->consumptionKinds(), true) && $s->hasField('line_reverses');
+            // Earth-e2e 19.12.: a sale's goods out counts as consumption but is taken back in the sale («Handed over» one step back),
+            // so it gets the greyed way back below, not a Storno of its own.
+            $sold     = $s->hasValue('kind_sale') && $kind === $s->value('kind_sale');
+            $consumed = $deal !== null && ! $sold && in_array($kind, $s->consumptionKinds(), true) && $s->hasField('line_reverses');
             $counted  = $deal !== null && $kind === $s->value('kind_count') && $s->hasField('line_reverses');
             // One Storno per Umbuchung or consumption, at its first line on this lot; a count only for this lot's position.
             // Idealbild P0: a count that put stock in waits for its Folgebuchungen; an Umbuchung names them as a hint.

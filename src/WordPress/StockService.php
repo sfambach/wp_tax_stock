@@ -10639,6 +10639,11 @@ final class StockService
     {
         $s     = $this->structureWithKinds();
         $deals = $this->table('transaction');
+        // Earth-e2e 19.12.: a sale's goods out goes back only with its sale (cancelSale), never on its own.
+        if ($s->hasValue('kind_sale') && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_sale')) {
+            throw StockError::notCancellable($deal);
+        }
+
         $rows  = (new Storno($s))->consumptionRows($deal, $deals, $this->table('line'));
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));

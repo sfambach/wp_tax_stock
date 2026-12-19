@@ -8061,7 +8061,8 @@ final class StockService
      *
      * @return array<mixed> the model's answer, empty when nothing changed
      */
-    public function orderEvent(int $order, string $event): array
+    /** @param list<array<string, mixed>> $more changes written with the status, in the same act (an old order arriving now) */
+    public function orderEvent(int $order, string $event, array $more = []): array
     {
         $s = $this->structure();
 
@@ -8076,8 +8077,11 @@ final class StockService
             return [];
         }
 
+        $status  = (new OrderStatusEvent($s))->changes($order, $current, $event);
         $changes = [
-            ...(new OrderStatusEvent($s))->changes($order, $current, $event),
+            ...$status,
+            // Only with the status it moves on: a report repeated for an order already delivered changes nothing.
+            ...($status === [] ? [] : $more),
             // D-1317: the order's purchases give their pictures to materials that have none.
             ...$this->purchasePictureChanges(array_values(array_map('intval', $orders->all($order, $s->field('order_lines'))))),
         ];

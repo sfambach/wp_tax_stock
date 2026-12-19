@@ -4524,20 +4524,19 @@ final class StockPage
             ListPage::money($total)
         )) . '</p>';
         $fields  = self::actForm([
-            ['label' => __('Set material', 'taxmod-stock'), 'control' => $this->thingField('head', 'taxmod-stock-set-head', $model > 0 ? $model : null)
-                . ' <span class="description">' . esc_html__('or new:', 'taxmod-stock') . '</span> ' . $this->stock->groupChooser('head_group', 0, '', '', true) . ' '
-                . ListPage::field(InputKind::Line, 'head_name', '', ['placeholder' => __('Name of the set', 'taxmod-stock')])],
-            ['label' => __('Storage place', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], true)],
-            ['label' => __('Set content (target)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept), 'label' => __('Save rows per set as target content of the set material', 'taxmod-stock')])],
+            // Stefan 19.12. «suchen von material oder anlegen wie in we maske»: the receipt's material field — search · tree · create · view.
+            ['label' => __('Set material', 'taxmod-stock'), 'control' => $this->setThing('head', $model > 0 ? $model : null, $names)],
+            // Stefan 19.12. «kraut und rüben»: the place as in the receipt row, its tree in the one dialog instead of standing in the form.
+            ['label' => __('Storage place', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], false, true)],
+            ['label' => __('Set content (target)', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept)]) . ' '
+                . esc_html__('Save rows per set as target content of the set material', 'taxmod-stock') . '</label>'],
         ]);
         $rows    = [];
 
         for ($i = 0; $i < max(self::ROWS, count($prefill) + 3); $i++) {
             $row    = $prefill[$i] ?? null;
             $rows[] = [
-                $this->thingField('rows[' . $i . '][thing]', 'taxmod-stock-set-' . $i, $row === null ? null : $row['thing']),
-                $this->stock->groupChooser('rows[' . $i . '][group]', 0, '', '', true),
-                ListPage::field(InputKind::Line, 'rows[' . $i . '][name]'),
+                $this->setThing('rows[' . $i . '][thing]', $row === null ? null : $row['thing'], $names),
                 ListPage::field(InputKind::Number, 'rows[' . $i . '][quantity]', $row === null ? '' : ListPage::number($row['quantity']), ['min' => 1]),
                 '<span class="taxmod-stock-set-each">—</span>',
             ];
@@ -4545,7 +4544,7 @@ final class StockPage
 
         // D-1665: the rows through the shared grid; the wrapper carries the total the price per piece is divided from.
         $content = '<div class="taxmod-stock-set-rows" data-total="' . esc_attr((string) $total) . '">'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('or new: group', 'taxmod-stock')], [__('Designation', 'taxmod-stock')], [__('Quantity', 'taxmod-stock')], [__('€ per piece', 'taxmod-stock')]], $rows)
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Quantity', 'taxmod-stock')], [__('€ per piece', 'taxmod-stock')]], $rows)
             . '<p class="taxmod-stock-set-pieces"></p></div>';
 
         self::setAssets();
@@ -4557,6 +4556,19 @@ final class StockPage
             $intro . $fields . $content,
             []
         ) . '</form>';
+    }
+
+    /**
+     * Stefan 19.12. «neues set material anlegen sollte wie in we maske sein»: a material field of the set form as in the receipt
+     * row — the modeller's chooser with search, tree and «+» (create in the tree dialog, chosen at once) and «view» (D-1684).
+     *
+     * @param array<int, string> $names
+     */
+    private function setThing(string $name, ?int $value, array $names): string
+    {
+        $word = $value === null ? '' : ($names[$value] ?? '#' . $value);
+
+        return $this->referenceField($this->recordPicker($name, $value, $word, null, '', true, true), '', '', $name);
     }
 
     /** D-1681: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */
@@ -4580,16 +4592,12 @@ final class StockPage
     private function bookSet(int $order, int $purchase, string $today): array
     {
         $head  = absint($_POST['head'] ?? 0);
-        $name  = sanitize_text_field(wp_unslash((string) ($_POST['head_name'] ?? '')));
         $model = (int) ($this->stock->table('purchase')->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $place = absint($_POST['location'] ?? 0);
         $set   = new SetReceipt($this->splitRows(), ($_POST['write_wanted'] ?? '') === '1');
 
-        $choice = match (true) {
-            $name !== ''                => ReceiptChoice::create(new NewThing(absint($_POST['head_group'] ?? 0), $name)),
-            $head > 0 && $head !== $model => ReceiptChoice::existing($head),
-            default                     => ReceiptChoice::keep(),
-        };
+        // A new set material is made in its field's «+» before the form is sent, so the head is always a chosen material.
+        $choice = $head > 0 && $head !== $model ? ReceiptChoice::existing($head) : ReceiptChoice::keep();
 
         $result = $this->stock->bookReceipt($order, [$purchase => $choice->at($place > 0 ? $place : null)->asSet($set)], $today, $this->title(__('Goods in', 'taxmod-stock'), $today));
         delete_transient(self::SET_ROWS . get_current_user_id());

@@ -933,6 +933,13 @@ $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur'];
 $uebersicht = (new StockPage())->parts();
 $pruefe($uebersicht['side'] === '' && str_contains($uebersicht['main'], 'class="taxmod-card taxmod-stock-tree-overview"') && str_contains($uebersicht['main'], 'taxmod-record-tree') && str_contains($uebersicht['main'], 'data-taxmod-drag="1"') && str_contains($uebersicht['main'], 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($uebersicht['main'], '__Kiste (1)'), 'F21: Lagerstruktur is the tree over the whole width, a click opens a place, the count follows the name');
 $pruefe(str_contains($uebersicht['main'], 'data-taxmod-drop-record="0"') && str_contains($uebersicht['main'], 'taxmod-stock-drop-place') && str_contains($uebersicht['main'], 'for="taxmod-stock-new-place-0"') && str_contains($uebersicht['main'], 'id="taxmod-stock-new-place-0"'), 'F21: in the tree the top level takes a drop, a drop asks first, «Neuer Lagerort» opens its dialog there');
+// F52 (Stefan 19.12.): «Zurück zum Baum» from an opened place lands on that place — chosen in the tree.
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
+$geoeffnet = (new StockPage())->parts();
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'zuletzt' => $kiste];
+$zurueck = (new StockPage())->parts();
+$pruefe(str_contains($geoeffnet['main'], 'zuletzt=' . $kiste) && (bool) preg_match('/<input[^>]*name="taxmod_stock_place"[^>]*value="' . $kiste . '"[^>]*checked|<input[^>]*checked[^>]*name="taxmod_stock_place"[^>]*value="' . $kiste . '"/', $zurueck['main']),
+    'F52: «Zurück zum Baum» names the place it came from, and the tree has it chosen');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'taxmod-tree-back') && ! str_contains($html, 'data-taxmod-pick=') && ! str_contains($html, 'id="taxmod-stock-new-place-0"'), 'F21: an opened place stands alone with «Zurück zum Baum», no tree and no second «Neuer Lagerort» beside it');

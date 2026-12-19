@@ -5421,11 +5421,13 @@ final class StockPage
         $place = $this->stock->table('location')->has($place) ? $place : 0;
 
         if ($place > 0) {
-            return $this->backToTree(add_query_arg(['page' => self::PAGE, 'tab' => $tab], admin_url('admin.php')))
+            // F52 (Stefan 19.12.): «Zurück zum Baum» lands on the place it came from — chosen and in view in the tree.
+            return $this->backToTree(add_query_arg(['page' => self::PAGE, 'tab' => $tab, 'zuletzt' => $place], admin_url('admin.php')))
                 . '<div class="taxmod-stock-split">' . ($edit ? $this->placeDetails($place, $tree, $rows) : $this->placeStock($place, $tree)) . '</div>';
         }
 
-        $left = $this->placeTree($tab, 0, $tree, $rows);
+        $last = absint($_GET['zuletzt'] ?? 0);
+        $left = $this->placeTree($tab, $this->stock->table('location')->has($last) ? $last : 0, $tree, $rows);
 
         if ($left === '') {
             return $this->locationList($edit);

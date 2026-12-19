@@ -1001,7 +1001,22 @@ final class StockService
     }
 
     /** The group property (D-1259) of the modeller that turns a node's presets live (D-1794). */
-    private const LIVE_PRESETS = 'live_presets';
+    public const LIVE_PRESETS = 'live_presets';
+
+    /**
+     * D-1794, Stefan 19.12. «bau die Einstellung auch im Lager»: the group's preset record (D-654), for the modeller's record
+     * editor on the group page; 0 when the group has none. With `$create` an empty one is made first.
+     */
+    public function presetRecord(int $group, bool $create = false): int
+    {
+        return $this->knowsGroupPresets() ? ModelDoor::shared()->presetRecordOf($group, $create) : 0;
+    }
+
+    /** D-1794: whether the modeller opens a group's preset record (D-1422: by its version). */
+    public function knowsGroupPresets(): bool
+    {
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::PRESET_MODELLER, '>=');
+    }
 
     /** D-1794: whether the modeller reads a node's presets live — then variant groups are nodes of the tree. */
     public function knowsLiveGroups(): bool

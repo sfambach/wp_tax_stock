@@ -88,6 +88,9 @@ final class StockPage
 
     /** D-1259: a group's properties, set in its Lager view. */
     public const GROUP_PROPERTIES = 'taxmod_stock_group_properties';
+
+    /** D-1794: admin-post action — make the group's preset record, then open it on the group page. */
+    public const GROUP_PRESET = 'taxmod_stock_group_preset';
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
     public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
@@ -1160,7 +1163,7 @@ final class StockPage
             $bar      = array_values(array_filter([$newGroup, $newThing]));
 
             return $this->backToTree($back) . '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($bar === [] ? '' : Bar::buttons([$bar]))
-                . $this->groupProperties($group) . $this->materialList($list, true, $group);
+                . $this->groupProperties($group) . $this->groupPreset($group) . $this->materialList($list, true, $group);
         }
 
         $pick = add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => '{id}'], admin_url('admin.php'));
@@ -1285,6 +1288,14 @@ final class StockPage
                     : __('Empty: as above, otherwise the default place. A storage place at the material takes precedence.', 'taxmod-stock')],
         ];
 
+        // D-1794, Stefan 19.12.: the switch «Vorbelegung lebend» beside the other group properties, inherited like them.
+        if ($this->stock->knowsLiveGroups()) {
+            $live   = $this->stock->ownGroupProperty($group, StockService::LIVE_PRESETS);
+            $rows[] = ['label' => __('Live preset', 'taxmod-stock'), 'for' => 'taxmod-stock-group-live', 'control' => SelectMarkup::of('live', ['1' => __('Yes', 'taxmod-stock'), '0' => __('No', 'taxmod-stock')], $live === null ? null : ($live ? '1' : '0'),
+                    attributes: ['id' => 'taxmod-stock-group-live'], nothingWord: sprintf(/* translators: %s: Ja or Nein, from the group above */ __('as above (%s)', 'taxmod-stock'), $label($this->stock->groupProperty(StockService::LIVE_PRESETS, [$parent])[$parent] ?? null))),
+                'hint' => __('Yes: materials of this group and the groups below show the preset as long as they hold no own value; a change of the preset shows at once. No: a new material gets a copy of the preset.', 'taxmod-stock')];
+        }
+
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-stock-group-properties">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::GROUP_PROPERTIES) . '"><input type="hidden" name="group" value="' . esc_attr((string) $group) . '">'
             . wp_nonce_field(self::GROUP_PROPERTIES, '_wpnonce', true, false)
@@ -1310,8 +1321,61 @@ final class StockPage
         $place = absint($_POST['place'] ?? 0);
         $this->stock->setGroupProperty($group, StockService::TEST_PROPERTY, $test === '' ? null : $test === '1');
         $this->stock->setGroupProperty($group, StockService::PLACE_PROPERTY, $place > 0 && isset($this->stock->places()[$place]) ? $place : null);
+
+        if ($this->stock->knowsLiveGroups() && isset($_POST['live'])) {
+            $live = sanitize_key((string) $_POST['live']);
+            $this->stock->setGroupProperty($group, StockService::LIVE_PRESETS, $live === '' ? null : $live === '1');
+        }
         // Nacht-Review 12.12. (lager-stockpage Nr. 32): every save confirms.
         Notice::remember('success', __('Group saved.', 'taxmod-stock'));
+
+        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => $group], admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * D-1794, Stefan 19.12. «bau die Einstellung auch im Lager … mach sie da verfügbar»: the group's preset (D-654) in the
+     * modeller's record editor, saved and coming back to the group page. A group without one offers to make it.
+     */
+    private function groupPreset(int $group): string
+    {
+        if (! $this->stock->knowsGroupPresets() || ! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
+            return '';
+        }
+
+        $head   = '<h3>' . esc_html__('Preset', 'taxmod-stock') . '</h3>';
+        $record = $this->stock->presetRecord($group);
+
+        if ($record === 0) {
+            return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-stock-group-preset">' . $head
+                . '<p class="description">' . esc_html__('This group has no preset yet. Values set there are taken by its materials.', 'taxmod-stock') . '</p>'
+                . '<input type="hidden" name="action" value="' . esc_attr(self::GROUP_PRESET) . '"><input type="hidden" name="group" value="' . esc_attr((string) $group) . '">'
+                . wp_nonce_field(self::GROUP_PRESET, '_wpnonce', true, false)
+                . '<p>' . ListPage::iconButton(ListPage::ICON_NEW, __('Create preset', 'taxmod-stock'), name: 'submit', value: '1', primary: true) . '</p></form>';
+        }
+
+        $back = add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => $group], admin_url('admin.php'));
+        $form = (string) apply_filters('taxmod_record_editor', '', $record, $back, []);
+
+        return '<div class="taxmod-stock-group-preset">' . $head . ($form === '' ? self::editorMissing() : $form) . '</div>';
+    }
+
+    /** D-1794: admin-post — make the group's empty preset record (one act, undoable), then show it on the group page. */
+    public function makeGroupPreset(): never
+    {
+        if (! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)) {
+            Acts::deny(__('No permission.', 'taxmod-stock'));
+        }
+
+        Acts::nonce(self::GROUP_PRESET);
+        $group = absint($_POST['group'] ?? 0);
+
+        if (! isset($this->stock->tree()[$group])) {
+            throw StockError::fromModel(__('This group does not exist.', 'taxmod-stock'));
+        }
+
+        $this->stock->presetRecord($group, true);
+        Notice::remember('success', __('Preset created.', 'taxmod-stock'));
 
         wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => 'gruppenbestand', 'group' => $group], admin_url('admin.php')));
         exit;

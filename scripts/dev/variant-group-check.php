@@ -103,7 +103,12 @@ $liste = (new StockPage())->render();
 $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $m];
 $frei  = (new StockPage())->render();
 $pruefe(str_contains($liste, 'taxmod-stock-group-dissolve-' . $a . '-list') && str_contains($frei, 'taxmod-stock-row-' . $c) && ! str_contains($frei, 'taxmod-stock-group-dissolve-' . $c . '-list'), 'the material list: a grouped material\'s row has «Gruppe auflösen», a free one none');
-$pruefe(str_contains($liste, 'sammelgruppe') && str_contains($liste, 'sammelgruppeaufloesen'), 'the material list offers both bulk actions');
+$pruefe(str_contains($liste, 'value="sammelgruppe"') && str_contains($liste, 'value="sammelgruppeaufloesen"') && str_contains($liste, 'value="sammelverschieben"'), 'the material list offers both bulk actions, beside «Material in andere Gruppe» (e2e 19.12.: one key hid the other)');
+
+// e2e 19.12.: the bulk asks are joined by `+`, so two with the same key hide one another without a word — every key once.
+preg_match_all("/return \\['(taxmod-stock-bulk-[a-z0-9-]+)' => \\[/", (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/StockPage.php'), $keys);
+$doppelt = array_keys(array_filter(array_count_values($keys[1]), static fn (int $n): bool => $n > 1));
+$pruefe($keys[1] !== [] && $doppelt === [], 'every bulk action has a key of its own' . ($doppelt === [] ? '' : ' — twice: ' . implode(', ', $doppelt)));
 
 try {
     $stock->dissolveGroups([$c]);

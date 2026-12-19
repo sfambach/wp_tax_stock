@@ -5776,7 +5776,8 @@ final class StockService
             $place = $places[$index] ?? 0;
 
             if ($row->lot !== null || $place <= 0) {
-                $out[] = $row;
+                // F58: a lot named at a place is reserved there too.
+                $out[] = $row->lot !== null && $place > 0 && $row->place === null ? new ReservationRow($row->thing, $row->quantity, $row->lot, $row->position, $place) : $row;
                 continue;
             }
 
@@ -8387,18 +8388,32 @@ final class StockService
             }
 
             $redeem = [];
+            $rests  = [];
 
             foreach ($this->reservationsOf([$reference])[$reference] ?? [] as $position) {
-                $lot = (int) $position['lot'];
+                $lot  = (int) $position['lot'];
+                $take = min($moved[$lot] ?? 0.0, (float) $position['quantity']);
 
-                if ($lot > 0 && ($moved[$lot] ?? 0.0) + 0.000001 >= $position['quantity']) {
-                    $redeem[]     = $position['line'];
-                    $moved[$lot] -= $position['quantity'];
+                if ($lot <= 0 || $take <= 0.000001) {
+                    continue;
+                }
+
+                $redeem[]     = $position['line'];
+                $moved[$lot] -= $take;
+
+                // F58 (e2e 19.12.): part of a reservation picked into the box is redeemed by that part; the rest stays
+                // reserved where it was taken, so the picked pieces count once — in the box.
+                if ((float) $position['quantity'] - $take > 0.000001) {
+                    $rests[] = new ReservationRow((int) $position['thing'], DecimalText::stored((float) $position['quantity'] - $take), $lot, (int) $position['position'] ?: null, (int) $position['place'] ?: null);
                 }
             }
 
             if ($redeem !== []) {
                 $this->releaseReservations($reference, $redeem, $today, $title);
+            }
+
+            if ($rests !== []) {
+                $this->reserveRows($reference, '', $rests, $today, $title);
             }
 
             return $deal;

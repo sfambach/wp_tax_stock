@@ -1490,6 +1490,25 @@ $pruefe(is_array($rsRes) && ($rsVor[$auftrag][0]['position'] ?? 0) === $r['t1'] 
     && (new StockService())->ledger()->restAt($rsLot, $rsBox) >= 1.0,
     'D-1387: a row reserved at a place keeps its position; picking it into the order\'s box moves that lot and redeems the reservation' . ($rsPick instanceof WP_Error ? ': ' . $rsPick->get_error_message() : ''));
 
+// F58 (e2e 19.12.): 2 reserved at a place, 1 of them picked into the box — the reservation keeps 1 at that place, so the picked
+// piece counts once, in the box.
+$f58S    = new StockService();
+$f58Lot  = 0;
+$f58Ort  = 0;
+foreach ($f58S->ledger()->lotsOf($bc) as $f58L) {
+    foreach ($f58S->ledger()->placesOf($f58L) as $f58P => $f58Q) {
+        if ($f58Q >= 2.0 && $f58P > 0 && $f58P !== $rsBox && $f58S->reservedPlaces()->reservingPlaceOf($f58P) === null && $f58Lot === 0) {
+            [$f58Lot, $f58Ort] = [$f58L, $f58P];
+        }
+    }
+}
+$f58Res  = apply_filters('taxmod_stock_reserve', null, ['subject' => $auftrag, 'rows' => [['thing' => $bc, 'quantity' => 2, 'lot' => $f58Lot, 'place' => $f58Ort, 'position' => $r['t1']]], 'date' => '2026-12-19', 'title' => 'F58 Probe']);
+$f58Pick = apply_filters('taxmod_stock_book_pick', null, ['reference' => $auftrag, 'place' => $rsBox, 'date' => '2026-12-19', 'lines' => [['thing' => $bc, 'from' => $f58Ort, 'qty' => 1]]]);
+$f58Nach = array_values(apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$auftrag]])[$auftrag] ?? []);
+$pruefe($f58Lot > 0 && is_array($f58Res) && is_int($f58Pick) && count($f58Nach) === 1 && abs((float) $f58Nach[0]['quantity'] - 1.0) < 1e-6 && $f58Nach[0]['place'] === $f58Ort && $f58Nach[0]['position'] === $r['t1'],
+    'F58: 2 reserved at a place, 1 picked into the box — 1 stays reserved there, with its position' . ($f58Res instanceof WP_Error ? ': ' . $f58Res->get_error_message() : '') . ($f58Pick instanceof WP_Error ? ': ' . $f58Pick->get_error_message() : '') . ' ' . wp_json_encode($f58Nach));
+apply_filters('taxmod_stock_release', null, ['subject' => $auftrag]);
+
 // D-1097, his word «eine Position gehört zu genau einem Kopf»: after every booking above, each line and each purchase has one head.
 $s = new StockService();
 foreach ([['line', 'transaction', $r['v_pos']], ['purchase', 'order', $r['o_pos']]] as [$teil, $kopf, $liste]) {

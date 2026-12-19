@@ -10484,61 +10484,16 @@ final class StockService
         }
 
         /* translators: %s: record id of the sale taken back */
-        $title    = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
+        $title   = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
         // One Bookings for the whole act: its refs count on, so the Vorgänge of this write never share one.
-        $book     = $this->bookings($now);
-        $changes  = $book->cancelConsumption($rows, $title, $who . ', ' . $now);
-        $quota    = $this->quotaTakenBy($sale, $deals, $lines);
-        $backfill = $this->backfillRows($sale, $rows, $deals, $lines);
+        $book    = $this->bookings($now);
+        $changes = $book->cancelConsumption($rows, $title, $who . ', ' . $now);
+        $quota   = $this->quotaTakenBy($sale, $deals, $lines);
 
         // D-1720: the whole act back — what the sale took of an offer's quota is reserved for the offer again.
-        // D-1701, Stefan 19.12. «ein Storno nimmt alle Teilschritte zurück»: a «Nacherfassung» made for this sale goes out again.
-        $this->modelWrite([...$changes,
-            ...($quota === [] ? [] : $book->restoreQuota($quota, $sale, $title, $who . ', ' . $now)),
-            ...($backfill === [] ? [] : $book->cancelBackfill($backfill, $sale, $title, $who . ', ' . $now))]);
+        $this->modelWrite($quota === [] ? $changes : [...$changes, ...$book->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
-    }
-
-    /**
-     * D-1260 taken back (D-1701): the Storno rows of the «Nacherfassung» receipts naming `$sale` — each line not cancelled yet,
-     * when its lot holds that much again once the sale's own Storno `$saleRows` is booked; a lot used since stays.
-     *
-     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $saleRows
-     * @return list<array{lot: int, place: int|null, quantity: string, reverses: int}>
-     */
-    private function backfillRows(int $sale, array $saleRows, Table $deals, Table $lines): array
-    {
-        $s      = $this->structure();
-        $paired = (new Storno($s))->pairedLines($lines);
-        $where  = $s->hasField('line_location') ? $s->field('line_location') : null;
-        $ledger = $this->ledger();
-        $back   = [];
-        $rows   = [];
-
-        foreach ($saleRows as $row) {
-            $back[$row['lot']] = ($back[$row['lot']] ?? 0.0) + (float) $row['quantity'];
-        }
-
-        foreach ($deals->ids() as $deal) {
-            if ((int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_receipt') || (int) $deals->first($deal, $s->field('transaction_reference')) !== $sale) {
-                continue;
-            }
-
-            foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
-                $lot      = (int) $lines->first($line, $s->field('line_lot'));
-                $quantity = (float) $lines->first($line, $s->field('line_quantity'));
-                $place    = $where === null ? 0 : (int) $lines->first($line, $where);
-
-                if ($lot <= 0 || $quantity <= 0.0 || isset($paired[$line]) || $ledger->restAt($lot, $place) + ($back[$lot] ?? 0.0) < $quantity - 1e-9) {
-                    continue;
-                }
-
-                $rows[] = ['lot' => $lot, 'place' => $place > 0 ? $place : null, 'quantity' => '-' . DecimalText::stored($quantity), 'reverses' => $line];
-            }
-        }
-
-        return $rows;
     }
 
     /**

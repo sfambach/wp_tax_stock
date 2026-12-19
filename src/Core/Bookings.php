@@ -975,18 +975,6 @@ final class Bookings
     }
 
     /**
-     * D-1260 taken back with its sale (D-1701): a Vorgang «Wareneingang» naming the sale whose lines take out what the
-     * «Nacherfassung» put in, each naming the line it cancels.
-     *
-     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows
-     * @return list<array<string, mixed>>
-     */
-    public function cancelBackfill(array $rows, int $sale, string $title, string $note): array
-    {
-        return $this->reversal($rows, $title, $note, 'kind_receipt', [(string) $this->structure->field('transaction_reference') => (string) $sale]);
-    }
-
-    /**
      * A Storno Vorgang of `$kind`: per row one line naming the line it cancels (D-1036).
      *
      * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows

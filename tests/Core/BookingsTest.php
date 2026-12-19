@@ -603,22 +603,6 @@ final class BookingsTest extends TestCase
         self::assertArrayNotHasKey((string) $s->field('line_reverses'), $line);
     }
 
-    #[Test]
-    public function a_backfill_goes_out_with_its_sale_as_a_storno_receipt_naming_the_sale(): void
-    {
-        $s       = Fixture::structure();
-        $book    = new Bookings($s, '2026-12-19');
-        $sale    = $book->cancelConsumption([['lot' => 880, 'place' => 3001, 'quantity' => '1', 'reverses' => 882]], 'Storno Verkauf', 'Stefan');
-        $back    = $book->cancelBackfill([['lot' => 880, 'place' => 3001, 'quantity' => '-1', 'reverses' => 881]], 950, 'Storno Verkauf', 'Stefan');
-        $values  = $this->valuesByNode($back);
-        $refs    = array_column(array_filter([...$sale, ...$back], static fn (array $c): bool => $c['op'] === 'create_record'), 'ref');
-
-        self::assertSame('881', $values[$s->node('line')][(string) $s->field('line_reverses')]);
-        self::assertSame((string) $s->value('kind_receipt'), $values[$s->node('transaction')][(string) $s->field('transaction_kind')]);
-        self::assertSame('950', $values[$s->node('transaction')][(string) $s->field('transaction_reference')]);
-        self::assertSame($refs, array_values(array_unique($refs)), 'one act, no ref twice');
-    }
-
     private function valuesByNode(array $changes): array
     {
         $nodeOf = [];

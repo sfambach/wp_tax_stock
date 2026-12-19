@@ -745,7 +745,8 @@ final class StockPage
         }
 
         // Stefan 2026-12-01: «Zerlegen» opened from another page (the Bereitstellung) goes back there; the new lots' labels wait on the material's Bestand.
-        if ($kind === 'zerlegen' && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
+        // F49 (Stefan 19.12.): «Neue Projektbox» opened on a project's page goes back there.
+        if (in_array($kind, ['zerlegen', 'ort'], true) && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
             wp_safe_redirect($origin);
             exit;
         }
@@ -6288,6 +6289,43 @@ final class StockPage
                 'ort',
                 __('Create', 'taxmod-stock')
             ) . '</form>';
+    }
+
+    /**
+     * F49 (Stefan 19.12. «bei Projekten … Button neue Projektbox anlegen»): «Neue Projektbox» on a project's page — a place bound
+     * to the project, where it stands chosen in the place tree, its place type and the open stocktaking; it goes back to
+     * `$origin`. Empty without the right to set up places or without places bound to projects.
+     */
+    public function projectBoxDialog(int $project, string $name, string $origin): string
+    {
+        $s = $this->stock->structure();
+
+        if ($project <= 0 || ! $s->hasField('location_project') || ! current_user_can(StockRights::ofKind('ort'))) {
+            return '';
+        }
+
+        $types  = $this->stock->placeTypes()->names();
+        $choice = (string) apply_filters('taxmod_record_chooser', '', [
+            'name'         => 'new_parent',
+            'node'         => $s->node('location'),
+            'parent_field' => $s->field('location_parent'),
+            'label_field'  => $this->stock->placeWords(),
+            'inline'       => true,
+        ]);
+        $body   = '<input type="hidden" name="project" value="' . esc_attr((string) $project) . '">'
+            . '<input type="hidden" name="origin" value="' . esc_attr($origin) . '">'
+            . self::actForm(array_values(array_filter([
+                ['label' => __('Name', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40])],
+                ['label' => __('Stands in', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Choice, 'new_parent', '0', ['choices' => ['0' => __('— top level —', 'taxmod-stock')], 'lines' => true])
+                    . '<div class="taxmod-scroll-50vh">' . $choice . '</div>'],
+                $types === [] ? null : ['label' => __('Place type', 'taxmod-stock'), 'control' => $this->recordChoice('place_type', 'location_type'),
+                    'hint' => __('The type of the real box, e.g. «Smartbox klein».', 'taxmod-stock')],
+                $types === [] ? ['label' => __('Movable', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'movable', '1', ['checked' => true]) . ' ' . esc_html__('movable (box, carton)', 'taxmod-stock')] : null,
+                $s->hasField('location_inventory_open') ? ['label' => __('Stocktaking', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'inventory_open', '1') . ' ' . esc_html__('Stocktaking open (content not counted yet)', 'taxmod-stock')] : null,
+            ])));
+
+        return $this->formStart('ort') . ListPage::dialogAction('taxmod-stock-project-box-' . $project, __('+ New project box', 'taxmod-stock'),
+            __('New project box', 'taxmod-stock'), $body, 'booking', 'ort', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW')) . '</form>';
     }
 
     /**

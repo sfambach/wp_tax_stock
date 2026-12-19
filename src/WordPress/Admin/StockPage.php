@@ -6462,9 +6462,11 @@ final class StockPage
             'name'        => $name,
             'node'        => $s->node($node),
             'label_field' => $s->field('label'),
+            // F23 (Stefan 19.12.): no dialog in a dialog (D-1747) — the shared browse dialog lost the place type at the second pick.
+            'inline'      => true,
         ]);
 
-        return $choice;
+        return '<div class="taxmod-scroll-50vh">' . $choice . '</div>';
     }
 
     /** D-1090: «Verschieben» — the new place chosen in the same tree, the place itself and what lies in it left out. */

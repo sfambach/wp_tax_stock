@@ -115,6 +115,12 @@ echo "F44 Menü\n";
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'stock'];
 $pruefe(str_contains(LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>'), 'aria-current="page">Bestand</a>'), 'the overview of «Bestand» marks «Bestand»');
 
+echo "F23 Wähler im Dialog\n";
+// Stefan 19.12.: in «Neuer Unterort» the place type got lost at the project pick; the choosers stand inline (D-1747).
+$wahl = (new \ReflectionMethod(StockPage::class, 'recordChoice'))->invoke(new StockPage(), 'place_type', 'location');
+$pruefe(str_contains($wahl, 'type="radio"') && str_contains($wahl, 'name="place_type"'), 'the place type is chosen in the dialog itself (radio «place_type»)');
+$pruefe(! str_contains($wahl, 'taxmod-dialog-open'), 'no second dialog opens for it (D-1747)');
+
 echo "Ü1, E46\n";
 $quelle = static fn (string $datei): string => (string) file_get_contents(dirname(__DIR__, 2) . '/' . $datei);
 $pruefe(str_contains($quelle('src/Core/Consistency.php'), 'kind_count'), 'Ü1: «overbooked» counts the minus lines of a stocktaking against the purchase they move away from');

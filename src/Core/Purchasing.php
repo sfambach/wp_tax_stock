@@ -172,9 +172,13 @@ final class Purchasing
     /**
      * Per thing, the quantity in drafts and ordered orders — what is wanted or coming but not yet in stock.
      *
+     * Earth-e2e 20.12. (Abfrage «Arduino Nano 33 IoT»: Gewünscht/Bestellt 1 = Am Lager 1): an order stays «zugestellt» after its
+     * receipt, so a line a lot already names is in stock and no longer counted here.
+     *
+     * @param array<int, true> $received purchases some lot names ({@see \TaxmodStock\WordPress\StockService::receivedPurchases()})
      * @return array<int, float> thing → quantity
      */
-    public function openQuantities(Table $orders, Table $purchases): array
+    public function openQuantities(Table $orders, Table $purchases, array $received = []): array
     {
         $s   = $this->structure;
         $out = [];
@@ -185,6 +189,10 @@ final class Purchasing
             }
 
             foreach ($orders->all($order, $s->field('order_lines')) as $line) {
+                if (isset($received[(int) $line])) {
+                    continue;
+                }
+
                 $thing = (int) $purchases->first((int) $line, $s->field('purchase_model'));
 
                 if ($thing > 0) {

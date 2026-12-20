@@ -76,6 +76,13 @@ $_GET['scope'] = ['bestellt'];
 remove_filter(StockService::USAGE_FILTER, $merke, 99);
 $pruefe($asked, 'with only «Ordered» ticked the column «In parts lists» is still filled from the parts lists');
 
+$doppelt = static fn (mixed $given, mixed $args): array => [(int) ($r['ne555'] ?? 0) => [['project' => 7, 'project_label' => '__Cart', 'revision' => 72, 'revision_label' => '__Cart - Nano-Platine 1.2', 'count' => 1, 'url' => '']]];
+add_filter(StockService::USAGE_FILTER, $doppelt, 99, 2);
+$_GET['scope'] = ['stuecklisten'];
+$html = (new StockPage())->render();
+remove_filter(StockService::USAGE_FILTER, $doppelt, 99);
+$pruefe(str_contains($html, '__Cart - Nano-Platine 1.2 (1)') && ! str_contains($html, '__Cart · __Cart'), 'Earth-e2e 20.12.: a revision that begins with its project\'s name does not repeat it');
+
 $bestand = array_values(array_filter(LogisticsShell::navigation()->areas(), static fn (array $a): bool => $a['key'] === 'stock'))[0]['items'] ?? [];
 $pruefe(in_array('abfrage', array_column($bestand, 'tab'), true), 'Bestand has the item «Abfrage»');
 

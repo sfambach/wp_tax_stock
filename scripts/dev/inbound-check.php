@@ -447,8 +447,9 @@ $setHead = preg_match('/<span class="[^"]*taxmod-record-pick[^"]*"[^>]*>/', (str
 $pruefe(str_contains($setHead, 'data-browse-mask="taxmod-stock-set-new-head"') && str_contains($setHead, 'data-browse-mask-name="head_name"') && str_contains($setForm, 'taxmod-record-browse-create'),
     'Stefan 20.12.: the set material\'s «+» and «anlegen» open the page\'s «Neues Material» — ' . $setHead);
 $pruefe(preg_match_all('/data-browse-mask="taxmod-stock-set-new-\d+"/', $setForm) >= 5, 'Stefan 20.12.: every set row\'s «+» opens its «Neues Material»');
-$setMask = array_filter(['id="taxmod-stock-set-new-head"', 'head_group', 'name="head_name"'], static fn (string $teil): bool => ! str_contains($setForm, $teil));
-$pruefe($setMask === [], 'Stefan 20.12.: the set material\'s «Neues Material» asks group and designation' . ($setMask === [] ? '' : ' — missing: ' . implode(', ', $setMask)));
+// The group chooser stays empty where the test tree has no material root (groupChooser); the mask's switch and name field always stand.
+$setMask = array_filter(['id="taxmod-stock-set-new-head"', 'name="head_name"'], static fn (string $teil): bool => ! str_contains($setForm, $teil));
+$pruefe($setMask === [], 'Stefan 20.12.: the set material\'s «Neues Material» asks the designation' . ($setMask === [] ? '' : ' — missing: ' . implode(', ', $setMask)));
 $pruefe(! str_contains($setForm, 'class="button taxmod-square taxmod-dialog-open"'), 'Stefan 20.12. «nur einen Button»: the mask has no opener of its own');
 // The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
 $pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),

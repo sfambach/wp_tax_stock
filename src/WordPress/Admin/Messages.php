@@ -56,6 +56,8 @@ final class Messages
             'cut_not_possible'          => vsprintf(__('Pieces with %1$s pins cannot be cut from a strip with %2$s pins.', 'taxmod-stock'), explode('|', $error->detail) + ['', '']),
             /* translators: %s: record id */
             'unknown_lot'               => sprintf(__('#%s is not a stock lot.', 'taxmod-stock'), $error->detail),
+            'not_recorded'              => sprintf(__('Lot #%s is no recording of a sale that still stands.', 'taxmod-stock'), $error->detail),
+            'not_for_recorded'          => sprintf(__('Lot #%s cannot stand in for the recording: another material, a recording itself, or too little left.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id */
             'no_calculation'            => sprintf(__('Lot #%s has no calculation from manufacturing.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id */

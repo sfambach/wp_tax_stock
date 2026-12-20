@@ -6832,9 +6832,6 @@ final class StockService
         ], array_filter((array) $answer, 'is_array')));
     }
 
-    /** @var list<int>|null the fields pointing at «Teilenummer», read once a request */
-    private ?array $partNumberFields = null;
-
     /**
      * Every field pointing at the data element «Teilenummer», in one ask of the modeller's field list (CD-7).
      *
@@ -6842,14 +6839,7 @@ final class StockService
      */
     private function partNumberFields(): array
     {
-        if ($this->partNumberFields !== null) {
-            return $this->partNumberFields;
-        }
-
-        $s       = $this->structure();
-        $answer  = $s->hasNode('part_number') ? ModelGateway::ask('fields', ['target' => $s->node('part_number'), 'limit' => 1000]) : [];
-
-        return $this->partNumberFields = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
+        return $this->elementFieldsOf('part_number');
     }
 
     /**

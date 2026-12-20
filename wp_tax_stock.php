@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod Stock
  * Description:       Stock keeping for the Taxonomy Modeller: stock count, goods receipt, consumption, stock list.
- * Version: 0.64.446
+ * Version: 0.64.447
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
@@ -22,7 +22,7 @@ if (! defined('ABSPATH')) {
 // text asked for early is German too; WordPress loads the file on first use.
 add_action('plugins_loaded', static fn () => load_plugin_textdomain('taxmod-stock', false, dirname(plugin_basename(__FILE__)) . '/languages'), 0);
 
-define('TAXMOD_STOCK_VERSION', '0.64.446');
+define('TAXMOD_STOCK_VERSION', '0.64.447');
 
 $taxmodStockAutoloader = __DIR__ . '/vendor/autoload.php';
 

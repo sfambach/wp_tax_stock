@@ -148,7 +148,10 @@ final class StockPage
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
-    private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'bestand', 'verkauf'];
+    private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
+
+    /** Stefan 20.12.: the Feldkatalog elements «Extras» shows — process fields of the group, kept out of the material's data. */
+    private const EXTRAS_ELEMENTS = ['split_by_element', 'cut_loss_element'];
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
     /** D-1611: the ticks of the closed counts, apart from the open ones on the same page. */
@@ -1479,11 +1482,41 @@ final class StockPage
             }
         }
 
+        // Stefan 20.12.: the «Extras» fields have their own tab.
+        $skip += $this->extrasFields($node);
+
         return array_filter(
             $this->stock->fieldsOf($node),
             static fn (array $field, int $relation): bool => ! isset($skip[$relation]) && $field['name'] !== 'position',
             ARRAY_FILTER_USE_BOTH
         );
+    }
+
+    /**
+     * Stefan 20.12.: the fields of this group that point at an «Extras» element of the Feldkatalog.
+     *
+     * @return array<int, array<string, mixed>> relation id → field, as {@see StockService::fieldsOf()} gives it
+     */
+    private function extrasFields(int $node): array
+    {
+        $s      = $this->stock->structure();
+        $wanted = [];
+
+        foreach (self::EXTRAS_ELEMENTS as $role) {
+            if ($s->hasNode($role)) {
+                $wanted[$s->node($role)] = true;
+            }
+        }
+
+        $out = [];
+
+        foreach ($wanted === [] ? [] : $this->stock->fieldsOf($node) as $relation => $field) {
+            if (isset($wanted[(int) ($field['target'] ?? 0)])) {
+                $out[$relation] = $field;
+            }
+        }
+
+        return $out;
     }
 
     /** The places where a thing has a rest, by path and project; a lot may lie at several (D-1039). */
@@ -1839,6 +1872,13 @@ final class StockPage
             ['verkauf', __('Sale', 'taxmod-stock')],
         ];
 
+        // Stefan 20.12.: «Extras» only where the material's group carries such fields (e.g. «Teilbar nach» at Stift-/Buchsenleiste).
+        if ($this->extrasFields($node) !== []) {
+            array_splice($tabs, 3, 0, [['extras', __('Extras', 'taxmod-stock')]]);
+        } elseif ($view === 'extras') {
+            $view = 'daten';
+        }
+
         // Stefan 2026-12-18: the head every record page has, from the modeller — number and path (each group a link), the fields
         // `head_fields` names, the description and chips below, the pictures right of them.
         $head = [
@@ -1863,6 +1903,7 @@ final class StockPage
             'bearbeiten' => $this->editView($thing, $node),
             'einkauf' => $this->purchaseView($thing),
             'lager'   => $this->lagerView($thing),
+            'extras'  => $this->recordFieldsView($thing, $node, $this->extrasFields($node)),
             'bestand' => $stock['details'],
             'verkauf' => '<p>' . esc_html__('The sales view (sales price, offers) comes later.', 'taxmod-stock') . '</p>',
             default   => $this->dataView($thing, $node),
@@ -1963,8 +2004,16 @@ final class StockPage
     {
         // His finding 2026-11-19 20:56 «bearbeiten button bei material details immer noch unten»: «Bearbeiten» stands in the
         // record's one bar on top (D-1373, D-1403, D-1677), not here a second time.
-        $fields = $this->technicalFields($node);
+        return $this->recordFieldsView($thing, $node, $this->technicalFields($node));
+    }
 
+    /**
+     * These fields of the thing, read only.
+     *
+     * @param array<int, array<string, mixed>> $fields relation id → field
+     */
+    private function recordFieldsView(int $thing, int $node, array $fields): string
+    {
         // The modeller draws the record as readers see it — units, parts and choices in their own words; the plain table
         // below is only for a modeller without that block.
         if (\WP_Block_Type_Registry::get_instance()->is_registered('taxmod/record')) {

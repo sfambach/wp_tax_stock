@@ -6832,9 +6832,6 @@ final class StockService
         ], array_filter((array) $answer, 'is_array')));
     }
 
-    /** @var list<int>|null the fields pointing at «Teilenummer», read once a request */
-    private ?array $partNumberFields = null;
-
     /**
      * Every field pointing at the data element «Teilenummer», in one ask of the modeller's field list (CD-7).
      *
@@ -6842,14 +6839,7 @@ final class StockService
      */
     private function partNumberFields(): array
     {
-        if ($this->partNumberFields !== null) {
-            return $this->partNumberFields;
-        }
-
-        $s       = $this->structure();
-        $answer  = $s->hasNode('part_number') ? ModelGateway::ask('fields', ['target' => $s->node('part_number'), 'limit' => 1000]) : [];
-
-        return $this->partNumberFields = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
+        return $this->elementFieldsOf('part_number');
     }
 
     /**
@@ -9917,16 +9907,7 @@ final class StockService
         }
 
         // E33: the loss per cut of each source, as bookCut() reckons it, so `gives` matches what the cut will take.
-        $loss = [];
-
-        if ($s->hasField('lager_cut_loss')) {
-            $lager = $this->table('lager');
-
-            foreach (array_keys($stock) as $source) {
-                $record = $this->lagerRecordOf($source);
-                $loss[$source] = $record === null ? 0 : max(0, (int) $lager->first($record, $s->field('lager_cut_loss')));
-            }
-        }
+        $loss = $this->cutLossesOf(array_keys($stock));
 
         return (new CutSources($facts['kinds'], $facts['poles'], $facts['contact'], $facts['rows'], $facts['loose']))->for($wanted, $stock, $except, $loss);
     }
@@ -9985,7 +9966,7 @@ final class StockService
 
             $record = $known->lagerOf($source);
             $pack   = Pack::of($s, $lager, $record);
-            $loss   = $s->hasField('lager_cut_loss') && $record !== null ? max(0, (int) $lager->first($record, $s->field('lager_cut_loss'))) : 0;
+            $loss   = $this->cutLossesOf([$source])[$source];
             if ($pack !== null) {
                 if ($single) {
                     throw StockError::cutNotPossible($facts['poles'][$cut['thing']] ?? 0, $facts['poles'][$source] ?? 0);
@@ -10178,6 +10159,13 @@ final class StockService
     {
         $s = $this->structure();
 
+        // Stefan 20.12.: «Teilbar nach» at the material's group (its own value or the group's live preset) decides first.
+        $own = $this->elementValuesOf('split_by_element', [$thing])[$thing] ?? null;
+
+        if ($own !== null) {
+            return $s->hasField('connector_poles') && $own === (string) $s->field('connector_poles');
+        }
+
         if (! $s->hasField('lager_split_by')) {
             return true;
         }
@@ -10198,10 +10186,94 @@ final class StockService
     /** D-1178: the loss per cut named in the material's Lager record, 0 without one. */
     private function cutLossOf(int $thing): int
     {
-        $s      = $this->structure();
-        $record = $this->lagerRecordOf($thing);
+        return $this->cutLossesOf([$thing])[$thing];
+    }
 
-        return $s->hasField('lager_cut_loss') && $record !== null ? max(0, (int) $this->table('lager')->first($record, $s->field('lager_cut_loss'))) : 0;
+    /**
+     * D-1178, Stefan 20.12.: the loss per cut of these materials — «Verlust je Schnitt» at the material (its group carries the
+     * field), else the one in its Lager record as before; 0 without either. One read for all (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, int> thing → pieces lost per cut
+     */
+    public function cutLossesOf(array $things): array
+    {
+        $s     = $this->structure();
+        $own   = $this->elementValuesOf('cut_loss_element', $things);
+        $lager = $s->hasField('lager_cut_loss') ? $this->table('lager') : null;
+        $out   = [];
+
+        foreach ($things as $thing) {
+            if (($own[$thing] ?? null) !== null) {
+                $out[$thing] = max(0, (int) $own[$thing]);
+                continue;
+            }
+
+            $record      = $lager === null ? null : $this->lagerRecordOf($thing);
+            $out[$thing] = $record === null ? 0 : max(0, (int) $lager->first($record, $s->field('lager_cut_loss')));
+        }
+
+        return $out;
+    }
+
+    /** @var array<string, array<int, string|null>> role → thing → value, for the request */
+    private array $elementValues = [];
+
+    /** @var array<string, list<int>> role → the fields pointing at its Feldkatalog element */
+    private array $elementFields = [];
+
+    /**
+     * Stefan 20.12. («Felder nur in den Gruppen, wo sie nötig sind … gezielt auf dieses Feldkatalogfeld checken»): the value these
+     * materials carry for the Feldkatalog element named by `$role` — their own or their group's live preset, as every record read
+     * gives it. null where no field of the element holds a value, so the caller keeps its former source. One read for all (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, string|null> thing → value
+     */
+    public function elementValuesOf(string $role, array $things): array
+    {
+        $known   = $this->elementValues[$role] ?? [];
+        $missing = array_values(array_filter($things, static fn (int $thing): bool => ! array_key_exists($thing, $known)));
+
+        if ($missing !== []) {
+            $fields = $this->elementFieldsOf($role);
+            $table  = $fields === [] ? null : $this->modelRecords($missing);
+
+            foreach ($missing as $thing) {
+                $known[$thing] = null;
+
+                foreach ($table === null ? [] : $fields as $field) {
+                    $value = trim((string) $table->first($thing, $field));
+
+                    if ($value !== '') {
+                        $known[$thing] = $value;
+                        break;
+                    }
+                }
+            }
+
+            $this->elementValues[$role] = $known;
+        }
+
+        return array_intersect_key($known, array_flip($things));
+    }
+
+    /**
+     * The fields of the Feldkatalog element named by `$role`, wherever a group carries one (like «Teilenummer», D-1695); none
+     * without the role.
+     *
+     * @return list<int>
+     */
+    public function elementFieldsOf(string $role): array
+    {
+        if (isset($this->elementFields[$role])) {
+            return $this->elementFields[$role];
+        }
+
+        $s      = $this->structure();
+        $answer = $s->hasNode($role) ? ModelGateway::ask('fields', ['target' => $s->node($role), 'limit' => 1000]) : [];
+
+        return $this->elementFields[$role] = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
     }
 
     /**

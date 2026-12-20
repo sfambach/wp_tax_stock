@@ -1051,6 +1051,8 @@ return [
         'Source without pack content: not converted to pieces'                           => 'Bezugsquelle ohne Packungsinhalt: nicht in Stück umgerechnet',
         'Sources'                                                                        => 'Bezugsquellen',
         'Sources saved.'                                                                 => 'Bezugsquellen gespeichert.',
+        'Extras saved.'                                                                  => 'Extras gespeichert.',
+        'Edit in «Extras»'                                                               => 'In «Extras» bearbeiten',
         'Split'                                                                          => 'Zerlegen',
         'Split bundle: %s'                                                               => 'Konvolut aufteilen: %s',
         'Split now'                                                                      => 'Jetzt zerlegen',

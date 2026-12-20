@@ -10395,6 +10395,77 @@ final class StockService
         return array_intersect_key($known, array_flip($things));
     }
 
+    /** Stefan 20.12.: the Feldkatalog elements of the material tab «Extras» — process fields of the group, out of its data. */
+    public const EXTRAS_ELEMENTS = ['split_by_element', 'cut_loss_element'];
+
+    /**
+     * Stefan 20.12.: the fields of this group that point at an «Extras» element; none without the roles.
+     *
+     * @return array<int, array<string, mixed>> relation id → field, as {@see fieldsOf()} gives it
+     */
+    public function extrasFieldsOf(int $node): array
+    {
+        $s      = $this->structure();
+        $wanted = [];
+
+        foreach (self::EXTRAS_ELEMENTS as $role) {
+            if ($s->hasNode($role)) {
+                $wanted[$s->node($role)] = true;
+            }
+        }
+
+        $out = [];
+
+        foreach ($wanted === [] || $node <= 0 ? [] : $this->fieldsOf($node) as $relation => $field) {
+            if (isset($wanted[(int) ($field['target'] ?? 0)])) {
+                $out[$relation] = $field;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 20.12. (Earth probe: «Bearbeiten» showed them as bare text boxes): the modeller's own controls for the material's
+     * «Extras», so «Teilbar nach» chooses as its renderer says.
+     *
+     * @return array<int, string> relation id → control markup, escaped
+     */
+    public function extrasControls(int $thing, string $prefix, string $formId): array
+    {
+        $node = $this->nodesOf([$thing])[$thing] ?? 0;
+        $own  = array_keys($this->extrasFieldsOf($node));
+
+        return $own === [] ? [] : $this->modelControls($node, $own, $prefix, $formId, $thing);
+    }
+
+    /**
+     * Stefan 20.12.: writes the material's «Extras» as typed; a field left empty loses its own value and follows the group's
+     * preset again. One act, undone like every write.
+     *
+     * @param array<int|string, mixed> $submitted `$_POST[prefix]`, as posted
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function saveExtras(int $thing, array $submitted): array
+    {
+        $this->checkThings([$thing]);
+        $node   = $this->nodesOf([$thing])[$thing] ?? 0;
+        $own    = array_keys($this->extrasFieldsOf($node));
+
+        if ($own === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $typed  = $this->modelTyped($node, $submitted);
+        $values = [];
+
+        foreach ($own as $relation) {
+            $values[(string) $relation] = isset($typed[$relation]) && is_string($typed[$relation]) ? $typed[$relation] : '';
+        }
+
+        return $this->modelWrite([['op' => 'set_values', 'record' => $thing, 'values' => $values]]);
+    }
+
     /**
      * The fields of the Feldkatalog element named by `$role`, wherever a group carries one (like «Teilenummer», D-1695); none
      * without the role.

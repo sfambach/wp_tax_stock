@@ -64,6 +64,9 @@ final class InboundPage
     /** Built once per request: it indexes every lot and line. */
     private ?\TaxmodStock\Core\Ledger $ledger = null;
 
+    /** @var array<string, list<array{id: int, platform: string, received: string}>>|null F32: open shop questions by order number, read once */
+    private ?array $questions = null;
+
     /**
      * Nacht-Review 12.12. (lager-rest Nr. 13, D14): the tab the page drew — an order opened without `tab`, or by an old one, stands
      * at its own stage; the menu marks that stage ({@see LogisticsShell::wrap()}). '' before the page is drawn.
@@ -91,6 +94,11 @@ final class InboundPage
      */
     public static function orderUrl(int $order, string $tab): string
     {
+        // F46: «Alle» stays «Alle», and an order opened without a tab opens there.
+        if ($tab === self::ALL || $tab === '') {
+            return self::url(['tab' => self::ALL, 'order' => $order]);
+        }
+
         $inbound = new InboundService();
         $stock   = $inbound->stock();
 
@@ -120,14 +128,14 @@ final class InboundPage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Wareneingang', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Goods in', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */
     public function handle(): void
     {
         if (! current_user_can(StockRights::INBOUND)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -147,10 +155,10 @@ final class InboundPage
                 // D-1638, his word 2026-12-02: one purchase, or every purchase of the ticked orders, back under «Angekommen».
                 'fetch'   => $this->fetchedText($this->fetch($ids, absint($_POST['purchase'] ?? 0), $today)),
                 // D-1060: a purchase marked private already in the order view, and taken back.
-                'private'   => $this->applied($this->inbound->stock()->closeWithoutStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0), __('privat', 'taxmod-stock'))),
+                'private'   => $this->applied($this->inbound->stock()->closeWithoutStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0), __('private', 'taxmod-stock'))),
                 'unprivate' => $this->applied($this->inbound->stock()->reopenForStock((int) ($ids[0] ?? 0), absint($_POST['purchase'] ?? 0))),
                 // His word 2026-12-03: the whole order (or every ticked one) private, and back.
-                'private_order'   => $this->applied($this->inbound->stock()->closeOrdersWithoutStock(array_values($ids), __('privat', 'taxmod-stock'))),
+                'private_order'   => $this->applied($this->inbound->stock()->closeOrdersWithoutStock(array_values($ids), __('private', 'taxmod-stock'))),
                 'unprivate_order' => $this->applied($this->inbound->stock()->reopenOrdersForStock(array_values($ids))),
                 // D-1264: the purchase's picture behind its material's pictures.
                 'take_picture' => $this->applied($this->inbound->stock()->takePurchasePicture(absint($_POST['purchase'] ?? 0))),
@@ -167,14 +175,14 @@ final class InboundPage
                     $today
                 )),
                 // D-1503: tested lots from «Wareneingang › Test» to where their material is stored.
-                'store'   => $this->applied($this->inbound->stock()->storeTested(array_values($ids), $today, __('Einlagern nach Test', 'taxmod-stock'))),
+                'store'   => $this->applied($this->inbound->stock()->storeTested(array_values($ids), $today, __('Put away after test', 'taxmod-stock'))),
                 // D-1611 (Stefan 08.12.): the way back of a result — untested again, its move to «Klärung» cancelled (Storno).
                 'retest'  => $this->applied($this->inbound->stock()->reopenTests(array_values($ids), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name)),
                 TestResult::Ok->value     => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Ok, $today)),
                 TestResult::Defect->value => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Defect, $today)),
                 'refresh' => sprintf(
                     /* translators: %d: number of tracking numbers a carrier answered for */
-                    _n('Für %d Sendungsnummer kam eine Antwort.', 'Für %d Sendungsnummern kam eine Antwort.', $n = $this->inbound->refreshTracking(array_values($ids)), 'taxmod-stock'),
+                    _n('An answer came for %d tracking number.', 'An answer came for %d tracking numbers.', $n = $this->inbound->refreshTracking(array_values($ids)), 'taxmod-stock'),
                     $n
                 ),
                 default   => throw StockError::nothingToBook(),
@@ -215,11 +223,11 @@ final class InboundPage
     private function fetchedText(array $fetched): string
     {
         /* translators: %d: number of purchases */
-        $text = sprintf(_n('%d Bestellposition steht wieder unter «Angekommen».', '%d Bestellpositionen stehen wieder unter «Angekommen».', count($fetched['done']), 'taxmod-stock'), count($fetched['done']));
+        $text = sprintf(_n('%d order item is back under «Arrived».', '%d order items are back under «Arrived».', count($fetched['done']), 'taxmod-stock'), count($fetched['done']));
 
         foreach ($fetched['skipped'] as $purchase => $lot) {
             /* translators: 1: purchase id, 2: lot id */
-            $text .= ' ' . sprintf(__('Bestellposition #%1$d bleibt: von ihrem Posten #%2$d wurde schon verbraucht oder gezählt. Erst diese Buchung zurücknehmen.', 'taxmod-stock'), $purchase, $lot);
+            $text .= ' ' . sprintf(__('Order item #%1$d stays: its lot #%2$d has already been consumed or counted. Undo that booking first.', 'taxmod-stock'), $purchase, $lot);
         }
 
         return $text;
@@ -240,28 +248,30 @@ final class InboundPage
         $stages  = array_map(static fn (array $at): InboundStage => $at[0], $map);
         // D-1411: every tab an order stands in through one of its purchases.
         $tabsOf  = array_map(static fn (array $at): array => $at[1], $map);
-        $tab     = sanitize_key((string) ($_GET['tab'] ?? InboundStage::Arrived->value));
+        $open    = absint($_GET['order'] ?? 0);
+        // F46, Stefan 18.12.: «Alle» is where an order opens — every purchase with its status; a tab asked for stays.
+        $tab     = sanitize_key((string) ($_GET['tab'] ?? ($open > 0 ? self::ALL : InboundStage::Arrived->value)));
         $tab     = in_array($tab, self::tabSlugs(), true) ? $tab : InboundStage::Arrived->value;
         $search  = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));
         $filter  = sanitize_key((string) ($_GET['filter'] ?? ''));
-        $open    = absint($_GET['order'] ?? 0);
         $counts  = array_count_values(array_merge([], ...array_values(array_map(static fn (array $sts): array => array_map(static fn (InboundStage $st): string => $st->value, $sts), $tabsOf))));
         $testing = $this->inbound->tests()->isConfigured();
 
         // His word 2026-11-09: «oben ist der blaue Pfeil ist immer noch bei bestellt» — an opened order stands at its own stage.
-        if ($open > 0 && isset($stages[$open]) && in_array($stages[$open]->value, self::tabSlugs(), true) && ! in_array(InboundStage::tryFrom($tab), $tabsOf[$open], true)) {
+        if ($tab !== self::ALL && $open > 0 && isset($stages[$open]) && in_array($stages[$open]->value, self::tabSlugs(), true) && ! in_array(InboundStage::tryFrom($tab), $tabsOf[$open], true)) {
             $tab = $stages[$open]->value;
         }
 
         self::$shownTab = $tab;
+        $total          = count(array_filter($stages, static fn (InboundStage $stage): bool => $stage !== InboundStage::Archived));
 
         if ($tab === self::TEST) {
             $toTest = $this->inbound->lotsToTest();
 
-            return self::processBar($counts, count($toTest), $tab) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
+            return self::processBar($counts, count($toTest), $tab, $total) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
         }
 
-        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab);
+        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
         $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
         $orders  = $this->inbound->ordersOf($open > 0 && isset($stages[$open]) ? [...$inTab, $open] : $inTab);
         $labels  = $this->inbound->labelsOf(array_keys($orders));
@@ -270,6 +280,10 @@ final class InboundPage
         if ($open > 0 && isset($orders[$open])) {
             $here  = InboundStage::tryFrom($tab);
             $stage = $here !== null && in_array($here, $tabsOf[$open], true) ? $here : $stages[$open];
+
+            if ($tab === self::ALL) {
+                return $bar . $this->detailView($orders[$open], $stages[$open], $labels[$open] ?? '#' . $open, $today, $tab);
+            }
 
             // D-1448, his word 2026-11-18 17:29: «Angekommen» has no order view; an old link to one lands on the list, at its rows.
             // D-1452: nor has «Eingebucht».
@@ -301,8 +315,15 @@ final class InboundPage
         // Newest order first; one without a date at the end.
         uasort($shown, static fn (InboundOrder $a, InboundOrder $b): int => strcmp((string) $b->orderedOn, (string) $a->orderedOn) ?: $b->id <=> $a->id);
 
+        // F46 «wie bei Bestand» (D-1329): a search under «Alle» with exactly one hit — a scanned tracking number — opens that order.
+        if ($tab === self::ALL && trim($search) !== '' && count($shown) === 1) {
+            $one = (int) array_key_first($shown);
+
+            return $bar . $this->detailView($shown[$one], $stages[$one], $labels[$one] ?? '#' . $one, $today, $tab);
+        }
+
         // D-1500 (D-1462): the search stands in the list's one bar, on the right — not in a row of its own above it.
-        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Bestellung, Händler, Sendungsnummer …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Suchen', 'taxmod-stock'));
+        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
         $html      = $bar;
 
         // D-1440, his words 2026-11-18 11:33/11:36: «oder ich zeige gleich die Position», «einbuchen … sollte das Teil des
@@ -356,14 +377,14 @@ final class InboundPage
             $rows .= $this->row($order, $stages[$id], $labels[$id] ?? '#' . $id, $today, $tab);
         }
 
-        $columns = [[__('Bestellung', 'taxmod-stock'), ''], [__('Bestellt am', 'taxmod-stock'), '8em'], [__('Sendung', 'taxmod-stock'), '22%'],
-            [__('Angekommen', 'taxmod-stock'), '8em'], [__('Bestellpositionen', 'taxmod-stock'), '10em']];
+        $columns = [[__('Order', 'taxmod-stock'), ''], [__('Ordered on', 'taxmod-stock'), '8em'], [__('Shipment', 'taxmod-stock'), '22%'],
+            [__('Arrived', 'taxmod-stock'), '8em'], [__('Order items', 'taxmod-stock'), '10em']];
 
         if ($tab === self::ALL) {
-            $columns[] = [__('Stufe', 'taxmod-stock'), '8em'];
+            $columns[] = [__('Stage', 'taxmod-stock'), '8em'];
         }
 
-        $rows = $rows !== '' ? $rows : '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($columns) + 2)) . '">' . esc_html__('Nichts gefunden.', 'taxmod-stock') . '</td></tr>';
+        $rows = $rows !== '' ? $rows : '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($columns) + 2)) . '">' . esc_html__('Nothing found.', 'taxmod-stock') . '</td></tr>';
 
         return $html . \Taxmod\WordPress\Admin\Table::list($columns, $rows) . (new StockPage($this->inbound->stock()))->script(true);
     }
@@ -416,10 +437,10 @@ final class InboundPage
             $rows    .= ListPage::row(self::BULK_FORM, (string) $lot, [
                 // His words 2026-11-20 «link zum bestand fehlt bei test auch», «link zum material um umstellen das test nicht nötig ist»:
                 // the material opens its page, «Bestand» its lot, the group the setting «Nach Wareneingang testen».
-                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, ''), $things->word($thing))) . '</strong> <span class="description">' . esc_html(sprintf(/* translators: %d: material number */ __('Nr. %d', 'taxmod-stock'), (int) $thing)) . '</span>'
+                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, ''), $things->word($thing))) . '</strong> <span class="description">' . esc_html(sprintf(/* translators: %d: material number */ __('No. %d', 'taxmod-stock'), (int) $thing)) . '</span>'
                     // Nacht-Review 12.12. (lager-rest Nr. 10): both through the shared link — another area opens in its own tab (D-1682).
-                    . ($thing === null ? '' : '<br><span class="description">' . \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), __('Bestand', 'taxmod-stock'))
-                    . (($group = $things->nodeOf($thing)) === null ? '' : ' · ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $group], admin_url('admin.php')), $stock->path($group), '', __('Dort steht «Nach Wareneingang testen».', 'taxmod-stock')))
+                    . ($thing === null ? '' : '<br><span class="description">' . \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), __('Stock', 'taxmod-stock'))
+                    . (($group = $things->nodeOf($thing)) === null ? '' : ' · ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'material', 'group' => $group], admin_url('admin.php')), $stock->path($group), '', __('It says «Test after goods in» there.', 'taxmod-stock')))
                     . '</span>'),
                 // D-1452: the order named as on «Angekommen» — platform, number with its link, tracking.
                 $order > 0 && isset($inbound[$order]) ? $this->orderCell($inbound[$order], $orders[$order] ?? '#' . $order) : esc_html($order > 0 ? ($orders[$order] ?? '#' . $order) : '—'),
@@ -430,13 +451,13 @@ final class InboundPage
             ], '', $this->testForm($lot, $steps[$lot] ?? []) . (($labels[$lot] ?? '') === '' ? '' : ' <span class="taxmod-row-actions">' . $labels[$lot] . '</span>'), true);
         }
 
-        $rows = $rows !== '' ? $rows : '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Nichts zu testen.', 'taxmod-stock') . '</td></tr>';
+        $rows = $rows !== '' ? $rows : '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Nothing to test.', 'taxmod-stock') . '</td></tr>';
 
-        return '<p>' . esc_html__('Bestandsposten, für die eine Testregel passt (Einstellungen › Testregeln), noch ohne Ergebnis, und alles «ungetestet». Neuware geht ohne Test durch. Ungetestet wird nicht verkauft.', 'taxmod-stock') . '</p>'
+        return '<p>' . esc_html__('Stock lots that a test rule fits (Settings › Test rules), still without a result, and everything «untested». New goods go through without a test. Untested is not sold.', 'taxmod-stock') . '</p>'
             // His word 2026-11-20 «massen aktionen fehlen»: the ticked lots get one result together (D-1403: in the bulk choice).
             . $this->testBulkBar(count($lots), $choices, $place, $search)
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Bestellung', 'taxmod-stock'), ''], [__('Eingegangen am', 'taxmod-stock'), '9em'],
-                [__('Lagerort', 'taxmod-stock'), '10em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Order', 'taxmod-stock'), ''], [__('Received on', 'taxmod-stock'), '9em'],
+                [__('Storage place', 'taxmod-stock'), '10em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
     }
 
     /** The bulk bar of «Test»: the results that need no reason, for every ticked lot (Stefan 2026-11-20). */
@@ -451,14 +472,14 @@ final class InboundPage
         }
 
         // D-1658 (Design-Crawl 09.12.): the places alphabetically, «Alle» stays on top.
-        $options = ['' => __('Alle Testplätze', 'taxmod-stock')] + \Taxmod\WordPress\Draw\SelectMarkup::ordered($places);
+        $options = ['' => __('All test places', 'taxmod-stock')] + \Taxmod\WordPress\Draw\SelectMarkup::ordered($places);
 
-        $filters = count($choices) < 2 ? '' : ListPage::filters(self::FILTER_FORM, [['ort', $options, $place > 0 ? (string) $place : '', __('Testplatz', 'taxmod-stock')]]);
-        $search  = ListPage::searchBox(self::FILTER_FORM, $search, __('Material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => self::TEST], __('Suchen', 'taxmod-stock'));
+        $filters = count($choices) < 2 ? '' : ListPage::filters(self::FILTER_FORM, [['ort', $options, $place > 0 ? (string) $place : '', __('Test place', 'taxmod-stock')]]);
+        $search  = ListPage::searchBox(self::FILTER_FORM, $search, __('Material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => self::TEST], __('Search', 'taxmod-stock'));
         $bar     = Bar::bulk(self::BULK_FORM, self::ACTION, [
-            TestResult::Ok->value     => __('Ergebnis: OK', 'taxmod-stock'),
-            TestResult::Defect->value => __('Ergebnis: Defekt', 'taxmod-stock'),
-        ], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', $count, 'taxmod-stock'), $count), $filters, true, [], $search);
+            TestResult::Ok->value     => __('Result: OK', 'taxmod-stock'),
+            TestResult::Defect->value => __('Result: Defective', 'taxmod-stock'),
+        ], sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', $count, 'taxmod-stock'), $count), $filters, true, [], $search);
 
         // As {@see bulkBar()}: admin-post routes on «action», the choice travels as «bulk».
         return str_replace(
@@ -509,21 +530,21 @@ final class InboundPage
                 . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="store">'
                 . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
                 . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-                . ListPage::button(__('Einlagern', 'taxmod-stock'), primary: true) . '</form>'), '');
+                . ListPage::button(__('Put away', 'taxmod-stock'), primary: true) . '</form>'), '');
         }
 
         // D-1611: «Zurück in Test» is the way back of the result, per row and ticked.
-        $bar = Bar::bulk(self::STORE_FORM, self::ACTION, ['store' => __('Einlagern', 'taxmod-stock'), 'retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = Bar::bulk(self::STORE_FORM, self::ACTION, ['store' => __('Put away', 'taxmod-stock'), 'retest' => __('Back to test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', count($lots), 'taxmod-stock'), count($lots)));
         $bar = str_replace(
             ['name="action" id="' . self::STORE_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::STORE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
             $bar
         );
 
-        return '<h2>' . esc_html__('Getestet – einlagern', 'taxmod-stock') . '</h2>'
-            . '<p>' . esc_html__('Getestet und noch am Testplatz im Wareneingang. «Einlagern» bucht per Umbuchen an den Lagerort des Materials (sonst den seiner Warengruppe). Zurück: die Umbuchung «Einlagern nach Test» am Material unter Bestand › Vorgänge stornieren, der Posten steht dann wieder hier. Defekt und Teilweise OK gehen beim Ergebnis gleich zur Klärung.', 'taxmod-stock') . '</p>'
+        return '<h2>' . esc_html__('Tested – put away', 'taxmod-stock') . '</h2>'
+            . '<p>' . esc_html__('Tested and still at the test place in goods in. «Put away» transfers to the material\'s storage place (otherwise that of its product group). Back: cancel the transfer «Put away after test» at the material under Stock › Transactions; the lot is then back here. Defective and Partly OK go to clarification right away with the result.', 'taxmod-stock') . '</p>'
             . $bar
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Ziel', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Lies at', 'taxmod-stock'), '12em'], [__('Target', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
     }
 
     /**
@@ -556,17 +577,17 @@ final class InboundPage
             ], $this->retestButton($lot), '');
         }
 
-        $bar = Bar::bulk(self::FINDING_FORM, self::ACTION, ['retest' => __('Zurück in Test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d Posten', '%d Posten', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = Bar::bulk(self::FINDING_FORM, self::ACTION, ['retest' => __('Back to test', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', count($lots), 'taxmod-stock'), count($lots)));
         $bar = str_replace(
             ['name="action" id="' . self::FINDING_FORM . '-action"', '</form>'],
             ['name="bulk" id="' . self::FINDING_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
             $bar
         );
 
-        return '<h2>' . esc_html__('Mit Befund', 'taxmod-stock') . '</h2>'
-            . '<p>' . esc_html__('Defekt, Teilweise OK oder Wartung nötig, noch am Testplatz oder in der Klärung. «Zurück in Test» nimmt das Ergebnis zurück: der Posten ist wieder ungetestet, die Umbuchung zur Klärung wird storniert.', 'taxmod-stock') . '</p>'
+        return '<h2>' . esc_html__('With finding', 'taxmod-stock') . '</h2>'
+            . '<p>' . esc_html__('Defective, Partly OK or Maintenance needed, still at the test place or in clarification. «Back to test» takes the result back: the lot is untested again, the transfer to clarification is cancelled.', 'taxmod-stock') . '</p>'
             . $bar
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Befund', 'taxmod-stock'), ''], [__('Liegt an', 'taxmod-stock'), '12em'], [__('Menge', 'taxmod-stock'), '6em']], $rows);
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Finding', 'taxmod-stock'), ''], [__('Lies at', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
     }
 
     /** D-1611: «Zurück in Test» of one lot, an icon square with its word as tooltip. */
@@ -576,7 +597,7 @@ final class InboundPage
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="retest">'
             . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . ListPage::iconButton('undo', __('Zurück in Test', 'taxmod-stock')) . '</form> ';
+            . ListPage::iconButton('undo', __('Back to test', 'taxmod-stock')) . '</form> ';
     }
 
     /** @param list<array{instruction: string, firmware: string}> $steps D-1396: the revision's test steps, in order */
@@ -584,9 +605,9 @@ final class InboundPage
     {
         $choices = [
             TestResult::Ok->value          => __('OK', 'taxmod-stock'),
-            TestResult::Partial->value     => __('Teilweise OK', 'taxmod-stock'),
-            TestResult::Maintenance->value => __('Wartung nötig', 'taxmod-stock'),
-            TestResult::Defect->value      => __('Defekt', 'taxmod-stock'),
+            TestResult::Partial->value     => __('Partly OK', 'taxmod-stock'),
+            TestResult::Maintenance->value => __('Maintenance needed', 'taxmod-stock'),
+            TestResult::Defect->value      => __('Defective', 'taxmod-stock'),
         ];
         $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="test">'
@@ -603,39 +624,39 @@ final class InboundPage
         }
 
         return $html . StockPage::actForm([
-            ...($list === '' ? [] : [['label' => __('Prüfschritte', 'taxmod-stock'), 'control' => '<ol class="taxmod-check-steps">' . $list . '</ol>']]),
-            ['label' => __('Ergebnis', 'taxmod-stock'), 'control' => $radios],
-            ['label' => __('Begründung', 'taxmod-stock'), 'for' => 'taxmod-stock-test-reason-' . $lot, 'control' => ListPage::field(InputKind::LongText, 'reason', '', ['id' => 'taxmod-stock-test-reason-' . $lot, 'rows' => 2, 'columns' => 60]),
-                'hint' => __('Bei «Teilweise OK» und «Wartung nötig» Pflicht, z. B. «Kondensatoren tauschen».', 'taxmod-stock')],
-        ], StockPage::saveButton(__('Ergebnis speichern', 'taxmod-stock'))) . '</form>';
+            ...($list === '' ? [] : [['label' => __('Test steps', 'taxmod-stock'), 'control' => '<ol class="taxmod-check-steps">' . $list . '</ol>']]),
+            ['label' => __('Result', 'taxmod-stock'), 'control' => $radios],
+            ['label' => __('Justification', 'taxmod-stock'), 'for' => 'taxmod-stock-test-reason-' . $lot, 'control' => ListPage::field(InputKind::LongText, 'reason', '', ['id' => 'taxmod-stock-test-reason-' . $lot, 'rows' => 2, 'columns' => 60]),
+                'hint' => __('Required for «Partly OK» and «Maintenance needed», e.g. «replace capacitors».', 'taxmod-stock')],
+        ], StockPage::saveButton(__('Save result', 'taxmod-stock'))) . '</form>';
     }
 
     private function bulkBar(string $tab, string $filter, int $count, string $search = '', string $pages = ''): string
     {
         // D-1638: done orders go back under «Angekommen» together, as each does on its own.
         $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
-            ? ['fetch' => __('Zurück in Wareneingang', 'taxmod-stock'), 'unprivate_order' => __('Nicht einlagern zurücknehmen', 'taxmod-stock')]
-            : ['arrived' => __('Angekommen', 'taxmod-stock'), 'private_order' => __('Privat (nicht einlagern)', 'taxmod-stock'), 'unprivate_order' => __('Nicht einlagern zurücknehmen', 'taxmod-stock')];
+            ? ['fetch' => __('Back to goods in', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')]
+            : ['arrived' => __('Arrived', 'taxmod-stock'), 'private_order' => __('Private (do not put away)', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')];
 
         // Nacht-Review 12.12. (Rückwege, D-1611): each step's way back as a bulk action too — «Versendet → Bestellt» where shipped
         // orders stand, «Angekommen → zurück» on the overview «Alle» (the tab «Angekommen» has it in its own list of positions).
         if (in_array($tab, [InboundStage::Shipped->value, self::ALL], true)) {
-            $actions['untrack'] = __('Sendungsnummern entfernen (zurück zu «Bestellt»)', 'taxmod-stock');
+            $actions['untrack'] = __('Remove tracking numbers (back to «Ordered»)', 'taxmod-stock');
         }
 
         if ($tab === self::ALL) {
-            $actions['back'] = __('Angekommen zurücknehmen', 'taxmod-stock');
+            $actions['back'] = __('Undo arrived', 'taxmod-stock');
         }
 
         if ($this->inbound->hasTracking()) {
-            $actions['refresh'] = __('Sendungsstatus aktualisieren', 'taxmod-stock');
+            $actions['refresh'] = __('Update shipment status', 'taxmod-stock');
         }
 
         $bar = Bar::bulk(self::BULK_FORM, self::ACTION, $actions, sprintf(
             /* translators: %d: number of orders */
-            _n('%d Bestellung', '%d Bestellungen', $count, 'taxmod-stock'),
+            _n('%d order', '%d orders', $count, 'taxmod-stock'),
             $count
-        ), ListPage::filters(self::FILTER_FORM, [['filter', ['' => __('Alle Bestellungen', 'taxmod-stock'), self::OVERDUE => __('Überfällig', 'taxmod-stock')], $filter, __('Filter', 'taxmod-stock')]]), false, [], $search, $pages);
+        ), ListPage::filters(self::FILTER_FORM, [['filter', ['' => __('All orders', 'taxmod-stock'), self::OVERDUE => __('Overdue', 'taxmod-stock')], $filter, __('Filter', 'taxmod-stock')]]), false, [], $search, $pages);
 
         // The shared bar posts its choice as «action», which admin-post routes on: the handler's name goes in its place,
         // the choice travels as «bulk».
@@ -653,14 +674,15 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>' . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
+            // F46: an order opens under «Alle», every purchase with its status.
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
             ListPage::dateCell(substr((string) $order->receivedOn, 0, 10)),
             esc_html((string) $counts['total'])
-                . ($counts['undetermined'] > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: purchases not yet determined */ __('%d unbestimmt', 'taxmod-stock'), $counts['undetermined'])) . '</span>' : '')
-                . ($counts['booked'] > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d gebucht', 'taxmod-stock'), $counts['booked'])) . '</span>' : ''),
+                . ($counts['undetermined'] > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: purchases not yet determined */ __('%d undetermined', 'taxmod-stock'), $counts['undetermined'])) . '</span>' : '')
+                . ($counts['booked'] > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d booked', 'taxmod-stock'), $counts['booked'])) . '</span>' : ''),
         ];
 
         if ($tab === self::ALL) {
@@ -683,7 +705,35 @@ final class InboundPage
             : \Taxmod\WordPress\Admin\Link::to($facts['link'], $facts['number']));
         $first  = $facts['platform'] === '' && $number === '' ? esc_html($label) : implode(' · ', array_filter([esc_html($facts['platform']), $number]));
 
-        return $first . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
+        return $first . $this->questionMark($order->id) . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
+    }
+
+    /**
+     * F32, Stefan 17.12. «Rückfrage von Mouser … mit 'nem Ausrufezeichen bei 'ner Bestellung»: an order whose shop asked
+     * something (an open mail of kind «other» in the inbox) carries «!», linked to the inbox; discarding the mail there clears it.
+     * The open questions are read once per page; without a modeller that answers, nothing shows.
+     */
+    private function questionMark(int $order): string
+    {
+        if ($this->questions === null) {
+            // No numbers: every open question at once — they are few, the orders on a page many.
+            $answer          = apply_filters('taxmod_inbox_questions', [], []);
+            $this->questions = is_array($answer) ? $answer : [];
+        }
+
+        // The number the order shows (the import's «Bestellnummer»), so the mark and the cell speak of the same order.
+        $number = $this->questions === [] ? '' : $this->inbound->orderFacts($order)['number'];
+        $asked  = $number === '' ? [] : ($this->questions[$number] ?? []);
+
+        if ($asked === []) {
+            return '';
+        }
+
+        $last = end($asked);
+        /* translators: 1: shop, 2: date the mail came in */
+        $title = sprintf(__('%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.', 'taxmod-stock'), $last['platform'], ListPage::date($last['received']));
+
+        return ' ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => \Taxmod\WordPress\Plugin::INBOX_PAGE], admin_url('admin.php')), '!', 'taxmod-error taxmod-semibold', $title);
     }
 
     private function orderLine(InboundOrder $order, string $label, string $today, string $tab): string
@@ -691,16 +741,16 @@ final class InboundPage
         $about = $this->inbound->about($order->id);
         $late  = $order->overdue($this->inbound->stock()->structure(), $today, $this->inbound->stock()->inboundArchive($today));
         $facts = array_filter([
-            ($order->orderedOn ?? '') === '' ? '' : esc_html(sprintf(/* translators: %s: date */ __('bestellt %s', 'taxmod-stock'), ListPage::date(substr((string) $order->orderedOn, 0, 10)))),
-            ($order->receivedOn ?? '') === '' ? '' : esc_html(sprintf(/* translators: %s: date */ __('angekommen %s', 'taxmod-stock'), ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
+            ($order->orderedOn ?? '') === '' ? '' : esc_html(sprintf(/* translators: %s: date */ __('ordered %s', 'taxmod-stock'), ListPage::date(substr((string) $order->orderedOn, 0, 10)))),
+            ($order->receivedOn ?? '') === '' ? '' : esc_html(sprintf(/* translators: %s: date */ __('arrived %s', 'taxmod-stock'), ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
             $this->trackingCell($order),
             // R1: what is still to be told apart, and what is already in stock.
-            ($counts = $this->inbound->purchaseCounts($order->id))['undetermined'] > 0 ? esc_html(sprintf(/* translators: %d: purchases not yet determined */ __('%d unbestimmt', 'taxmod-stock'), $counts['undetermined'])) : '',
-            $counts['booked'] > 0 ? esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d gebucht', 'taxmod-stock'), $counts['booked'])) : '',
+            ($counts = $this->inbound->purchaseCounts($order->id))['undetermined'] > 0 ? esc_html(sprintf(/* translators: %d: purchases not yet determined */ __('%d undetermined', 'taxmod-stock'), $counts['undetermined'])) : '',
+            $counts['booked'] > 0 ? esc_html(sprintf(/* translators: %d: purchases in stock */ __('%d booked', 'taxmod-stock'), $counts['booked'])) : '',
         ]);
 
-        return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab, 'order' => $order->id]), $label) . '</strong>'
-            . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '')
+        return '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => self::ALL, 'order' => $order->id]), $label) . '</strong>'
+            . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : ' <span class="description">' . esc_html($about) . '</span>')
             . ($facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>');
     }
@@ -716,28 +766,30 @@ final class InboundPage
         $fact   = static fn (string $name, string $value): array => $value === '' ? [] : [[esc_html($name), $value]];
 
         // His mark 2026-11-09: no empty line between the arrows and the way back — the arrows keep their own margin.
-        return '<p class="taxmod-flush-top"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Zurück zu «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
+        return '<p class="taxmod-flush-top"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Back to «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
             . '<div class="taxmod-order-head">'
-            . '<div><h2 class="taxmod-order-title">' . esc_html($label) . ($late ? ' <span class="taxmod-error taxmod-smaller">' . esc_html__('überfällig', 'taxmod-stock') . '</span>' : '') . '</h2>'
+            . '<div><h2 class="taxmod-order-title">' . esc_html($label) . ($late ? ' <span class="taxmod-error taxmod-smaller">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '') . '</h2>'
             . ($about === '' ? '' : '<p class="description taxmod-flush-top">' . esc_html($about) . '</p>') . '</div></div>'
             // D-1308: the order's acts as the toolbar, top left under its name — unless the purchases come as the one table,
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).
             // Earth 2026-12-03 (order 88525): with the one table the whole-order «privat» stands here, drawn with the page and not
             // only once the positions have loaded.
-            . (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)]))
+            // F46 (D-1329 «wie bei Bestand»): under «Alle» the order's acts and the search for the next order, without going back.
+            . ($tab === self::ALL ? Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab), [self::orderSearch('')]])
+                : (self::oneTable($stage, $counts['total']) ? Bar::buttons([$this->privateButtons($order, $tab)]) : Bar::buttons([$this->buttons($order, $stage, $counts['booked'], $tab)])))
             . '<div class="taxmod-order-overview">'
             // D-1665: the order's facts through the shared grid.
             . \Taxmod\WordPress\Admin\Table::plain([], [
-                ...$fact(__('Stufe', 'taxmod-stock'), esc_html(self::stageName($stage))),
-                ...$fact(__('Bestellt am', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10)))),
+                ...$fact(__('Stage', 'taxmod-stock'), esc_html(self::stageName($stage))),
+                ...$fact(__('Ordered on', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->orderedOn, 0, 10)))),
                 // D-1249: the order at its platform, from the firm's template — built here, never stored.
-                ...$fact(__('Bestellung', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Bei der Plattform öffnen', 'taxmod-stock'))),
-                ...$fact(__('Sendung', 'taxmod-stock'), $this->trackingCell($order)),
-                ...$fact(__('Angekommen', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
-                ...$fact(__('Bestellpositionen', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, davon %2$d gebucht', 'taxmod-stock'), $counts['total'], $counts['booked']))),
+                ...$fact(__('Order', 'taxmod-stock'), $orderLink === null ? '' : \Taxmod\WordPress\Admin\Link::to($orderLink, __('Open at the platform', 'taxmod-stock'))),
+                ...$fact(__('Shipment', 'taxmod-stock'), $this->trackingCell($order)),
+                ...$fact(__('Arrived', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
+                ...$fact(__('Order items', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, of which %2$d booked', 'taxmod-stock'), $counts['total'], $counts['booked']))),
             ], '', 'taxmod-max-40em')
             . (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) ? $this->materialPictures($order->id) : '') . '</div>'
-            . $this->details($order, $stage, $tab, true)
+            . $this->details($order, $stage, $tab, true, $tab === self::ALL)
             . (new StockPage($this->inbound->stock()))->script(true);
     }
 
@@ -768,10 +820,10 @@ final class InboundPage
         $stage = InboundStage::tryFrom($tab);
 
         return match (true) {
-            $tab === self::ALL  => __('Alle', 'taxmod-stock'),
+            $tab === self::ALL  => __('All', 'taxmod-stock'),
             $tab === self::TEST => __('Test', 'taxmod-stock'),
             $stage !== null     => self::stageName($stage),
-            default             => __('Wareneingang', 'taxmod-stock'),
+            default             => __('Goods in', 'taxmod-stock'),
         };
     }
 
@@ -798,9 +850,9 @@ final class InboundPage
         $statuses = array_values($order->purchases);
 
         return (array_filter($statuses, static fn (PurchaseStatus $p): bool => $p->isOpen()) !== []
-                ? $this->button($order->id, 'private_order', __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false) : '')
+                ? $this->button($order->id, 'private_order', __('Whole order private (do not put away)', 'taxmod-stock'), $tab, false) : '')
             . (in_array(PurchaseStatus::NotStocked, $statuses, true)
-                ? $this->button($order->id, 'unprivate_order', __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false) : '');
+                ? $this->button($order->id, 'unprivate_order', __('Undo do-not-put-away (whole order)', 'taxmod-stock'), $tab, false) : '');
     }
 
     private function buttons(InboundOrder $order, InboundStage $stage, int $booked, string $tab, bool $withPrivate = true): string
@@ -808,19 +860,19 @@ final class InboundPage
         $html = '';
 
         if (in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true) || ($stage === InboundStage::Arrived && ($order->receivedOn ?? '') === '' && $booked === 0)) {
-            $html .= $this->button($order->id, 'arrived', __('Angekommen', 'taxmod-stock'), $tab, true);
+            $html .= $this->button($order->id, 'arrived', __('Arrived', 'taxmod-stock'), $tab, true);
         }
 
         if ($stage === InboundStage::Arrived && ($order->receivedOn ?? '') !== '' && $booked === 0) {
-            $html .= $this->button($order->id, 'back', __('Zurück', 'taxmod-stock'), $tab, false);
+            $html .= $this->button($order->id, 'back', __('Back', 'taxmod-stock'), $tab, false);
         }
 
         // D-1009: back from «Eingebucht» takes the goods out of stock again — he asked to be told before it happens. D-1638 (his
         // word 2026-12-02): it lands under «Angekommen» even for an order of the history, and a history order with nothing
         // booked is brought back the same way.
         if (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) && ($booked > 0 || $this->fetchable($order) !== [])) {
-            $html .= $this->button($order->id, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, false, $booked > 0
-                ? __('Der Wareneingang dieser Bestellung wird wieder ausgebucht: Bestandsposten und Buchung werden gelöscht, die Bestellpositionen stehen wieder unter «Angekommen». Eine Bestellposition, von deren Posten schon verbraucht wurde, bleibt. Fortfahren?', 'taxmod-stock')
+            $html .= $this->button($order->id, 'fetch', __('Back to goods in', 'taxmod-stock'), $tab, false, $booked > 0
+                ? __('The goods in of this order is booked out again: stock lots and booking are deleted, the order items are back under «Arrived». An order item whose lot has already been consumed stays. Continue?', 'taxmod-stock')
                 : '');
         }
 
@@ -836,12 +888,12 @@ final class InboundPage
         // Nacht-Review 12.12. (Rückwege, D-1611): «Versendet → Bestellt» in the list row — on the order's own page each number
         // has its own «Entfernen» ({@see details()}).
         if ($stage === InboundStage::Shipped && $order->tracking !== [] && ! $this->detail) {
-            $html .= $this->button($order->id, 'untrack', __('Sendungsnummern entfernen (zurück zu «Bestellt»)', 'taxmod-stock'), $tab, false,
-                __('Alle Sendungsnummern dieser Bestellung entfernen? Sie steht danach wieder unter «Bestellt».', 'taxmod-stock'));
+            $html .= $this->button($order->id, 'untrack', __('Remove tracking numbers (back to «Ordered»)', 'taxmod-stock'), $tab, false,
+                __('Remove all tracking numbers of this order? It is then back under «Ordered».', 'taxmod-stock'));
         }
 
         if ($order->tracking !== [] && $this->inbound->hasTracking() && ! in_array($stage, [InboundStage::Booked, InboundStage::Archived], true)) {
-            $html .= $this->button($order->id, 'refresh', __('Sendungsstatus aktualisieren', 'taxmod-stock'), $tab, false);
+            $html .= $this->button($order->id, 'refresh', __('Update shipment status', 'taxmod-stock'), $tab, false);
         }
 
         return $html;
@@ -849,13 +901,13 @@ final class InboundPage
 
     private function trackingButton(int $order, string $tab): string
     {
-        $field = StockPage::actForm([['label' => __('Sendungsnummer', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'number', '', ['size' => 40])]]);
+        $field = StockPage::actForm([['label' => __('Tracking number', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'number', '', ['size' => 40])]]);
         $form  = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay()
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false);
 
-        return $form . ListPage::dialogAction('taxmod-stock-track-' . $order, __('Sendungsnummer', 'taxmod-stock'), __('Sendungsnummer hinzufügen', 'taxmod-stock'), $field, 'op', 'tracking', __('Hinzufügen', 'taxmod-stock'), icon: 'location') . '</form> ';
+        return $form . ListPage::dialogAction('taxmod-stock-track-' . $order, __('Tracking number', 'taxmod-stock'), __('Add tracking number', 'taxmod-stock'), $field, 'op', 'tracking', __('Add', 'taxmod-stock'), icon: 'location') . '</form> ';
     }
 
     private function button(int $order, string $op, string $label, string $tab, bool $primary, string $confirm = ''): string
@@ -992,7 +1044,7 @@ final class InboundPage
         $s     = $inbound->stock()->structure();
         $facts = [];
 
-        foreach (['description' => '', 'purchase_number' => __('Artikelnummer', 'taxmod-stock')] as $key => $name) {
+        foreach (['description' => '', 'purchase_number' => __('Item number', 'taxmod-stock')] as $key => $name) {
             $value = $s->hasField($key) ? trim((string) ($table->first($purchase, $s->field($key)) ?? '')) : '';
 
             if ($value === '') {
@@ -1040,18 +1092,19 @@ final class InboundPage
         $before  = ListPage::money($warning['previous_unit'], 'EUR');
         $text    = $warning['percent'] < 0
             /* translators: 1: percent below, 2: the earlier unit price with its currency */
-            ? sprintf(__('%1$s %% unter der letzten Bestellposition (%2$s)', 'taxmod-stock'), $share, $before)
+            ? sprintf(__('%1$s %% below the last order item (%2$s)', 'taxmod-stock'), $share, $before)
             /* translators: 1: percent above, 2: the earlier unit price with its currency */
-            : sprintf(__('%1$s %% über der letzten Bestellposition (%2$s)', 'taxmod-stock'), $share, $before);
+            : sprintf(__('%1$s %% above the last order item (%2$s)', 'taxmod-stock'), $share, $before);
         $shown   = $order === null ? '<span class="taxmod-stock-price-text">' . esc_html($text) . '</span>' : \Taxmod\WordPress\Admin\Link::to(self::url(['order' => $order]) . '#taxmod-stock-purchase-' . $warning['previous'], $text);
 
         // Stefan 10.12.: drawn hidden where the row's quantity may still bring it up ({@see StockPage::priceLive()}).
-        return '<span class="taxmod-stock-price-warning-line"' . ($hidden ? ' hidden' : '') . '><br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Bitte prüfen: Packungspreis statt Stückpreis, oder Preis verrutscht?', 'taxmod-stock') . '">⚠ ' . $shown . '</span></span>';
+        return '<span class="taxmod-stock-price-warning-line"' . ($hidden ? ' hidden' : '') . '><br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Please check: pack price instead of unit price, or price slipped?', 'taxmod-stock') . '">⚠ ' . $shown . '</span></span>';
     }
 
-    private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open): string
+    /** @param bool $every F46: every purchase of the order, each with its own status (the view «Alle») */
+    private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open, bool $every = false): string
     {
-        if ($stage === InboundStage::Arrived) {
+        if ($stage === InboundStage::Arrived && ! $every) {
             $pick = implode(',', array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['pick'] ?? '')))))));
 
             return '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-stage="' . esc_attr($stage->value) . '"' . ($pick === '' ? '' : ' data-pick="' . esc_attr($pick) . '"') . '></div>';
@@ -1060,9 +1113,10 @@ final class InboundPage
         $labels    = $this->inbound->stock()->labels('purchase');
         $s         = $this->inbound->stock()->structure();
         // D-1411: a tab shows the purchases that stand in it.
-        $purchases = $order->purchasesIn($stage, array_map('intval', $this->inbound->stock()->table('order')->all($order->id, $s->field('order_lines'))));
-        $done      = in_array($stage, [InboundStage::Booked, InboundStage::Archived], true);
-        $merged    = $purchases !== [] && in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true);
+        $lines     = array_map('intval', $this->inbound->stock()->table('order')->all($order->id, $s->field('order_lines')));
+        $purchases = $every ? $lines : $order->purchasesIn($stage, $lines);
+        $done      = ! $every && in_array($stage, [InboundStage::Booked, InboundStage::Archived], true);
+        $merged    = ! $every && $purchases !== [] && in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true);
         $rows      = '';
         $table     = $this->inbound->stock()->table('purchase');
         $parts     = [];
@@ -1107,20 +1161,20 @@ final class InboundPage
             // D-1060: private purchases are marked here, before anything arrives; a marked one can always be taken back.
             $button   = match (true) {
                 ! $closing || isset($booked[$purchase]) => '',
-                $reason !== ''                          => ' <em>(' . esc_html($reason) . ')</em> ' . $this->purchaseButton($order->id, $purchase, 'unprivate', __('Zurücknehmen', 'taxmod-stock'), $tab),
-                default                                 => ' ' . $this->purchaseButton($order->id, $purchase, 'private', __('Privat', 'taxmod-stock'), $tab),
+                $reason !== ''                          => ' <em>(' . esc_html($reason) . ')</em> ' . $this->purchaseButton($order->id, $purchase, 'unprivate', __('Undo', 'taxmod-stock'), $tab),
+                default                                 => ' ' . $this->purchaseButton($order->id, $purchase, 'private', __('Private', 'taxmod-stock'), $tab),
             };
             // D-1638: each purchase of a done order back under «Angekommen» on its own — a booked one out of stock first.
             if ($done && (isset($booked[$purchase]) || isset($fetchable[$purchase]))) {
-                $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'fetch', __('Zurück in Wareneingang', 'taxmod-stock'), $tab, isset($booked[$purchase])
-                    ? __('Der Bestandsposten dieser Bestellposition wird mit seiner Buchung gelöscht, die Bestellposition steht wieder unter «Angekommen». Wurde schon davon verbraucht, wird abgelehnt. Fortfahren?', 'taxmod-stock')
+                $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'fetch', __('Back to goods in', 'taxmod-stock'), $tab, isset($booked[$purchase])
+                    ? __('The stock lot of this order item is deleted with its booking, the order item is back under «Arrived». If some of it has been consumed, this is refused. Continue?', 'taxmod-stock')
                     : '');
             }
 
             $picture = PurchasePictures::titleOf($held[$purchase] ?? null);
 
             if ($picture > 0 && isset($models[$purchase]) && ! PurchasePictures::holds($held[$models[$purchase]] ?? ['title' => null, 'pictures' => []], $picture)) {
-                $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'take_picture', __('Bild übernehmen', 'taxmod-stock'), $tab);
+                $button .= ' ' . $this->purchaseButton($order->id, $purchase, 'take_picture', __('Take over image', 'taxmod-stock'), $tab);
             }
 
             $count = (float) ($table->first($purchase, $s->field('purchase_quantity')) ?? 0);
@@ -1133,6 +1187,7 @@ final class InboundPage
             $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td class="taxmod-normal-wrap">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
                 . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . '</td>'
                 . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
+                . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
                 . '<td class="taxmod-right">' . esc_html($count > 0.0 ? ListPage::number($count) : '—') . '</td>'
                 . '<td class="taxmod-right">' . esc_html($words['purchase_unit_price'][$purchase] ?? $shown($each)) . self::priceWarning($warned[$purchase] ?? null) . '</td>'
                 . '<td class="taxmod-right">' . esc_html($words['purchase_total_price'][$purchase] ?? $shown($total)) . '</td>'
@@ -1141,13 +1196,14 @@ final class InboundPage
 
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
         $columns = array_merge(
-            [[__('Bestellposition', 'taxmod-stock')]],
-            $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Lagerort', 'taxmod-stock'), '12em'], [__('Eingebucht am', 'taxmod-stock'), '8em']] : [],
-            [[__('Menge', 'taxmod-stock'), '5em'], [__('Preis je Stück', 'taxmod-stock'), '7em'], [__('Gesamt', 'taxmod-stock'), '7em']]
+            [[__('Order item', 'taxmod-stock')]],
+            $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Storage place', 'taxmod-stock'), '12em'], [__('Booked in on', 'taxmod-stock'), '8em']] : [],
+            $every ? [[__('Status', 'taxmod-stock'), '8em']] : [],
+            [[__('Quantity', 'taxmod-stock'), '5em'], [__('Price per piece', 'taxmod-stock'), '7em'], [__('Total', 'taxmod-stock'), '7em']]
         );
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
         // it keeps the choice and books nothing. His word 2026-11-16 «eine bitte nur mit beiden funktionen»: then it is the one table.
-        $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Bestellpositionen', 'taxmod-stock') . '</h4>'
+        $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Order items', 'taxmod-stock') . '</h4>'
             . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : \Taxmod\WordPress\Admin\Table::list($columns, $rows));
 
         $html .= $this->events($order);
@@ -1159,12 +1215,33 @@ final class InboundPage
                     . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="untrack">'
                     . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . $this->stay()
                     . '<input type="hidden" name="number" value="' . esc_attr($number) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-                    . '<code>' . esc_html($number) . '</code> ' . ListPage::iconButton('trash', __('Entfernen', 'taxmod-stock')) . '</form>';
+                    . '<code>' . esc_html($number) . '</code> ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock')) . '</form>';
             }
 
         }
 
         return $html;
+    }
+
+    /**
+     * F46: a purchase's own stage, linked to the view of the order in that stage, where its work is done (an order without
+     * purchase statuses gives every purchase its own stage).
+     */
+    private function statusCell(InboundOrder $order, int $purchase, InboundStage $stage): string
+    {
+        $own = ($order->purchases[$purchase] ?? null)?->stage() ?? $stage;
+
+        return \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $own->value, 'order' => $order->id]) . '#taxmod-stock-purchase-' . $purchase, self::stageName($own));
+    }
+
+    /**
+     * F46 (D-1329 «wie bei Bestand»): the search over every order not archived — order number, supplier, tracking number — with
+     * the camera; it lands under «Alle», a single hit opens its order.
+     */
+    public static function orderSearch(string $value, string $placeholder = ''): string
+    {
+        return ListPage::searchBox('taxmod-stock-order-search', $value, $placeholder === '' ? __('Find next order …', 'taxmod-stock') : $placeholder,
+            ['page' => self::PAGE, 'tab' => self::ALL], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
     }
 
     /**
@@ -1238,9 +1315,9 @@ final class InboundPage
         $applied = count((array) ($result['applied'] ?? []));
 
         return $applied === 0
-            ? __('Nichts zu ändern.', 'taxmod-stock')
+            ? __('Nothing to change.', 'taxmod-stock')
             /* translators: %d: number of changes the modeller applied */
-            : sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), $applied);
+            : sprintf(__('Saved: %d changes in one step.', 'taxmod-stock'), $applied);
     }
 
     /**
@@ -1249,8 +1326,9 @@ final class InboundPage
      *
      * @param array<string, int> $counts orders per stage, by the stage's tab
      * @param int|null           $toTest the lots waiting for their test, null when testing is not set up
+     * @param int|null           $total  F46: the orders not archived, counted on «Alle»; null draws «Alle» without a count
      */
-    public static function processBar(array $counts, ?int $toTest, string $active): string
+    public static function processBar(array $counts, ?int $toTest, string $active, ?int $total = null): string
     {
         $tabs = array_map(static fn (InboundStage $stage): array => [$stage->value, self::stageName($stage), $counts[$stage->value] ?? 0], InboundStage::tabs());
 
@@ -1262,18 +1340,19 @@ final class InboundPage
         $tabs[] = [InboundStage::Archived->value, self::stageName(InboundStage::Archived), $counts[InboundStage::Archived->value] ?? 0];
         $url    = static fn (string $slug): string => self::url(['tab' => $slug]);
 
-        return StatusBar::process($tabs, $active, $url);
+        // F46, Stefan 18.12.: «Alle» closes the row after «Archiviert», with a straight end — every order not archived.
+        return StatusBar::process($tabs, $active, $url, [], $total === null ? [self::ALL, __('All', 'taxmod-stock')] : [self::ALL, __('All', 'taxmod-stock'), $total]);
     }
 
     private static function stageName(InboundStage $stage): string
     {
         return match ($stage) {
-            InboundStage::Ordered => __('Bestellt', 'taxmod-stock'),
-            InboundStage::Shipped => __('Versendet', 'taxmod-stock'),
-            InboundStage::Arrived => __('Angekommen', 'taxmod-stock'),
-            InboundStage::Booked  => __('Eingebucht', 'taxmod-stock'),
-            InboundStage::Archived => __('Archiviert', 'taxmod-stock'),
-            InboundStage::None    => __('Entwurf/storniert', 'taxmod-stock'),
+            InboundStage::Ordered => __('Ordered', 'taxmod-stock'),
+            InboundStage::Shipped => __('Shipped', 'taxmod-stock'),
+            InboundStage::Arrived => __('Arrived', 'taxmod-stock'),
+            InboundStage::Booked  => __('Booked in', 'taxmod-stock'),
+            InboundStage::Archived => __('Archived', 'taxmod-stock'),
+            InboundStage::None    => __('Draft/cancelled', 'taxmod-stock'),
         };
     }
 
@@ -1281,9 +1360,9 @@ final class InboundPage
     private function carrierStageName(string $stage): string
     {
         return match ($stage) {
-            'announced' => __('angekündigt', 'taxmod-stock'),
-            'shipped'   => __('unterwegs', 'taxmod-stock'),
-            'delivered' => __('zugestellt', 'taxmod-stock'),
+            'announced' => __('announced', 'taxmod-stock'),
+            'shipped'   => __('in transit', 'taxmod-stock'),
+            'delivered' => __('delivered', 'taxmod-stock'),
             'problem'   => __('Problem', 'taxmod-stock'),
             default     => $stage,
         };

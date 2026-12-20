@@ -29,7 +29,7 @@ final class SettingsTab
         $tab = new self();
 
         return $tabs + [self::SLUG => [
-            'title'   => __('Lager', 'taxmod-stock'),
+            'title'   => __('Warehouse', 'taxmod-stock'),
             'render'  => $tab->render(...),
             'save'    => $tab->save(...),
             // D-968: the modeller shows each module's version under the tab bar.
@@ -49,13 +49,13 @@ final class SettingsTab
 
         $raw = get_option(StockService::OPTION, []);
 
-        $html .= '<h2>' . esc_html__('Lager-Struktur', 'taxmod-stock') . '</h2>'
-            . '<p>' . esc_html__('Die Ids der Knoten, Felder und Werte, in denen das Lager seine Sätze schreibt.', 'taxmod-stock') . '</p>'
-            . '<p><label for="taxmod-stock-structure"><strong>' . esc_html__('Struktur als JSON übernehmen', 'taxmod-stock') . '</strong></label><br>'
+        $html .= '<h2>' . esc_html__('Stock structure ids', 'taxmod-stock') . '</h2>'
+            . '<p>' . esc_html__('The ids of the nodes, fields and values in which the stock writes its records.', 'taxmod-stock') . '</p>'
+            . '<p><label for="taxmod-stock-structure"><strong>' . esc_html__('Take structure as JSON', 'taxmod-stock') . '</strong></label><br>'
             . '<textarea id="taxmod-stock-structure" name="taxmod_stock_structure" rows="12" class="large-text code"></textarea></p>';
 
         if (is_array($raw) && $raw !== [] && empty($raw['fields']['purchase_model'])) {
-            $html .= '<div class="notice notice-warning inline"><p>' . esc_html__('Der Wareneingang braucht fields.purchase_model (das Feld «Modell» der Bestellpositionen). Bitte die Struktur aus structure-live.json neu einfügen.', 'taxmod-stock') . '</p></div>';
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html__('Goods in needs fields.purchase_model (the field «Model» of the order items). Please insert the structure from structure-live.json again.', 'taxmod-stock') . '</p></div>';
         }
 
         $rows = [];
@@ -66,11 +66,11 @@ final class SettingsTab
             }
         }
 
-        $html .= Table::plain([[__('Schlüssel', 'taxmod-stock')], ['Id']], $rows);
+        $html .= Table::plain([[__('Key', 'taxmod-stock')], ['Id']], $rows);
 
         // D-1085: the business settings live in Logistik › Einstellungen; this tab keeps only the technical structure.
-        return $html . '<p>' . esc_html__('Zweige ohne Material, Einlagerung nach Typ, Test nach dem Wareneingang und die Ansicht der Reiter stehen jetzt unter Logistik › Einstellungen › Grundeinstellungen.', 'taxmod-stock')
-            . ' ' . \Taxmod\WordPress\Admin\Link::to(SettingsPage::url(), __('Zu den Grundeinstellungen', 'taxmod-stock')) . '</p>';
+        return $html . '<p>' . esc_html__('Branches without material, put-away by type, test after goods in and the tab view are now under Logistics › Settings › Basic settings.', 'taxmod-stock')
+            . ' ' . \Taxmod\WordPress\Admin\Link::to(SettingsPage::url(), __('To the basic settings', 'taxmod-stock')) . '</p>';
     }
 
     /** @param array<string, mixed> $post already unslashed by the modeller */

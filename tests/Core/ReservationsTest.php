@@ -103,6 +103,20 @@ final class ReservationsTest extends TestCase
         self::assertSame('2026-12-01', $deal[(string) $s->field('transaction_deadline')]);
     }
 
+    /** F58 (e2e 19.12.): a lot split over places — the reservation taken at one place names it. */
+    #[Test]
+    public function a_reservation_taken_at_a_place_names_it(): void
+    {
+        $s       = Fixture::structure();
+        $changes = (new Bookings($s, '2026-11-02'))->reserve(501, '', [new ReservationRow(30, '1', 60, null, 3)], null, $this->deals(), 'Reservierung');
+
+        self::assertSame('3', $changes[1]['values'][(string) $s->field('line_location')]);
+
+        $changes = (new Bookings($s, '2026-11-02'))->reserve(501, '', [new ReservationRow(30, '1', 60)], null, $this->deals(), 'Reservierung');
+
+        self::assertArrayNotHasKey((string) $s->field('line_location'), $changes[1]['values'], 'the lot as a whole names no place');
+    }
+
     #[Test]
     public function a_further_position_joins_the_open_reservation_of_its_subject(): void
     {

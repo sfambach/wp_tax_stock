@@ -48,6 +48,18 @@ final class StockError extends \RuntimeException
         return new self('choice_without_name', '');
     }
 
+    /** D-1771: a quantity, unit or prefix needs a name. */
+    public static function unitWithoutName(): self
+    {
+        return new self('unit_without_name', '');
+    }
+
+    /** D-1771: a factor or offset that is not a number, or a factor of 0. */
+    public static function unitBadNumber(string $typed): self
+    {
+        return new self('unit_bad_number', $typed);
+    }
+
     /** D-1474: the node is not below the model's Konstanten, or a merge would leave its list. */
     public static function notAChoice(int $nodeId): self
     {
@@ -110,6 +122,18 @@ final class StockError extends \RuntimeException
     public static function placeInUse(string $reasons): self
     {
         return new self('place_in_use', $reasons);
+    }
+
+    /** F42: a material or a place type that something still needs cannot be deleted; the reason says what. */
+    public static function recordInUse(string $reasons): self
+    {
+        return new self('record_in_use', $reasons);
+    }
+
+    /** F42 step 2: a material that cannot be laid still, with the reason. */
+    public static function cannotRetire(string $reason): self
+    {
+        return new self('cannot_retire', $reason);
     }
 
     /** D-1328: a strip of `$from` poles cannot give pieces of `$poles`. */
@@ -243,6 +267,34 @@ final class StockError extends \RuntimeException
     public static function variantsNeedTwo(): self
     {
         return new self('variants_need_two', '');
+    }
+
+    /** D-1765: the ticked materials stand in two variant groups — one group at a time. */
+    public static function variantsTwoGroups(): self
+    {
+        return new self('variants_two_groups', '');
+    }
+
+    /**
+     * D-1765: «Aus Variantengruppe lösen» only for variants.
+     *
+     * @param list<int> $things
+     */
+    public static function notAVariant(array $things): self
+    {
+        return new self('not_a_variant', implode(', ', array_map(static fn (int $id): string => '#' . $id, $things)));
+    }
+
+    /** D-1794: a variant group needs a name — it becomes a node of the tree. */
+    public static function groupWithoutName(): self
+    {
+        return new self('group_without_name', '');
+    }
+
+    /** D-1794: «Gruppe auflösen» only for materials standing in a group with live presets. */
+    public static function notInALiveGroup(array $things): self
+    {
+        return new self('not_in_a_live_group', implode(', ', array_map(static fn (int $id): string => '#' . $id, $things)));
     }
 
     /** Stefan 30.11.: «An Standard-Lagerort» — these lots' materials have none (outside the goods receipt); a target is chosen. */

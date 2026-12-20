@@ -50,13 +50,13 @@ final class ConsistencyPage
     public static function kindNames(): array
     {
         return [
-            'negative'          => __('Unter null an einem Ort', 'taxmod-stock'),
-            'unbalanced'        => __('Umbuchung geht nicht auf', 'taxmod-stock'),
-            'doubles'           => __('Vorgang doppelt gebucht (Verdacht)', 'taxmod-stock'),
-            'orphans'           => __('Position ohne Posten oder Vorgang', 'taxmod-stock'),
-            'overbooked'        => __('Mehr eingegangen als gekauft', 'taxmod-stock'),
-            'import_and_stored' => __('Noch im Wareneingang und schon eingelagert', 'taxmod-stock'),
-            'same_purchase'     => __('Bestellposition doppelt erfasst (Verdacht)', 'taxmod-stock'),
+            'negative'          => __('Below zero at a place', 'taxmod-stock'),
+            'unbalanced'        => __('Transfer does not balance', 'taxmod-stock'),
+            'doubles'           => __('Transaction booked twice (suspected)', 'taxmod-stock'),
+            'orphans'           => __('Position without lot or transaction', 'taxmod-stock'),
+            'overbooked'        => __('More received than bought', 'taxmod-stock'),
+            'import_and_stored' => __('Still in goods in and already put away', 'taxmod-stock'),
+            'same_purchase'     => __('Order item recorded twice (suspected)', 'taxmod-stock'),
         ];
     }
 
@@ -66,12 +66,12 @@ final class ConsistencyPage
         $last = ConsistencyWatch::last();
         $html = Notice::take(StockPage::NOTICE);
         $head = isset($last['at'])
-            ? sprintf(/* translators: 1: when, 2: since which day doubles are compared */ __('Zuletzt geprüft: %1$s (Doppelbuchungen ab %2$s).', 'taxmod-stock'), ListPage::date((int) $last['at'], true), ListPage::date((string) ($last['since'] ?? '')))
-            : __('Noch nicht geprüft. Die Prüfung läuft jede Nacht und nach jedem Update.', 'taxmod-stock');
+            ? sprintf(/* translators: 1: when, 2: since which day doubles are compared */ __('Last checked: %1$s (double bookings from %2$s).', 'taxmod-stock'), ListPage::date((int) $last['at'], true), ListPage::date((string) ($last['since'] ?? '')))
+            : __('Not checked yet. The check runs every night and after every update.', 'taxmod-stock');
 
         $html .= '<form id="' . esc_attr(self::FORM) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Jetzt prüfen', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM) . '</p>';
+            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Check now', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM) . '</p>';
 
         if (isset($last['error'])) {
             $html .= '<div class="notice notice-error"><p>' . esc_html((string) $last['error']) . '</p></div>';
@@ -80,14 +80,14 @@ final class ConsistencyPage
         $total = ConsistencyWatch::total();
 
         if ($total === 0) {
-            $html .= '<div class="notice notice-success"><p>' . esc_html__('Alles stimmig: keine Befunde.', 'taxmod-stock') . '</p></div>';
+            $html .= '<div class="notice notice-success"><p>' . esc_html__('All consistent: no findings.', 'taxmod-stock') . '</p></div>';
         }
 
         if ((int) $total > 0) {
             $html .= $this->findings($last);
         }
 
-        return Screen::settings(__('Konsistenz', 'taxmod-stock'), '', '', $html . '</form>', (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Consistency', 'taxmod-stock'), '', '', $html . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** @param array<string, mixed> $last */
@@ -111,7 +111,7 @@ final class ConsistencyPage
 
             $kept     = (array) ($last['rows'][$kind] ?? []);
             $counts[] = esc_html(self::kindNames()[$kind]) . ': ' . esc_html(ListPage::count($count))
-                . ($count > count($kept) ? ' ' . esc_html(sprintf(/* translators: %d: rows not kept */ __('(%d nicht gezeigt)', 'taxmod-stock'), $count - count($kept))) : '');
+                . ($count > count($kept) ? ' ' . esc_html(sprintf(/* translators: %d: rows not kept */ __('(%d not shown)', 'taxmod-stock'), $count - count($kept))) : '');
 
             foreach ($kept as $row) {
                 $all[] = [$kind, (array) $row];
@@ -127,10 +127,10 @@ final class ConsistencyPage
                 'negative'          => $this->negativeRow($row, $thing((int) $row['lot']), $places),
                 'unbalanced'        => $this->unbalancedRow($row, $thing((int) $row['lot']), $deals, $s),
                 'doubles'           => $this->doublesRow($row, $deals, $s),
-                'orphans'           => [sprintf(/* translators: %s: link to the line */ __('Position %s', 'taxmod-stock'), self::record((int) $row['line'])) . ' · ' . esc_html($row['reason'] === 'no_lot' ? __('ihr Posten fehlt', 'taxmod-stock') : __('gehört zu keinem Vorgang', 'taxmod-stock')), 0, '', ''],
-                'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Bestellposition %1$s: %2$s eingegangen, %3$s gekauft · Posten %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
+                'orphans'           => [sprintf(/* translators: %s: link to the line */ __('Position %s', 'taxmod-stock'), self::record((int) $row['line'])) . ' · ' . esc_html($row['reason'] === 'no_lot' ? __('its lot is missing', 'taxmod-stock') : __('belongs to no transaction', 'taxmod-stock')), 0, '', ''],
+                'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Order item %1$s: %2$s received, %3$s bought · lot %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
                 'import_and_stored' => $this->importRow($row, $places),
-                'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Bestellpositionen %1$s am %2$s, je %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
+                'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Order items %1$s on %2$s, each %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';
@@ -142,13 +142,13 @@ final class ConsistencyPage
         }
 
         $html = '<p>' . implode(' · ', $counts) . '</p>'
-            . Bar::list(sprintf(/* translators: %d: findings */ _n('%d Befund', '%d Befunde', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
-            . Table::list([[__('Art', 'taxmod-stock'), '14em'], [__('Befund', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '9em']], $body, '', $page['complete'], '10em');
+            . Bar::list(sprintf(/* translators: %d: findings */ _n('%d finding', '%d findings', $page['total'], 'taxmod-stock'), $page['total']), '', '', false, '', $page['pages'])
+            . Table::list([[__('Kind', 'taxmod-stock'), '14em'], [__('Finding', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), '9em']], $body, '', $page['complete'], '10em');
 
         // D-1611: what one row does, ticked rows do in one Vorgang.
-        $bulk = $any ? '<p>' . ListPage::dialogAction('taxmod-stock-findings-bulk', __('Ausgewählte korrigieren …', 'taxmod-stock'), __('Korrektur für die ausgewählten Befunde buchen', 'taxmod-stock'),
-            '<p>' . esc_html__('Jede ausgewählte Zeile wird mit ihrer Menge in einem Vorgang «Inventur/Korrektur» gebucht. Rückweg: im Bestand des Materials «Stornieren».', 'taxmod-stock') . '</p>',
-            'booking', 'sammelkorrektur', __('Korrektur buchen', 'taxmod-stock'), self::FORM) . '</p>' : '';
+        $bulk = $any ? '<p>' . ListPage::dialogAction('taxmod-stock-findings-bulk', __('Correct selected …', 'taxmod-stock'), __('Book correction for the selected findings', 'taxmod-stock'),
+            '<p>' . esc_html__('Each selected row is booked with its quantity in one transaction «Stocktaking/correction». Way back: «Cancel booking» in the material\'s stock.', 'taxmod-stock') . '</p>',
+            'booking', 'sammelkorrektur', __('Book correction', 'taxmod-stock'), self::FORM) . '</p>' : '';
 
         return $bulk . $html;
     }
@@ -163,9 +163,9 @@ final class ConsistencyPage
         $lot      = (int) $row['lot'];
         $place    = (int) $row['place'];
         $quantity = (float) $row['quantity'];
-        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity */ __('Posten %1$s an %2$s: %3$s', 'taxmod-stock'), self::record($lot), esc_html($places[$place] ?? '#' . $place), esc_html(ListPage::number($quantity)));
+        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity */ __('Lot %1$s at %2$s: %3$s', 'taxmod-stock'), self::record($lot), esc_html($places[$place] ?? '#' . $place), esc_html(ListPage::number($quantity)));
 
-        return [$what, $thing, $this->correction($lot, $place, -$quantity, __('auf null bringen', 'taxmod-stock')), self::pick($lot, $place)];
+        return [$what, $thing, $this->correction($lot, $place, -$quantity, __('bring to zero', 'taxmod-stock')), self::pick($lot, $place)];
     }
 
     /**
@@ -178,10 +178,10 @@ final class ConsistencyPage
         $lot      = (int) $row['lot'];
         $place    = (int) $row['place'];
         $quantity = (float) $row['quantity'];
-        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity, 4: link to the purchase, 5: links to the stored lots */ __('Posten %1$s liegt mit %3$s noch an %2$s (Bestellposition %4$s); eingelagert als %5$s', 'taxmod-stock'),
+        $what     = sprintf(/* translators: 1: link to the lot, 2: place, 3: quantity, 4: link to the purchase, 5: links to the stored lots */ __('Lot %1$s still lies with %3$s at %2$s (order item %4$s); put away as %5$s', 'taxmod-stock'),
             self::record($lot), esc_html($places[$place] ?? '#' . $place), esc_html(ListPage::number($quantity)), self::record((int) $row['purchase']), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['stored']))));
 
-        return [$what, (int) $row['thing'], $this->correction($lot, $place, -$quantity, __('Wareneingang ausbuchen', 'taxmod-stock')), self::pick($lot, $place)];
+        return [$what, (int) $row['thing'], $this->correction($lot, $place, -$quantity, __('Book out goods in', 'taxmod-stock')), self::pick($lot, $place)];
     }
 
     /**
@@ -191,12 +191,12 @@ final class ConsistencyPage
     private function unbalancedRow(array $row, int $thing, \TaxmodStock\Core\Table $deals, \TaxmodStock\Core\Structure $s): array
     {
         $deal = (int) $row['deal'];
-        $what = sprintf(/* translators: 1: link to the Vorgang, 2: day, 3: link to the lot, 4: what is left */ __('Umbuchung %1$s vom %2$s, Posten %3$s: Summe %4$s', 'taxmod-stock'),
+        $what = sprintf(/* translators: 1: link to the Vorgang, 2: day, 3: link to the lot, 4: what is left */ __('Transfer %1$s of %2$s, lot %3$s: sum %4$s', 'taxmod-stock'),
             self::record($deal), esc_html(ListPage::date((string) $row['date'])), self::record((int) $row['lot']), esc_html(ListPage::number((float) $row['sum'])));
 
         // e2e 0.64.305: an Umbuchung whose «−» and «+» do not meet has no Storno — it takes back pairs only (Storno::transferRows),
         // so a button here could only be refused. It is put right by a Korrektur on the material's Bestand.
-        return [$what . ' · ' . esc_html__('nicht als Ganzes stornierbar, im Bestand des Materials korrigieren', 'taxmod-stock'), $thing, '', ''];
+        return [$what . ' · ' . esc_html__('cannot be cancelled as a whole, correct it in the material\'s stock', 'taxmod-stock'), $thing, '', ''];
     }
 
     /**
@@ -208,7 +208,7 @@ final class ConsistencyPage
     private function doublesRow(array $row, \TaxmodStock\Core\Table $deals, \TaxmodStock\Core\Structure $s): array
     {
         $list = array_map('intval', (array) $row['deals']);
-        $what = sprintf(/* translators: 1: links to the Vorgänge, 2: day, 3: lines each */ __('Vorgänge %1$s vom %2$s, je %3$d Positionen', 'taxmod-stock'),
+        $what = sprintf(/* translators: 1: links to the Vorgänge, 2: day, 3: lines each */ __('Transactions %1$s of %2$s, each %3$d positions', 'taxmod-stock'),
             implode(', ', array_map(self::record(...), $list)), esc_html(ListPage::date((string) $row['date'])), (int) $row['lines']);
 
         return [$what, 0, $this->storno((int) end($list), $deals, $s), ''];
@@ -218,11 +218,11 @@ final class ConsistencyPage
     private function correction(int $lot, int $place, float $quantity, string $what): string
     {
         $key  = $lot . '-' . $place;
-        $body = '<p>' . esc_html(sprintf(/* translators: 1: lot, 2: what */ __('Posten #%1$d: %2$s. Menge mit Vorzeichen (+ dazu, − weg):', 'taxmod-stock'), $lot, $what)) . '</p>'
+        $body = '<p>' . esc_html(sprintf(/* translators: 1: lot, 2: what */ __('Lot #%1$d: %2$s. Quantity with sign (+ add, − remove):', 'taxmod-stock'), $lot, $what)) . '</p>'
             . '<p>' . ListPage::field(\Taxmod\Core\Description\InputKind::Line, 'quantity[' . $key . ']', ListPage::number($quantity, 6), ['size' => 10]) . '</p>'
-            . '<p class="description">' . esc_html__('Gebucht als Vorgang «Inventur/Korrektur». Rückweg: im Bestand des Materials «Stornieren».', 'taxmod-stock') . '</p>';
+            . '<p class="description">' . esc_html__('Booked as transaction «Stocktaking/correction». Way back: «Cancel booking» in the material\'s stock.', 'taxmod-stock') . '</p>';
 
-        return ListPage::dialogAction('taxmod-stock-finding-' . $key, __('Korrektur buchen', 'taxmod-stock'), __('Korrektur buchen', 'taxmod-stock'), $body, 'booking', 'korrektur-' . $key, __('Korrektur buchen', 'taxmod-stock'), self::FORM);
+        return ListPage::dialogAction('taxmod-stock-finding-' . $key, __('Book correction', 'taxmod-stock'), __('Book correction', 'taxmod-stock'), $body, 'booking', 'korrektur-' . $key, __('Book correction', 'taxmod-stock'), self::FORM);
     }
 
     /** The Storno of a Vorgang where its kind has one here (Umbuchung, Verbrauch); else nothing — the link shows the Vorgang. */
@@ -232,9 +232,9 @@ final class ConsistencyPage
             return '';
         }
 
-        return ListPage::dialogAction('taxmod-stock-finding-storno-' . $deal, __('Stornieren', 'taxmod-stock'), __('Vorgang stornieren', 'taxmod-stock'),
-            '<p>' . esc_html(sprintf(/* translators: %d: Vorgang */ __('Vorgang #%d wird durch eine Gegenbuchung aufgehoben; beide bleiben im Protokoll.', 'taxmod-stock'), $deal)) . '</p>',
-            'booking', 'storno-' . $deal, __('Stornieren', 'taxmod-stock'), self::FORM, back: __('Zurück', 'taxmod-stock'));
+        return ListPage::dialogAction('taxmod-stock-finding-storno-' . $deal, __('Cancel booking', 'taxmod-stock'), __('Cancel transaction', 'taxmod-stock'),
+            '<p>' . esc_html(sprintf(/* translators: %d: Vorgang */ __('Transaction #%d is cancelled by a counter-booking; both stay in the log.', 'taxmod-stock'), $deal)) . '</p>',
+            'booking', 'storno-' . $deal, __('Cancel booking', 'taxmod-stock'), self::FORM, back: __('Back', 'taxmod-stock'));
     }
 
     /** @return 'transfer'|'consumption'|null */
@@ -251,7 +251,7 @@ final class ConsistencyPage
 
     private static function pick(int $lot, int $place): string
     {
-        return ListPage::field(\Taxmod\Core\Description\InputKind::Tick, 'pick[]', $lot . '-' . $place, ['label' => __('Für die Sammelkorrektur auswählen', 'taxmod-stock')]);
+        return ListPage::field(\Taxmod\Core\Description\InputKind::Tick, 'pick[]', $lot . '-' . $place, ['label' => __('Select for the bulk correction', 'taxmod-stock')]);
     }
 
     private static function record(int $id): string
@@ -264,7 +264,7 @@ final class ConsistencyPage
     public function handle(): void
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -272,13 +272,13 @@ final class ConsistencyPage
 
         if ($booking === 'pruefen') {
             ConsistencyWatch::run();
-            Notice::remember('success', __('Geprüft.', 'taxmod-stock'));
+            Notice::remember('success', __('Checked.', 'taxmod-stock'));
 
             return;
         }
 
         if (! current_user_can(StockRights::BOOK)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         $quantities = array_map(static fn (mixed $q): string => trim(str_replace("\u{00A0}", ' ', sanitize_text_field(wp_unslash((string) $q)))), (array) ($_POST['quantity'] ?? []));
@@ -292,7 +292,7 @@ final class ConsistencyPage
             $who  = wp_get_current_user()->display_name;
 
             if ($kind === null) {
-                Acts::deny(__('Dieser Vorgang lässt sich hier nicht stornieren.', 'taxmod-stock'));
+                Acts::deny(__('This transaction cannot be cancelled here.', 'taxmod-stock'));
             }
 
             if (! $this->refusedBy(fn () => Plugin::serially(fn () => $kind === 'transfer' ? $this->stock->cancelTransfer($deal, $now, $who) : $this->stock->cancelConsumption($deal, $now, $who)))) {
@@ -300,7 +300,7 @@ final class ConsistencyPage
             }
 
             ConsistencyWatch::soon();
-            Notice::remember('success', __('Storniert: die Gegenbuchung hebt den Vorgang auf, beide bleiben im Protokoll.', 'taxmod-stock'));
+            Notice::remember('success', __('Cancelled: the counter-booking cancels the transaction, both stay in the log.', 'taxmod-stock'));
 
             return;
         }
@@ -312,7 +312,7 @@ final class ConsistencyPage
         };
 
         if ($keys === []) {
-            Acts::deny(__('Nichts ausgewählt.', 'taxmod-stock'));
+            Acts::deny(__('Nothing selected.', 'taxmod-stock'));
         }
 
         $rows = [];
@@ -322,12 +322,12 @@ final class ConsistencyPage
             $rows[]        = ['lot' => $lot, 'place' => $place, 'quantity' => $quantities[$key] ?? ''];
         }
 
-        if (! $this->refusedBy(fn () => Plugin::serially(fn () => $this->stock->bookCorrection($rows, __('Konsistenzprüfung: Korrektur', 'taxmod-stock'), $today)))) {
+        if (! $this->refusedBy(fn () => Plugin::serially(fn () => $this->stock->bookCorrection($rows, __('Consistency check: correction', 'taxmod-stock'), $today)))) {
             return;
         }
 
         ConsistencyWatch::soon();
-        Notice::remember('success', __('Korrektur gebucht. Die Befunde werden im nächsten Lauf neu geprüft.', 'taxmod-stock'));
+        Notice::remember('success', __('Correction booked. The findings are checked again in the next run.', 'taxmod-stock'));
     }
 
     /**

@@ -51,7 +51,9 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
+use Taxmod\WordPress\Printing\PrintService;
 use TaxmodStock\WordPress\Admin\InboundPage;
+use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\Admin\Messages;
 use TaxmodStock\WordPress\InboundService;
@@ -293,6 +295,61 @@ $pruefe($stage('o5') === InboundStage::Booked, 'status «eingegangen» is «Eing
 $pruefe($stage('o6') === InboundStage::None, 'a draft stands in no stage');
 $pruefe($orders[$r['o1']]->overdue($s, '2026-10-28'), 'ordered four weeks ago without a number is overdue');
 
+// BAU-4 (Stefan 17.12., bugfixes before 1.0). Private parts reached by reflection, the page's own words checked as drawn.
+$privat = static function (object $on, string $method, mixed ...$args): mixed {
+    $m = new ReflectionMethod($on, $method);
+    $m->setAccessible(true);
+
+    return $m->invoke($on, ...$args);
+};
+$hinweis = static function (): string {
+    $n = get_transient(StockPage::NOTICE . get_current_user_id());
+    delete_transient(StockPage::NOTICE . get_current_user_id());
+
+    return is_array($n) ? $n['type'] . ': ' . $n['text'] : '';
+};
+
+// F32 «Rückfrage von Mouser … mit 'nem Ausrufezeichen bei 'ner Bestellung»: an open shop question of the order's number marks it.
+$fragen = [];
+add_filter('taxmod_inbox_questions', static function () use (&$fragen): array { return $fragen; }, 99, 2);
+$pruefe($privat(new InboundPage(), 'questionMark', $r['o1']) === '', 'F32: no open shop question, no «!»');
+$fragen = ['12-345' => [['id' => 7, 'platform' => 'Mouser', 'received' => '2026-12-16']]];
+$zeichen = (string) $privat(new InboundPage(), 'questionMark', $r['o1']);
+$pruefe(str_contains($zeichen, '>!') && str_contains($zeichen, 'page=taxmod-inbox') && str_contains($zeichen, 'Mouser'), 'F32: an open shop question of the order\'s number shows «!» linked to the inbox, naming the shop');
+$pruefe($privat(new InboundPage(), 'questionMark', $r['o2']) === '', 'F32: another order\'s question marks nothing here');
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
+$seite = (new InboundPage())->render();
+$pruefe(str_contains($seite, 'page=taxmod-inbox'), 'F32: the «!» stands at the order in the list «Bestellt» too, not only in its cell on «Angekommen»');
+$fragen = [];
+
+// F33 «ein Häkchen setzen, Etikett drucken»: the tick only with a print service, off unless ticked; ticked, the new lots go out.
+$druckdienst = get_option(PrintService::OPTION, []);
+update_option(PrintService::OPTION, [], false);
+$pruefe($privat(new StockPage(), 'printTick', 'f1') === '', 'F33: without a print service the booking dialog has no tick');
+set_transient(StockPage::NOTICE . get_current_user_id(), ['type' => 'success', 'text' => 'Booked.'], 60);
+$privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kauf8']]);
+$pruefe(str_starts_with($gesagt = $hinweis(), 'warning: Booked. ') && strlen($gesagt) > 17, 'F33: without a print service the booking\'s notice stays and says no label was printed (' . $gesagt . ')');
+PrintService::addService('__bau4');
+$haken = (string) $privat(new StockPage(), 'printTick', 'f1');
+$pruefe(str_contains($haken, 'name="print_labels"') && str_contains($haken, 'form="f1"') && ! str_contains($haken, 'checked'), 'F33: with a print service the tick «Etikett drucken» joins the booking form, off unless ticked');
+$gerendert = null;
+add_filter('taxmod_label_render', static function (mixed $answer, array $labels) use (&$gerendert): array {
+    $gerendert = $labels;
+
+    return ['labels' => count($labels)];
+}, 1, 2);
+$privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kauf8'], $r['kauf11']]);
+$gesagt = $hinweis();
+$regeln = array_filter([$r['lot8'], $r['lot11']], static fn (int $lot): bool => (new StockService())->labelRule('lot', (int) $r['et4000'], 0, $lot) !== null);
+$pruefe($regeln === [] ? $gerendert === null && str_contains($gesagt, '2') : array_column((array) $gerendert, 'code') === array_map(static fn (int $l): string => 'P-' . $l, array_values($regeln)),
+    'F33: the lots of the booked order items go out as P-<lot> by their print rule; those without one are counted (' . $gesagt . ')');
+update_option(PrintService::OPTION, $druckdienst, false);
+
+// F34 (design night check 18.12.): every settings section, «Purchasing» too, through the one section() helper.
+$pruefe($privat(new SettingsPage(), 'section', 'Purchasing', 'taxmod_stock_standard_shops_sent', '<p>x</p>') === '<h2>Purchasing</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1"><p>x</p>'
+    && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 1
+    && substr_count($quelle0, 'self::section(') === 5, 'F34: the five settings sections draw heading and sent marker through section(), none by hand');
+
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
 $html = (new InboundPage())->render();
 $pruefe(! str_contains($html, 'Amazon-Historie 2004'), 'an order from before the start day is not «Bestellt»');
@@ -380,6 +437,17 @@ $assignForm = (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->inv
 $pruefe(str_contains($assignForm, 'class="taxmod-stock-assign"') && str_contains($assignForm, 'value="zuordnen"') && ! str_contains($assignForm, 'value="Wareneingang buchen"') && str_contains($assignForm, 'thing[' . $r['kaufE'] . ']'), 'it only keeps the choice: nothing can be booked before the order arrives');
 // D-1400, his word 2026-11-16 «nicht möglich zu sagen dass einzelne teile angekommen sind»: what arrived is ticked, nothing is ticked for him.
 $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="purchases\[\]" value="\d+" checked/', $assignForm), 'D-1400: on its way the one table says which purchases arrived, none ticked beforehand');
+// Stefan 19.12. «suchen von material oder anlegen wie in we maske»: «Als Set einlagern» drawn as he sees it — the set material and
+// every row in the receipt's material field (search · tree · «+» in the modeller's tree dialog), no group/name columns of its own,
+// and the storage place chosen in the dialog, not a tree standing in the form.
+$setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
+$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*>(?:(?!<\/form>).)*?name="head"/s', $setForm) === 1
+    && preg_match_all('/taxmod-record-browse-create/', $setForm) >= 1 + 5
+    && ! str_contains($setForm, 'name="head_name"') && ! str_contains($setForm, 'name="head_group"') && ! str_contains($setForm, '[group]"'),
+    'Stefan 19.12.: «Als Set einlagern» takes the set material and every row as the receipt does (field with «+» in the tree dialog)');
+// The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
+$pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
+    'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');
 $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [(int) $r['kaufE']]);
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');
 // His word 2026-11-29 «mal private vorbelegen»: the reason opens as «privat», in the bulk dialog as in each row's.
@@ -407,8 +475,9 @@ $plugin = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugi
 $pruefe(str_contains($plugin, "'admin_post_' . StockPage::ASSIGN"), 'the choice is saved without a reload, under its own action');
 $stockPage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
 $pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 2 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
-// D-1681: the set form's rows are a third «Neues Material» (split, set rows, inventory head), each under «Material».
-$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 3 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
+// D-1681: split rows and inventory rows each make a «Neues Material» under «Material»; the set form creates through the
+// receipt's material field instead (Stefan 19.12. «wie in we maske»), its «+» in the modeller's tree dialog.
+$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 2 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
 // D-1254: no act ends on an empty page.
 preg_match_all("/add_action\('admin_post_' \. [A-Za-z]+::[A-Z_]+, (.*)\);/", $plugin, $handlers);
 $pruefe($handlers[1] !== [] && array_filter($handlers[1], static fn (string $h): bool => ! str_starts_with($h, 'static fn () => Acts::run(') && ! str_starts_with($h, 'static fn () => Acts::json(')) === [], 'D-1254: every handler runs through Acts, a failure becomes a message on the page it came from');
@@ -457,7 +526,7 @@ $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/Word
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
 // D-1661: the square is the shared icon button.
-$pruefe(str_contains($wePage, "ListPage::iconButton('format-image', __('Bild übernehmen', 'taxmod-stock')"), '«Bild übernehmen» is a square with its icon');
+$pruefe(str_contains($wePage, "ListPage::iconButton('format-image', __('Take over image', 'taxmod-stock')"), '«Bild übernehmen» is a square with its icon');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered', 'filter' => 'overdue', 's' => 'retro'];
 $html = (new InboundPage())->render();
@@ -470,6 +539,13 @@ $pruefe($tabsOf() === ['shipped'], 'D-1411: an order on its way stands under «V
 $kaeufe = (new StockService())->table('purchase');
 $pruefe($tabsOf() === ['shipped', 'arrived'] && substr((string) $kaeufe->first($r['kaufP1'], $r['k_ank']), 0, 10) === '2026-11-16' && in_array($kaeufe->first($r['kaufP2'], $r['k_ank']), [null, ''], true)
     && substr((string) (new StockService())->table('order')->first($r['o10'], $r['o_ein']), 0, 10) === '2026-11-16', 'D-1411: one purchase arrived — it carries the day, the order stands under «Versendet» and «Angekommen»');
+// F46 (D9, Stefan 18.12.): an order opened without a tab stands under «Alle» — every purchase with its own status, the search beside.
+$_GET = ['page' => InboundPage::PAGE, 'order' => $r['o10']];
+$alle = (new InboundPage())->render();
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
+$pruefe(str_contains($alle, 'HDMI-Adapter') && str_contains($alle, 'OLED-Anzeige') && preg_match('#taxmod-steps-total"><a class="taxmod-step is-active#', $alle) === 1
+    && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP1'] . '">Angekommen</a>') && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP2'] . '">Versendet</a>')
+    && str_contains($alle, 'taxmod-stock-order-search'), 'F46: «Alle» shows the order partly arrived with both purchases, each with its status, and the search for the next order');
 $hier = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, false, [], 'arrived');
 $weg  = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, true, [], 'shipped');
 $pruefe(str_contains($hier, 'value="' . $r['kaufP1'] . '" checked') && ! str_contains($hier, 'HDMI') === false && ! str_contains($hier, 'OLED-Anzeige') && str_contains($weg, 'OLED-Anzeige') && ! str_contains($weg, 'HDMI-Adapter'),
@@ -750,6 +826,30 @@ $pruefe($geholt['done'] === [$r['kauf8']] && $stufe() === InboundStage::Arrived
 (new InboundService())->markNotArrived($r['o8']);
 $pruefe($stufe() === InboundStage::Archived && substr((string) (new StockService())->table('order')->first($r['o8'], $r['o_ein']), 0, 10) === '2026-10-26'
     && in_array((new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), [null, ''], true), 'D-1638: «Zurück» from there takes only the purchase\'s day, the order is history again with its «Eingegangen am»');
+// Stefan 13.12. (AliExpress 47797, 2025, «eingegangen», nothing booked): the status «eingegangen» must not hold a fetched purchase in the archive.
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => (string) $r['s_ganz']]]]]);
+$pruefe($stufe() === InboundStage::Archived, '13.12.: a history order «eingegangen» with nothing booked stands under «Archiviert»');
+(new InboundService())->fetchBack($r['o8'], [], current_time('Y-m-d'));
+$pruefe($stufe() === InboundStage::Arrived, '13.12.: «Zurück in Wareneingang» brings a history order «eingegangen» under «Angekommen», not the archive');
+(new InboundService())->markNotArrived($r['o8']);
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+$pruefe($stufe() === InboundStage::Archived, '13.12.: and back again, history as before');
+// Stefan 19.12. (Amazon 302-1841943-4257117 of 2014): an old order reported delivered now — taken from the import inbox —
+// stands under «Angekommen», not in the archive; reported once more, nothing changes.
+$karte8 = get_option(StockService::OPTION);
+if (! (new StockService())->structure()->hasValue('status_delivered')) {
+    $zug = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'zug', 'name' => '__zugestellt', 'parent' => (string) $r['stat']]]]);
+    update_option(StockService::OPTION, array_replace_recursive($karte8, ['values' => ['status_delivered' => (int) ($zug['refs']['zug'] ?? 0)]]));
+}
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+\TaxmodStock\WordPress\Plugin::orderEvent($r['o8'], 'delivered');
+$pruefe($stufe() === InboundStage::Arrived && substr((string) (new StockService())->table('purchase')->first($r['kauf8'], $r['k_ank']), 0, 10) === current_time('Y-m-d'),
+    '19.12.: an order from before the start day taken now as delivered stands under «Angekommen»');
+(new InboundService())->markNotArrived($r['o8']);
+\TaxmodStock\WordPress\Plugin::orderEvent($r['o8'], 'delivered');
+$pruefe($stufe() === InboundStage::Archived, '19.12.: the same report again for an order already delivered leaves it in the archive');
+wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o8'], 'values' => [(string) $r['o_stat'] => '']]]]);
+update_option(StockService::OPTION, $karte8);
 // D-1639 (Prüftor 02.12.): the archive days run from the latest receipt Vorgang a Storno did not take back.
 $karte = get_option(StockService::OPTION);
 update_option(StockService::OPTION, array_replace_recursive($karte, ['fields' => ['transaction_date' => $r['v_dat'], 'line_reverses' => $r['p_storno']]]));

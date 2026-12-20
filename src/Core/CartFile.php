@@ -37,8 +37,9 @@ final class CartFile
     /**
      * @param list<string> $lines   the head (if any) and one line per position with an article number
      * @param list<string> $missing the labels of the positions left out for want of an article number
+     * @param list<string> $byMaker E46: the labels of the positions that stand with the maker's number in place of the shop's
      */
-    private function __construct(public readonly array $lines, public readonly array $missing)
+    private function __construct(public readonly array $lines, public readonly array $missing, public readonly array $byMaker = [])
     {
     }
 
@@ -58,6 +59,7 @@ final class CartFile
         $head      = str_replace('\\t', "\t", self::trimmed($head));
         $lines     = $head === '' ? [] : [$head];
         $missing   = [];
+        $byMaker   = [];
         $ownColumn = str_contains($pattern, self::MAKER);
         $described = str_contains($pattern, self::LABEL);
 
@@ -71,7 +73,8 @@ final class CartFile
             }
 
             if ($number === '' && ! $ownColumn) {
-                $number = $maker;
+                $number    = $maker;
+                $byMaker[] = self::trimmed($row['label']);
             }
 
             $label   = self::trimmed($row['label']);
@@ -97,7 +100,7 @@ final class CartFile
             ]);
         }
 
-        return new self($lines, $missing);
+        return new self($lines, $missing, $byMaker);
     }
 
     /**

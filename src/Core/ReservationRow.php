@@ -11,6 +11,8 @@ final class ReservationRow
         public readonly ?int $lot = null,
         // «Aus Bestand zuweisen» (his choice 2026-11-13): the bill-of-materials position this row stands in for.
         public readonly ?int $position = null,
+        // F58 (e2e 19.12.): the place it was taken where it lies — a lot split over places says where the reservation stands.
+        public readonly ?int $place = null,
     ) {
     }
 }

@@ -36,4 +36,15 @@ final class SearchChipsTest extends TestCase
     {
         self::assertSame('kΩ ±1 0603', SearchChips::words(['1 kΩ', '±1 %', '0603'], 5));
     }
+    #[Test]
+    public function a_size_chip_with_fewer_measures_leaves_the_rest_open(): void
+    {
+        $chips = ['Taster', '6 × 6 mm', 'THT allgemein'];
+        self::assertTrue($this->chips()->keeps('Taster · 6 × 6 × 4,3 mm · gerade · THT allgemein', $chips), 'height left open');
+        self::assertTrue($this->chips()->keeps('Taster · 6 × 6 × 13 mm · gerade · THT allgemein', $chips));
+        self::assertFalse($this->chips()->keeps('Taster · 6 × 12 × 4,3 mm · THT allgemein', $chips));
+        self::assertFalse($this->chips()->keeps('Taster · 6 × 6 × 4,3 cm · THT allgemein', $chips));
+        self::assertFalse($this->chips()->keeps('Taster · 6 × 6 × 4,3 mm · SMD allgemein', $chips));
+        self::assertFalse($this->chips()->keeps('Taster · 6 × 6 × 4,3 mm', ['6 × 6 × 5 mm']), 'a full size stays exact');
+    }
 }

@@ -68,8 +68,8 @@ final class RuleProposalsAbility
             $answer = apply_filters(self::PRINT_FILTER, null, $print);
             $reason = [
                 /* translators: %s: what the preselection was for (Material, Posten, Lagerort) */
-                'for'       => __('Zuordnung von «%s» offen', 'taxmod-stock'),
-                'structure' => __('Feld oder Filterart fehlt in der Struktur', 'taxmod-stock'),
+                'for'       => __('Assignment of «%s» open', 'taxmod-stock'),
+                'structure' => __('Field or filter kind missing in the structure', 'taxmod-stock'),
             ];
 
             foreach (is_array($answer) && is_array($answer['open'] ?? null) ? $answer['open'] : [] as $open) {

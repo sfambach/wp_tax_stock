@@ -43,11 +43,11 @@ final class WholeTreePage
     public function render(): string
     {
         // Only a notice is drawn here; the tree itself is the modeller's node page in this template (D-1610).
-        $page = static fn (string $body): string => Screen::settings(__('Gesamtbaum', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION, __('Logistik', 'taxmod-stock'));
+        $page = static fn (string $body): string => Screen::settings(__('Whole tree', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
         $door = \Taxmod\WordPress\ModelDoor::shared();
 
         if (! method_exists($door, 'dataBranches')) {
-            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Taxonomy Modeller ist zu alt für den Gesamtbaum.', 'taxmod-stock') . '</p></div>');
+            return $page('<div class="notice notice-warning inline"><p>' . esc_html__('The Taxonomy Modeller is too old for the whole tree.', 'taxmod-stock') . '</p></div>');
         }
 
         $branches = $door->dataBranches();
@@ -57,6 +57,6 @@ final class WholeTreePage
 
         return $html !== ''
             ? $html
-            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('Der Gesamtbaum braucht das Recht «Modell» und einen aktuellen Taxonomy Modeller.', 'taxmod-stock') . '</p></div>');
+            : $page('<div class="notice notice-warning inline"><p>' . esc_html__('The whole tree needs the right «Model» and a current Taxonomy Modeller.', 'taxmod-stock') . '</p></div>');
     }
 }

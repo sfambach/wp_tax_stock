@@ -677,7 +677,7 @@ final class Bookings
      * the model.*
      *
      * @param list<array{thing: int, quantity: float, name: string}> $new
-     * @param list<array{lot: int, place: int, quantity: float}>     $back
+     * @param list<array{lot: int, place: int, quantity: float, reverses?: int}> $back
      * @param string|null                                            $value price per piece in the reference currency (D-1425)
      * @param Calculation|null                                       $calculation D-1425: its frozen inputs, kept at this Vorgang
      * @return list<array<string, mixed>>
@@ -714,8 +714,9 @@ final class Bookings
             $this->line($row['name'], $lot, self::signed($row['quantity']), null, $place);
         }
 
+        // D-1701: a row naming its receipt line is that line's Storno.
         foreach ($back as $row) {
-            $this->line($title, (string) $row['lot'], self::signed(-$row['quantity']), null, $row['place']);
+            $this->line($title, (string) $row['lot'], self::signed(-$row['quantity']), null, $row['place'], $row['reverses'] ?? null);
         }
 
         $extra = [(string) $s->field('transaction_reference') => (string) $reference];
@@ -1121,7 +1122,7 @@ final class Bookings
         $this->start();
 
         foreach ($rows as $row) {
-            $this->line($title, $row->lot === null ? '' : (string) $row->lot, Quantity::positive($row->quantity), null, null, null, $row->thing, $row->position);
+            $this->line($title, $row->lot === null ? '' : (string) $row->lot, Quantity::positive($row->quantity), null, $row->place, null, $row->thing, $row->position);
         }
 
         $deadline = $this->deadline($deadline);

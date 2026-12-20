@@ -30,6 +30,13 @@ final class CockpitPage
     /** Filter `(string $html, string $area): string` — the process bar a module draws atop an area's overview (D-1258). */
     public const PROCESS_BAR = 'taxmod_logistics_process_bar';
 
+    /**
+     * Filter `(list<array{0: string, 1: int|null, 2: string, 3?: list<string>, 4?: bool}> $tiles): list<…>` — tiles a module
+     * adds to «what is due»: label, count, link, lines, red. Notices of other plugins are hidden on these pages (design 7.3), so a
+     * module's warning that needs him (Taxmod Mail: mails no reader understood, 2026-12-18) stands here instead.
+     */
+    public const DUE_TILES = 'taxmod_logistics_due_tiles';
+
     /** How many of the last created records a tile names (D-1134: «od er5»). */
     private const LATEST = 5;
 
@@ -53,9 +60,10 @@ final class CockpitPage
             // D-1241: the period (D-1167) stands below what is due, on the same page; it is no longer an item of its own.
             $html .= $found === null
                 ? $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
-                    . '<h2 id="' . esc_attr(PeriodPage::ANCHOR) . '" class="taxmod-tiles-heading">' . esc_html__('Zeitraum', 'taxmod-stock') . '</h2>'
+                    . '<h2 id="' . esc_attr(PeriodPage::ANCHOR) . '" class="taxmod-tiles-heading">' . esc_html__('Period', 'taxmod-stock') . '</h2>'
                     . (new PeriodPage($this->inbound->stock()))->render()
-                : $this->processBar($found['key'], $group) . $this->tiles($this->overviewTiles($found, $group))
+                // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.
+                : $this->processBar($found['key'], $group) . ($found['key'] === 'inbound' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
                     // D-1385, his correction 2026-11-15: the material search on the page «Bestand» opens, below its tiles;
                     // D-1472: «Stammdaten» holds the material now, so its page carries the same search.
                     . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : '');
@@ -82,7 +90,7 @@ final class CockpitPage
             $counts = $this->stageCounts();
 
             // D-1303: a module may add its own line below, the production's receipt line.
-            return (string) apply_filters(self::PROCESS_BAR, InboundPage::processBar($counts, $counts['test'] ?? null, ''), $area);
+            return (string) apply_filters(self::PROCESS_BAR, InboundPage::processBar($counts, $counts['test'] ?? null, '', $counts['all'] ?? null), $area);
         }
 
         return (string) apply_filters(self::PROCESS_BAR, '', $area);
@@ -182,14 +190,17 @@ final class CockpitPage
         $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line', 'transaction', 'lager']);
 
         return method_exists(Tiles::class, 'cachedCountsOf')
-            ? Tiles::cachedCountsOf($nodes, 'stock.inbound.stages.' . current_time('Y-m-d H') . '.' . $this->inbound->stock()->inboundArchiveDays(), fn (): array => $this->countStages())
+            ? Tiles::cachedCountsOf($nodes, 'stock.inbound.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d H') . '.' . $this->inbound->stock()->inboundArchiveDays(), fn (): array => $this->countStages())
             : Tiles::cachedCounts(Tiles::MODEL, 'stock.inbound.stages.' . current_time('Y-m-d'), fn (): array => $this->countStages());
     }
 
     /** @return array<string, int> */
     private function countStages(): array
     {
-        $counts = array_count_values(array_merge([], ...array_values(array_map(static fn (array $at): array => array_map(static fn (InboundStage $st): string => $st->value, $at[1]), $this->inbound->stageMap(current_time('Y-m-d'))))));
+        $map    = $this->inbound->stageMap(current_time('Y-m-d'));
+        $counts = array_count_values(array_merge([], ...array_values(array_map(static fn (array $at): array => array_map(static fn (InboundStage $st): string => $st->value, $at[1]), $map))));
+        // F46: «Alle» counts the orders not archived, each once.
+        $counts['all'] = count(array_filter($map, static fn (array $at): bool => $at[0] !== InboundStage::Archived));
 
         if ($this->inbound->tests()->isConfigured()) {
             $counts['test'] = $this->inbound->toTestCount();
@@ -203,16 +214,38 @@ final class CockpitPage
     {
         $counts = $this->stageCounts();
         $tiles  = [
-            [__('Angekommen, einbuchen', 'taxmod-stock'), $counts[InboundStage::Arrived->value] ?? 0, InboundPage::url(['tab' => InboundStage::Arrived->value])],
-            [__('Unterwegs', 'taxmod-stock'), $counts[InboundStage::Shipped->value] ?? 0, InboundPage::url(['tab' => InboundStage::Shipped->value])],
-            [__('Bestellt, nicht versendet', 'taxmod-stock'), $counts[InboundStage::Ordered->value] ?? 0, InboundPage::url(['tab' => InboundStage::Ordered->value])],
+            [__('Arrived, book in', 'taxmod-stock'), $counts[InboundStage::Arrived->value] ?? 0, InboundPage::url(['tab' => InboundStage::Arrived->value])],
+            [__('In transit', 'taxmod-stock'), $counts[InboundStage::Shipped->value] ?? 0, InboundPage::url(['tab' => InboundStage::Shipped->value])],
+            [__('Ordered, not shipped', 'taxmod-stock'), $counts[InboundStage::Ordered->value] ?? 0, InboundPage::url(['tab' => InboundStage::Ordered->value])],
         ];
 
         if (isset($counts['test'])) {
             $tiles[] = [__('Test', 'taxmod-stock'), $counts['test'], InboundPage::url(['tab' => 'test'])];
         }
 
-        return [...$tiles, $this->consistencyTile()];
+        $tiles = [...$tiles, $this->consistencyTile()];
+        $added = apply_filters(self::DUE_TILES, []);
+
+        // A module's tile is taken only in the shape the grid draws; anything else is left out rather than breaking the page.
+        foreach (is_array($added) ? $added : [] as $tile) {
+            if (self::fits($tile)) {
+                $tiles[] = $tile;
+            }
+        }
+
+        return $tiles;
+    }
+
+    /** Whether a module's tile has the shape {@see self::tiles()} draws: label, count or null, address, lines of text, red. */
+    private static function fits(mixed $tile): bool
+    {
+        if (! is_array($tile) || ! is_string($tile[0] ?? null) || ! is_string($tile[2] ?? null) || ! (is_int($tile[1] ?? null) || (array_key_exists(1, $tile) && $tile[1] === null))) {
+            return false;
+        }
+
+        $lines = $tile[3] ?? [];
+
+        return is_array($lines) && array_is_list($lines) && array_filter($lines, 'is_string') === $lines && (! array_key_exists(4, $tile) || is_bool($tile[4]));
     }
 
     /**
@@ -227,13 +260,13 @@ final class CockpitPage
         $last  = \TaxmodStock\WordPress\ConsistencyWatch::last();
         $total = \TaxmodStock\WordPress\ConsistencyWatch::total();
         $line  = match (true) {
-            isset($last['error']) => __('Prüfung fehlgeschlagen', 'taxmod-stock'),
-            $total === null       => __('Noch nicht geprüft', 'taxmod-stock'),
-            $total === 0          => sprintf(/* translators: %s: when */ __('Alles stimmig · geprüft %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
-            default               => sprintf(/* translators: %s: when */ __('Geprüft %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
+            isset($last['error']) => __('Check failed', 'taxmod-stock'),
+            $total === null       => __('Not checked yet', 'taxmod-stock'),
+            $total === 0          => sprintf(/* translators: %s: when */ __('All consistent · checked %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
+            default               => sprintf(/* translators: %s: when */ __('Checked %s', 'taxmod-stock'), ListPage::date((int) ($last['at'] ?? 0), true)),
         };
 
-        return [__('Konsistenz', 'taxmod-stock'), $total, ConsistencyPage::url(), [$line], $total !== 0];
+        return [__('Consistency', 'taxmod-stock'), $total, ConsistencyPage::url(), [$line], $total !== 0];
     }
 
     /** How many slow pages the tile names. */
@@ -252,14 +285,14 @@ final class CockpitPage
         $slow  = \Taxmod\WordPress\Admin\PageTimesLog::slowPages();
         $lines = array_map(static fn (array $page): string => sprintf(
             /* translators: 1: page, 2: median ms, 3: target ms, 4: calls */
-            __('%1$s: %2$s ms (Ziel %3$s) · %4$s×', 'taxmod-stock'),
+            __('%1$s: %2$s ms (target %3$s) · %4$s×', 'taxmod-stock'),
             self::slowPageName((string) $page['page']),
             ListPage::number($page['median_ms'], 0),
             ListPage::number($page['target_ms'], 0),
             ListPage::number($page['calls'], 0)
         ), array_slice($slow, 0, self::SLOW_LINES));
 
-        return Tiles::grid([Tiles::counted(__('Langsame Seiten (7 Tage)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
+        return Tiles::grid([Tiles::counted(__('Slow pages (7 days)', 'taxmod-stock'), count($slow), '', $lines, $slow !== [])]);
     }
 
     /**
@@ -271,20 +304,20 @@ final class CockpitPage
         if (str_starts_with($subject, 'action:')) {
             [, $action, $do] = explode(':', $subject) + ['', '', ''];
             $forms = [
-                'taxmod_node'                => __('Satz-Formular', 'taxmod-stock'),
-                StockPage::ACTION            => __('Lager buchen', 'taxmod-stock'),
-                InboundPage::ACTION          => __('Wareneingang', 'taxmod-stock'),
-                PurchasePage::ACTION         => __('Einkauf', 'taxmod-stock'),
-                ContactsPage::ACTION         => __('Kontakte', 'taxmod-stock'),
-                ChoiceListsPage::ACTION      => __('Auswahllisten', 'taxmod-stock'),
-                SettingsPage::ACTION         => __('Grundeinstellungen', 'taxmod-stock'),
-                ConsistencyPage::ACTION      => __('Konsistenz', 'taxmod-stock'),
+                'taxmod_node'                => __('Record form', 'taxmod-stock'),
+                StockPage::ACTION            => __('Book stock', 'taxmod-stock'),
+                InboundPage::ACTION          => __('Goods in', 'taxmod-stock'),
+                PurchasePage::ACTION         => __('Purchasing', 'taxmod-stock'),
+                ContactsPage::ACTION         => __('Contacts', 'taxmod-stock'),
+                ChoiceListsPage::ACTION      => __('Choice lists', 'taxmod-stock'),
+                SettingsPage::ACTION         => __('Basic settings', 'taxmod-stock'),
+                ConsistencyPage::ACTION      => __('Consistency', 'taxmod-stock'),
             ];
             $steps = [
-                'save_record'        => __('Satz speichern', 'taxmod-stock'),
-                'save_record_anyway' => __('Satz trotzdem speichern', 'taxmod-stock'),
-                'add_record'         => __('Satz anlegen', 'taxmod-stock'),
-                'filter_records'     => __('Sätze filtern', 'taxmod-stock'),
+                'save_record'        => __('Save record', 'taxmod-stock'),
+                'save_record_anyway' => __('Save record anyway', 'taxmod-stock'),
+                'add_record'         => __('Create record', 'taxmod-stock'),
+                'filter_records'     => __('Filter records', 'taxmod-stock'),
             ];
             $form  = $forms[$action] ?? ucfirst(str_replace(['taxmod_', '_'], ['', ' '], $action));
 
@@ -293,8 +326,8 @@ final class CockpitPage
             }
 
             return $do === ''
-                ? sprintf(/* translators: %s: the form or module */ __('Aktion «%s»', 'taxmod-stock'), $form)
-                : sprintf(/* translators: 1: the form or module, 2: what it was sent for */ __('Aktion «%1$s»: %2$s', 'taxmod-stock'), $form, str_replace('_', ' ', $do));
+                ? sprintf(/* translators: %s: the form or module */ __('Action «%s»', 'taxmod-stock'), $form)
+                : sprintf(/* translators: 1: the form or module, 2: what it was sent for */ __('Action «%1$s»: %2$s', 'taxmod-stock'), $form, str_replace('_', ' ', $do));
         }
 
         [$path, $area] = explode(':', $subject, 2) + ['', ''];
@@ -330,7 +363,7 @@ final class CockpitPage
             $latest                = $tile[3] ?? [];
             $shared[]              = isset($tile[4])
                 ? Tiles::counted($label, $count, $url, $latest, $tile[4])
-                : Tiles::counted($label, $count, $url, $latest === [] ? [] : [__('Zuletzt angelegt:', 'taxmod-stock'), ...$latest]);
+                : Tiles::counted($label, $count, $url, $latest === [] ? [] : [__('Last created:', 'taxmod-stock'), ...$latest]);
         }
 
         return Tiles::grid($shared);

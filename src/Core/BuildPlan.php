@@ -53,6 +53,25 @@ final class BuildPlan
     }
 
     /**
+     * What a build order took, net of what came back, from the lines of its Vorgänge in the order they were booked. Pi1541
+     * 12.12.: a line coming in counts only against what was taken of its lot — a piece an «Ablängen» for the order put into
+     * the box (a Verbrauch naming the order, D-1724) was never taken, and must not cancel its consumption.
+     *
+     * @param list<array{thing: int, lot: int, quantity: float}> $moves signed: negative is taken
+     * @return array<int, array<int, float>> thing → lot → pieces
+     */
+    public static function taken(array $moves): array
+    {
+        $out = [];
+
+        foreach ($moves as $move) {
+            $out[$move['thing']][$move['lot']] = max(0.0, ($out[$move['thing']][$move['lot']] ?? 0.0) - $move['quantity']);
+        }
+
+        return $out;
+    }
+
+    /**
      * @param list<int> $places
      * @param list<array{lot: int|null, quantity: float}> $reserved
      * @param array<int, float> $others lot → given to other subjects

@@ -68,6 +68,17 @@ final class PurchasePage
         $this->inbound = new InboundService($this->stock);
     }
 
+    /**
+     * The way back of an act that names none of its own: the tab it was pressed in, at the order or demand it was pressed on.
+     * Stefan 12.12. «wenn ich was aus'm Bedarf lösche, springt der raus»: a demand's page reads `bedarf`, not `order`.
+     *
+     * @return array<string, int|string>
+     */
+    private static function backTo(string $tab, int $order): array
+    {
+        return ['tab' => in_array($tab, self::TABS, true) ? $tab : '', ($tab === 'bedarf' ? 'bedarf' : 'order') => $order];
+    }
+
     /** @param array<string, int|string> $query */
     public static function url(array $query = []): string
     {
@@ -92,20 +103,20 @@ final class PurchasePage
 
         if ($this->opened !== null) {
             $record            = $this->opened;
-            $record['summary'] = $html . $record['summary'];
+            $record['summary'] = $html . ($record['summary'] ?? '');
 
-            return \Taxmod\WordPress\Admin\Screen::record(__('Einkauf', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION);
+            return \Taxmod\WordPress\Admin\Screen::record(__('Purchasing', 'taxmod-stock'), $record, (string) TAXMOD_STOCK_VERSION);
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Einkauf', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::settings(__('Purchasing', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */
     public function handle(): void
     {
         if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::PURCHASE)) {
-            Acts::deny(__('Keine Berechtigung.', 'taxmod-stock'));
+            Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
         Acts::nonce(self::ACTION);
@@ -116,7 +127,7 @@ final class PurchasePage
         $order    = absint($_POST['order'] ?? 0);
         $purchase = absint($_POST['purchase'] ?? 0);
         $text     = static fn (string $key): string => sanitize_text_field(wp_unslash((string) ($_POST[$key] ?? '')));
-        $back     = ['tab' => in_array($tab, self::TABS, true) ? $tab : '', 'order' => $order];
+        $back     = self::backTo($tab, $order);
 
         // The bulk action of «Nachbestellen» only chooses: the dialog asks for quantities and the demand.
         if ($op === 'pick') {
@@ -140,6 +151,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
+                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url'))),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 // Stefan 08.12. «bestellung zurück nach bedarf geht nicht?»: the ticked positions, or all, back as one act (D-1611).
@@ -160,6 +172,8 @@ final class PurchasePage
                 // D-1743: a shop as a column of the comparison, and the way back (column, bulk action, list row; D-1611).
                 // Stefan 12.12. (D-1749): a shop already asked is no error — its column is there; a shop with an API fills it at once, asked again it asks again.
                 'askadd'    => $this->askAdd($order, absint($_POST['firm'] ?? 0) ?: throw StockError::noMerchant()),
+                // Stefan 16.12. (Karte «Jetzt bauen»): every shop of the demand asked in one go.
+                'askall'    => $this->askAll($order),
                 'unask'     => $this->stock->setAsked($order, [absint($_POST['firm'] ?? 0)], false) ?: throw StockError::nothingToBook(),
                 'unaskall'  => $this->stock->setAsked($order, $this->stock->askedFirms($order), false) ?: throw StockError::nothingToBook(),
                 'unaskorders' => $this->stock->unaskDemands($this->selectedOrders()),
@@ -173,7 +187,7 @@ final class PurchasePage
                 'ordered'   => $this->stock->markOrdered($order, $text('number'), $this->postedHead()),
                 'back'      => $this->stock->orderBackToDraft($order, $this->inbound->orderDates()[$order]['received'] ?? ''),
                 'discard'   => $this->stock->discardOrder($order),
-                'private'   => $this->stock->closeOrdersWithoutStock([$order], __('privat', 'taxmod-stock')),
+                'private'   => $this->stock->closeOrdersWithoutStock([$order], __('private', 'taxmod-stock')),
                 'unprivate' => $this->stock->reopenOrdersForStock([$order]),
                 'restore'   => $this->stock->restoreOrder($order),
                 // D-1611 (Stefan 08.12. «Architekt hat versagt»): each step and its way back for the ticked orders of a list.
@@ -181,7 +195,7 @@ final class PurchasePage
                 'backorders'    => $this->stock->ordersBackToDraft(array_map(fn (int $one): string => (string) ($this->inbound->orderDates()[$one]['received'] ?? ''), array_combine($this->selectedOrders(), $this->selectedOrders()))),
                 'restoreorders' => $this->stock->restoreOrders($this->selectedOrders()),
                 // Nacht-Review 12.12. (lager-rest Nr. 21): «privat» and its way back for the ticked orders, as the goods receipt has them.
-                'privateorders'   => $this->stock->closeOrdersWithoutStock($this->selectedOrders() ?: throw StockError::nothingToBook(), __('privat', 'taxmod-stock')),
+                'privateorders'   => $this->stock->closeOrdersWithoutStock($this->selectedOrders() ?: throw StockError::nothingToBook(), __('private', 'taxmod-stock')),
                 'unprivateorders' => $this->stock->reopenOrdersForStock($this->selectedOrders() ?: throw StockError::nothingToBook()),
                 // D-1130: a copy of the order as a new demand.
                 'again'     => $this->stock->reorderOrder($order),
@@ -193,12 +207,12 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if (! in_array($op, ['askadd', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
-                Notice::remember('success', sprintf(__('Gespeichert: %d Änderungen in einem Schritt.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            if (! in_array($op, ['askadd', 'askall', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+                Notice::remember('success', sprintf(__('Saved: %d changes in one step.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
                 /* translators: %d: lines with a price */
-                Notice::remember('success', sprintf(__('%d Preise stehen jetzt als Angebote an den Positionen (Angebote je Position).', 'taxmod-stock'), (int) $result['offers']));
+                Notice::remember('success', sprintf(__('%d prices are now at the positions as quotes (quotes per position).', 'taxmod-stock'), (int) $result['offers']));
             }
             // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» goes back where it was pressed.
             if ($op === 'reorder' && ($return = StockPage::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
@@ -212,7 +226,7 @@ final class PurchasePage
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
-                'askadd', 'unask' => ['tab' => 'bedarf', 'bedarf' => $order],
+                'askadd', 'askall', 'unask', 'assign' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
                 'cartsources' => ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'einlesen'],
                 'cartundo', 'cartundomany' => $tab === 'bedarf' && $order > 0 ? ['tab' => 'bedarf', 'bedarf' => $order] : ['tab' => 'einlesen'],
@@ -263,7 +277,7 @@ final class PurchasePage
 
             // Stefan 12.12. «dann ist die Bestellung auf einmal wieder im Bedarf»: a refused «Shop hinzufügen» (no shop chosen,
             // or one already asked) stays on the demand's page with its notice, not the demand list.
-            if (in_array($op, ['askadd', 'unask', 'unaskall'], true) && $order > 0) {
+            if (in_array($op, ['askadd', 'askall', 'unask', 'unaskall'], true) && $order > 0) {
                 $back = ['tab' => 'bedarf', 'bedarf' => $order];
             }
         }
@@ -280,16 +294,19 @@ final class PurchasePage
      */
     private function purchaseView(int $purchase): array
     {
-        $word = (string) ($this->stock->recordsOf('purchase', [$purchase])->first($purchase, $this->stock->structure()->field('label')) ?? '#' . $purchase);
+        $table = $this->stock->recordsOf('purchase', [$purchase]);
+        $word  = (string) ($table->first($purchase, $this->stock->structure()->field('label')) ?? '#' . $purchase);
+        // His choice 2026-12-18: an order item has no pictures of its own — its head shows the material's.
+        $thing = (int) ($table->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
 
         return [
-            'kind'      => __('Bestellposition', 'taxmod-stock'),
+            'kind'      => __('Order item', 'taxmod-stock'),
             'name'      => $word,
             // Nacht-Review 12.12. (lager-rest Nr. 17): back to where it was opened (`return`, e.g. Material › Einkauf), else the purchasing page.
             'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
-            'backLabel' => $return !== '' ? __('Zurück', 'taxmod-stock') : __('Zum Einkauf', 'taxmod-stock'),
-            'summary'   => '',
+            'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
+            'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];
     }
@@ -310,9 +327,9 @@ final class PurchasePage
         $move    = $this->moveDialog($demand, 'bedarf', $form, $orders);
         // Nacht-Review 12.12. (lager-rest Nr. 23): the ticked positions removed together, as on a draft's page; the button sends
         // its own act, the form's «op» stays «Verschieben».
-        $confirm = __('Angehakte Positionen entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock');
+        $confirm = __('Remove ticked positions? «Reorder» creates them again.', 'taxmod-stock');
         ListPage::confirm($confirm);
-        $move   .= ' ' . ListPage::button(__('Angehakte entfernen', 'taxmod-stock'), '', false, 'act', 'removemany', $form, icon: 'trash', attributes: ['data-taxmod-confirm' => $confirm]);
+        $move   .= ' ' . ListPage::button(__('Remove ticked', 'taxmod-stock'), '', false, 'act', 'removemany', $form, icon: 'trash', attributes: ['data-taxmod-confirm' => $confirm]);
         $lines = array_map('intval', $orders->all($demand, $s->field('order_lines')));
         // Stefan 10.12. «sieht noch nicht so aus wie besprochen»: one bar, the shops are columns of the position list itself.
         $matrix = $lines === [] ? null : $this->offerMatrix($demand);
@@ -321,27 +338,43 @@ final class PurchasePage
         $into   = $p->passedInto($orders, $purchases)[$demand] ?? [];
         $ended  = $lines === [] && $into !== [];
         $from   = in_array($from = sanitize_key((string) ($_GET['tab'] ?? '')), ['beendet', 'archiviert'], true) && $ended ? $from : 'bedarf';
-        $passed = $into === [] ? '' : '<p>' . esc_html__('Übergegangen in:', 'taxmod-stock') . ' ' . implode(', ', array_map(fn (int $o): string => \Taxmod\WordPress\Admin\Link::to($this->orderLink($o, $orders), (string) $orders->first($o, $s->field('label')) ?: '#' . $o), $into)) . '</p>';
+        $passed = $into === [] ? '' : '<p>' . esc_html__('Gone into:', 'taxmod-stock') . ' ' . implode(', ', array_map(fn (int $o): string => \Taxmod\WordPress\Admin\Link::to($this->orderLink($o, $orders), (string) $orders->first($o, $s->field('label')) ?: '#' . $o), $into)) . '</p>';
 
         return [
-            'kind'      => __('Bedarf', 'taxmod-stock'),
+            'kind'      => __('Demand', 'taxmod-stock'),
             'name'      => $label === '' ? '#' . $demand : $label,
             // Nacht-Review 12.12. (lager-rest Nr. 16): back into the list it was opened from.
             'back'      => self::url(['tab' => $from]),
-            'backLabel' => ['beendet' => __('Zu «Beendet»', 'taxmod-stock'), 'archiviert' => __('Zu «Archiviert»', 'taxmod-stock')][$from] ?? __('Zum Bedarf', 'taxmod-stock'),
+            'backLabel' => ['beendet' => __('To «Finished»', 'taxmod-stock'), 'archiviert' => __('To «Archived»', 'taxmod-stock')][$from] ?? __('To the demand', 'taxmod-stock'),
+            // Stefan 2026-12-18: the head every record page has; a demand has no pictures of its own, so its materials' stand in.
+            'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))]], 'pictures' => $this->linePictures($lines, $purchases)],
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
             'status'    => $this->demandSteps($demand, $lines, $orders, $purchases),
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
-            'bar'       => \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
+            'bar'       => \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Copy as new demand', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
                 ...($lines === [] ? [] : [$this->addShop($demand)]),
-                ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Bestellungen erzeugen', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
-                    attributes: ['title' => __('Je gewähltem Shop ein Entwurf; Rückweg: Bestellung → Bedarf', 'taxmod-stock')])]),
+                ...($lines === [] || $this->stock->askedFirms($demand) === [] ? [] : [$this->button('askall', $demand, 0, __('Query all shops', 'taxmod-stock'), 'bedarf', false)]),
+                ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Create orders', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
+                    attributes: ['title' => __('One draft per chosen shop; way back: order → demand', 'taxmod-stock')])]),
                 $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]]),
             'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('sourcepicked', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>')
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form, $matrix, $move),
         ];
+    }
+
+    /**
+     * The materials of these positions, each once and in their order — whose pictures a head shows for an order or a demand.
+     *
+     * @param list<int> $lines
+     * @return list<int>
+     */
+    private function linePictures(array $lines, Table $purchases): array
+    {
+        $field = $this->stock->structure()->field('purchase_model');
+
+        return array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) ($purchases->first($line, $field) ?? 0), $lines))));
     }
 
     private function body(): string
@@ -443,13 +476,13 @@ final class PurchasePage
         // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
         // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
         $bar     = StatusBar::process([
-            ['bedarf', __('Bedarf', 'taxmod-stock'), count($groups['bedarf'])],
-            ['bestellen', __('Bestellen', 'taxmod-stock'), count($groups['bestellen'])],
-            ['bestellt', __('Bestellt', 'taxmod-stock'), count($groups['bestellt'])],
-            ['beendet', __('Beendet', 'taxmod-stock'), count($groups['beendet'])],
-            ['archiviert', __('Archiviert', 'taxmod-stock'), count($groups['archiviert'])],
+            ['bedarf', __('Demand', 'taxmod-stock'), count($groups['bedarf'])],
+            ['bestellen', __('Place order', 'taxmod-stock'), count($groups['bestellen'])],
+            ['bestellt', __('Ordered', 'taxmod-stock'), count($groups['bestellt'])],
+            ['beendet', __('Finished', 'taxmod-stock'), count($groups['beendet'])],
+            ['archiviert', __('Archived', 'taxmod-stock'), count($groups['archiviert'])],
         ], match ($tab) { 'neu' => 'nachbestellen', 'angebote' => 'bedarf', 'einlesen' => 'bestellen', default => $tab }, static fn (string $slug): string => self::url(['tab' => $slug]),
-            [['nachbestellen', __('Mindestbestand unterschritten', 'taxmod-stock'), $reorder === null ? null : count($reorder)], ['verworfen', __('Verworfen', 'taxmod-stock'), count($groups['verworfen'])]]);
+            [['nachbestellen', __('Below minimum stock', 'taxmod-stock'), $reorder === null ? null : count($reorder)], ['verworfen', __('Discarded', 'taxmod-stock'), count($groups['verworfen'])]]);
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);
@@ -473,23 +506,23 @@ final class PurchasePage
             $rows .= $this->orderRow($tab, $id, $orders, $purchases, $id === $open);
         }
 
-        $columns = [[__('Bezeichnung', 'taxmod-stock'), ''], [__('Händler', 'taxmod-stock'), '14em'], [__('Positionen', 'taxmod-stock'), '16em']];
-        $rows    = $rows !== '' ? $rows : '<tr class="no-items"><td colspan="5">' . esc_html__('Nichts da.', 'taxmod-stock') . '</td></tr>';
+        $columns = [[__('Designation', 'taxmod-stock'), ''], [__('Supplier', 'taxmod-stock'), '14em'], [__('Positions', 'taxmod-stock'), '16em']];
+        $rows    = $rows !== '' ? $rows : '<tr class="no-items"><td colspan="5">' . esc_html__('Nothing there.', 'taxmod-stock') . '</td></tr>';
         $hint    = match ($tab) {
-            'bedarf'    => __('Was gebraucht wird, noch ohne Händler. Je Position eine Bezugsquelle wählen: sie wandert in den Entwurf des Händlers, der Bedarf bleibt als Klammer.', 'taxmod-stock'),
-            'bestellen' => __('Je Händler ein Entwurf. Beim Händler selbst bestellen (Warenkorb-Datei ansehen oder herunterladen), dann «Als bestellt markieren».', 'taxmod-stock'),
-            'bestellt'  => __('Bestellt und noch nicht angekommen. Weiter geht es im Wareneingang.', 'taxmod-stock'),
-            'beendet'   => __('Bedarfe, die ganz in Bestellungen übergegangen sind. «Als neuen Bedarf kopieren» legt dieselben Materialien als neuen Bedarf an.', 'taxmod-stock'),
-            'archiviert' => __('Beendete Bedarfe, deren letzte Bestellung länger zurückliegt als in den Einstellungen festgelegt.', 'taxmod-stock'),
-            default     => __('Verworfene Bedarfe und Entwürfe; «Wiederherstellen» macht sie wieder zum Entwurf.', 'taxmod-stock'),
+            'bedarf'    => __('What is needed, still without supplier. Choose a source per position: it moves into the supplier\'s draft, the demand stays as a bracket.', 'taxmod-stock'),
+            'bestellen' => __('One draft per supplier. Order at the supplier yourself (view or download the cart file), then «Mark as ordered».', 'taxmod-stock'),
+            'bestellt'  => __('Ordered and not arrived yet. It continues in goods in.', 'taxmod-stock'),
+            'beendet'   => __('Demands that have gone entirely into orders. «Copy as new demand» creates the same materials as a new demand.', 'taxmod-stock'),
+            'archiviert' => __('Finished demands whose last order is longer ago than set in the settings.', 'taxmod-stock'),
+            default     => __('Discarded demands and drafts; «Restore» makes them drafts again.', 'taxmod-stock'),
         };
 
         $count = count($groups[$tab]);
         // Nacht-Review 12.12. (lager-rest Nr. 21): what a row offers as «privat» and back, for the ticked orders too (D-1611).
-        $private = ['privateorders' => __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), 'unprivateorders' => __('Nicht einlagern zurücknehmen', 'taxmod-stock')];
+        $private = ['privateorders' => __('Whole order private (do not put away)', 'taxmod-stock'), 'unprivateorders' => __('Undo do-not-put-away', 'taxmod-stock')];
 
         // «Warenkorb einlesen»: a cart the shop gave out becomes this firm's draft.
-        $read = $tab === 'bestellen' ? '<p>' . ListPage::button(__('Warenkorb einlesen', 'taxmod-stock'), self::url(['tab' => 'einlesen']), icon: 'upload', attributes: ['target' => '_self']) . '</p>' : '';
+        $read = $tab === 'bestellen' ? '<p>' . ListPage::button(__('Read cart', 'taxmod-stock'), self::url(['tab' => 'einlesen']), icon: 'upload', attributes: ['target' => '_self']) . '</p>' : '';
 
         return $bar . '<p class="description">' . esc_html($hint) . '</p>' . $read
             // D-1500: the one bar over every list.
@@ -497,13 +530,13 @@ final class PurchasePage
             // («mehfachaktion oder alles zurück gibts nicht», D-1611).
             // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
             . (($bulk = match ($tab) {
-                'bedarf'    => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock'), 'unaskorders' => __('Angefragte Shops entfernen', 'taxmod-stock')] + $private,
-                'bestellen' => ['merge' => __('Zusammenführen', 'taxmod-stock'), 'unsourceorders' => __('Zurück in den Bedarf', 'taxmod-stock'), 'discardorders' => __('Verwerfen', 'taxmod-stock')] + $private,
-                'bestellt'  => ['backorders' => __('Zurück zu Entwurf', 'taxmod-stock')] + $private,
-                'verworfen' => ['restoreorders' => __('Wiederherstellen', 'taxmod-stock')],
+                'bedarf'    => ['merge' => __('Merge', 'taxmod-stock'), 'discardorders' => __('Discard', 'taxmod-stock'), 'unaskorders' => __('Remove queried shops', 'taxmod-stock')] + $private,
+                'bestellen' => ['merge' => __('Merge', 'taxmod-stock'), 'unsourceorders' => __('Back into the demand', 'taxmod-stock'), 'discardorders' => __('Discard', 'taxmod-stock')] + $private,
+                'bestellt'  => ['backorders' => __('Back to draft', 'taxmod-stock')] + $private,
+                'verworfen' => ['restoreorders' => __('Restore', 'taxmod-stock')],
                 default     => [],
             }) !== [] ? $this->bulkBar($tab, $bulk, $count)
-                : \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count), '', '', true))
+                : \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: entries */ _n('%d entry', '%d entries', $count, 'taxmod-stock'), $count), '', '', true))
             . \Taxmod\WordPress\Admin\Table::list($columns, $rows);
     }
 
@@ -547,8 +580,8 @@ final class PurchasePage
     /** @param array<int, array{name: string, stock: float, minimum: float, open: float, proposed: int}> $rows */
     private function reorderList(array $rows): string
     {
-        $html = '<p class="description">' . esc_html__('Material unter dem Mindestbestand (verfügbarer Bestand plus schon gewünscht oder bestellt). Auswählen und «In Bedarf übernehmen».', 'taxmod-stock') . '</p>'
-            . $this->bulkBar('nachbestellen', ['pick' => __('In Bedarf übernehmen', 'taxmod-stock')], count($rows));
+        $html = '<p class="description">' . esc_html__('Material below the minimum stock (available stock plus already wanted or ordered). Select and «Take into demand».', 'taxmod-stock') . '</p>'
+            . $this->bulkBar('nachbestellen', ['pick' => __('Take into demand', 'taxmod-stock')], count($rows));
         $body = '';
 
         foreach ($rows as $thing => $row) {
@@ -557,12 +590,12 @@ final class PurchasePage
                 esc_html(ListPage::number($row['stock'])),
                 esc_html(ListPage::number($row['minimum'])),
                 esc_html(ListPage::number($row['open'])),
-            ], ListPage::iconButton('cart', __('Nachbestellen', 'taxmod-stock'), self::reorderUrl($thing)), '');
+            ], ListPage::iconButton('cart', __('Reorder', 'taxmod-stock'), self::reorderUrl($thing)), '');
         }
 
-        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="6">' . esc_html__('Alles über dem Mindestbestand.', 'taxmod-stock') . '</td></tr>';
+        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="6">' . esc_html__('Everything above the minimum stock.', 'taxmod-stock') . '</td></tr>';
 
-        return $html . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Verfügbar', 'taxmod-stock'), '7em'], [__('Mindestbestand', 'taxmod-stock'), '9em'], [__('Unterwegs / gewünscht', 'taxmod-stock'), '11em']], $body);
+        return $html . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Available', 'taxmod-stock'), '7em'], [__('Minimum stock', 'taxmod-stock'), '9em'], [__('In transit / wanted', 'taxmod-stock'), '11em']], $body);
     }
 
     /**
@@ -583,7 +616,7 @@ final class PurchasePage
         $choices = [];
 
         if ($things === []) {
-            return '<p>' . esc_html__('Kein Material gewählt.', 'taxmod-stock') . '</p>';
+            return '<p>' . esc_html__('No material chosen.', 'taxmod-stock') . '</p>';
         }
 
         foreach ($demands as $demand) {
@@ -595,9 +628,9 @@ final class PurchasePage
         $html   = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
             . $this->hidden('reorder', 'neu')
             . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
-            . '<h2 class="taxmod-flush-top">' . esc_html__('Nachbestellen', 'taxmod-stock') . '</h2>'
+            . '<h2 class="taxmod-flush-top">' . esc_html__('Reorder', 'taxmod-stock') . '</h2>'
             // D-1308: the acts in the toolbar above the form.
-            . Bar::buttons([[ListPage::button(__('Hinzufügen', 'taxmod-stock'), primary: true)], [ListPage::button(__('Abbrechen', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
+            . Bar::buttons([[ListPage::button(__('Add', 'taxmod-stock'), primary: true)], [ListPage::button(__('Cancel', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
         $rows = [];
 
         foreach ($things as $thing) {
@@ -610,11 +643,11 @@ final class PurchasePage
                 ListPage::quantity('quantity[' . $thing . ']', $units[$thing] ?? '', (string) Purchasing::proposedQuantity($minimum === null ? null : (float) $minimum, $stock, $come))];
         }
 
-        $html .= \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Verfügbar', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestbestand', 'taxmod-stock'), GridMarkup::NUMBER],
-            [__('Unterwegs / gewünscht', 'taxmod-stock'), GridMarkup::NUMBER], [__('Menge', 'taxmod-stock')]], $rows);
+        $html .= \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Available', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum stock', 'taxmod-stock'), GridMarkup::NUMBER],
+            [__('In transit / wanted', 'taxmod-stock'), GridMarkup::NUMBER], [__('Quantity', 'taxmod-stock')]], $rows);
 
-        return $html . '<p><label>' . esc_html__('In Bedarf', 'taxmod-stock') . ' ' . SelectMarkup::of('demand', $choices, $demands === [] ? null : (string) end($demands), nothingWord: __('— Neuer Bedarf —', 'taxmod-stock')) . '</label> '
-            . '<label>' . esc_html__('Name des neuen Bedarfs', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 40, 'placeholder' => __('z. B. Projekt oder «Lager auffüllen»', 'taxmod-stock')]) . '</label></p></form>';
+        return $html . '<p><label>' . esc_html__('Into demand', 'taxmod-stock') . ' ' . SelectMarkup::of('demand', $choices, $demands === [] ? null : (string) end($demands), nothingWord: __('— New demand —', 'taxmod-stock')) . '</label> '
+            . '<label>' . esc_html__('Name of the new demand', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 40, 'placeholder' => __('e.g. project or «refill stock»', 'taxmod-stock')]) . '</label></p></form>';
     }
 
     private function orderRow(string $tab, int $order, Table $orders, Table $purchases, bool $open): string
@@ -626,8 +659,8 @@ final class PurchasePage
         $label    = $this->titleOf($order, $orders);
         $number   = $s->hasField('order_number') ? (string) $orders->first($order, $s->field('order_number')) : '';
         $sourced  = $tab === 'bedarf' ? $this->sourcedFrom($order, $orders, $purchases) : [];
-        $count    = sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', count($lines), 'taxmod-stock'), count($lines))
-            . ($sourced === [] ? '' : ' · ' . sprintf(/* translators: %d: positions at a supplier */ __('%d beim Händler', 'taxmod-stock'), count($sourced)));
+        $count    = sprintf(/* translators: %d: positions */ _n('%d position', '%d positions', count($lines), 'taxmod-stock'), count($lines))
+            . ($sourced === [] ? '' : ' · ' . sprintf(/* translators: %d: positions at a supplier */ __('%d at the supplier', 'taxmod-stock'), count($sourced)));
         // D-1320, his word 2026-11-14 «von bedarf muss man doch auf bestellen und nicht auf nochmal bestellen»: a copy only of
         // what was ordered or dropped; a demand's own step is «Bestellen», which opens its choice of merchant.
         $buttons  = $this->rowButtons($tab, $order);
@@ -643,6 +676,28 @@ final class PurchasePage
                 : ($firm === null ? esc_html($merchant === '' ? '—' : $merchant) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $merchant)),
             \Taxmod\WordPress\Admin\Link::to($page, $count),
         ], $buttons, '', false);
+    }
+
+    /**
+     * Where a demand or a supplier's draft opens in «Einkauf»; null for any other order (it belongs to «Wareneingang»).
+     * Stefan 12.12.: a link from the material page sent the demand 68480 to «Angekommen», without its ticks.
+     */
+    public static function draftUrl(int $order): ?string
+    {
+        $stock  = new StockService();
+        $orders = $stock->table('order');
+
+        if (! $orders->has($order)) {
+            return null;
+        }
+
+        $p = $stock->purchasing();
+
+        return match (true) {
+            $p->isDemand($order, $orders)        => self::url(['tab' => 'bedarf', 'bedarf' => $order]),
+            $p->isSupplierDraft($order, $orders) => self::url(['tab' => 'bestellen', 'order' => $order]),
+            default                              => null,
+        };
     }
 
     /** Where an order a demand went into opens: its draft or its placed order here, else its view in the goods receipt. */
@@ -665,10 +720,10 @@ final class PurchasePage
     {
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('add', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
-            . ListPage::dialogAction('taxmod-stock-add-' . $order, __('Position hinzufügen', 'taxmod-stock'), __('Position hinzufügen', 'taxmod-stock'),
-                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPicker('thing')
-                . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Menge', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>',
-                'op', 'add', __('Hinzufügen', 'taxmod-stock'))
+            . ListPage::dialogAction('taxmod-stock-add-' . $order, __('Add position', 'taxmod-stock'), __('Add position', 'taxmod-stock'),
+                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPicker('thing', true)
+                . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Quantity', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>',
+                'op', 'add', __('Add', 'taxmod-stock'))
             . '</form>';
     }
 
@@ -676,28 +731,28 @@ final class PurchasePage
     /** The buttons of an order in its tab — in its row and on its own page alike. */
     private function rowButtons(string $tab, int $order, bool $inRow = true): string
     {
-        $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Als neuen Bedarf kopieren', 'taxmod-stock'), $tab, $inRow, row: true)
-            : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Nochmal bestellen', 'taxmod-stock'), $tab, false, row: true)
-            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Bestellen', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order]), primary: true) . ' '
+        $again    = in_array($tab, ['beendet', 'archiviert'], true) ? $this->button('again', $order, 0, __('Copy as new demand', 'taxmod-stock'), $tab, $inRow, row: true)
+            : (in_array($tab, ['bestellt', 'verworfen'], true) ? $this->button('again', $order, 0, __('Order again', 'taxmod-stock'), $tab, false, row: true)
+            : ($tab === 'bedarf' ? ListPage::iconButton('cart', __('Place order', 'taxmod-stock'), self::url(['tab' => 'bedarf', 'bedarf' => $order]), primary: true) . ' '
             // Nacht-Review 12.12. (lager-rest Nr. 7, D-1683): filled only in a list row (`$inRow`), never in the bar of the order's page.
             // D-1683 (Stefan 08.12.): the draft's main function — order at the supplier on its page (cart file, «Als bestellt markieren»).
             // Stefan 09.12. «beim Händler bestellen passiert nichts … erwartet, dass zumindest ein Download kommt»: the cart file itself.
-            : ($tab === 'bestellen' && $inRow ? $this->button('cart', $order, 0, __('Beim Händler bestellen: Warenkorb-Datei herunterladen', 'taxmod-stock'), $tab, true, row: true) : '')));
+            : ($tab === 'bestellen' && $inRow ? $this->button('cart', $order, 0, __('Order at the supplier: download cart file', 'taxmod-stock'), $tab, true, row: true) : '')));
         // Earth 2026-12-03 (his word «privat nicht einlagern für den ganzen Kauf»): the whole order private wherever it still has an
         // open purchase, and its way back once one is closed (D-1611).
         return $again . $this->privateButtons($tab, $order, $inRow) . match ($tab) {
             // D-1743: the way back of «Angebot angefragt» in the list row too.
-            'bedarf'    => ($inRow && $this->stock->askedFirms($order) !== [] ? $this->button('unaskall', $order, 0, __('Angefragte Shops entfernen', 'taxmod-stock'), $tab, false, __('Alle angefragten Shops dieses Bedarfs entfernen? Ihre Spalten verschwinden; Bestellungen bleiben.', 'taxmod-stock'), true) : '')
-                . $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
+            'bedarf'    => ($inRow && $this->stock->askedFirms($order) !== [] ? $this->button('unaskall', $order, 0, __('Remove queried shops', 'taxmod-stock'), $tab, false, __('Remove all queried shops of this demand? Their columns disappear; orders stay.', 'taxmod-stock'), true) : '')
+                . $this->button('discard', $order, 0, __('Discard', 'taxmod-stock'), $tab, false, __('Discard? It is cancelled, not deleted, and can be restored under «Discarded».', 'taxmod-stock'), true),
             // Stefan 08.12.: the whole draft back into its demand — the way back of «Bestellen bei …» (D-1611).
             'bestellen' => ($this->stock->purchasing()->hasDemandLines($order, $this->stock->table('order'), $this->stock->table('purchase'))
-                    ? $this->button('unsourceall', $order, 0, __('Alle Positionen zurück in den Bedarf', 'taxmod-stock'), $tab, false, __('Alle Positionen aus einem Bedarf zurück in den Bedarf? Eine leere Bestellung wird storniert.', 'taxmod-stock'), true) : '')
-                . $this->button('discard', $order, 0, __('Verwerfen', 'taxmod-stock'), $tab, false, __('Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.', 'taxmod-stock'), true),
+                    ? $this->button('unsourceall', $order, 0, __('All positions back into the demand', 'taxmod-stock'), $tab, false, __('All positions from a demand back into the demand? An empty order is cancelled.', 'taxmod-stock'), true) : '')
+                . $this->button('discard', $order, 0, __('Discard', 'taxmod-stock'), $tab, false, __('Discard? It is cancelled, not deleted, and can be restored under «Discarded».', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
-            'bestellt'  => $this->button('back', $order, 0, __('Zurück zu Entwurf', 'taxmod-stock'), $tab, false, row: true)
+            'bestellt'  => $this->button('back', $order, 0, __('Back to draft', 'taxmod-stock'), $tab, false, row: true)
                 // Nacht-Review 12.12. (lager-rest Nr. 9): this order in the goods receipt, not the list «Bestellt» (the page opens it at the stage it stands in).
-                . ListPage::iconButton('download', __('Wareneingang', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered', 'order' => $order]), primary: $inRow),
-            default     => $this->button('restore', $order, 0, __('Wiederherstellen', 'taxmod-stock'), $tab, $inRow, row: true),
+                . ListPage::iconButton('download', __('Goods in', 'taxmod-stock'), InboundPage::url(['tab' => 'ordered', 'order' => $order]), primary: $inRow),
+            default     => $this->button('restore', $order, 0, __('Restore', 'taxmod-stock'), $tab, $inRow, row: true),
         };
     }
 
@@ -707,8 +762,8 @@ final class PurchasePage
      */
     private function privateButtons(string $tab, int $order, bool $inRow = false): string
     {
-        $html = ($this->stock->openPurchasesOf($order) > 0 ? $this->button('private', $order, 0, __('Ganze Bestellung privat (nicht einlagern)', 'taxmod-stock'), $tab, false, row: true) : '')
-            . ($this->stock->closedPurchasesOf($order) > 0 ? $this->button('unprivate', $order, 0, __('Nicht einlagern zurücknehmen (ganze Bestellung)', 'taxmod-stock'), $tab, false, row: true) : '');
+        $html = ($this->stock->openPurchasesOf($order) > 0 ? $this->button('private', $order, 0, __('Whole order private (do not put away)', 'taxmod-stock'), $tab, false, row: true) : '')
+            . ($this->stock->closedPurchasesOf($order) > 0 ? $this->button('unprivate', $order, 0, __('Undo do-not-put-away (whole order)', 'taxmod-stock'), $tab, false, row: true) : '');
 
         // Nacht-Review 12.12., A11: pressed on a page of its own, the act comes back to that page — from a list row to the list.
         return $inRow ? $html : str_replace('</form>', '<input type="hidden" name="detail" value="1"></form>', $html);
@@ -727,7 +782,7 @@ final class PurchasePage
         $s        = $this->stock->structure();
         $p        = $this->stock->purchasing();
         $label    = $this->titleOf($order, $orders);
-        $names    = ['bestellen' => __('Bestellen', 'taxmod-stock'), 'bestellt' => __('Bestellt', 'taxmod-stock'), 'verworfen' => __('Verworfen', 'taxmod-stock')];
+        $names    = ['bestellen' => __('Place order', 'taxmod-stock'), 'bestellt' => __('Ordered', 'taxmod-stock'), 'verworfen' => __('Discarded', 'taxmod-stock')];
         $lines    = array_map('intval', $orders->all($order, $s->field('order_lines')));
         $merchant = $p->merchantOf($order, $orders);
         $firm     = $merchant === '' ? null : $this->stock->firmOf($merchant);
@@ -741,12 +796,12 @@ final class PurchasePage
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>';
         // Stefan 08.12. (D-1611): in a draft the ticked positions go back into their demand together.
         $back     = $draft && $p->hasDemandLines($order, $orders, $purchases);
-        $confirm  = __('Angehakte Positionen entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock');
+        $confirm  = __('Remove ticked positions? «Reorder» creates them again.', 'taxmod-stock');
         // The confirm dialog's script, as ListPage::confirm() brings it.
         $draft && ListPage::confirm($confirm);
         $ticked   = $draft ? [$this->moveDialog($order, $tab, $form, $orders),
-            ...($back ? [ListPage::button(__('Angehakte zurück in Bedarf', 'taxmod-stock'), '', false, 'op', 'unsourcemany', $form, icon: 'undo')] : []),
-            ListPage::button(__('Angehakte entfernen', 'taxmod-stock'), '', false, 'op', 'removemany', $form, icon: 'trash', attributes: ['data-taxmod-confirm' => $confirm])] : [];
+            ...($back ? [ListPage::button(__('Ticked back into demand', 'taxmod-stock'), '', false, 'op', 'unsourcemany', $form, icon: 'undo')] : []),
+            ListPage::button(__('Remove ticked', 'taxmod-stock'), '', false, 'op', 'removemany', $form, icon: 'trash', attributes: ['data-taxmod-confirm' => $confirm])] : [];
 
         // Stefan 09.12. «oben die Kopfdaten … dann die Buttons … dann die Auflistung»: the head's fields at the top, editable while
         // the order is open; «Speichern» in the bar saves them with the quantities, «Als bestellt markieren» takes the number from them.
@@ -757,29 +812,35 @@ final class PurchasePage
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>' : '';
         $head     = $open ? $this->stock->orderHeadControls($order, $save) : [];
         $cart     = $tab === 'bestellen' && $merchant !== '' ? $this->cartButtons($order, $merchant) : ['bar' => '', 'notice' => ''];
-        $step     = $tab === 'bestellen' ? [ListPage::button(__('Als bestellt markieren', 'taxmod-stock'), '', false, 'act', 'ordered', $save, icon: 'yes')] : [];
+        $step     = $tab === 'bestellen' ? [ListPage::button(__('Mark as ordered', 'taxmod-stock'), '', false, 'act', 'ordered', $save, icon: 'yes')] : [];
 
         $facts = [
-            [__('Händler', 'taxmod-stock'), $firm === null ? esc_html($merchant === '' ? '—' : $merchant) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $merchant)],
-            [__('Bestellnummer', 'taxmod-stock'), esc_html($number === '' ? '—' : $number)],
-            [__('Bestellt am', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
-            [__('Positionen', 'taxmod-stock'), esc_html((string) count($lines))],
+            [__('Supplier', 'taxmod-stock'), $firm === null ? esc_html($merchant === '' ? '—' : $merchant) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $merchant)],
+            [__('Order number', 'taxmod-stock'), esc_html($number === '' ? '—' : $number)],
+            [__('Ordered on', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
+            [__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
         ];
-        $summary = '<p class="taxmod-stock-head-line">' . esc_html(sprintf(/* translators: %d: record id */ __('Nr. %d', 'taxmod-stock'), $order))
-            . ($firm === null ? '' : ' · ' . $facts[0][1]) . '</p>'
-            . ($head === [] ? '<p>' . implode(' · ', array_map(static fn (array $f): string => esc_html($f[0]) . ': <strong>' . $f[1] . '</strong>', $facts)) . '</p>'
-                // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
-                : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
+        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
+        // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
+        $recordHead = [
+            'record'   => $order,
+            'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order)) . ($firm === null ? '' : ' · ' . $facts[0][1]),
+            'facts'    => $head === [] ? $facts : [],
+            'pictures' => [...($firm === null ? [] : [(int) $firm['record']]), ...$this->linePictures($lines, $purchases)],
+        ];
+        // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
+        $summary = ($head === [] ? '' : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
             . $saveForm;
 
         return [
-            'kind'      => __('Bestellung', 'taxmod-stock'),
+            'kind'      => __('Order', 'taxmod-stock'),
             'name'      => $label === '' ? '#' . $order : $label,
             'back'      => self::url(['tab' => $tab]),
-            'backLabel' => sprintf(/* translators: %s: tab */ __('Zurück zu «%s»', 'taxmod-stock'), $names[$tab]),
+            'backLabel' => sprintf(/* translators: %s: tab */ __('Back to «%s»', 'taxmod-stock'), $names[$tab]),
+            'head'      => $recordHead,
             'summary'   => $summary,
             // D-1500/D-1675: the order's place in the purchasing steps; a dropped one stands beside them.
-            'status'    => \Taxmod\WordPress\Admin\StatusBar::status([['bedarf', __('Bedarf', 'taxmod-stock')], ['bestellen', __('Entwurf', 'taxmod-stock')], ['bestellt', __('Bestellt', 'taxmod-stock')], ['beendet', __('Eingegangen', 'taxmod-stock')]], $tab),
+            'status'    => \Taxmod\WordPress\Admin\StatusBar::status([['bedarf', __('Demand', 'taxmod-stock')], ['bestellen', __('Draft', 'taxmod-stock')], ['bestellt', __('Ordered', 'taxmod-stock')], ['beendet', __('Received', 'taxmod-stock')]], $tab),
             'bar'       => \Taxmod\WordPress\Admin\Bar::buttons([
                 [...($open ? [$this->saveQuantities($order)] : []), ...($tab === 'bestellen' ? [$this->addDialog($order, $tab)] : [])],
                 [...($cart['bar'] === '' ? [] : [$cart['bar']]), ...$step],
@@ -833,7 +894,9 @@ final class PurchasePage
         // first in the position cell, as in the goods receipt — one read for all positions.
         $models  = array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) $purchases->first($line, $s->field('purchase_model')), $lines))));
         $thumbs  = $models === [] ? [] : ListPage::thumbnails($this->stock->titleImages($models));
-        $picture = static fn (int $thing): string => ($thumbs[$thing] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $thumbs[$thing] . '</span>';
+        // Stefan 12.12. «für das Bild eine eigene Spalte … wenn kein Bild da ist, leer … alles gleich aligned».
+        $images  = method_exists(ListPage::class, 'showsImages') ? ListPage::showsImages() : $thumbs !== [];
+        $picture = static fn (int $thing): array => $images ? [$thumbs[$thing] ?? ''] : [];
 
         foreach ($lines as $line) {
             $thing  = (int) $purchases->first($line, $s->field('purchase_model'));
@@ -859,20 +922,20 @@ final class PurchasePage
                 }
 
                 if (trim($row->content) !== '' && (float) $row->content > 1.0) {
-                    $pack = sprintf(/* translators: %s: pieces in one pack */ __('Packung %s Stück', 'taxmod-stock'), $row->content);
+                    $pack = sprintf(/* translators: %s: pieces in one pack */ __('Pack of %s pcs', 'taxmod-stock'), $row->content);
                 }
             }
-            $acts   = ($tab === 'bedarf' && $matrix === null ? ListPage::iconButton('cart', __('Bestellen bei …', 'taxmod-stock'), '', 'submit', '1', self::sourceFormId($line), primary: true) : '')
-                . ($tab === 'bedarf' && has_filter(self::OFFERS) ? ListPage::iconButton('search', __('Angebote', 'taxmod-stock'), self::url(['tab' => 'angebote', 'order' => $order, 'purchase' => $line])) : '')
-                . ($tab === 'bestellen' && (int) $purchases->first($line, $s->field('purchase_demand')) > 0 ? $this->button('unsource', $order, $line, __('Zurück in Bedarf', 'taxmod-stock'), $tab, false, row: true) : '')
-                . ($edit ? $this->button('remove', $order, $line, __('Position entfernen', 'taxmod-stock'), $tab, false, __('Position entfernen? «Nachbestellen» legt sie wieder an.', 'taxmod-stock'), true) : '');
+            $acts   = ($tab === 'bedarf' && $matrix === null ? ListPage::iconButton('cart', __('Order at …', 'taxmod-stock'), '', 'submit', '1', self::sourceFormId($line), primary: true) : '')
+                . ($tab === 'bedarf' && has_filter(self::OFFERS) ? ListPage::iconButton('search', __('Quotes', 'taxmod-stock'), self::url(['tab' => 'angebote', 'order' => $order, 'purchase' => $line])) : '')
+                . ($tab === 'bestellen' && (int) $purchases->first($line, $s->field('purchase_demand')) > 0 ? $this->button('unsource', $order, $line, __('Back into demand', 'taxmod-stock'), $tab, false, row: true) : '')
+                . ($edit ? $this->button('remove', $order, $line, __('Remove position', 'taxmod-stock'), $tab, false, __('Remove position? «Reorder» creates it again.', 'taxmod-stock'), true) : '');
             // C5 (D-1504): the tick sends «positions[]» in the page's form, as before; the rest of the row is the list's (D-1500).
             $tick   = $pick === '' ? '' : ListPage::field(InputKind::Tick, 'positions[]', (string) $line, ['form' => $pick]);
             if ($matrix !== null) {
                 // D-1743: in a demand the shops are the columns; the position's number and sources live in its material.
-                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+                $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                     . '<br><span class="description">' . esc_html($thing > 0 ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : '#' . $line) . '</span>' . ($bezug[$line] ?? ''),
-                    ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'size' => '5', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]),
+                    ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'size' => '5', 'form' => $quantities, 'label' => __('Quantity', 'taxmod-stock')]),
                     ...$this->shopCells($order, $line, $matrix),
                     '<span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span>',
                 ]) . '</td></tr>';
@@ -880,13 +943,13 @@ final class PurchasePage
                 continue;
             }
 
-            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [$picture($thing) . ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
+            $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                 . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? ''),
                 ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
-                . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s ist die Nummer einer anderen Firma, gilt nicht bei %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
+                . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s is another company\'s number, not valid at %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
                 . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($sources[$thing] ?? [], $linkAt) : '')
                 . ($pack === '' ? '' : '<br><span class="description">' . esc_html($pack) . '</span>'),
-                ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Menge', 'taxmod-stock')]) : esc_html($shown($purchases->first($line, $s->field('purchase_quantity'))))),
+                ($edit || ($amend && ! isset($received[$line])) ? ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'form' => $quantities, 'label' => __('Quantity', 'taxmod-stock')]) : esc_html($shown($purchases->first($line, $s->field('purchase_quantity'))))),
                 ...($tab === 'bedarf' ? [$this->sourceForm($order, $line, $thing, (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'))] : []),
                 '<span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span>',
             ]) . '</td></tr>';
@@ -894,32 +957,32 @@ final class PurchasePage
 
         foreach ($sourced as $line) {
             $at    = $this->orderOf($line, $orders);
-            $state = $at === null ? '' : ($p->isSupplierDraft($at, $orders) ? __('im Entwurf', 'taxmod-stock') : ($p->isOrdered($at, $orders) ? __('bestellt', 'taxmod-stock') : __('eingegangen oder storniert', 'taxmod-stock')));
+            $state = $at === null ? '' : ($p->isSupplierDraft($at, $orders) ? __('in draft', 'taxmod-stock') : ($p->isOrdered($at, $orders) ? __('ordered', 'taxmod-stock') : __('received or cancelled', 'taxmod-stock')));
             if ($matrix !== null) {
-                $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th><td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ($bezug[$line] ?? '') . '</td>'
+                $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th>' . ($images ? '<td></td>' : '') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ($bezug[$line] ?? '') . '</td>'
                     . '<td>' . esc_html($shown($purchases->first($line, $s->field('purchase_quantity')))) . '</td>'
                     . '<td colspan="' . max(1, count($matrix['shops']) + ($matrix['shops'] === [] ? 0 : 1)) . '">' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
 
                 continue;
             }
 
-            $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th><td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
+            $rows .= '<tr class="taxmod-faded"><th scope="row" class="check-column"></th>' . ($images ? '<td></td>' : '') . '<td>' . esc_html((string) $purchases->first($line, $s->field('label'))) . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '') . '</td>'
                 . '<td>' . $linkAt($s->hasField('purchase_number') ? (string) $purchases->first($line, $s->field('purchase_number')) : '', $at === null ? '' : $p->merchantOf($at, $orders)) . '</td>'
                 . '<td>' . esc_html($shown($purchases->first($line, $s->field('purchase_quantity')))) . '</td>'
                 . '<td>' . esc_html(($at === null ? '' : $p->merchantOf($at, $orders)) . ' · ' . $state) . '</td><td></td></tr>';
         }
 
-        $columns = $matrix !== null
-            ? [[__('Position', 'taxmod-stock'), ''], [__('Menge', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Nicht jetzt', 'taxmod-stock'), ListPage::FIT]])]
-            : [[__('Position', 'taxmod-stock'), '30%'], [__('Art.-Nr.', 'taxmod-stock'), '15%'], [__('Menge', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Bezugsquelle', 'taxmod-stock'), '']] : [])];
+        $columns = [...($images ? [['', '56px']] : []), ...($matrix !== null
+            ? [[__('Position', 'taxmod-stock'), ''], [__('Quantity', 'taxmod-stock'), '6em'], ...array_map(static fn (string $shop): array => [$shop, '10em'], $matrix['shops']), ...($matrix['shops'] === [] ? [] : [[__('Not now', 'taxmod-stock'), ListPage::FIT]])]
+            : [[__('Position', 'taxmod-stock'), '30%'], [__('Item no.', 'taxmod-stock'), '15%'], [__('Quantity', 'taxmod-stock'), '8em'], ...($tab === 'bedarf' ? [[__('Source', 'taxmod-stock'), '']] : [])])];
         $count   = count($lines) + count($sourced);
-        $rows   .= $count === 0 ? '<tr class="no-items"><td colspan="' . (count($columns) + 2) . '">' . esc_html__('Keine Position.', 'taxmod-stock') . '</td></tr>' : '';
-        $label   = sprintf(/* translators: %d: positions */ _n('%d Position', '%d Positionen', $count, 'taxmod-stock'), $count);
+        $rows   .= $count === 0 ? '<tr class="no-items"><td colspan="' . (count($columns) + 2) . '">' . esc_html__('No position.', 'taxmod-stock') . '</td></tr>' : '';
+        $label   = sprintf(/* translators: %d: positions */ _n('%d position', '%d positions', $count, 'taxmod-stock'), $count);
 
         if ($matrix !== null && $matrix['shops'] !== []) {
             // D-1743: the column's own acts (cart file, cart back, remove) above it, the chosen sums below it.
-            $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="2" class="description">' . esc_html__('Shop', 'taxmod-stock') . '</td>';
-            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="2"><strong>' . esc_html__('Gewählt (Warenwert, ohne Versand)', 'taxmod-stock') . '</strong></td>';
+            $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"></td>';
+            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Chosen (goods value, without shipping)', 'taxmod-stock') . '</strong></td>';
 
             foreach ($matrix['shops'] as $shop) {
                 $sum   = $matrix['sums'][$shop] ?? ['total' => 0.0, 'count' => 0];
@@ -939,7 +1002,7 @@ final class PurchasePage
             // Stefan 10.12. «die Anzahl Positionen unter die Tabelle»; «Verschieben nach …» acts on the ticked rows, so it stands in the list's bar.
             return $html . \Taxmod\WordPress\Admin\Bar::list('', '', '', false, $bulk)
                 . \Taxmod\WordPress\Admin\Table::list($columns, $rows, '', true)
-                . '<p class="description">' . ($matrix['shops'] === [] ? esc_html($label) : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ esc_html__('%1$s · %2$s gewählt · %3$d Shops · %4$d geladen', 'taxmod-stock'),
+                . '<p class="description">' . ($matrix['shops'] === [] ? esc_html($label) : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ esc_html__('%1$s · %2$s chosen · %3$d shops · %4$d loaded', 'taxmod-stock'),
                     esc_html($label), '<span class="taxmod-stock-picked">' . count($matrix['pick']) . '</span>', count($matrix['shops']), count($matrix['shops']) - count($matrix['asked']))) . '</p>';
         }
 
@@ -1002,8 +1065,8 @@ final class PurchasePage
             $node  = (int) ($nodes[$reference] ?? 0);
             $home  = (string) apply_filters('taxmod_record_home', null, $reference, $node, $node);
             $name  = (string) ($labels[$reference] ?? '#' . $reference);
-            $out[$line] = '<br><span class="description">' . esc_html__('für', 'taxmod-stock') . ' '
-                . ($home === '' ? esc_html($name) : \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin($home, __('Einkauf', 'taxmod-stock')), $name)) . '</span>';
+            $out[$line] = '<br><span class="description">' . esc_html__('for', 'taxmod-stock') . ' '
+                . ($home === '' ? esc_html($name) : \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin($home, __('Purchasing', 'taxmod-stock')), $name)) . '</span>';
         }
 
         return $out;
@@ -1022,7 +1085,7 @@ final class PurchasePage
     /** D-1308/D-1671: «Speichern» first in the bar, for the quantities of all positions. */
     private function saveQuantities(int $order): string
     {
-        return \Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('submit', '1', __('Speichern', 'taxmod-stock'), __('Mengen speichern', 'taxmod-stock'), true, self::quantitiesForm($order)));
+        return \Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('submit', '1', __('Save', 'taxmod-stock'), __('Save quantities', 'taxmod-stock'), true, self::quantitiesForm($order)));
     }
 
     /**
@@ -1048,7 +1111,7 @@ final class PurchasePage
             throw StockError::notInOrder($purchase);
         }
 
-        $queries = $typed !== '' ? [['query' => $typed, 'why' => __('Eingabe', 'taxmod-stock'), 'name' => false]] : $this->stock->offerQueries($thing, $label);
+        $queries = $typed !== '' ? [['query' => $typed, 'why' => __('Input', 'taxmod-stock'), 'name' => false]] : $this->stock->offerQueries($thing, $label);
         $offers  = [];
         $errors  = [];
         $notes   = [];
@@ -1076,12 +1139,12 @@ final class PurchasePage
             }
         }
 
-        $html = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Zurück zum Bedarf', 'taxmod-stock') . '</a></p>'
-            . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Angebote für %1$s (%2$d Stück)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
+        $html = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Back to the demand', 'taxmod-stock') . '</a></p>'
+            . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Quotes for %1$s (%2$d pcs)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Art.-Nr., Herstellernummer oder Suchbegriff', 'taxmod-stock') . '"> ' . ListPage::button(__('Suchen', 'taxmod-stock')) . '</form>'
-            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Gesucht mit: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
+            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Item no., manufacturer number or search term', 'taxmod-stock') . '"> ' . ListPage::button(__('Search', 'taxmod-stock')) . '</form>'
+            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Searched with: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
 
         foreach ($errors as $merchant => $error) {
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
@@ -1103,7 +1166,9 @@ final class PurchasePage
             return $rates[$currency];
         };
         $rows   = [];
-        $ranked = OfferComparison::rank($offers, $quantity, $rate);
+        // Stefan 13.12. «nur die 500er sollten priorisiert werden»: the rows naming more of the material's values first.
+        $ranked = OfferComparison::matchFirst(OfferComparison::formFirst(OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate)), $this->stock->formNameOf($thing)),
+            explode('·', $thing > 0 ? (string) ($this->stock->recordLabels([$thing])[$thing] ?? $label) : $label));
         $best   = $ranked[0]['total_ref'] ?? null;
 
         foreach ($ranked as $offer) {
@@ -1111,27 +1176,63 @@ final class PurchasePage
             $price = $text('price');
             $total = $offer['total_ref'] === null ? '—' : ListPage::money($offer['total_ref']);
             $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
-                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description')),
-                esc_html((string) (int) ($offer['stock'] ?? 0)), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
+                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description'))
+                    . ((int) ($offer['variants'] ?? 0) > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: other packagings of the same part at this shop */ _n('%d more packaging (more expensive for this quantity)', '%d more packagings (more expensive for this quantity)', (int) $offer['variants'], 'taxmod-stock'), (int) $offer['variants'])) . '</span>' : ''),
+                // An offer without a stock figure (AliExpress search) is unknown, not «0» (Earth e2e 18.12.).
+                esc_html(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '—'), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
                 esc_html((string) max(1, (int) ($offer['min'] ?? 1))) . ((int) ($offer['mult'] ?? 1) > 1 ? ' / ×' . esc_html((string) (int) $offer['mult']) : ''),
                 esc_html((string) $offer['buy']),
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),
-                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+                // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): the hit is assigned — number to the material, price into the
+                // shop's column of the demand; the position stays there. Main function of the row: the blue square (D-1683).
+                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assign', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
-                . '<input type="hidden" name="price" value="' . esc_attr($price) . '">'
-                . ListPage::field(InputKind::Decimal, 'take', (string) $offer['buy'], ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')])
-                // Nacht-Review 12.12. (N7): the row's main function as the blue square (D-1683) — the word button stood under
-                // the quantity and pushed the table out of the card.
-                . ' ' . ListPage::iconButton('cart', sprintf(/* translators: %s: merchant */ __('Bestellen bei %s', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
+                . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '"><input type="hidden" name="url" value="' . esc_attr($text('url')) . '">'
+                . '<input type="hidden" name="euro" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '">'
+                . '<input type="hidden" name="stock" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '">'
+                . ListPage::iconButton('yes', sprintf(/* translators: %s: merchant */ __('Assign: into the column %s, position stays in the demand', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
-        return $html . '<p class="description">' . esc_html__('Günstigste Gesamtsumme zuerst, umgerechnet in Euro zum EZB-Kurs von heute. Weniger als der Bedarf teilt die Position, der Rest bleibt im Bedarf.', 'taxmod-stock') . '</p>'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Händler', 'taxmod-stock')], [__('Art.-Nr.', 'taxmod-stock')], [__('Hersteller', 'taxmod-stock')], [__('Beschreibung', 'taxmod-stock')],
-            [__('Lager', 'taxmod-stock'), GridMarkup::NUMBER], [__('Preis/Stück', 'taxmod-stock'), GridMarkup::NUMBER], [__('Mindestmenge', 'taxmod-stock'), GridMarkup::NUMBER],
-            [__('Bestellmenge', 'taxmod-stock'), GridMarkup::NUMBER], [__('Gesamt', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
-            $rows, __('Kein Angebot gefunden. Unten Händler und Art.-Nr. von Hand eintragen.', 'taxmod-stock'))
-            . '<h3>' . esc_html__('Von Hand', 'taxmod-stock') . '</h3>' . $this->manualSource($demand, $purchase, $thing, $quantity);
+        // Stefan 12.12. «die ausgewählten Shops schon als Dummy-Zeile»: a shop of the demand («Angefragt bei») without a hit
+        // stands below as an empty row — Art.-Nr. and price by hand, optional, then «Bestellen» as in «Von Hand».
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        // e2e 12.12. (0.64.392): the material's own «Bezugsquelle» at that shop stands in the row's Art.-Nr.
+        $known = [];
+
+        foreach ($thing > 0 ? $this->stock->sourcesOf($this->stock->things()->lagerOf($thing)) : [] as $source) {
+            $known[(int) $source->firm] ??= (string) $source->number;
+        }
+
+        $hit   = array_map(static fn (array $offer): string => mb_strtolower(trim((string) ($offer['merchant'] ?? ''))), $ranked);
+
+        foreach ($this->stock->askedFirms($demand) as $firm) {
+            $shop = trim((string) ($names[$firm] ?? ''));
+
+            if ($shop === '' || array_filter($hit, static fn (string $m): bool => $m !== '' && \TaxmodStock\Core\ApiOffers::sameShop($shop, $m)) !== []) {
+                continue;
+            }
+
+            $form   = 'taxmod-shoprow-' . $purchase . '-' . $firm;
+            /* translators: %s: shop */
+            $title  = sprintf(__('Order at %s: position into this shop\'s shopping list', 'taxmod-stock'), $shop);
+            $rows[] = [esc_html($shop),
+                ListPage::field(InputKind::Line, 'number', $known[$firm] ?? '', ['form' => $form, 'size' => 10, 'placeholder' => __('Item no.', 'taxmod-stock')]),
+                '', '<span class="description">' . esc_html__('no hit', 'taxmod-stock') . '</span>', '',
+                ListPage::field(InputKind::Decimal, 'price', '', ['form' => $form, 'size' => 6, 'placeholder' => __('€/pc', 'taxmod-stock')]), '',
+                ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['form' => $form, 'size' => 5, 'title' => __('Quantity ordered at this supplier', 'taxmod-stock')]), '',
+                '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
+                . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+                . '<input type="hidden" name="firm" value="' . esc_attr((string) $firm) . '">'
+                . ListPage::iconButton('cart', $title, primary: true) . '</form>'];
+        }
+
+        return $html . '<p class="description">' . esc_html__('Matching package first, then the cheapest total, converted to euro at today\'s ECB rate. Assign puts item no. and price into the shop\'s column in the demand; ordering happens there with «Create orders».', 'taxmod-stock') . '</p>'
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Supplier', 'taxmod-stock')], [__('Item no.', 'taxmod-stock')], [__('Manufacturer', 'taxmod-stock')], [__('Description', 'taxmod-stock')],
+            [__('Warehouse', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price/pc', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum quantity', 'taxmod-stock'), GridMarkup::NUMBER],
+            [__('Order quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
+            $rows, __('No quote found. Enter supplier and item no. by hand below.', 'taxmod-stock'))
+            . '<h3>' . esc_html__('By hand', 'taxmod-stock') . '</h3>' . $this->manualSource($demand, $purchase, $thing, $quantity);
     }
 
     /** Stefan 07.12.: a position sourced by hand — firm or merchant, number, price and quantity — beside the offers. */
@@ -1143,11 +1244,11 @@ final class PurchasePage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . FirmChoice::field('firm', $this->stock->firmTree(), $first?->firm)
-            . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
-            . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
-            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
-            . ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird', 'taxmod-stock')])
-            . ' ' . ListPage::button(__('Bestellen', 'taxmod-stock')) . '</form>';
+            . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('or supplier', 'taxmod-stock')])
+            . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Item no.', 'taxmod-stock')])
+            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/pc', 'taxmod-stock')])
+            . ListPage::field(InputKind::Decimal, 'take', (string) $quantity, ['size' => 5, 'title' => __('Quantity ordered at this supplier', 'taxmod-stock')])
+            . ' ' . ListPage::button(__('Place order', 'taxmod-stock')) . '</form>';
     }
 
     /** A firm of the register (proposed: the material's first source) or a merchant typed in, its number and a price. */
@@ -1159,11 +1260,11 @@ final class PurchasePage
         return '<form method="post" id="' . esc_attr(self::sourceFormId($purchase)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('source', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . FirmChoice::field('firm', $this->stock->firmTree(), $first?->firm)
-            . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('oder Händler', 'taxmod-stock')])
-            . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Art.-Nr.', 'taxmod-stock')])
-            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/Stück', 'taxmod-stock')])
+            . ListPage::field(InputKind::Line, 'merchant', '', ['size' => 10, 'placeholder' => __('or supplier', 'taxmod-stock')])
+            . ListPage::field(InputKind::Line, 'number', (string) ($first->number ?? ''), ['size' => 10, 'placeholder' => __('Item no.', 'taxmod-stock')])
+            . ListPage::field(InputKind::Decimal, 'price', '', ['size' => 6, 'placeholder' => __('€/pc', 'taxmod-stock')])
             // e2e 07.12.: «Bestellen bei …» orders this quantity; less than the demand splits the position, the rest stays here.
-            . ListPage::field(InputKind::Decimal, 'take', $quantity, ['size' => 5, 'title' => __('Menge, die bei diesem Händler bestellt wird; weniger als der Bedarf teilt die Position', 'taxmod-stock')]) . '</form>';
+            . ListPage::field(InputKind::Decimal, 'take', $quantity, ['size' => 5, 'title' => __('Quantity ordered at this supplier; less than the demand splits the position', 'taxmod-stock')]) . '</form>';
     }
 
     /** @return list<int> purchases of this demand that stand in a supplier's order now ({@see Purchasing::sourcedFrom()}) */
@@ -1257,21 +1358,32 @@ final class PurchasePage
 
         $firm   = $this->stock->linkTemplates($merchant);
         $cart   = CartFile::build($firm['cart_head'], $firm['cart_line'], $this->stock->cartRows($order));
-        $none   = count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('Keine Position mit Art.-Nr.', 'taxmod-stock') : '';
+        $none   = count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('No position with item no.', 'taxmod-stock') : '';
         $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
 
         return [
             /* translators: %s: supplier */
             // Stefan 09.12. «erst die Datei ansehen, bevor ich sie herunterladen kann … anders besprochen»: download first, looking is extra,
             // the supplier's upload page a button of the same bar.
-            'bar'    => ($none === '' ? $this->button('cart', $order, 0, __('Warenkorb-Datei herunterladen', 'taxmod-stock'), 'bestellen', false) : '')
-                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
-                . ($upload === null ? '' : ' ' . ListPage::button(sprintf(/* translators: %s: supplier */ __('Zur Bestellseite von %s', 'taxmod-stock'), $merchant), $upload, icon: 'external'))
+            'bar'    => ($none === '' ? $this->button('cart', $order, 0, __('Download cart file', 'taxmod-stock'), 'bestellen', false) : '')
+                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('View cart file %s', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
+                . ($upload === null ? '' : ' ' . ListPage::button(sprintf(/* translators: %s: supplier */ __('To the order page of %s', 'taxmod-stock'), $merchant), $upload, icon: 'external'))
                 . $this->apiCartButtons($order, $merchant)
                 . $this->otherCartForm($order, $merchant),
             /* translators: %s: the positions without article number */
-            'notice' => $cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>',
+            'notice' => ($cart->missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>')
+                . self::byMakerNotice($cart),
         ];
+    }
+
+    /** E46: the positions that went into the cart with the maker's number, because the supplier's own is not known — said, not silent. */
+    private static function byMakerNotice(CartFile $cart): string
+    {
+        return $cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
+            /* translators: %s: the positions */
+            __('No item no. of this supplier known, in the cart with the manufacturer number: %s', 'taxmod-stock'),
+            implode(' · ', $cart->byMaker)
+        )) . '</p></div>';
     }
 
     /** Where the shop's cart made over its API is kept per draft, for the button that opens it (14 days). */
@@ -1289,9 +1401,9 @@ final class PurchasePage
 
         $made = get_transient(self::API_CART . $order);
 
-        return ' ' . $this->button('apicart', $order, 0, sprintf(/* translators: %s: supplier */ __('In den Warenkorb bei %s legen', 'taxmod-stock'), $merchant), 'bestellen', false)
+        return ' ' . $this->button('apicart', $order, 0, sprintf(/* translators: %s: supplier */ __('Put into the cart at %s', 'taxmod-stock'), $merchant), 'bestellen', false)
             . (is_array($made) && preg_match('#^https://#i', (string) ($made['url'] ?? '')) === 1
-                ? ListPage::button(sprintf(/* translators: %s: supplier */ __('Warenkorb bei %s öffnen', 'taxmod-stock'), $merchant), (string) $made['url'], icon: 'external') . ' '
+                ? ListPage::button(sprintf(/* translators: %s: supplier */ __('Open the cart at %s', 'taxmod-stock'), $merchant), (string) $made['url'], icon: 'external') . ' '
                 : '');
     }
 
@@ -1314,7 +1426,7 @@ final class PurchasePage
 
         if (! is_array($answer)) {
             /* translators: %s: supplier */
-            Notice::remember('error', sprintf(__('%s hat keinen Warenkorb über die API. Bitte die Warenkorb-Datei nehmen.', 'taxmod-stock'), $merchant));
+            Notice::remember('error', sprintf(__('%s has no cart via the API. Please use the cart file.', 'taxmod-stock'), $merchant));
 
             return [];
         }
@@ -1322,7 +1434,7 @@ final class PurchasePage
         $errors = array_map('strval', (array) ($answer['errors'] ?? []));
 
         if (trim((string) ($answer['cart_key'] ?? '')) === '') {
-            Notice::remember('error', $merchant . ': ' . ($errors === [] ? __('kein Warenkorb angelegt.', 'taxmod-stock') : implode(' ', $errors)));
+            Notice::remember('error', $merchant . ': ' . ($errors === [] ? __('no cart created.', 'taxmod-stock') : implode(' ', $errors)));
 
             return [];
         }
@@ -1332,13 +1444,13 @@ final class PurchasePage
         $refused = array_values(array_filter(array_map(static fn (array $i): string => trim((string) ($i['error'] ?? '')) === '' ? '' : $i['number'] . ': ' . $i['error'], $items)));
         $text    = sprintf(
             /* translators: 1: lines, 2: supplier, 3: total, 4: currency */
-            __('%1$d Positionen im neuen Warenkorb bei %2$s, Summe %3$s %4$s. Nichts bestellt: bei %2$s bestellen, danach «Als bestellt markieren».', 'taxmod-stock'),
+            __('%1$d positions in the new cart at %2$s, total %3$s %4$s. Nothing ordered: order at %2$s, then «Mark as ordered».', 'taxmod-stock'),
             count($items) - count($refused), $merchant, ListPage::number((float) ($answer['total'] ?? 0), 2), (string) ($answer['currency'] ?? '')
         );
 
         if ($refused !== [] || $errors !== []) {
             /* translators: %s: refused lines */
-            $text .= ' ' . sprintf(__('Abgelehnt: %s', 'taxmod-stock'), implode(' · ', [...$refused, ...$errors]));
+            $text .= ' ' . sprintf(__('Refused: %s', 'taxmod-stock'), implode(' · ', [...$refused, ...$errors]));
         }
 
         Notice::remember($refused === [] && $errors === [] ? 'success' : 'warning', $text);
@@ -1356,7 +1468,7 @@ final class PurchasePage
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             // D-1488: the firm with the record chooser; a firm without a cart template gets the plain «Art.-Nr. Menge» file.
             . FirmChoice::field('firm', $this->stock->firmTree(), null) . ' '
-            . ListPage::iconButton('download', __('Warenkorb-Datei für den gewählten Lieferanten herunterladen (zum Preisvergleich)', 'taxmod-stock')) . '</form>';
+            . ListPage::iconButton('download', __('Download the cart file for the chosen supplier (for price comparison)', 'taxmod-stock')) . '</form>';
     }
 
     /**
@@ -1395,7 +1507,7 @@ final class PurchasePage
         $shops = array_filter(array_map(static fn (int $f): string => (string) ($names[$f] ?? ''), $this->stock->askedFirms($demand)));
 
         /* translators: %s: shops */
-        return $shops === [] ? '—' : esc_html(sprintf(__('Angefragt: %s', 'taxmod-stock'), implode(' · ', $shops)));
+        return $shops === [] ? '—' : esc_html(sprintf(__('Queried: %s', 'taxmod-stock'), implode(' · ', $shops)));
     }
 
     /**
@@ -1412,14 +1524,14 @@ final class PurchasePage
         // One notice per page (Notice keeps the last): what the API brought, what it said, what is left.
         // e2e 12.12. (0.64.382): without a key nothing was asked — said so, not «0 Preise (1 Abfragen)»; counts in singular and plural.
         $text = [match (true) {
-            $api['api'] && $api['asked'] === 0 => __('Shop hinzugefügt, über die API nichts abgefragt.', 'taxmod-stock'),
+            $api['api'] && $api['asked'] === 0 => __('Shop added, nothing queried via the API.', 'taxmod-stock'),
             $api['api']                         => sprintf(
                 /* translators: 1: prices taken over («1 Preis», «2 Preise»), 2: searches sent («1 Abfrage», «2 Abfragen») */
-                __('Über die API: %1$s übernommen (%2$s). Nichts bestellt.', 'taxmod-stock'),
-                sprintf(_n('%d Preis', '%d Preise', $api['found'], 'taxmod-stock'), $api['found']),
-                sprintf(_n('%d Abfrage', '%d Abfragen', $api['asked'], 'taxmod-stock'), $api['asked'])
+                __('Via the API: %1$s taken over (%2$s). Nothing ordered.', 'taxmod-stock'),
+                sprintf(_n('%d price', '%d prices', $api['found'], 'taxmod-stock'), $api['found']),
+                sprintf(_n('%d query', '%d queries', $api['asked'], 'taxmod-stock'), $api['asked'])
             ),
-            default                             => __('Shop hinzugefügt: Warenkorb-Datei herunterladen und zurückladen.', 'taxmod-stock'),
+            default                             => __('Shop added: download the cart file and load it back.', 'taxmod-stock'),
         }];
 
         foreach ($api['notes'] as $merchant => $note) {
@@ -1428,12 +1540,57 @@ final class PurchasePage
 
         if ($api['left'] > 0) {
             /* translators: %d: positions not asked yet */
-            $text[] = sprintf(_n('%d Position noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', '%d Positionen noch nicht gefragt — Shop noch einmal hinzufügen setzt fort.', $api['left'], 'taxmod-stock'), $api['left']);
+            $text[] = sprintf(_n('%d position not queried yet — adding the shop again continues.', '%d positions not queried yet — adding the shop again continues.', $api['left'], 'taxmod-stock'), $api['left']);
         }
 
         Notice::remember($api['notes'] !== [] || $api['left'] > 0 ? 'warning' : 'success', implode(' ', $text));
 
         return $done;
+    }
+
+    /**
+     * Stefan 16.12. (Karte «Jetzt bauen»): «Alle Shops abfragen» — every shop of the demand's «Angefragt bei» asked over its API
+     * as «Shop hinzufügen» does, one after the other within one page's time; a shop without an API keeps its cart file.
+     *
+     * @return array<string, mixed>
+     */
+    private function askAll(int $demand): array
+    {
+        $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $until = microtime(true) + 20.0;
+        $sum   = ['found' => 0, 'asked' => 0, 'left' => 0];
+        $text  = [];
+        $open  = [];
+
+        foreach ($this->stock->askedFirms($demand) as $firm) {
+            if (microtime(true) > $until) {
+                $open[] = (string) ($names[$firm] ?? '#' . $firm);
+                continue;
+            }
+
+            $api = $this->stock->askShopApi($demand, $firm, $until);
+            $sum = ['found' => $sum['found'] + $api['found'], 'asked' => $sum['asked'] + $api['asked'], 'left' => max($sum['left'], $api['left'])];
+
+            foreach ($api['notes'] as $merchant => $note) {
+                $text[] = $merchant . ': ' . $note;
+            }
+        }
+
+        array_unshift($text, sprintf(
+            /* translators: 1: prices taken over («1 Preis», «2 Preise»), 2: searches sent («1 Abfrage», «2 Abfragen») */
+            __('All shops: %1$s taken over (%2$s). Nothing ordered.', 'taxmod-stock'),
+            sprintf(_n('%d price', '%d prices', $sum['found'], 'taxmod-stock'), $sum['found']),
+            sprintf(_n('%d query', '%d queries', $sum['asked'], 'taxmod-stock'), $sum['asked'])
+        ));
+
+        if ($open !== [] || $sum['left'] > 0) {
+            /* translators: %s: shops not (fully) asked yet */
+            $text[] = sprintf(__('Not finished yet%s — «Query all shops» again continues.', 'taxmod-stock'), $open === [] ? '' : ' (' . implode(', ', $open) . ')');
+        }
+
+        Notice::remember($open !== [] || $sum['left'] > 0 || count($text) > 1 ? 'warning' : 'success', implode(' ', $text));
+
+        return [];
     }
 
     /**
@@ -1451,8 +1608,8 @@ final class PurchasePage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('askadd', 'bedarf')
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '">'
-            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Shop hinzufügen', 'taxmod-stock'), __('Shop hinzufügen', 'taxmod-stock'), $body, 'go', '1', __('Hinzufügen', 'taxmod-stock'),
-                tooltip: __('Eine Spalte für diesen Shop: mit API sofort Preise, sonst Warenkorb-Datei herunterladen und zurückladen', 'taxmod-stock')) . '</form>';
+            . ListPage::dialogAction('taxmod-askadd-' . $demand, __('Add shop', 'taxmod-stock'), __('Add shop', 'taxmod-stock'), $body, 'go', '1', __('Add', 'taxmod-stock'),
+                tooltip: __('A column for this shop: with API prices at once, otherwise download the cart file and load it back', 'taxmod-stock')) . '</form>';
     }
 
     /**
@@ -1491,11 +1648,11 @@ final class PurchasePage
         };
 
         return \Taxmod\WordPress\Admin\StatusBar::status([
-            ['offen', __('Offen', 'taxmod-stock'), count($lines)],
-            ['angefragt', __('Angebot angefragt', 'taxmod-stock'), count($asked)],
-            ['geladen', __('Angebot geladen', 'taxmod-stock'), $loaded],
-            ['gewaehlt', __('Ausgewählt', 'taxmod-stock'), count($sourced) - $ordered],
-            ['bestellt', __('Bestellt', 'taxmod-stock'), $ordered],
+            ['offen', __('Pending', 'taxmod-stock'), count($lines)],
+            ['angefragt', __('Quote requested', 'taxmod-stock'), count($asked)],
+            ['geladen', __('Quote loaded', 'taxmod-stock'), $loaded],
+            ['gewaehlt', __('Selected', 'taxmod-stock'), count($sourced) - $ordered],
+            ['bestellt', __('Ordered', 'taxmod-stock'), $ordered],
         ], $active);
     }
 
@@ -1509,7 +1666,9 @@ final class PurchasePage
     {
         $names = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         $want  = array_map(static fn (int $f): string => mb_strtolower((string) ($names[$f] ?? '')), $asked);
-        $shops = \TaxmodStock\Core\OfferMatrix::build($this->stock->demandCartOffers($demand))['shops'];
+        // Stefan 16.12.: a stored price is no loaded offer — the stage stays «angefragt» until the shop answers.
+        $lines = array_map(static fn (array $line): array => ['offers' => array_values(array_filter($line['offers'], static fn (array $o): bool => ! \TaxmodStock\Core\StoredSourcePrice::isStored($o)))] + $line, $this->stock->demandCartOffers($demand));
+        $shops = \TaxmodStock\Core\OfferMatrix::build($lines)['shops'];
 
         return array_values(array_filter($shops, static fn (string $shop): bool => in_array(mb_strtolower($shop), $want, true)));
     }
@@ -1549,7 +1708,7 @@ final class PurchasePage
         $loaded          = [];
 
         foreach ($matrix['rows'] as $cells) {
-            $loaded += array_fill_keys(array_keys($cells), true);
+            $loaded += array_fill_keys(array_keys(array_filter($cells, static fn (mixed $cell): bool => ! is_array($cell) || ! \TaxmodStock\Core\StoredSourcePrice::isStored($cell))), true);
         }
 
         $matrix['asked'] = array_values(array_filter($matrix['shops'], static fn (string $shop): bool => ! isset($loaded[$shop])));
@@ -1573,21 +1732,29 @@ final class PurchasePage
             $cell = $matrix['rows'][$line][$shop] ?? null;
 
             if ($cell === null) {
-                $cells[] = in_array($shop, $matrix['asked'], true) ? '<span class="description">' . esc_html__('angefragt', 'taxmod-stock') . '</span>' : '—';
+                $cells[] = in_array($shop, $matrix['asked'], true) ? '<span class="description">' . esc_html__('queried', 'taxmod-stock') . '</span>' : '—';
                 continue;
             }
 
             $value   = wp_json_encode(['merchant' => $shop, 'number' => $cell['number'], 'price' => (string) $cell['price']]) ?: '';
+            // Stefan 18.12. «kein Link zu AliExpress»: the number opens the shop's product page — the offer's own, else the
+            // firm's «Produkt-Link» (D-1249).
+            $link    = (string) ($cell['url'] ?? '') !== '' ? (string) $cell['url']
+                : (string) \TaxmodStock\Core\PlatformLink::filled($this->stock->linkTemplates($shop)['product'], $cell['number']);
+            $number  = $link === '' ? esc_html($cell['number']) : \Taxmod\WordPress\Admin\Link::to($link, $cell['number']);
             $cells[] = ListPage::field(InputKind::Choice, 'pick[' . $line . ']', ($matrix['pick'][$line] ?? '') === $shop ? $value : '',
                 ['form' => $form, 'choices' => [$value => ListPage::money($cell['total'])]])
-                . '<br><span class="description">' . esc_html($cell['stock'] === null ? $cell['number'] : sprintf(/* translators: %d: stock */ __('Lager %d', 'taxmod-stock'), $cell['stock'])) . '</span>'
-                . ($cell['short'] ? ' <strong>' . esc_html__('zu wenig', 'taxmod-stock') . '</strong>' : '');
+                . '<br><span class="description">' . ($cell['stock'] === null ? $number : esc_html(sprintf(/* translators: %d: stock */ __('Stock %d', 'taxmod-stock'), $cell['stock'])) . ($cell['number'] === '' ? '' : ' · ' . $number)) . '</span>'
+                . ($cell['short'] ? ' <strong>' . esc_html__('too little', 'taxmod-stock') . '</strong>' : '')
+                // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
+                . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Price stored at the source, not queried again. «Query all shops» fetches the current one.', 'taxmod-stock') . '">'
+                    . esc_html((string) ($cell['note'] ?? '')) . '</span>' : '');
         }
 
         if ($matrix['shops'] !== []) {
             // «Nicht jetzt» keeps the position in the demand.
             $cells[] = ListPage::field(InputKind::Choice, 'pick[' . $line . ']', isset($matrix['pick'][$line]) ? 'x' : '-',
-                ['form' => $form, 'choices' => ['-' => __('nicht jetzt', 'taxmod-stock')]]);
+                ['form' => $form, 'choices' => ['-' => __('not now', 'taxmod-stock')]]);
         }
 
         return $cells;
@@ -1601,17 +1768,17 @@ final class PurchasePage
             . ListPage::iconButton($icon, $label) . '</form>';
 
         /* translators: %s: shop */
-        return $post('cart', 'download', sprintf(__('Warenkorb-Datei für %s herunterladen', 'taxmod-stock'), $shop))
+        return $post('cart', 'download', sprintf(__('Download cart file for %s', 'taxmod-stock'), $shop))
             /* translators: %s: shop */
-            . ListPage::iconLink('upload', sprintf(__('Warenkorb von %s zurückladen', 'taxmod-stock'), $shop), self::url(['tab' => 'einlesen', 'bedarf' => $demand, 'firm' => $firm]), ['target' => '_self'])
+            . ListPage::iconLink('upload', sprintf(__('Load back the cart of %s', 'taxmod-stock'), $shop), self::url(['tab' => 'einlesen', 'bedarf' => $demand, 'firm' => $firm]), ['target' => '_self'])
             /* translators: %s: shop */
             . $this->columnUndo($demand, $firm, $shop)
-            . $post('unask', 'no-alt', sprintf(__('%s aus dem Vergleich entfernen', 'taxmod-stock'), $shop), sprintf(__('%s entfernen? Die Spalte mit ihren Preisen verschwindet; Bestellungen bleiben.', 'taxmod-stock'), $shop));
+            . $post('unask', 'no-alt', sprintf(__('Remove %s from the comparison', 'taxmod-stock'), $shop), sprintf(__('Remove %s? The column with its prices disappears; orders stay.', 'taxmod-stock'), $shop));
     }
 
     private static function takeConfirm(): string
     {
-        return __('Bezugsquellen zurücknehmen? Die in diesem Schritt eingetragenen Nummern verschwinden von den Materialien, ihre Preise aus dem Vergleich.', 'taxmod-stock');
+        return __('Undo sources? The numbers entered in this step disappear from the materials, their prices from the comparison.', 'taxmod-stock');
     }
 
     /** @var array<int, array<string, array<string, mixed>>> demand → the takes among its positions' materials */
@@ -1630,7 +1797,7 @@ final class PurchasePage
                 return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"' . ListPage::confirm(self::takeConfirm()) . '>'
                     . $this->hidden('cartundo', 'bedarf') . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="take" value="' . esc_attr((string) $id) . '">'
                     /* translators: %s: shop */
-                    . ListPage::iconButton('undo', sprintf(__('Übernommene Bezugsquellen von %s zurücknehmen', 'taxmod-stock'), $shop)) . '</form>';
+                    . ListPage::iconButton('undo', sprintf(__('Undo sources taken over from %s', 'taxmod-stock'), $shop)) . '</form>';
             }
         }
 
@@ -1660,17 +1827,17 @@ final class PurchasePage
                 esc_html((string) $take['act']),
                 esc_html((string) $take['name']),
                 /* translators: %d: further materials */
-                implode(', ', $things) . ($more > 0 ? ' ' . esc_html(sprintf(__('+ %d weitere', 'taxmod-stock'), $more)) : ''),
+                implode(', ', $things) . ($more > 0 ? ' ' . esc_html(sprintf(__('+ %d more', 'taxmod-stock'), $more)) : ''),
                 esc_html((string) count($take['parts'])),
             ], '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"' . ListPage::confirm(self::takeConfirm()) . '>'
                 . $this->hidden('cartundo', 'einlesen') . '<input type="hidden" name="take" value="' . esc_attr((string) $id) . '">'
-                . ListPage::iconButton('undo', __('Bezugsquellen zurücknehmen', 'taxmod-stock')) . '</form>', '', false);
+                . ListPage::iconButton('undo', __('Undo sources', 'taxmod-stock')) . '</form>', '', false);
         }
 
-        return '<h3>' . esc_html__('Neu eingetragene Bezugsquellen', 'taxmod-stock') . '</h3>'
-            . $this->routed('einlesen', \Taxmod\WordPress\Admin\Bar::bulk(self::BULK_FORM, self::ACTION, ['cartundomany' => __('Bezugsquellen zurücknehmen', 'taxmod-stock')],
-                sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', count($takes), 'taxmod-stock'), count($takes))))
-            . \Taxmod\WordPress\Admin\Table::list([[__('Änderung Nr.', 'taxmod-stock'), '9em'], [__('Shop', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), ''], [__('Bezugsquellen', 'taxmod-stock'), '9em']], $rows, '', true);
+        return '<h3>' . esc_html__('Newly entered sources', 'taxmod-stock') . '</h3>'
+            . $this->routed('einlesen', \Taxmod\WordPress\Admin\Bar::bulk(self::BULK_FORM, self::ACTION, ['cartundomany' => __('Undo sources', 'taxmod-stock')],
+                sprintf(/* translators: %d: entries */ _n('%d entry', '%d entries', count($takes), 'taxmod-stock'), count($takes))))
+            . \Taxmod\WordPress\Admin\Table::list([[__('Change no.', 'taxmod-stock'), '9em'], [__('Shop', 'taxmod-stock'), ''], [__('Material', 'taxmod-stock'), ''], [__('Sources', 'taxmod-stock'), '9em']], $rows, '', true);
     }
 
     /** @return list<int> the orders ticked in a list */
@@ -1699,19 +1866,19 @@ final class PurchasePage
             }
         }
 
-        $body = '<label class="taxmod-block">' . esc_html($draft ? __('In den Entwurf', 'taxmod-stock') : __('In den Bedarf', 'taxmod-stock')) . '<br>'
-            . SelectMarkup::of('demand', $targets, null, formId: $form, attributes: ['class' => 'taxmod-full-width'], nothingWord: $draft ? __('— neuer Entwurf —', 'taxmod-stock') : __('— neuer Bedarf —', 'taxmod-stock')) . '</label>'
-            . '<label class="taxmod-block taxmod-space-above-half">' . esc_html($draft ? __('Name des neuen Entwurfs', 'taxmod-stock') : __('Name des neuen Bedarfs', 'taxmod-stock')) . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['form' => $form, 'size' => 40]) . '</label>'
-            . '<p class="description">' . esc_html($draft ? __('Die angehakten Positionen wandern mit ihren Werten und ihrem Bezug in den gewählten Entwurf desselben Händlers; der Name gilt nur für «neuer Entwurf».', 'taxmod-stock')
-                : __('Die angehakten Positionen wandern mit ihren Werten; der Name gilt nur für «neuer Bedarf».', 'taxmod-stock')) . '</p>';
+        $body = '<label class="taxmod-block">' . esc_html($draft ? __('Into the draft', 'taxmod-stock') : __('Into the demand', 'taxmod-stock')) . '<br>'
+            . SelectMarkup::of('demand', $targets, null, formId: $form, attributes: ['class' => 'taxmod-full-width'], nothingWord: $draft ? __('— new draft —', 'taxmod-stock') : __('— new demand —', 'taxmod-stock')) . '</label>'
+            . '<label class="taxmod-block taxmod-space-above-half">' . esc_html($draft ? __('Name of the new draft', 'taxmod-stock') : __('Name of the new demand', 'taxmod-stock')) . '<br>' . ListPage::field(InputKind::Line, 'name', '', ['form' => $form, 'size' => 40]) . '</label>'
+            . '<p class="description">' . esc_html($draft ? __('The ticked positions move with their values and reference into the chosen draft of the same supplier; the name only applies to «new draft».', 'taxmod-stock')
+                : __('The ticked positions move with their values; the name only applies to «new demand».', 'taxmod-stock')) . '</p>';
 
-        return ListPage::dialogAction('taxmod-stock-' . ($draft ? 'draft' : 'demand') . '-move-dialog', __('Verschieben nach …', 'taxmod-stock'), __('Positionen verschieben', 'taxmod-stock'), $body, 'op', 'move', __('Verschieben', 'taxmod-stock'), $form);
+        return ListPage::dialogAction('taxmod-stock-' . ($draft ? 'draft' : 'demand') . '-move-dialog', __('Move to …', 'taxmod-stock'), __('Move positions', 'taxmod-stock'), $body, 'op', 'move', __('Move', 'taxmod-stock'), $form);
     }
 
     /** @param array<string, string> $actions */
     private function bulkBar(string $tab, array $actions, int $count): string
     {
-        $bar = \Taxmod\WordPress\Admin\Bar::bulk(self::BULK_FORM, self::ACTION, $actions, sprintf(/* translators: %d: entries */ _n('%d Eintrag', '%d Einträge', $count, 'taxmod-stock'), $count));
+        $bar = \Taxmod\WordPress\Admin\Bar::bulk(self::BULK_FORM, self::ACTION, $actions, sprintf(/* translators: %d: entries */ _n('%d entry', '%d entries', $count, 'taxmod-stock'), $count));
 
         return $this->routed($tab, $bar);
     }
@@ -1762,46 +1929,46 @@ final class PurchasePage
     {
         $firm = $this->stock->linkTemplates($merchant);
         $cart = CartFile::build($firm['cart_head'], $firm['cart_line'], $rows);
-        $none = count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('Keine Position mit Art.-Nr.', 'taxmod-stock') : '';
+        $none = count($cart->lines) === ($firm['cart_head'] === '' ? 0 : 1) ? __('No position with item no.', 'taxmod-stock') : '';
 
         // Stefan 07.12.: only «Datei ansehen» — the modeller's file dialog shows the cart (CSV as table or raw) and downloads it.
         if (method_exists(ListPage::class, 'fileDialog')) {
             $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
             // A <div>, not a <p>: the dialog's content is no paragraph text (e2e 07.12.).
-            $html   = '<div class="taxmod-cart-file"><strong>' . esc_html__('Warenkorb-Datei', 'taxmod-stock') . '</strong> '
+            $html   = '<div class="taxmod-cart-file"><strong>' . esc_html__('Cart file', 'taxmod-stock') . '</strong> '
                 /* translators: %s: supplier */
-                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('Warenkorb-Datei %s ansehen', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
+                . ListPage::fileDialog('taxmod-cart-' . $order, sprintf(__('View cart file %s', 'taxmod-stock'), $merchant), $cart->text(), CartFile::fileName($merchant, gmdate('Y-m-d')), $firm['cart_head'] !== '', $none)
                 // Stefan 09.12. «günstigere Teile auswählen»: the same cart by type and value only, the shop proposes the parts.
                 . (CartFile::describes($firm['cart_line'])
                     /* translators: %s: supplier */
-                    ? ' <strong>' . esc_html__('Nur Typ/Wert', 'taxmod-stock') . '</strong> ' . ListPage::fileDialog('taxmod-cart-typ-' . $order, sprintf(__('Warenkorb-Datei %s nur mit Typ/Wert (Teile im Shop wählen)', 'taxmod-stock'), $merchant), CartFile::build($firm['cart_head'], $firm['cart_line'], $rows, true)->text(), CartFile::fileName($merchant, gmdate('Y-m-d'), 'typ'), $firm['cart_head'] !== '')
+                    ? ' <strong>' . esc_html__('Type/value only', 'taxmod-stock') . '</strong> ' . ListPage::fileDialog('taxmod-cart-typ-' . $order, sprintf(__('Cart file %s with type/value only (choose parts in the shop)', 'taxmod-stock'), $merchant), CartFile::build($firm['cart_head'], $firm['cart_line'], $rows, true)->text(), CartFile::fileName($merchant, gmdate('Y-m-d'), 'typ'), $firm['cart_head'] !== '')
                     : '')
-                . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
+                . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Open the supplier\'s upload page', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
                 . '</div>';
 
             if ($cart->missing !== []) {
                 /* translators: %s: the positions without article number */
-                $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
+                $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
             }
 
-            return $html;
+            return $html . self::byMakerNotice($cart);
         }
 
-        $html = '<p><label><strong>' . esc_html__('Warenkorb-Liste', 'taxmod-stock') . '</strong> <span class="description">'
-            . esc_html($firm['cart_line'] === '' ? __('(Art.-Nr. Menge, für die Schnellbestellung des Shops; Format je Lieferant unter Kontakte › Firma «Warenkorb-Zeile»)', 'taxmod-stock') : __('(im Format des Lieferanten, zum Einfügen oder als Datei hochladen)', 'taxmod-stock')) . '</span><br>'
+        $html = '<p><label><strong>' . esc_html__('Cart list', 'taxmod-stock') . '</strong> <span class="description">'
+            . esc_html($firm['cart_line'] === '' ? __('(item no. quantity, for the shop\'s quick order; format per supplier under Contacts › Company «Cart line»)', 'taxmod-stock') : __('(in the supplier\'s format, to paste or upload as a file)', 'taxmod-stock')) . '</span><br>'
             . '<textarea readonly rows="' . esc_attr((string) max(2, count($cart->lines))) . '" class="taxmod-cart-list">' . esc_textarea($cart->text("\n")) . '</textarea></label></p>';
 
         if ($cart->missing !== []) {
             /* translators: %s: the positions without article number */
-            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Without item no. and manufacturer number, not in the cart: %s', 'taxmod-stock'), implode(' · ', $cart->missing))) . '</p></div>';
         }
 
         $upload = preg_match('#^https?://#i', $firm['cart_link']) === 1 ? $firm['cart_link'] : null;
 
         return $html . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cart', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
-            . ListPage::iconButton('download', __('Warenkorb-Datei herunterladen', 'taxmod-stock'), name: 'go', value: '1', disabled: $none)
-            . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Upload-Seite des Händlers öffnen', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
+            . ListPage::iconButton('download', __('Download cart file', 'taxmod-stock'), name: 'go', value: '1', disabled: $none)
+            . ($upload === null ? '' : ' ' . ListPage::iconLink('external', __('Open the supplier\'s upload page', 'taxmod-stock'), $upload, ['target' => '_blank', 'rel' => 'noopener noreferrer']))
             . '</form>';
     }
 
@@ -1815,16 +1982,16 @@ final class PurchasePage
     {
         $read = get_transient(self::CART_READ . get_current_user_id());
         $from = absint($_GET['bedarf'] ?? 0);
-        $back = ListPage::button(__('Abbrechen', 'taxmod-stock'), self::url($from > 0 ? ['tab' => 'bedarf', 'bedarf' => $from] : ['tab' => 'bestellen']), attributes: ['target' => '_self']);
+        $back = ListPage::button(__('Cancel', 'taxmod-stock'), self::url($from > 0 ? ['tab' => 'bedarf', 'bedarf' => $from] : ['tab' => 'bestellen']), attributes: ['target' => '_self']);
 
         if (! is_array($read) || empty($_GET['lesen'])) {
-            return '<p class="description">' . esc_html__('Die Datei, die der Shop für den Warenkorb ausgibt, wird mit der Warenkorb-Zeile der Firma gelesen (Kontakte › Firma). Jede Nummer findet ihr Material über die Bezugsquelle.', 'taxmod-stock') . '</p>'
+            return '<p class="description">' . esc_html__('The file the shop gives out for the cart is read with the company\'s cart line (Contacts › Company). Each number finds its material via the source.', 'taxmod-stock') . '</p>'
                 . '<form method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartread', 'einlesen')
                 . '<input type="hidden" name="bedarf" value="' . esc_attr((string) absint($_GET['bedarf'] ?? 0)) . '">'
-                . '<div><span class="taxmod-block">' . esc_html__('Firma (leer: an der Kopfzeile der Datei erkennen)', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), absint($_GET['firm'] ?? 0) ?: null) . '</div>'
-                . '<p><label>' . esc_html__('Datei', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label></p>'
-                . '<p><label>' . esc_html__('oder Inhalt einfügen', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::LongText, 'text', '', ['rows' => 6]) . '</label></p>'
-                . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('Einlesen', 'taxmod-stock'), icon: 'upload')], [$back]]) . '</form>'
+                . '<div><span class="taxmod-block">' . esc_html__('Company (empty: recognise by the file\'s header line)', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), absint($_GET['firm'] ?? 0) ?: null) . '</div>'
+                . '<p><label>' . esc_html__('File', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label></p>'
+                . '<p><label>' . esc_html__('or paste content', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::LongText, 'text', '', ['rows' => 6]) . '</label></p>'
+                . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('Read in', 'taxmod-stock'), icon: 'upload')], [$back]]) . '</form>'
                 . $this->cartTakeList();
         }
 
@@ -1841,7 +2008,7 @@ final class PurchasePage
             $cell  = $thing !== null
                 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $row['label'])
                     // Stefan 10.12.: found by the mark the file carried back — the number is new to the material.
-                    . (empty($row['new']) ? '' : ' <span class="description">' . esc_html__('(Nummer neu als Bezugsquelle)', 'taxmod-stock') . '</span>')
+                    . (empty($row['new']) ? '' : ' <span class="description">' . esc_html__('(number new as source)', 'taxmod-stock') . '</span>')
                 : ($first ? $page->materialPicker('thing[' . $i . ']') : $page->materialChooser('thing[' . $i . ']'));
             $first = $first && $thing !== null;
             $fresh += empty($row['new']) ? 0 : 1;
@@ -1853,19 +2020,19 @@ final class PurchasePage
         }
 
         $missing = count(array_filter($read['rows'], static fn (array $row): bool => $row['thing'] === null));
-        $html    = '<h3>' . esc_html(sprintf(/* translators: %s: firm */ __('Warenkorb von %s', 'taxmod-stock'), $read['firm'])) . '</h3>'
-            . ($missing > 0 ? '<p class="description">' . esc_html(sprintf(/* translators: %d: lines */ _n('%d Nummer ist noch keinem Material zugeordnet: Material wählen, es bekommt die Nummer als Bezugsquelle. Ohne Wahl bleibt die Zeile weg.', '%d Nummern sind noch keinem Material zugeordnet: Material wählen, es bekommt die Nummer als Bezugsquelle. Ohne Wahl bleibt die Zeile weg.', $missing, 'taxmod-stock'), $missing)) . '</p>' : '')
-            . ($read['unread'] === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(/* translators: %s: lines */ __('Nicht lesbar: %s', 'taxmod-stock'), implode(' · ', $read['unread']))) . '</p></div>')
+        $html    = '<h3>' . esc_html(sprintf(/* translators: %s: firm */ __('Cart of %s', 'taxmod-stock'), $read['firm'])) . '</h3>'
+            . ($missing > 0 ? '<p class="description">' . esc_html(sprintf(/* translators: %d: lines */ _n('%d number is not assigned to a material yet: choose a material, it gets the number as source. Without a choice the row is left out.', '%d numbers are not assigned to a material yet: choose a material, it gets the number as source. Without a choice the row is left out.', $missing, 'taxmod-stock'), $missing)) . '</p>' : '')
+            . ($read['unread'] === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(/* translators: %s: lines */ __('Not readable: %s', 'taxmod-stock'), implode(' · ', $read['unread']))) . '</p></div>')
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartimport', 'einlesen')
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Art.-Nr.', 'taxmod-stock')], [__('Menge', 'taxmod-stock')], [__('Stückpreis', 'taxmod-stock')], [__('Summe', 'taxmod-stock')], [__('Material', 'taxmod-stock')]], $rows)
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Item no.', 'taxmod-stock')], [__('Quantity', 'taxmod-stock')], [__('Unit price', 'taxmod-stock')], [__('Sum', 'taxmod-stock')], [__('Material', 'taxmod-stock')]], $rows)
             // Stefan 10.12. «Preise … dort bestellen, wo es am günstigsten ist»: the file's total as the shop priced it (without shipping).
-            . ($priced ? '<p><strong>' . esc_html(sprintf(/* translators: 1: firm, 2: total */ __('Warenwert laut Datei von %1$s: %2$s (ohne Versand)', 'taxmod-stock'), $read['firm'], ListPage::number($sum, 2))) . '</strong></p>' : '')
+            . ($priced ? '<p><strong>' . esc_html(sprintf(/* translators: 1: firm, 2: total */ __('Goods value according to the file of %1$s: %2$s (without shipping)', 'taxmod-stock'), $read['firm'], ListPage::number($sum, 2))) . '</strong></p>' : '')
             . \Taxmod\WordPress\Admin\Bar::buttons([
-                [ListPage::button(__('In den Entwurf übernehmen', 'taxmod-stock'), icon: 'yes')],
+                [ListPage::button(__('Take into the draft', 'taxmod-stock'), icon: 'yes')],
                 // Stefan 10.12. «… und entscheide später»: only the numbers into the materials, no draft.
-                [ListPage::button(__('Als Angebote übernehmen', 'taxmod-stock'), '', false, 'op', 'cartsources', icon: 'database-import',
-                    attributes: ['title' => __('Preise stehen 14 Tage als Angebote der Bedarfspositionen; die Shop-Nummern kommen als Bezugsquellen an die Materialien. Kein Entwurf.', 'taxmod-stock')])],
-                [ListPage::button(__('Andere Datei', 'taxmod-stock'), self::url(['tab' => 'einlesen']), attributes: ['target' => '_self'])],
+                [ListPage::button(__('Take as quotes', 'taxmod-stock'), '', false, 'op', 'cartsources', icon: 'database-import',
+                    attributes: ['title' => __('Prices stand for 14 days as quotes of the demand positions; the shop numbers go to the materials as sources. No draft.', 'taxmod-stock')])],
+                [ListPage::button(__('Other file', 'taxmod-stock'), self::url(['tab' => 'einlesen']), attributes: ['target' => '_self'])],
                 [$back],
             ]) . '</form>';
 
@@ -1893,7 +2060,7 @@ final class PurchasePage
             $read   = $this->stock->readCart($firm ?: throw StockError::noMerchant(), $text);
 
             if ($read['rows'] === []) {
-                Notice::remember('error', __('Keine Zeile gelesen. Passt die Warenkorb-Zeile der Firma zur Datei?', 'taxmod-stock'));
+                Notice::remember('error', __('No row read. Does the company\'s cart line fit the file?', 'taxmod-stock'));
                 wp_safe_redirect(self::url(['tab' => 'einlesen']));
                 exit;
             }
@@ -1930,7 +2097,7 @@ final class PurchasePage
             return $result + ['demand' => (int) ($read['demand'] ?? 0)];
         }
 
-        $result = $this->stock->importCart((int) $read['firm_id'], $read['rows'], array_filter(array_map('intval', $chosen)), sprintf(/* translators: %s: date */ __('Warenkorb %s', 'taxmod-stock'), current_time('d.m.Y')), (int) ($read['demand'] ?? 0));
+        $result = $this->stock->importCart((int) $read['firm_id'], $read['rows'], array_filter(array_map('intval', $chosen)), sprintf(/* translators: %s: date */ __('Cart %s', 'taxmod-stock'), current_time('d.m.Y')), (int) ($read['demand'] ?? 0));
         delete_transient($key);
 
         return $result;

@@ -540,14 +540,14 @@ foreach (['daten' => 'Taxonomy Modeller', 'einkauf' => 'LM2930T-5.0 ×5', 'lager
 // (Stefan 04.12. «beim Bestand hätte ich erwartet, dass das in der Tab ist und nicht drunter»).
 $_GET  = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'bestand'];
 $html  = (new StockPage())->render();
-$reihe = array_map(static fn (string $teil): int|false => strpos($html, $teil), ['class="taxmod-stock-head"', 'class="taxmod-record-bar"', 'class="taxmod-tile', 'class="taxmod-record-views"', 'class="taxmod-record-panel"', '>Bestände (']);
+$reihe = array_map(static fn (string $teil): int|false => strpos($html, $teil), ['class="taxmod-record-head"', 'class="taxmod-record-bar"', 'class="taxmod-tile', 'class="taxmod-record-views"', 'class="taxmod-record-panel"', '>Bestände (']);
 $pruefe(! in_array(false, $reihe, true) && $reihe === array_values(array_unique($reihe)) && $reihe === (static function (array $r): array { sort($r); return $r; })($reihe)
     && ! str_contains($html, 'style="display:flex;gap:16px'), 'D-1675 (2): a material reads summary · bar · tiles · tabs, its lots «Bestände (n)» inside the tab «Bestand»');
 
 // Stefan 2026-12-12 «das Hauptbild wird nicht komplett gezeigt … die Bilder sollen rechts neben den Text direkt»: the head
 // shows every picture of «Bilder» behind its text, the title picture first, each whole — WordPress' size «medium», never the
 // «thumbnail» it cuts square — and each a link to the picture itself. A material without a picture has no picture box.
-$kopfOhne = ! str_contains($html, 'taxmod-stock-head-image');
+$kopfOhne = ! str_contains($html, 'taxmod-record-head-image');
 require_once ABSPATH . 'wp-admin/includes/image.php';
 $kopfBilder = [];
 
@@ -568,10 +568,14 @@ foreach ([[400, 200], [200, 400]] as [$breit, $hoch]) {
 }
 
 $kopfVorher = (new StockService())->picturesOf([$r['lm']])[$r['lm']]['pictures'];
+// Stefan 2026-12-18: the head is the modeller's now; it finds the pictures by the shared role «images», here the run's own field.
+$kopfRollen = get_option(\Taxmod\WordPress\Roles::OPTION, []);
+update_option(\Taxmod\WordPress\Roles::OPTION, array_replace_recursive(is_array($kopfRollen) ? $kopfRollen : [], ['fields' => ['images' => $r['bilder']]]));
+(new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['lm'], 'values' => [(string) $r['bilder'] => ['values' => array_map(static fn (int $b): string => 'media:' . $b, $kopfBilder)]]]]);
 $html     = (new StockPage())->render();
-$kopf     = preg_match('~<div class="taxmod-stock-head">.*?<div class="taxmod-stock-head-images">(.*?)</div></div>~s', $html, $kopfTeil) === 1 ? $kopfTeil[1] : '';
-$kopfGanz = $kopf !== '' && strpos($html, 'class="taxmod-stock-head-text"') < strpos($html, 'class="taxmod-stock-head-images"') && substr_count($kopf, '<a ') === 2;
+$kopf     = preg_match('~<div class="taxmod-record-head">.*?<div class="taxmod-record-head-images">(.*?)</div></div>~s', $html, $kopfTeil) === 1 ? $kopfTeil[1] : '';
+$kopfGanz = $kopf !== '' && strpos($html, 'class="taxmod-record-head-text"') < strpos($html, 'class="taxmod-record-head-images"') && substr_count($kopf, '<a ') === 2;
 $kopfOrt  = 0;
 
 foreach ($kopfBilder as $bild) {
@@ -582,9 +586,11 @@ foreach ($kopfBilder as $bild) {
     $kopfOrt  = (int) $stelle;
 }
 
-$pruefe($kopfOhne && $kopfGanz && str_contains($kopf, 'class="taxmod-stock-head-image"') && str_contains($kopf, 'rel="noopener"'),
+$pruefe($kopfOhne && $kopfGanz && str_contains($kopf, 'class="taxmod-record-head-image"') && str_contains($kopf, 'rel="noopener"'),
     'Stefan 12.12.: the material\'s head shows all its pictures behind the text, the title picture first, each whole (size «medium») and linked to the picture; without a picture no box');
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['lm'], 'values' => [(string) $r['bilder'] => ['values' => $kopfVorher]]]]);
+update_option(\Taxmod\WordPress\Roles::OPTION, $kopfRollen);
+(new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
 array_map(static fn (int $b) => wp_delete_attachment($b, true), $kopfBilder);
 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['lm'], 'view' => 'daten'];
@@ -625,6 +631,10 @@ if (class_exists(TaxmodLabel\WordPress\LabelButton::class)) {
 // D-1238: «print-label» reaches the place label through the filter, not only material and lot.
 $platzEtikett = apply_filters('taxmod_label_for', null, 'O', $r['platz'], $r['etk40'], 0);
 $pruefeEtikett(is_array($platzEtikett) && isset($platzEtikett['template']), 'D-1238: a place label (O-) comes back through taxmod_label_for');
+// Stefan 13.12.: the letter is the place's own, as the print button prints it — asked with the wrong one, the right one comes back.
+$soll   = ((new StockService())->locationTree()->isMovable($r['platz']) ? 'K' : 'O') . '-' . $r['platz'];
+$falsch = apply_filters('taxmod_label_for', null, $soll[0] === 'K' ? 'O' : 'K', $r['platz'], $r['etk40'], 0);
+$pruefeEtikett(($platzEtikett['code'] ?? '') === $soll && ($falsch['code'] ?? '') === $soll, 'Stefan 13.12.: taxmod_label_for names the place\'s own letter (K box, O fixed), whichever was asked');
 // Stefan 07.12. («bei der Box müssten 2 Etiketten hinterlegt sein»): the count comes back with the label; without a label named, the
 // print rule of the place type chooses — and where none holds, nothing (D-1519: no preselection without a rule).
 $ohneVorlage = apply_filters('taxmod_label_for', null, 'O', $r['platz'], 0, 0);
@@ -652,7 +662,8 @@ $pruefe(str_contains($html, 'value="' . $r['teile'] . '" selected') && str_conta
 delete_user_meta(get_current_user_id(), 'taxmod_tree_state');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand'];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'Links eine Materialgruppe wählen') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174: «Gruppenbestand» waits for a group from the tree');
+// F21 (BAU-1), Stefan 17.12.2026: without a group the tree stands over the whole width (Baumübersicht), no list beside it.
+$pruefe(str_contains($html, 'Materialgruppen') && str_contains($html, 'class="taxmod-card taxmod-stock-tree-overview"') && ! str_contains($html, 'LM2930T-5.0</a>') && ! str_contains($html, 'notice-error'), 'D-1174, F21: «Gruppenbestand» shows the tree over the whole width until a group is clicked');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 $html = (new StockPage())->render();
 $pruefeEtikett(! class_exists(Taxmod\Core\Renderer\DialogMarkup::class) || str_contains($html, 'value="materialetiketten-pdf"'), 'D-1202: the group stock offers the same bulk label print');
@@ -660,7 +671,11 @@ $pruefe(str_contains($html, 'LM2930T-5.0') && str_contains($html, 'Menge gesamt'
 // D-1174, his screenshot 2026-11-19 05:47: the group the tree holds for him is the list's group, also without «group» in the
 // address — never «Links eine Materialgruppe wählen» beside a chosen group.
 $ohneAdresse = (static function (): string { $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand']; return (new StockPage())->render(); })();
-$pruefe(str_contains($ohneAdresse, 'LM2930T-5.0') && ! str_contains($ohneAdresse, 'Links eine Materialgruppe wählen'), 'D-1174: the group kept in the tree shows its materials without «group» in the address');
+// F21 (BAU-1): «Zurück zum Baum» leads to the tree — a group from before is not opened again; the opened group has the way back.
+$pruefe(! str_contains($ohneAdresse, 'LM2930T-5.0') && str_contains($ohneAdresse, 'class="taxmod-card taxmod-stock-tree-overview"'), 'F21: «Gruppenbestand» without a group in the address is the tree, never the group opened before');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
+$mitGruppe = (new StockPage())->parts();
+$pruefe($mitGruppe['side'] === '' && str_contains($mitGruppe['main'], 'taxmod-tree-back') && str_contains($mitGruppe['main'], 'tab=gruppenbestand"') && ! str_contains($mitGruppe['main'], 'taxmod-stock-tree-overview'), 'F21: an opened group stands over the whole width with «Zurück zum Baum», no tree beside it');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand', 'group' => (string) $r['teile']];
 // D-1470, his report 2026-11-18 19:52: the current branch stands chosen in «Material in andere Gruppe …», the two bulk moves
 // name what they move, each row is an anchor the way back lands on, and the side column takes part when an act redraws the page.
@@ -724,6 +739,10 @@ $html = (new StockPage())->render();
 // check follows the current target state).
 $fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">Lager<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
 $pruefe($fehlt === [], 'the material list is the shared list page with search and sortable columns, without the tabs of «Bestand» (D-1243)' . ($fehlt === [] ? '' : ' — wrong: ' . implode(', ', $fehlt)));
+// Kamera-Scan (Stefan 2026-12-18, S5/S6): the searches of the stock carry the modeller's camera button for a scanned code.
+$pruefe(str_contains($html, 'taxmod-scan-button') && str_contains($html, 'data-taxmod-scan="text"') && str_contains($html, 'data-taxmod-scan-submit'), 'the material list\'s search has the camera button, a scan searches at once');
+$_GET = ['page' => InboundPage::PAGE];
+$pruefe(str_contains((new InboundPage())->render(), 'taxmod-scan-button'), 'the goods-receipt search has the camera button');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 's' => 'LM2930'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'LM2930T-5.0') && ! str_contains($html, 'BC640'), 'the search narrows the material list');
@@ -909,11 +928,23 @@ $pruefe($teil > 0 && $teil !== $bc && $s->tableOf($r['teile'])->first($teil, $r[
 $pruefe($lager !== null && $lager !== $s->things()->lagerOf($bc) && $s->table('lager')->first($lager, $r['m_min']) === '7' && $s->table('lager')->first($lager, $r['m_ort']) === (string) $schrank && $s->table('lager')->first($lager, $r['m_einz']) === '1', 'the copy has a Lager view of its own with the same minimum, place and single flag');
 $pruefe($s->ledger()->stockOf($teil) === 0.0 && $s->ledger()->stockOf($bc) === $bestand, 'the copy has no stock; the original keeps its own');
 
+// F21 (BAU-1), Stefan 17.12.2026: the tree over the whole width (Baumübersicht), a click opens the place over the whole width.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur'];
+$uebersicht = (new StockPage())->parts();
+$pruefe($uebersicht['side'] === '' && str_contains($uebersicht['main'], 'class="taxmod-card taxmod-stock-tree-overview"') && str_contains($uebersicht['main'], 'taxmod-record-tree') && str_contains($uebersicht['main'], 'data-taxmod-drag="1"') && str_contains($uebersicht['main'], 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($uebersicht['main'], '__Kiste (1)'), 'F21: Lagerstruktur is the tree over the whole width, a click opens a place, the count follows the name');
+$pruefe(str_contains($uebersicht['main'], 'data-taxmod-drop-record="0"') && str_contains($uebersicht['main'], 'taxmod-stock-drop-place') && str_contains($uebersicht['main'], 'for="taxmod-stock-new-place-0"') && str_contains($uebersicht['main'], 'id="taxmod-stock-new-place-0"'), 'F21: in the tree the top level takes a drop, a drop asks first, «Neuer Lagerort» opens its dialog there');
+// F52 (Stefan 19.12.): «Zurück zum Baum» from an opened place lands on that place — chosen in the tree.
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
+$geoeffnet = (new StockPage())->parts();
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'zuletzt' => $kiste];
+$zurueck = (new StockPage())->parts();
+$pruefe(str_contains($geoeffnet['main'], 'zuletzt=' . $kiste) && (bool) preg_match('/<input[^>]*name="taxmod_stock_place"[^>]*value="' . $kiste . '"[^>]*checked|<input[^>]*checked[^>]*name="taxmod_stock_place"[^>]*value="' . $kiste . '"/', $zurueck['main']),
+    'F52: «Zurück zum Baum» names the place it came from, and the tree has it chosen');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'taxmod-record-tree') && str_contains($html, 'data-taxmod-drag="1"') && str_contains($html, 'tab=lagerstruktur&amp;ort=__ID__') && str_contains($html, '__Kiste (1)'), 'Lagerstruktur: the tree on the left, a click opens a place, the count follows the name');
+$pruefe(str_contains($html, 'taxmod-tree-back') && ! str_contains($html, 'data-taxmod-pick=') && ! str_contains($html, 'id="taxmod-stock-new-place-0"'), 'F21: an opened place stands alone with «Zurück zum Baum», no tree and no second «Neuer Lagerort» beside it');
 $pruefe(str_contains($html, '>Lagerort – __Kiste<') && str_contains($html, 'Lager › __Schrank › __Schublade 2') && str_contains($html, 'Umlagerungen') && str_contains($html, 'taxmod-stock-move-place-' . $kiste) && str_contains($html, 'taxmod-stock-new-place-' . $kiste), 'Lagerstruktur: the place on the right with where it lies, its moves and its actions');
-$pruefe(str_contains($html, 'data-taxmod-drop-record="0"') && str_contains($html, 'taxmod-stock-drop-place') && str_contains($html, 'name="return_ort" value="' . $kiste . '"'), 'Lagerstruktur: the top level takes a drop, a drop asks first, the forms come back to the place');
+$pruefe(str_contains($html, 'name="return_ort" value="' . $kiste . '"'), 'Lagerstruktur: the forms come back to the place');
 $pruefe(! str_contains($html, 'name="parent[' . $kiste . ']" value="' . $kiste . '"'), 'Verschieben does not offer the box itself');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $schrank];
 $html = (new StockPage())->render();
@@ -923,9 +954,10 @@ $pruefe(str_contains($html, 'taxmod-stock-children-move') && str_contains($html,
 $pruefe(! has_filter('taxmod_label_formats') || (preg_match('/<option value="vorlage-\d+"[^>]*>Material 40×30 · 40 × 30 mm<\/option>.*<option value="holder62"/s', $html) === 1 && ! str_contains($html, 'leer: 2 bei beweglichen, sonst 1')
     && (str_contains($html, 'leer: je Ort die Anzahl seiner Druckregel') || str_contains($html, 'wie in der Druckregel'))), 'D-1380, INF-137: the Unterorte\'s «Etiketten drucken …» offers the label templates before the shipped formats, and the count says what the print rules hold');
 $parts = (new StockPage())->parts();
-$pruefe(str_contains($parts['side'], 'taxmod-record-tree') && str_contains($parts['side'], 'data-taxmod-drop-record="0"') && str_contains($parts['side'], 'for="taxmod-stock-new-place-0"') && ! str_contains($parts['main'], 'data-taxmod-pick=') && str_contains($parts['main'], 'id="taxmod-stock-new-place-0"'), 'D-1092: the tree goes under the navigation, the right side is only the place; «Neuer Lagerort» opens its dialog from there');
+// F21 (BAU-1) replaces D-1092 «the tree under the navigation»: nothing stands beside the navigation any more.
+$pruefe($parts['side'] === '' && ! str_contains($parts['main'], 'data-taxmod-pick='), 'F21: no tree under the navigation, the opened place alone');
 $framed = LogisticsShell::wrap(StockPage::PAGE, $parts['main'], $parts['side']);
-$pruefe(str_contains($framed, 'class="taxmod-shell has-side"') && strpos($framed, 'class="taxmod-shell-side"') > strpos($framed, 'class="taxmod-shell-nav"') && strpos($framed, 'class="taxmod-shell-side"') < strpos($framed, 'class="taxmod-shell-main"'), 'D-1092: in the frame the tree is a second box in the navigation column');
+$pruefe(! str_contains($framed, 'class="taxmod-shell has-side"') && ! str_contains($framed, 'class="taxmod-shell-side"'), 'F21: in the frame no second box in the navigation column');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $schrank];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'data-taxmod-stock-lot="' . $posten . ':' . $kiste . ':' . rtrim(rtrim(number_format($menge, 3, '.', ''), '0'), '.') . ':' . $bc . '"') && str_contains($html, '__Schublade 2 › __Kiste') && str_contains($html, 'BC547C'), 'Lagerorte: what lies at the place and below it, each row draggable onto a place');
@@ -990,7 +1022,9 @@ $fuerAll = $wpdb->num_queries - $vorher;
 $pruefe(is_array($einer) && $einer === [$gruppe => $imLager] && is_array($alle) && ($alle[$gruppe] ?? null) === $imLager
     && (count($knoten) < 2 || isset($alle[$oben][$r['t1']])) && $fuerAll <= $fuerEin,
     "things_in_stock with 'nodes': node → thing → free pieces, the same as one node at a time, no more queries for more nodes ({$fuerEin}/{$fuerAll})");
-$pruefe(str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'Lagerorte: a lot dropped on a place asks for the Umbuchung; no structure actions here');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerorte'];
+$html = (new StockPage())->render();
+$pruefe(str_contains($html, 'class="taxmod-card taxmod-stock-tree-overview"') && str_contains($html, 'taxmod-stock-drop-lot') && ! str_contains($html, 'taxmod-stock-move-place-'), 'F21: Lagerorte is the tree over the whole width, a lot dropped on a place asks for the Umbuchung; no structure actions here');
 
 // D-1143: the finished board — a material created for it, brought into stock naming the order, cancelled again.
 add_filter(TaxmodStock\WordPress\Plugin::BOOK_OUTPUT, [TaxmodStock\WordPress\Plugin::class, 'bookOutput'], 10, 2);
@@ -1325,6 +1359,9 @@ if (preg_match('~name="quantity\[(\d+)\]"~', $bedarfsSeite, $mengeZeile) === 1) 
 }
 
 $pruefe(isset($nachher) && (bool) preg_match('~name="quantity\[' . ($mengeZeile[1] ?? 'x') . '\]"[^>]*value="3"~', $nachher), 'Stefan 04.12.: «Speichern» in the bar writes the quantities of the positions');
+// Stefan 12.12.: the picture has a column of its own (empty without one, so the names align); no «Shop» over the shops' acts.
+$pruefe(! str_contains($bedarfsSeite, 'taxmod-pictures-beside') && ! str_contains($bedarfsSeite, 'class="description">Shop</td>')
+    && (! ListPage::showsImages() || str_contains($bedarfsSeite, '--taxmod-column-width:56px')), 'Stefan 12.12.: Bedarf — picture in its own column, no «Shop» label');
 
 // His wish 2026-12-05 «so dass man sich entscheiden kann, wo man bestellt»: the offers side by side, cheapest total in euro
 // first, with the quantity each supplier really sells (minimum, steps).
@@ -1332,6 +1369,7 @@ $vergleich = static fn (mixed $o, string $q, int $n): array => ['list' => [
     ['merchant' => '__Teuer', 'number' => 'T-1', 'price' => '0.50', 'currency' => 'EUR', 'min' => 1, 'stock' => 9],
     ['merchant' => '__Staffel', 'number' => 'S-1', 'price' => '0.05', 'currency' => 'EUR', 'min' => 10, 'mult' => 10, 'stock' => 99],
     ['merchant' => '__Ohne', 'number' => 'O-1', 'price' => '', 'currency' => '', 'stock' => 0],
+    ['merchant' => '__Unbekannt', 'number' => 'U-1', 'price' => '0.60', 'currency' => 'EUR', 'stock' => null],
 ], 'errors' => []];
 add_filter('taxmod_supplier_offers', $vergleich, 10, 3);
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $einBedarf, 'purchase' => $mengeZeile[1] ?? '0'];
@@ -1341,6 +1379,9 @@ remove_filter('taxmod_supplier_offers', $vergleich, 10);
 $pos = static fn (string $m): int => (int) strpos($angeboteSeite, $m);
 $pruefe($angeboteSeite !== '' && $pos('__Staffel') < $pos('__Teuer') && $pos('__Teuer') < $pos('__Ohne') && str_contains($angeboteSeite, '>Bestellmenge</th>') && str_contains($angeboteSeite, '>Gesamt</th>'),
     'Stefan 05.12.: «Angebote» lists the suppliers cheapest total first (10 × 0.05 before 3 × 0.50), without price last, with «Bestellmenge» (Nacht-Review 12.12., was «Kaufmenge») and «Gesamt»');
+$unbekAngebot = preg_match('~__Unbekannt</td>.*?</tr>~s', $angeboteSeite, $m) === 1 ? $m[0] : '';
+$pruefe($unbekAngebot !== '' && $pos('__Teuer') < $pos('__Unbekannt') && $pos('__Unbekannt') < $pos('__Ohne') && (bool) preg_match('~<td[^>]*>—</td>~', $unbekAngebot) && ! preg_match('~<td[^>]*>0</td>~', $unbekAngebot),
+    'e2e 18.12. (AliExpress): an offer without a stock figure counts as deliverable (#534) and shows «—», not «0»');
 $pruefe(str_contains($angeboteSeite, 'title="Bestellen bei __Staffel"') && ! str_contains($angeboteSeite, '>Bestellen bei __Staffel</button>'),
     'E44 (e2e 12.12.): «Bestellen bei …» is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
 
@@ -1432,6 +1473,7 @@ $resAll    = apply_filters('taxmod_stock_release', null, ['subject' => $auftrag]
 $resEnd    = apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$auftrag]]);
 $t1Pos     = array_values(array_filter(is_array($resOf) ? ($resOf[$auftrag] ?? []) : [], static fn (array $p): bool => $p['thing'] === $bc))[0] ?? [];
 $pruefe(($t1Pos['lot'] ?? null) !== null && isset($t1Pos['places'][$t1Ort]), 'D-1301: a row naming a place reserves the lot lying there, which stays where it is');
+$pruefe(($t1Pos['place'] ?? null) === $t1Ort && ($resOf[$auftrag] ?? [[]])[array_search($r['t1'], array_column($resOf[$auftrag] ?? [], 'thing'), true) ?: 0]['place'] === 0, 'F58: a reservation taken at a place names it; one taken without names none');
 $pruefe(is_array($resAnswer) && count($resLines) === 2 && is_array($resPart) && count($resAfter[$auftrag] ?? []) === 1 && is_array($resAll) && ($resEnd[$auftrag] ?? null) === [], 'D-1301: reserve two positions in one call, release one, then the rest; reservations_of reads each step' . ($resAnswer instanceof WP_Error ? ': ' . $resAnswer->get_error_message() : ''));
 
 // D-1387 (asked by the manufacturing 2026-11-15): a row reserved at a place keeps its position, and picking it into the
@@ -1447,6 +1489,25 @@ $rsNach  = apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$
 $pruefe(is_array($rsRes) && ($rsVor[$auftrag][0]['position'] ?? 0) === $r['t1'] && $rsLot > 0 && is_int($rsPick) && ($rsNach[$auftrag] ?? null) === []
     && (new StockService())->ledger()->restAt($rsLot, $rsBox) >= 1.0,
     'D-1387: a row reserved at a place keeps its position; picking it into the order\'s box moves that lot and redeems the reservation' . ($rsPick instanceof WP_Error ? ': ' . $rsPick->get_error_message() : ''));
+
+// F58 (e2e 19.12.): 2 reserved at a place, 1 of them picked into the box — the reservation keeps 1 at that place, so the picked
+// piece counts once, in the box.
+$f58S    = new StockService();
+$f58Lot  = 0;
+$f58Ort  = 0;
+foreach ($f58S->ledger()->lotsOf($bc) as $f58L) {
+    foreach ($f58S->ledger()->placesOf($f58L) as $f58P => $f58Q) {
+        if ($f58Q >= 2.0 && $f58P > 0 && $f58P !== $rsBox && $f58S->reservedPlaces()->reservingPlaceOf($f58P) === null && $f58Lot === 0) {
+            [$f58Lot, $f58Ort] = [$f58L, $f58P];
+        }
+    }
+}
+$f58Res  = apply_filters('taxmod_stock_reserve', null, ['subject' => $auftrag, 'rows' => [['thing' => $bc, 'quantity' => 2, 'lot' => $f58Lot, 'place' => $f58Ort, 'position' => $r['t1']]], 'date' => '2026-12-19', 'title' => 'F58 Probe']);
+$f58Pick = apply_filters('taxmod_stock_book_pick', null, ['reference' => $auftrag, 'place' => $rsBox, 'date' => '2026-12-19', 'lines' => [['thing' => $bc, 'from' => $f58Ort, 'qty' => 1]]]);
+$f58Nach = array_values(apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$auftrag]])[$auftrag] ?? []);
+$pruefe($f58Lot > 0 && is_array($f58Res) && is_int($f58Pick) && count($f58Nach) === 1 && abs((float) $f58Nach[0]['quantity'] - 1.0) < 1e-6 && $f58Nach[0]['place'] === $f58Ort && $f58Nach[0]['position'] === $r['t1'],
+    'F58: 2 reserved at a place, 1 picked into the box — 1 stays reserved there, with its position' . ($f58Res instanceof WP_Error ? ': ' . $f58Res->get_error_message() : '') . ($f58Pick instanceof WP_Error ? ': ' . $f58Pick->get_error_message() : '') . ' ' . wp_json_encode($f58Nach));
+apply_filters('taxmod_stock_release', null, ['subject' => $auftrag]);
 
 // D-1097, his word «eine Position gehört zu genau einem Kopf»: after every booking above, each line and each purchase has one head.
 $s = new StockService();
@@ -1614,7 +1675,7 @@ $pruefe(! str_contains($html, 'Etikett nach Bauform') && ! str_contains($html, '
 
 // His report 2026-11-09 «findet kostanten aber nicht jst-xh stecker»: the search in the tree dialog finds materials too.
 $pruefe(str_contains((string) file_get_contents(WP_PLUGIN_DIR . '/wp-taxonomy-modeler/assets/admin.js'), 'saetzeSuchen( dialog, this )')
-    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "'Material oder Gruppe suchen …'"), 'D-1285: the tree dialog\'s search field finds materials, not only groups');
+    && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "'Find material or group …'"), 'D-1285: the tree dialog\'s search field finds materials, not only groups');
 
 // His wish 2026-11-09 «material nummern eingabe sollte auch möglich sein»: a number finds the material first, «0603» stays text.
 $nr     = (new StockService())->searchThings('#' . $r['t1']);
@@ -1991,6 +2052,13 @@ $zwei   = (int) ($artSaetze['zwei'] ?? 0);
 $drei   = (int) ($artSaetze['drei'] ?? 0);
 $regal  = (int) ((new StockService())->createPlace('__Regal', $schrank, false, 0, false, $zwei)['refs']['ort'] ?? 0);
 $faecher = (new StockService())->locationTree()->childrenOf($regal);
+// F22 (BAU-1), Stefan 17.12.2026 «wie viele Plätze nutzen das»: the count of a type leads to the list of its places.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'platzarten'];
+$artenListe = (new StockPage())->render();
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'platzarten', 'typ' => (string) ($artSaetze['fach'] ?? 0)];
+$artSeite = (new StockPage())->parts()['main'];
+$pruefe($regal > 0 && str_contains($artenListe, 'typ=' . (int) ($artSaetze['fach'] ?? 0) . '#taxmod-stock-type-places') && str_contains($artSeite, 'id="taxmod-stock-type-places"') && preg_match('~tab=lagerstruktur(&amp;|&#038;)ort=' . (int) ($faecher[0] ?? 0) . '"~', $artSeite) === 1,
+    'F22: a place type\'s count is a link to its places, listed on the type\'s page with a link each');
 (new StockService())->moveLot($weLot, $weBox, $faecher[1] ?? 0, '1', '2026-11-13', 'D3 vorher');
 $claim  = apply_filters('taxmod_claimed_fields', [], $regal, (int) $r['lo']);
 try {
@@ -2058,8 +2126,33 @@ $angebot = static fn (mixed $o, string $q): array => ['list' => $q === 'ABC-1' ?
 add_filter('taxmod_supplier_offers', $angebot, 10, 2);
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf', 'angebote' => '1'];
 $html = (new StockPage())->render();
+// Stefan 13.12. («da passiert nix … kann man nicht suchen»): both ways «Angebote holen» explains itself; without a source number it
+// searches by maker number / name and lists the hits below; «+ Zeile» has a tooltip.
+$_GET     = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t2'], 'view' => 'einkauf'];
+$ohneNr   = (new StockPage())->render();
+$_GET['angebote'] = '1';
+// Stefan 13.12. «keine Preise»: a shop answering with price breaks only (Mouser) shows the single piece's price.
+$staffel  = static fn (mixed $o, string $q): array => ['list' => [['merchant' => '__Mouser', 'number' => '650-X', 'breaks' => [[1, '0.37'], [10, '0.21']], 'currency' => 'EUR', 'stock' => 9], ['merchant' => '__Mouser', 'number' => '650-LEER', 'breaks' => [[1, '0.10']], 'currency' => 'EUR', 'stock' => 0],
+    // AliExpress search: stock unknown (null) — stays in the list, shown «—» (Earth e2e 18.12.).
+    ['merchant' => '__AliExpress', 'number' => '1005-UNBEK', 'breaks' => [[1, '0.20']], 'currency' => 'EUR', 'stock' => null]], 'errors' => []];
+add_filter('taxmod_supplier_offers', $staffel, 20, 2);
+$gesucht  = (new StockPage())->render();
+remove_filter('taxmod_supplier_offers', $staffel, 20);
+$knopf    = static fn (string $h): string => preg_match('/<(?:a|button)\b[^>]*>[^<]*Angebote holen[^<]*<\/(?:a|button)>/', $h, $m) === 1 ? $m[0] : '';
+$zeileBtn = preg_match('/<a\b[^>]*>[^<]*\+ Zeile[^<]*<\/a>/', $html, $m) === 1 ? $m[0] : '';
 remove_filter('taxmod_supplier_offers', $angebot, 10);
 $pruefe(str_contains($html, '__Reichelt 0.42 EUR') && str_contains($html, 'Angebote holen'), 'C2: «Angebote holen» shows each source\'s current offer');
+$pruefe((new StockService())->sourcesOf((new StockService())->things()->lagerOf($r['t2'])) === []
+    && ! str_contains($knopf($ohneNr), 'disabled') && str_contains($knopf($ohneNr), 'title="Noch keine Bezugsquelle mit Nummer')
+    && str_contains($knopf($html), 'title="Fragt die angebundenen Händler') && str_contains($gesucht, 'Gefundene Angebote') && str_contains($gesucht, 'Gesucht mit:') && str_contains($gesucht, '0.37 EUR') && ! str_contains($gesucht, '650-LEER') && str_contains($gesucht, '1 Treffer ohne Lagerbestand ausgeblendet')
+    && str_contains($zeileBtn, 'title="Eine weitere leere Zeile'),
+    'Stefan 13.12.: «Angebote holen» explains itself; without a source number it searches by maker number/name and lists the hits; «+ Zeile» has a tooltip');
+$unbekZeile = preg_match('~1005-UNBEK.*?</tr>~s', $gesucht, $m) === 1 ? $m[0] : '';
+$pruefe($unbekZeile !== '' && (bool) preg_match('~>—</td>\s*</tr>~', $unbekZeile) && ! str_contains($gesucht, '650-LEER'),
+    'e2e 18.12. (AliExpress): a hit without a stock figure stays in «Gefundene Angebote» and shows «—»; stock 0 stays hidden');
+$pruefe(StockService::searchableName('Rückstellsicherung (PTC) · 500 mA · 1812') === 'PTC 500mA 1812' && StockService::searchableName('10 kΩ · ±1 % · 0207') === '10k 1% 0207'
+    && StockService::searchableName('Sicherung · 1,1 A') === 'Sicherung 1.1A',
+    'Stefan 13.12. (Mouser «Invalid Character»): the search name has no brackets, no words outside ASCII, a decimal point');
 
 // D-1337/D-1338: «Kurzzeichen erzeugen» from the kinds' Kürzel, typed ones stay; the place's colour, else its kind's.
 $kz = $apply([
@@ -2218,7 +2311,7 @@ $pruefe(str_contains($quelle('WordPress/StockService.php'), 'public function ran
 
 // D-1127: the reservations list offers its row action «Stornieren» for every ticked reservation in the shared bulk bar.
 $pruefe(str_contains($quelle('WordPress/Admin/StockPage.php'), "'reservierungensammelstorno' => \$this->cancelReservations(")
-    && str_contains($quelle('WordPress/Admin/StockPage.php'), "'taxmod-stock-reservations-storno' => [__('Stornieren …'"), 'D-1127: «Stornieren …» over the ticked reservations, in the shared bulk bar');
+    && str_contains($quelle('WordPress/Admin/StockPage.php'), "'taxmod-stock-reservations-storno' => [__('Cancel booking …'"), 'D-1127: «Stornieren …» over the ticked reservations, in the shared bulk bar');
 
 // D-1381, his words 2026-11-15 «ein bestand der unterbestände hat», card «Beides»: a sub-lot names its set lot; the set's
 // Bestand lists what each set lot holds against the set's wanted content, the sub-lot links back to its set.
@@ -2483,6 +2576,24 @@ $filter  = static fn (string $wert, string $op): mixed => wp_get_ability('taxmod
 $fx      = $filter($name, (string) ($tr['trop_eq'] ?? ''));
 $mit     = (new StockService())->testRequired([$platine]);
 $gelesen = array_merge(...array_map(static fn (array $b): array => $b['filters'], (new StockService())->testRules()->book));
+// F5 (1.0): the cached «zu testen» count follows a material's own field a rule asks for at once — no booking needed.
+$f5Lot   = 0;
+if ($ziel > 0 && $name !== '' && ! is_wp_error($fx)) {
+    $f5Vor   = (new StockService())->table('lot')->ids();
+    (new StockService())->bookCorrection([['thing' => $platine, 'place' => $ziel, 'quantity' => '1']], 'F5 Wächter', '2026-11-20');
+    $f5Lot   = (int) (array_values(array_diff((new StockService())->table('lot')->ids(), $f5Vor))[0] ?? 0);
+    // The lot carries the material's name in the same field; another name there leaves the decision to the material's own value.
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $f5Lot, 'values' => [$lblFeld => '__F5 Posten']]]]);
+    $f5Mit   = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $platine, 'values' => [$lblFeld => $name . ' F5']]]]);
+    $f5Ohne  = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $platine, 'values' => [$lblFeld => $name]]]]);
+    $f5Wieder = (new TaxmodStock\WordPress\InboundService())->toTestCount();
+    $pruefe($f5Lot > 0 && $f5Ohne === $f5Mit - 1 && $f5Wieder === $f5Mit,
+        "F5: the «to test» count follows a material field a rule asks for at once, without a booking ({$f5Mit} → {$f5Ohne} → {$f5Wieder})");
+} else {
+    echo "  skip F5: no place or name for the board\n";
+}
 $fy      = $filter('__passt nicht', (string) ($tr['trop_eq'] ?? ''));
 $ohne    = (new StockService())->testRequired([$platine]);
 $pruefe($name !== '' && ! is_wp_error($fx) && ! is_wp_error($fy) && ($mit[$platine] ?? false) === true && ($ohne[$platine] ?? true) === false
@@ -2688,7 +2799,296 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($ohne['asked'] === 0 && $ohne['found'] === 0 && $ohne['notes'] !== [] && str_contains($hinweis, 'nichts abgefragt') && ! str_contains($hinweis, 'Abfragen')
         && ! preg_match('/\b1 Positionen\b/', $hinweis), 'D-1749: without a key nothing counts as asked; the notice says so, in singular where one (' . wp_strip_all_tags($hinweis) . ')');
+
+    // Stefan 16.12. «längere BOM … ruft er dann mehrfach?» → «Ja bau mal» (Prüftor PR-9): before asking a shop per position,
+    // askShopApi names the first number of every open position ONCE (`taxmod_supplier_offers_prefetch`), so a module that asks
+    // many in one call (Nexar) can; the searches per position follow as before, and a position the shop already priced is
+    // neither named nor searched. Fixture of its own: three materials with «Bezugsquelle» at the API shop, one demand.
+    $bomNr    = ['__BOM-A', '__BOM-B', '__BOM-C'];
+    $bomDinge = [];
+    foreach ($bomNr as $nr) {
+        $ding = (new StockService())->createThing('__BOM Teil ' . $nr, $r['teile']);
+        (new StockService())->saveSources($ding, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => $nr]]);
+        $bomDinge[$nr] = $ding;
+    }
+    (new StockService())->reorder(array_fill_keys(array_values($bomDinge), '1'), null, '__BOM Bedarf');
+    $bomDienst = new StockService();
+    $bomBedarf = 0;
+    foreach ($bomDienst->table('order')->ids() as $bomOrder) {
+        if ($bomDienst->purchasing()->isDemand((int) $bomOrder, $bomDienst->table('order'))) {
+            $drin = array_map(static fn ($pos): string => (string) $bomDienst->table('purchase')->first((int) $pos, $r['k_mod']), $bomDienst->table('order')->all((int) $bomOrder, $r['o_pos']));
+            if (array_diff(array_map('strval', $bomDinge), $drin) === []) {
+                $bomBedarf = (int) $bomOrder;
+            }
+        }
+    }
+    $bomErste = [];
+    foreach ($bomDinge as $nr => $ding) {
+        $begriffe = array_values(array_filter((new StockService())->offerQueries($ding, '__BOM Teil ' . $nr), static fn (array $t): bool => ! $t['name']
+            && ($t['firm'] === '' || mb_strtolower($t['firm']) === mb_strtolower($apiShop))));
+        $bomErste[$nr] = (string) ($begriffe[0]['query'] ?? '');
+    }
+    // Every search answers in the shop's name (it has an API); the exact number only for __BOM-A in the first run.
+    $bomFake = static function (mixed $o, string $q) use ($apiShop, &$bomFragen, &$bomNurA): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $bomFragen[] = $q;
+        $o['list']   = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__BOM-ANDERS', 'maker_number' => $q . '-X', 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]]];
+
+        if (! $bomNurA || $q === '__BOM-A') {
+            $o['list'][] = ['merchant' => $apiShop, 'number' => $q . '-SHOP', 'maker_number' => $q, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.10']]];
+        }
+
+        return $o;
+    };
+    $bomVorab = [];
+    $bomHorch = static function (mixed $queries) use (&$bomVorab): void { $bomVorab[] = $queries; };
+    $bomFragen = [];
+    $bomNurA   = true;
+    add_filter('taxmod_supplier_offers', $bomFake, 10, 2);
+    add_action(StockService::OFFERS_PREFETCH, $bomHorch, 10, 1);
+    $bomErst = $bomBedarf > 0 ? (new StockService())->askShopApi($bomBedarf, $apiFirma) : ['found' => 0];
+    $pruefe($bomBedarf > 0 && ! in_array('', $bomErste, true) && count($bomVorab) === 1 && $bomVorab[0] === array_values($bomErste),
+        'Stefan 16.12.: the demand\'s first numbers are named once, all together, before the searches per position (' . json_encode($bomVorab) . ')');
+    $pruefe(in_array($bomErste['__BOM-A'], $bomFragen, true) && in_array($bomErste['__BOM-B'], $bomFragen, true) && in_array($bomErste['__BOM-C'], $bomFragen, true) && $bomErst['found'] === 1,
+        'Stefan 16.12.: after naming them, every position is searched as before (' . implode(',', $bomFragen) . ')');
+    $bomVorab  = [];
+    $bomFragen = [];
+    $bomNurA   = false;
+    $bomZweit  = (new StockService())->askShopApi($bomBedarf, $apiFirma);
+    remove_action(StockService::OFFERS_PREFETCH, $bomHorch, 10);
+    remove_filter('taxmod_supplier_offers', $bomFake, 10);
+    $pruefe(count($bomVorab) === 1 && $bomVorab[0] === [$bomErste['__BOM-B'], $bomErste['__BOM-C']] && ! in_array($bomErste['__BOM-A'], $bomFragen, true) && $bomZweit['found'] === 2,
+        'Stefan 16.12.: a position the shop already priced is neither named nor searched again (' . json_encode($bomVorab) . ' · ' . implode(',', $bomFragen) . ')');
+
+    // Stefan 16.12. (Karte «Jetzt bauen»): standard shops — the setting keeps firms of the register only, a new demand starts
+    // asked at them, an existing one keeps what it has; «Alle Shops abfragen» asks every shop of the demand like «Shop hinzufügen».
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma, '999999999', '']]);
+    $stdGesetzt = (new StockService())->standardShops();
+    $stdVorher  = (new StockService())->askedFirms($bomBedarf);
+    $stdDing    = (new StockService())->createThing('__STD Teil', $r['teile']);
+    (new StockService())->saveSources($stdDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__STD-1']]);
+    (new StockService())->reorder([$stdDing => '1'], null, '__STD Bedarf');
+    (new StockService())->reorder([$stdDing => '1'], $bomBedarf, '');
+    $stdDienst = new StockService();
+    $stdBedarf = 0;
+    foreach ($stdDienst->table('order')->ids() as $stdOrder) {
+        if ($stdDienst->purchasing()->isDemand((int) $stdOrder, $stdDienst->table('order')) && $stdDienst->table('order')->first((int) $stdOrder, $r['label']) === '__STD Bedarf') {
+            $stdBedarf = (int) $stdOrder;
+        }
+    }
+    $pruefe($stdGesetzt === [$apiFirma], 'Stefan 16.12.: the standard shops keep firms of the register only (' . implode(',', $stdGesetzt) . ')');
+    $pruefe($stdBedarf > 0 && (new StockService())->askedFirms($stdBedarf) === [$apiFirma] && (new StockService())->askedFirms($bomBedarf) === $stdVorher,
+        'Stefan 16.12.: a new demand starts asked at the standard shops; an existing demand keeps what it is asked at');
+    $_GET     = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $stdBedarf];
+    $stdSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET     = [];
+    $pruefe(str_contains($stdSeite, 'Alle Shops abfragen') && str_contains($stdSeite, 'name="op" value="askall"'), 'Stefan 16.12.: a demand asked at shops offers «Alle Shops abfragen»');
+    $stdFragen = [];
+    $stdFake   = static function (mixed $o, string $q) use ($apiShop, &$stdFragen): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $stdFragen[] = $q;
+        $o['list']   = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => $q . '-SHOP', 'maker_number' => $q, 'stock' => 100000, 'currency' => 'EUR', 'breaks' => [[1, '0.10']]]];
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $stdFake, 10, 2);
+    TaxmodStock\WordPress\Admin\Notice::take();
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'askAll'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $stdBedarf);
+    remove_filter('taxmod_supplier_offers', $stdFake, 10);
+    $stdHinweis = TaxmodStock\WordPress\Admin\Notice::take();
+    $stdPreise  = [];
+    foreach ((new StockService())->demandCartOffers($stdBedarf) as $line) {
+        $stdPreise = [...$stdPreise, ...array_map(static fn (array $o): string => (string) $o['number'], array_filter($line['offers'], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop))];
+    }
+    $pruefe($stdFragen !== [] && $stdPreise !== [] && str_contains($stdHinweis, 'Alle Shops: 1 Preis übernommen') && str_contains($stdHinweis, 'Nichts bestellt'),
+        'Stefan 16.12.: «Alle Shops abfragen» fills the columns of the demand\'s shops (' . wp_strip_all_tags($stdHinweis) . ')');
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => []]);
+    $pruefe((new StockService())->standardShops() === [], 'Stefan 16.12.: standard shops can be emptied again');
+
+    // Stefan 16.12. (Karte «Jetzt mitbauen», changes D-1314): the latest price stays at the «Bezugsquelle» — a shop's answer and a
+    // receipt write it (price each, from which quantity, of which day), a demand shows it in the shop's column without asking,
+    // marked «Gespeichert …»; it is no answer, so asking the shop again renews it; an older price never hides a newer one.
+    $preisFelder = $apply([
+        $field('qu_preis', (string) $c1Quellen['qu'], '__Preis je Stück', 4232, 'composition', '0..1'),
+        $field('qu_ab', (string) $c1Quellen['qu'], '__Ab Menge', 1171, 'composition', '0..1'),
+        $field('qu_vom', (string) $c1Quellen['qu'], '__Preis vom', 1183, 'composition', '0..1'),
+    ])['refs'] ?? [];
+    $opt = get_option('taxmod_stock_structure');
+    if (is_array($opt) && isset($preisFelder['qu_preis'], $preisFelder['qu_ab'], $preisFelder['qu_vom'])) {
+        $opt['fields'] += ['source_price' => (int) $preisFelder['qu_preis'], 'source_price_quantity' => (int) $preisFelder['qu_ab'], 'source_price_date' => (int) $preisFelder['qu_vom']];
+        update_option('taxmod_stock_structure', $opt);
+    }
+    $prDing = (new StockService())->createThing('__PREIS Teil', $r['teile']);
+    (new StockService())->saveSources($prDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__PREIS-1']]);
+    (new StockService())->reorder([$prDing => '1'], null, '__PREIS Bedarf');
+    $prDienst = new StockService();
+    $prBedarf = 0;
+    foreach ($prDienst->table('order')->ids() as $prOrder) {
+        if ($prDienst->purchasing()->isDemand((int) $prOrder, $prDienst->table('order')) && $prDienst->table('order')->first((int) $prOrder, $r['label']) === '__PREIS Bedarf') {
+            $prBedarf = (int) $prOrder;
+        }
+    }
+    (new StockService())->setAsked($prBedarf, [$apiFirma]);
+    $prPreis = '0.20';
+    $prFragen = 0;
+    $prFake  = static function (mixed $o, string $q) use ($apiShop, &$prPreis, &$prFragen): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        if ($q === '__PREIS-1') {
+            $prFragen++;
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => $q, 'stock' => 1000, 'currency' => 'EUR', 'breaks' => [[1, $prPreis]]]];
+        }
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $prFake, 10, 2);
+    $prErst    = (new StockService())->askShopApi($prBedarf, $apiFirma);
+    $prErstGes = (new StockService())->storedPrices([$prDing])[$prDing][0] ?? [];
+    delete_transient('taxmod_stock_cart_offers');
+    $prAngebot = array_values(array_filter((new StockService())->demandCartOffers($prBedarf)[0]['offers'] ?? [], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop));
+    $_GET      = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $prBedarf];
+    $prSeite   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET      = [];
+    $prPreis   = '0.18';
+    $prZweit   = (new StockService())->askShopApi($prBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $prFake, 10);
+    $prZweitGes = (new StockService())->storedPrices([$prDing])[$prDing][0] ?? [];
+    $pruefe(($prErst['stored'] ?? 0) === 1 && abs((float) ($prErstGes['price'] ?? 0) - 0.2) < 1e-9 && ($prErstGes['merchant'] ?? '') === $apiShop && ($prErstGes['date'] ?? '') === current_time('Y-m-d'),
+        'Stefan 16.12.: a shop\'s answer stays at the matching «Bezugsquelle» with its day (' . json_encode($prErstGes) . ')');
+    $pruefe(count($prAngebot) === 1 && TaxmodStock\Core\StoredSourcePrice::isStored($prAngebot[0]) && str_contains($prSeite, 'Gespeichert ' . current_time('d.m.Y')),
+        'Stefan 16.12.: without the shop\'s cached answer the demand shows the stored price, marked «Gespeichert …», without a call (' . json_encode($prAngebot) . ')');
+    $pruefe($prFragen === 2 && ($prZweit['stored'] ?? 0) === 1 && abs((float) ($prZweitGes['price'] ?? 0) - 0.18) < 1e-9,
+        'Stefan 16.12.: a stored price is no answer — asking the shop again renews it (' . $prFragen . ' · ' . json_encode($prZweitGes) . ')');
+    // The receipt's part (purchase number, firm of the order) is checked in source-pack-check.php.
+    $prAlt = (new StockService())->rememberSourcePrices([['thing' => $prDing, 'firm' => $apiFirma, 'number' => '__preis-1', 'price' => 0.5, 'quantity' => 1.0, 'date' => '2020-01-01']]);
+    $pruefe($prAlt === 0 && abs((float) (((new StockService())->storedPrices([$prDing])[$prDing][0] ?? [])['price'] ?? 0) - 0.18) < 1e-9,
+        'Stefan 16.12.: an older price never hides the newer one at the source');
+
+    // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
+    // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
+    (new StockService())->setAsked($apiBedarf, [$apiFirma]);
+    $leer = static fn (mixed $o): array => ['list' => [], 'errors' => [], 'notes' => []];
+    add_filter('taxmod_supplier_offers', $leer, 99, 1);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => '__KEIN-TREFFER'];
+    $leerSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    remove_filter('taxmod_supplier_offers', $leer, 99);
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    $leerForm = 'taxmod-shoprow-' . $apiZeile . '-' . $apiFirma;
+    $pruefe(str_contains($leerSeite, 'id="' . $leerForm . '"') && str_contains($leerSeite, 'title="Bei ' . esc_attr($apiShop) . ' bestellen: Position in die Einkaufsliste dieses Shops"')
+        && (bool) preg_match('~name="number"[^>]*form="' . $leerForm . '"|form="' . $leerForm . '"[^>]*name="number"~', $leerSeite) && str_contains($leerSeite, 'kein Treffer'),
+        'D-1758: a shop of the demand without a hit stands in 🔍 as a row with Art.-Nr., price and «Bestellen» (' . $apiShop . ')');
+    $pruefe((bool) preg_match('~<input[^>]*name="number"[^>]*form="' . $leerForm . '"[^>]*>|<input[^>]*form="' . $leerForm . '"[^>]*name="number"[^>]*>~', $leerSeite, $leerNr) && str_contains($leerNr[0], 'value="' . esc_attr($apiNr) . '"'),
+        'e2e 12.12. (0.64.392): that row\'s Art.-Nr. is the material\'s «Bezugsquelle» at the shop (' . $apiNr . ')');
+
+    // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit taken in 🔍 only assigns — number to the material, the shop
+    // a column with the price in euro; the position stays in the demand, no draft is made.
+    $zuVorher = (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines'));
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-ZUGEORDNET', 'MK-ZU', '0.5', 7);
+    $zuSpalte = [];
+    foreach ((new StockService())->demandCartOffers($apiBedarf) as $zuLine) {
+        if ($zuLine['purchase'] === $apiZeile) {
+            $zuSpalte = array_values(array_filter($zuLine['offers'], static fn (array $o): bool => ($o['number'] ?? '') === '__API-ZUGEORDNET'));
+        }
+    }
+    $pruefe((new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $zuVorher
+        && in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true) && (float) ($zuSpalte[0]['price'] ?? 0) === 0.5,
+        'Stefan 12.12.: «Zuordnen» in 🔍 puts number and price into the shop\'s column; the position stays in the demand');
+
+    // Stefan 18.12. «kein Link zu AliExpress»: «Zuordnen» keeps the offer's page (http/https only) and the shop's column of
+    // the demand links the number to it (the cheapest of the shop stands there); a javascript: address is dropped.
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-LINK', 'MK-LI', '0.2', null, 'https://example.test/item/__API-LINK.html');
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-JS', 'MK-JS', '0.3', null, 'javascript:alert(1)');
+    $liOffers = [];
+    foreach ((new StockService())->demandCartOffers($apiBedarf) as $liLine) {
+        if ($liLine['purchase'] === $apiZeile) {
+            $liOffers = array_column($liLine['offers'], null, 'number');
+        }
+    }
+    $pruefe(($liOffers['__API-LINK']['url'] ?? '') === 'https://example.test/item/__API-LINK.html' && isset($liOffers['__API-JS']) && ! isset($liOffers['__API-JS']['url']),
+        'Stefan 18.12.: «Zuordnen» stores the offer\'s page (http/https only, javascript: dropped)');
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $apiBedarf];
+    $liSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    $pruefe(str_contains($liSeite, 'href="https://example.test/item/__API-LINK.html"') && ! str_contains($liSeite, 'href="javascript:'),
+        'Stefan 18.12. «kein Link zu AliExpress»: the shop\'s column of the demand links the number to the offer\'s page');
+    (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
+    delete_transient('taxmod_stock_cart_offers');
 }
+
+// Stefan 12.12. live (0.64.386) «wenn ich was aus'm Bedarf lösche, springt der raus»: an act without its own way back
+// returns to the demand it was pressed on (`bedarf`), not the demand list; elsewhere it keeps `order`.
+$zurueck = new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'backTo');
+$imBedarf = $zurueck->invoke(null, 'bedarf', 4711);
+$imEntwurf = $zurueck->invoke(null, 'bestellen', 4711);
+$pruefe(($imBedarf['bedarf'] ?? 0) === 4711 && ! isset($imBedarf['order']) && ($imEntwurf['order'] ?? 0) === 4711
+    && str_contains(TaxmodStock\WordPress\Admin\PurchasePage::url($imBedarf), 'bedarf=4711'), 'Bedarf: «Position entfernen» führt zurück auf die Bedarfsseite (back=bedarf), nicht auf die Liste');
+// Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a demand opened by a «Wareneingang» link goes to «Einkauf».
+if ($apiBedarf > 0) {
+    $nachEinkauf = TaxmodStock\WordPress\Admin\PurchasePage::draftUrl($apiBedarf);
+    $pruefe($nachEinkauf !== null && str_contains($nachEinkauf, 'bedarf=' . $apiBedarf) && TaxmodStock\WordPress\Admin\PurchasePage::draftUrl(PHP_INT_MAX) === null,
+        'Wareneingang: a link to a demand opens it in «Einkauf», not under «Angekommen»');
+}
+
+// Stefan 13.12. «springt ins Material statt in den Ablängen-Dialog» (1×34 rest): a length made by «Zerlegen» gets a
+// Lager record with the strip's «Teilbar nach», so the stock's «?zerlegen=<lot>-<place>» opens its dialog; a strip
+// without a Lager record of its own is splittable by its poles.
+$leiste = $apply([
+    $field('pole', $r['teile'], '__Polzahl', 4232, 'composition', '0..1'),
+    $field('raster', $r['teile'], '__Raster', 4232, 'composition', '0..1'),
+    $field('lage', $r['teile'], '__Ausrichtung', 1175, 'composition', '0..1'),
+    $field('teilbar', $r['mat'], '__Teilbar nach', 1175, 'composition', '0..1'),
+    $field('schwund', $r['mat'], '__Schwund je Schnitt', 1171, 'composition', '0..1'),
+]);
+$lf = (array) ($leiste['refs'] ?? []);
+$struktur['fields'] += ['connector_poles' => (int) ($lf['pole'] ?? 0), 'connector_pitch' => (int) ($lf['raster'] ?? 0), 'connector_orientation' => (int) ($lf['lage'] ?? 0),
+    'lager_split_by' => (int) ($lf['teilbar'] ?? 0), 'lager_cut_loss' => (int) ($lf['schwund'] ?? 0)];
+update_option(StockService::OPTION, $struktur);
+$teilWert = static fn (string $n): array => ['neu' => ['4234' => $n]];
+$leistenSatz = static fn (string $ref, string $name, string $pole): array => ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['teile'], 'values' => [
+    (string) $r['label'] => $name, (string) $lf['pole'] => $teilWert($pole), (string) $lf['raster'] => $teilWert('2.54'), (string) $lf['lage'] => 'gerade',
+]];
+$leisten = $apply([
+    $leistenSatz('l10', '__Leiste 1×10', '10'),
+    $leistenSatz('l8', '__Leiste 1×8 ohne Lager-Satz', '8'),
+    ['op' => 'create_record', 'ref' => 'l10lager', 'node' => (string) $r['mat'], 'values' => [
+        (string) $r['m_ding'] => '@l10', (string) $r['m_einz'] => '0', (string) $lf['teilbar'] => (string) $lf['pole'],
+    ]],
+]);
+$l10 = (int) ($leisten['refs']['l10'] ?? 0);
+$l8  = (int) ($leisten['refs']['l8'] ?? 0);
+(new StockService())->bookInventory([new InventoryRow($l10, null, '__Leiste 1×10', '1', null, '')], '2026-12-13', '__Leisten');
+$teilen = new StockService();
+$los10  = $teilen->ledger()->lotsOf($l10)[0] ?? 0;
+$pruefe($l10 > 0 && isset($teilen->splittable([$l10])[$l10]) && isset($teilen->splittable([$l8])[$l8]), 'Stefan 13.12.: a strip with «Teilbar nach» and one without a Lager record of its own are splittable');
+$teilen->splitStrips($los10, $r['lager'], [4], 1, 0, '2026-12-13', '__Zerlegen 1×10');
+$nachher = new StockService();
+$laengen = array_values(array_filter(array_map('intval', $nachher->tableOf($r['teile'])->ids()),
+    static fn (int $ding): bool => $ding !== $l10 && (string) $nachher->tableOf($r['teile'])->first($ding, $r['label']) === '__Leiste 1×10'));
+$teilbar = array_filter($laengen, static function (int $ding) use ($nachher, $lf): bool {
+    $satz = $nachher->lagerRecordOf($ding);
+
+    return $satz !== null && (string) $nachher->table('lager')->first($satz, $lf['teilbar']) === (string) $lf['pole'] && isset($nachher->splittable([$ding])[$ding]);
+});
+$pruefe(count($laengen) === 2 && count($teilbar) === 2, 'Stefan 13.12.: both cut lengths (4 and 6 polig) get a Lager record with the strip\'s «Teilbar nach» and stay splittable');
+$rest = $laengen[0] ?? 0;
+$restLos = $rest > 0 ? ($nachher->ledger()->lotsOf($rest)[0] ?? 0) : 0;
+$_GET['zerlegen'] = $restLos . '-' . $r['lager'];
+$restDialog = $restLos > 0 ? (string) (new ReflectionMethod(StockPage::class, 'splitDialog'))->invoke(new StockPage(), $rest, $restLos, $r['lager'], 1.0) : '';
+unset($_GET['zerlegen']);
+$pruefe(str_contains($restDialog, 'data-open="taxmod-stock-split-' . $restLos . '-' . $r['lager'] . '"'), 'Stefan 13.12.: «?zerlegen=<lot>-<place>» on a cut length opens the «Zerlegen» dialog');
+
+// Earth e2e 16.12.: «lieferbar zuerst» — offers come through the supplier filter as the shop modules bring them; one in stock stands
+// before a cheaper one that cannot deliver, and one without a stock figure counts as deliverable.
+$angebote = static fn (mixed $offers, string $query): array => [
+    ['merchant' => '__sc Cheap', 'price' => '0.10', 'currency' => 'EUR', 'stock' => 0],
+    ['merchant' => '__sc Dear', 'price' => '0.50', 'currency' => 'EUR', 'stock' => 100],
+    ['merchant' => '__sc Unknown', 'price' => '0.30', 'currency' => 'EUR'],
+];
+add_filter('taxmod_supplier_offers', $angebote, 999, 2);
+$rang = array_column(\TaxmodStock\Core\OfferComparison::rank((array) apply_filters('taxmod_supplier_offers', [], 'BC547'), 5, static fn (): ?float => null), 'merchant');
+remove_filter('taxmod_supplier_offers', $angebote, 999);
+$pruefe(array_values(array_filter($rang, static fn (mixed $m): bool => str_starts_with((string) $m, '__sc '))) === ['__sc Unknown', '__sc Dear', '__sc Cheap'],
+    'Earth e2e 16.12.: deliverable offers first (unknown stock counts as deliverable), a cheaper one without stock below');
 
 if ($etikettUebersprung > 0) {
     echo "  skip Etikettenmodul nicht aktiv, {$etikettUebersprung} Etiketten-Zusagen übersprungen (D-1296)\n";

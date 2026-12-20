@@ -17,6 +17,20 @@ final class Notice
         set_transient($key . get_current_user_id(), ['type' => $type, 'text' => $text], 60);
     }
 
+    /** F33: one more sentence to the notice already remembered (the booking's), the graver kind of the two winning. */
+    public static function append(string $type, string $text, string $key = StockPage::NOTICE): void
+    {
+        $before = get_transient($key . get_current_user_id());
+
+        if (! is_array($before) || ! isset($before['text'], $before['type'])) {
+            self::remember($type, $text, $key);
+            return;
+        }
+
+        $graver = array_search($type, self::TYPES, true) > array_search((string) $before['type'], self::TYPES, true) ? $type : (string) $before['type'];
+        self::remember($graver, (string) $before['text'] . ' ' . $text, $key);
+    }
+
     /** The remembered notice, once; without one, what the modeller said after saving here (D-1025) when `$said`. */
     public static function take(string $key = StockPage::NOTICE, bool $said = false): string
     {
@@ -25,7 +39,7 @@ final class Notice
         if (! is_array($notice)) {
             $word = $said && isset($_GET['taxmod_message']) ? sanitize_text_field(rawurldecode(wp_unslash((string) $_GET['taxmod_message']))) : '';
 
-            return $word === '' ? '' : self::box($word === 'ok' ? 'success' : 'info', $word === 'ok' ? __('Gespeichert.', 'taxmod-stock') : $word);
+            return $word === '' ? '' : self::box($word === 'ok' ? 'success' : 'info', $word === 'ok' ? __('Saved.', 'taxmod-stock') : $word);
         }
 
         delete_transient($key . get_current_user_id());

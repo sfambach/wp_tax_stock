@@ -132,6 +132,10 @@ $wert      = static function (int $lot): ?float {
 };
 $vorgaenge = static fn (): int => count((new StockService())->table('transaction')->ids());
 
+// Prüftor 12.12. (#481): an order with no Vorgang yet gives nothing back — refused by the stock, never a TypeError.
+$leer = Plugin::bookBuild(null, ['reference' => (int) $k['auftrag'], 'place' => $platz, 'lines' => [$pcb => -1], 'title' => 'Rückgabe', 'date' => $heute]);
+$pruefe($leer instanceof WP_Error && str_contains($leer->get_error_code(), 'not_taken_for_build'), 'an order without movements gives nothing back: «not taken», no TypeError');
+
 $riser = $fertig((int) $k['auftrag'], 1);
 $vorher = $breakdown($riser);
 $pruefe(is_array($vorher) && $vorher['complete'] === false && $vorher['parts'][0]['unit_price'] === null, 'setup: the completion is frozen «unvollständig», the PCB without price');
@@ -219,7 +223,27 @@ $pruefe((new \TaxmodStock\WordPress\InboundService(new StockService()))->outdate
 $pruefe((new StockService())->thingsOfLots($wenige) === array_map(static fn (int $l): int => (int) $ganzerDienst()->ledger()->thingOf($l), array_combine($wenige, $wenige)),
     'D-1644 S3: thingsOfLots() = the material the whole ledger names');
 
-// 7. The filter is registered through the Verbucher.
+// 7. Stefan 18.12. «preise leer obwohl vorher vorhanden»: live, a calculation's «Stückpreis» is a data element of its own under
+// the money node, so its price parts are records of that element. A service that read the money node whole before (the record
+// head, the pack price …) must still show the frozen price, not «ohne Preis».
+$apply([
+    ['op' => 'create_node', 'ref' => 'stk', 'name' => '__Stückpreis', 'parent' => (string) $money],
+    ['op' => 'retarget_field', 'node' => (string) $k['cpart'], 'field' => (string) $k['cp_preis'], 'target' => '@stk', 'drop_values' => true],
+]);
+$auftrag4 = $apply([
+    ['op' => 'create_record', 'ref' => 'auftrag4', 'node' => $r['teile']],
+    ['op' => 'set_values', 'record' => '@auftrag4', 'values' => [(string) $r['label'] => 'Auftrag Stückpreis am Datenelement']],
+]);
+Plugin::bookOutput(null, ['reference' => (int) ($auftrag4['refs']['auftrag4'] ?? 0), 'place' => $platz, 'lines' => [$karte => 1], 'title' => 'Fertig', 'date' => $heute, 'cost' => $cost(3.2)]);
+$element = $lotOf($karte);
+$warm    = new StockService();
+$warm->table('money');
+$gewaermt = $warm->costBreakdown([$element])[$element] ?? null;
+$pruefe(is_array($gewaermt) && $gewaermt['complete'] === true && abs((float) $gewaermt['parts'][0]['unit_price'] - 3.2) < 1e-6 && $gewaermt['parts'][0]['source'] === 'lot'
+    && abs((float) $gewaermt['setup']['wage'] - 20.0) < 1e-6,
+    '18.12.: money node read whole before — the calculation still shows the part price at the data element (3.20, Posten), not «ohne Preis» (' . json_encode($gewaermt['parts'][0] ?? null) . ')');
+
+// 8. The filter is registered through the Verbucher.
 $pruefe(has_filter(Plugin::RECALCULATE_COST) !== false, 'the filter taxmod_stock_recalculate_cost is registered');
 
 echo $fehler === 0 ? "recalculate-cost-check: green\n" : "recalculate-cost-check: {$fehler} red\n";

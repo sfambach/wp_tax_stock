@@ -41,13 +41,52 @@ final class SearchChips
     {
         $own = array_map($this->canonical, array_map('trim', explode(trim($this->separator), $name)));
 
+        $raw = array_map('trim', explode(trim($this->separator), $name));
+
         foreach ($chips as $chip) {
-            if (! in_array(($this->canonical)(trim($chip)), $own, true)) {
+            if (! in_array(($this->canonical)(trim($chip)), $own, true) && ! self::sizeFits(trim($chip), $raw)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * Stefan 19.12. «ich dachte wir geben Höhe egal an»: a size chip with fewer measures leaves the rest open — «6 × 6 mm»
+     * keeps «6 × 6 × 4,3 mm» and «6 × 6 × 13 mm», never «6 × 12 mm» or «6 × 6 cm».
+     *
+     * @param list<string> $parts the hit's name parts as written
+     */
+    private static function sizeFits(string $chip, array $parts): bool
+    {
+        $want = self::size($chip);
+
+        if ($want === null) {
+            return false;
+        }
+
+        foreach ($parts as $part) {
+            $have = self::size($part);
+
+            if ($have !== null && $have[1] === $want[1] && count($have[0]) > count($want[0]) && array_slice($have[0], 0, count($want[0])) === $want[0]) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{0: list<string>, 1: string}|null the measures of «6 × 6 × 4,3 mm» and its unit; null for anything else */
+    private static function size(string $text): ?array
+    {
+        if (preg_match('/^(\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)+)\s*(\p{L}+)$/u', $text, $m) !== 1) {
+            return null;
+        }
+
+        $numbers = array_map(static fn (string $n): string => str_replace(',', '.', trim($n)), preg_split('/\s*[×x]\s*/u', $m[1]) ?: []);
+
+        return [$numbers, $m[2]];
     }
 
     /**

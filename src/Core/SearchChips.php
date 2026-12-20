@@ -84,7 +84,8 @@ final class SearchChips
             return null;
         }
 
-        $numbers = array_map(static fn (string $n): string => str_replace(',', '.', trim($n)), preg_split('/\s*[×x]\s*/u', $m[1]) ?: []);
+        // Design-Nachtcheck 20.12. (G21, D-1501): each measure through the one reader of typed numbers, so 4,3 and 4,30 meet.
+        $numbers = array_map(static fn (string $n): string => \Taxmod\Core\Renderer\DecimalText::typed($n) ?? trim($n), preg_split('/\s*[×x]\s*/u', $m[1]) ?: []);
 
         return [$numbers, $m[2]];
     }

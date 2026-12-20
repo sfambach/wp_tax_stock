@@ -2062,9 +2062,7 @@ final class StockService
      */
     public function queryThings(int $group, array $where): array
     {
-        $ability = function_exists('wp_get_ability') ? wp_get_ability('taxmod/query') : null;
-
-        if ($ability === null || $group <= 0) {
+        if (! ModelGateway::offers('query') || $group <= 0) {
             return [];
         }
 
@@ -2072,7 +2070,7 @@ final class StockService
         $offset = 0;
 
         do {
-            $answer = $ability->execute(['node' => $group, 'where' => $where, 'limit' => 500, 'offset' => $offset]);
+            $answer = ModelGateway::ask('query', ['node' => $group, 'where' => $where, 'limit' => 500, 'offset' => $offset]);
 
             if (! is_array($answer)) {
                 throw StockError::fromModel($answer instanceof \WP_Error ? $answer->get_error_message() : __('The modeller did not answer the query.', 'taxmod-stock'));
@@ -6849,8 +6847,7 @@ final class StockService
         }
 
         $s       = $this->structure();
-        $ability = $s->hasNode('part_number') && function_exists('wp_get_ability') ? wp_get_ability('taxmod/fields') : null;
-        $answer  = $ability === null ? [] : $ability->execute(['target' => $s->node('part_number'), 'limit' => 1000]);
+        $answer  = $s->hasNode('part_number') ? ModelGateway::ask('fields', ['target' => $s->node('part_number'), 'limit' => 1000]) : [];
 
         return $this->partNumberFields = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
     }

@@ -19,7 +19,7 @@ $answer  = substr($hint, (int) strpos($hint, 'public function answer()'));
 $red     = 0;
 
 foreach ([
-    'the receipt\'s «Neues Material» asks'                       => str_contains($stock, "SimilarHint::element('material', '', "),
+    'the receipt\'s «Neues Material» asks'                       => str_contains($stock, "SimilarHint::element('material', 'newname[' . \$purchase . ']', \$label, "),
     // Stefan 20.12.: the count's and the set's «Neues Material» are one dialog (newThingFields), asked as the name is typed.
     'the count\'s «+ Neues Material» asks as the name is typed' => str_contains($stock, "SimilarHint::element('material', \$name)") && str_contains($stock, "\$this->newThingFields('taxmod-stock-count-new-' . \$row, 'rows[' . \$row . '][group]', 'rows[' . \$row . '][name]'"),
     'no hint markup goes into an escaped hint (e2e 20261204-072647-s3)' => preg_match("/'hint'\\s*=>[^\\n]*SimilarHint::element/", $stock) !== 1,

@@ -764,9 +764,11 @@ final class StockService
      * material view («das material nicht nur als dummy anlegen und dann einfach über die material sicht füllen»).
      */
     /** @param array<int, string> $values D-1255: further fields asked in the dialog, relation id → raw value */
-    public function newThingFor(int $purchase, int $node, int $order = 0, ?int $place = null, array $values = []): NewThing
+    public function newThingFor(int $purchase, int $node, int $order = 0, ?int $place = null, array $values = [], string $name = ''): NewThing
     {
-        $thing = new NewThing($node, (string) ($this->table('purchase')->first($purchase, $this->structure()->field('label')) ?? '#' . $purchase), $this->lagerFromPurchase($purchase, $order, $place), $values);
+        // Earth-e2e 20.12.: the name typed in the receipt's «Neues Material»; empty, the order item's name as before.
+        $name  = trim($name) !== '' ? $name : (string) ($this->table('purchase')->first($purchase, $this->structure()->field('label')) ?? '#' . $purchase);
+        $thing = new NewThing($node, $name, $this->lagerFromPurchase($purchase, $order, $place), $values);
         $this->checkGroups([$thing]);
 
         return $thing;

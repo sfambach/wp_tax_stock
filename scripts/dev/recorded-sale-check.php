@@ -55,7 +55,10 @@ $stock   = static fn (): float => (new StockService())->ledger()->stockOf($teil)
 
 $recorded = apply_filters(Plugin::BOOK_BACKFILL, null, ['material' => $teil, 'quantity' => '1', 'date' => '2026-11-01', 'reference' => $verkauf, 'place' => (int) $r['platz'], 'title' => '__RS Verkauf']);
 $pruefe(is_int($recorded) && $recorded > 0, 'the sale is booked with a recording', is_wp_error($recorded) ? $recorded->get_error_message() : '');
+$heard = [];
+add_action(StockService::BOOKED_IN, static function (array $things) use (&$heard): void { $heard = [...$heard, ...$things]; });
 Plugin::booking(static fn () => (new StockService())->bookInventory([new InventoryRow($teil, null, '__RS', '1', null, '')], $heute, 'Inventur'));
+$pruefe(in_array($teil, $heard, true), 'booking in tells the modules which material came in (Stefan: ask at once)', json_encode($heard));
 $real = (int) max(array_diff((new StockService())->table('lot')->ids(), [(int) $recorded]));
 $pruefe(abs($stock() - 1.0) < 1e-9, 'one real piece lies in stock', (string) $stock());
 

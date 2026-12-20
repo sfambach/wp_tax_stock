@@ -3591,7 +3591,10 @@ final class StockService
             $rows
         );
 
-        return $this->modelWrite(($this->bookings($today))->inventory($named, $title));
+        $result = $this->modelWrite(($this->bookings($today))->inventory($named, $title));
+        $this->bookedIn(array_map(static fn (InventoryRow $r): ?int => (float) $r->quantity > 0 ? $r->thing : null, $rows));
+
+        return $result;
     }
 
     /**
@@ -4143,6 +4146,7 @@ final class StockService
         $result  = $this->modelWrite([...$changes, ...$pictures, ...$rest]);
         // Booked: the lot holds the place now, the plan has done its work.
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
+        $this->bookedIn([...array_values($things), ...array_values(array_filter($chosen, 'is_int'))]);
 
         return $result;
     }
@@ -8132,7 +8136,25 @@ final class StockService
                 ? array_fill(0, (int) $r['quantity'], ['quantity' => 1.0] + $r) : [$r], $new));
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        $deal = $this->dealOf($this->modelWrite(($this->bookings($today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        $this->bookedIn(array_column($plan['new'], 'thing'));
+
+        return $deal;
+    }
+
+    /**
+     * Stefan 20.12.2026 «wenn ich neuen Bestand einbuche aus Fertigung oder Wareneingang und da ist ein Verkauf zu da, dass dann
+     * ein Dialog abfragt»: tells the modules which materials just came into stock, so one with a recorded sale can ask.
+     *
+     * @param list<int|null> $things
+     */
+    private function bookedIn(array $things): void
+    {
+        $things = array_values(array_unique(array_filter(array_map('intval', array_filter($things, static fn ($t): bool => $t !== null)))));
+
+        if ($things !== []) {
+            do_action(self::BOOKED_IN, $things);
+        }
     }
 
     /**
@@ -12315,6 +12337,9 @@ final class StockService
     }
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
+
+    /** Action: materials just booked into stock (goods in, build output, inventory), as a list of ids. */
+    public const BOOKED_IN = 'taxmod_stock_booked_in';
 
     /** Action: the numbers a shop is about to be asked for, all at once, for modules that ask many in one call (Nexar BOM match). */
     public const OFFERS_PREFETCH = 'taxmod_supplier_offers_prefetch';

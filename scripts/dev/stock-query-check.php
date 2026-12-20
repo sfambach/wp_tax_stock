@@ -61,6 +61,9 @@ $_GET = ['page' => 'taxmod-stock', 'tab' => 'abfrage', 'group' => (string) ($r['
 $html = (new StockPage())->render();
 remove_filter(StockService::USAGE_FILTER, $stand, 99);
 $pruefe(str_contains($html, '__NE555') && ! str_contains($html, '__LM358') && str_contains($html, '__Projekt · __Rev 1') && str_contains($html, 'https://example.test/r/71'), 'Bestand › Abfrage lists the SOP material with the project and revision that use it, linked');
+$form = (string) strstr($html, 'class="taxmod-stock-query"');
+$pruefe(str_contains($html, 'taxmod-page-head') && str_contains($html, 'taxmod-grid') && ! str_contains($form, 'button-primary'),
+    'Design-Nachtcheck 20.12.: the title in the page head, the answer as the shared grid, «Ask» not blue');
 
 $asked = false;
 $merke = static function (mixed $given, mixed $args) use (&$asked, $stand): array {

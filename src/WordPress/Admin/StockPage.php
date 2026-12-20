@@ -1218,7 +1218,7 @@ final class StockPage
             $id      = 'taxmod-stock-query-' . $relation;
             $control = $field['op'] === 'fits'
                 ? SelectMarkup::of('q[' . $relation . ']', array_map('strval', $field['options']), ($input[$relation] ?? '') === '' ? null : $input[$relation], attributes: ['id' => $id], nothingWord: __('any', 'taxmod-stock'))
-                : '<input type="text" id="' . esc_attr($id) . '" name="q[' . esc_attr((string) $relation) . ']" value="' . esc_attr($input[$relation] ?? '') . '" size="20">';
+                : ListPage::field(InputKind::Line, 'q[' . $relation . ']', $input[$relation] ?? '', ['id' => $id, 'size' => '20']);
             $rows[]  = ['label' => $field['name'], 'for' => $id, 'control' => $control,
                 'hint' => $field['op'] === 'contains' ? __('Contains this text.', 'taxmod-stock') : ($field['op'] === 'fits' ? __('This value or one below it.', 'taxmod-stock') : '')];
         }
@@ -1231,7 +1231,7 @@ final class StockPage
                 continue;
             }
 
-            $ticks .= '<label><input type="checkbox" name="scope[]" value="' . esc_attr($key) . '"' . checked(in_array($key, $scopes, true), true, false) . '> ' . esc_html($word) . '</label> ';
+            $ticks .= '<label>' . ListPage::field(InputKind::Tick, 'scope[]', $key, ['checked' => in_array($key, $scopes, true)]) . ' ' . esc_html($word) . '</label> ';
         }
 
         $rows[] = ['label' => __('Show material', 'taxmod-stock'), 'control' => $ticks, 'hint' => __('Nothing ticked: every material found.', 'taxmod-stock')];
@@ -1241,9 +1241,10 @@ final class StockPage
             $hidden .= '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr((string) $value) . '">';
         }
 
-        $html = self::backToTree(add_query_arg($base, admin_url('admin.php'))) . '<h2>' . esc_html($this->stock->path($group)) . '</h2>'
+        // Design-Nachtcheck 20.12.: the title through the page head (G24), «Ask» not blue at page level (G27, D-1683).
+        $html = ListPage::head($this->stock->path($group), add_query_arg($base, admin_url('admin.php')), __('Back to the tree', 'taxmod-stock'))
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-stock-query">' . $hidden
-            . self::actForm($rows, ListPage::button(__('Ask', 'taxmod-stock'), primary: true)) . '</form>';
+            . self::actForm($rows, ListPage::button(__('Ask', 'taxmod-stock'))) . '</form>';
 
         return $asked ? $html . $this->stockQueryResult($group, StockQuery::where($fields, $input), $scopes) : $html;
     }
@@ -1258,26 +1259,25 @@ final class StockPage
         $figures = $this->stock->queryFigures(array_keys($labels));
         $usage   = $this->stock->usageOf(array_keys($labels));
         $found   = StockQuery::rows($labels, $figures['stock'], $figures['held'], $figures['ordered'], $usage, $scopes);
-        $body    = '';
+        $body    = [];
 
         foreach ($found as $row) {
             $uses = array_map(static fn (array $use): string => ($use['url'] !== '' ? \Taxmod\WordPress\Admin\Link::to($use['url'], $use['project_label'] . ' · ' . $use['revision_label']) : esc_html($use['project_label'] . ' · ' . $use['revision_label']))
                 . ' (' . esc_html(ListPage::number($use['count'])) . ')', $row['usage']);
-            $body .= ListPage::row(self::BULK_FORM, (string) $row['thing'], [
+            $body[] = [
                 \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $row['name'] . ' (' . \Taxmod\WordPress\Admin\ObjectNumber::text('M', $row['thing']) . ')'),
                 esc_html(ListPage::number($row['stock'])),
                 esc_html(ListPage::number($row['free'])),
                 esc_html(ListPage::number($row['ordered'])),
                 esc_html(ListPage::number($row['needed'])),
                 $uses === [] ? '—' : implode('<br>', $uses),
-            ], '', '');
+            ];
         }
 
-        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="7">' . esc_html__('No material matches.', 'taxmod-stock') . '</td></tr>';
-
+        // Design-Nachtcheck 20.12. (G17, D-1462): an answer without ticks or row actions is the shared grid, not a list without its bar.
         return '<p class="description">' . esc_html(sprintf(/* translators: %d: number of materials */ _n('%d material', '%d materials', count($found), 'taxmod-stock'), count($found))) . '</p>'
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('In stock', 'taxmod-stock'), '7em'], [__('Available', 'taxmod-stock'), '7em'],
-                [__('Wanted / ordered', 'taxmod-stock'), '9em'], [__('In parts lists', 'taxmod-stock'), '9em'], [__('Projects', 'taxmod-stock'), '']], $body);
+            . ListPage::grid([[__('Material', 'taxmod-stock')], [__('In stock', 'taxmod-stock'), GridMarkup::NUMBER], [__('Available', 'taxmod-stock'), GridMarkup::NUMBER],
+                [__('Wanted / ordered', 'taxmod-stock'), GridMarkup::NUMBER], [__('In parts lists', 'taxmod-stock'), GridMarkup::NUMBER], [__('Projects', 'taxmod-stock')]], $body, __('No material matches.', 'taxmod-stock'));
     }
 
     /**
@@ -2714,7 +2714,10 @@ final class StockPage
             . ListPage::button(__('Move them along', 'taxmod-stock'), '', true, 'others_answer', 'mit')
             . ListPage::button(__('Book them out anyway', 'taxmod-stock'), '', false, 'others_answer', 'aus');
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        // His word 2026-11-21: «evtl umbuche vorher verstecken» — the question stays alone (assets/dialog-alone.js).
+        self::enqueueDialogAlone();
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-taxmod-stock-alone="' . esc_attr($switch) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . DialogMarkup::of(
                 $switch,
@@ -2732,10 +2735,7 @@ final class StockPage
                 __('Cancel', 'taxmod-stock'),
                 true
             )
-            . '</form>'
-            . '<script>(function(){function only(){var me=document.getElementById(' . wp_json_encode($switch) . ');if(!me){return;}'
-            . 'document.querySelectorAll(".taxmod-dialog-switch:checked").forEach(function(sw){if(sw!==me){sw.checked=false;}});me.checked=true;}'
-            . 'document.addEventListener("DOMContentLoaded",only);window.addEventListener("pageshow",only);})();</script>';
+            . '</form>';
     }
 
     /**
@@ -2812,7 +2812,10 @@ final class StockPage
             . ListPage::button(__('Place is empty', 'taxmod-stock'), '', true, 'source_answer', 'leer')
             . ListPage::button(__('Book in still there', 'taxmod-stock'), '', false, 'source_answer', 'noch');
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        // His word 2026-11-21: «evtl umbuche vorher verstecken» — the question stays alone (assets/dialog-alone.js).
+        self::enqueueDialogAlone();
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-taxmod-stock-alone="' . esc_attr($switch) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . DialogMarkup::of(
                 $switch,
@@ -2830,12 +2833,7 @@ final class StockPage
                 __('Cancel', 'taxmod-stock'),
                 true
             )
-            . '</form>'
-            // His word 2026-11-21: «evtl umbuche vorher verstecken» — a dialog still open (the browser keeps its tick) closes,
-            // the question stays alone.
-            . '<script>(function(){function only(){var me=document.getElementById(' . wp_json_encode($switch) . ');if(!me){return;}'
-            . 'document.querySelectorAll(".taxmod-dialog-switch:checked").forEach(function(sw){if(sw!==me){sw.checked=false;}});me.checked=true;}'
-            . 'document.addEventListener("DOMContentLoaded",only);window.addEventListener("pageshow",only);})();</script>';
+            . '</form>';
     }
 
     /**
@@ -5866,6 +5864,12 @@ final class StockPage
     }
 
     /** F21 (BAU-1): «Zurück zum Baum» above an opened entry, as on Stammdaten › Materialgruppen (D-1704). */
+    /** The script that leaves a question dialog alone on the page (G3, D-1068: no script in the page). */
+    private static function enqueueDialogAlone(): void
+    {
+        wp_enqueue_script('taxmod-stock-dialog-alone', plugins_url('assets/dialog-alone.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+    }
+
     public static function backToTree(string $url): string
     {
         return '<div class="taxmod-record-bar taxmod-tree-back">' . ListPage::button(__('Back to the tree', 'taxmod-stock'), $url, icon: 'arrow-left-alt2') . '</div>';

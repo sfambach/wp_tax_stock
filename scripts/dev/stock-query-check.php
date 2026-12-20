@@ -85,7 +85,7 @@ $pruefe(str_contains($html, '__Cart - Nano-Platine 1.2 (1)') && ! str_contains($
 
 // Earth-e2e 20.12. (Nano 33 IoT 1/1): an order stays «zugestellt» after its receipt — a line a lot names is in stock, not
 // «Wanted / ordered» (nor «In transit / wanted» on Nachbestellen); a line without a lot still counts.
-$st     = $s->structure();
+$st     = $s->structureWithKinds(); // knows whether «Positionen» is a composition (D-1097)
 $status = $st->hasValue('status_delivered') ? 'status_delivered' : 'status_ordered';
 $menge  = static fn (string $n): string|array => $s->quantityParts()->written($st->field('purchase_quantity'), $n, (int) ($r['ne555'] ?? 0));
 $zeile  = static fn (string $n): array => [(string) $st->field('purchase_model') => (string) ($r['ne555'] ?? 0), (string) $st->field('purchase_quantity') => $menge($n)];

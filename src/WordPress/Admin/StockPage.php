@@ -5784,7 +5784,7 @@ final class StockPage
             // D-1684 (his word 03.12. «funktionsfeld für material … mit anlegen und ansehen»): field · create · view in one line.
             . $this->referenceField(
                 // Stefan 20.12.: the tree's «anlegen» opens the same «Neues Material» as the square beside it, group chosen there.
-                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true, true, ['mask' => 'taxmod-stock-new-' . $purchase]),
+                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true, true, ['mask' => 'taxmod-stock-new-' . $purchase, 'mask-name' => 'newname[' . $purchase . ']']),
                 // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
                 $this->newThingDialog($purchase, $formId),
                 // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
@@ -7852,7 +7852,8 @@ final class StockPage
 
         foreach ($this->assignedGroups() as $purchase => $node) {
             $out[$purchase] = $this->stock->newThingFor($purchase, $node, absint($_POST['order'] ?? 0), ($places[$purchase] ?? 0) ?: null,
-                $this->stock->manufacturerTyped((array) wp_unslash($_POST['newfields_' . $purchase] ?? []), $node));
+                $this->stock->manufacturerTyped((array) wp_unslash($_POST['newfields_' . $purchase] ?? []), $node),
+                sanitize_text_field(wp_unslash((string) (((array) ($_POST['newname'] ?? []))[$purchase] ?? ''))));
         }
 
         return $out;
@@ -8370,15 +8371,19 @@ final class StockPage
         // D-1075: the modeller's node chooser — search and tree, the one view he set for choosing in the tree.
         $chooser = $this->stock->groupChooser('newgroup[' . $purchase . ']', 0, $formId, '', true, true);
         $maker   = $this->manufacturerControl('newfields_' . $purchase, 'newgroup[' . $purchase . ']');
-        $field   = self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
-            'control' => $chooser,
-            'hint' => __('The material is named like the order item; storage place and source come from the order.', 'taxmod-stock')]],
-            // D-1255: the manufacturer goes into the new material, through the modeller's own control.
-            $maker === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]));
-        // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens.
         $purchases = $this->stock->table('purchase');
         $s         = $this->stock->structure();
-        $field    .= SimilarHint::element('material', '', (string) ($purchases->first($purchase, $s->field('label')) ?? ''), $s->hasField('purchase_number') ? (string) ($purchases->first($purchase, $s->field('purchase_number')) ?? '') : '');
+        $label     = (string) ($purchases->first($purchase, $s->field('label')) ?? '');
+        // Earth-e2e 20.12. (WE 85063): the word typed in the chooser reaches the mask (data-browse-mask-name); without one the order
+        // item's name stands, as before.
+        $field   = self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
+            'control' => $chooser,
+            'hint' => __('Storage place and source come from the order.', 'taxmod-stock')],
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40, 'form' => $formId])]],
+            // D-1255: the manufacturer goes into the new material, through the modeller's own control.
+            $maker === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]));
+        // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens and as the name is typed.
+        $field    .= SimilarHint::element('material', 'newname[' . $purchase . ']', $label, $s->hasField('purchase_number') ? (string) ($purchases->first($purchase, $s->field('purchase_number')) ?? '') : '');
 
         return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW')) . ' ';
     }

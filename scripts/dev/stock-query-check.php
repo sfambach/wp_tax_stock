@@ -87,18 +87,36 @@ $pruefe(str_contains($html, '__Cart - Nano-Platine 1.2 (1)') && ! str_contains($
 // «Wanted / ordered» (nor «In transit / wanted» on Nachbestellen); a line without a lot still counts.
 $st     = $s->structure();
 $status = $st->hasValue('status_delivered') ? 'status_delivered' : 'status_ordered';
+$menge  = static fn (string $n): string|array => $s->quantityParts()->written($st->field('purchase_quantity'), $n, (int) ($r['ne555'] ?? 0));
+$zeile  = static fn (string $n): array => [(string) $st->field('purchase_model') => (string) ($r['ne555'] ?? 0), (string) $st->field('purchase_quantity') => $menge($n)];
+// D-1097: «Positionen» is a composition where the model says so (live), else a list of purchases of their own.
+$teile  = $st->composes('order_lines')
+    ? [['op' => 'set_values', 'record' => '@b', 'values' => [(string) $st->field('order_lines') => ['k1' => $zeile('5'), 'k2' => $zeile('3')]]]]
+    : [
+        ['op' => 'create_record', 'ref' => 'k1', 'node' => $st->node('purchase')],
+        ['op' => 'set_values', 'record' => '@k1', 'values' => $zeile('5')],
+        ['op' => 'create_record', 'ref' => 'k2', 'node' => $st->node('purchase')],
+        ['op' => 'set_values', 'record' => '@k2', 'values' => $zeile('3')],
+        ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $st->field('order_lines') => ['values' => ['@k1', '@k2']]]],
+    ];
 $bestellt = wp_get_ability('taxmod/apply')->execute(['changes' => [
-    ['op' => 'create_record', 'ref' => 'k1', 'node' => $st->node('purchase')],
-    ['op' => 'set_values', 'record' => '@k1', 'values' => [(string) $st->field('purchase_model') => (string) ($r['ne555'] ?? 0), (string) $st->field('purchase_quantity') => '5']],
-    ['op' => 'create_record', 'ref' => 'k2', 'node' => $st->node('purchase')],
-    ['op' => 'set_values', 'record' => '@k2', 'values' => [(string) $st->field('purchase_model') => (string) ($r['ne555'] ?? 0), (string) $st->field('purchase_quantity') => '3']],
     ['op' => 'create_record', 'ref' => 'b', 'node' => $st->node('order')],
-    ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $st->field('order_status') => (string) $st->value($status), (string) $st->field('order_lines') => ['values' => ['@k1', '@k2']]]],
-    ['op' => 'create_record', 'ref' => 'lot', 'node' => $st->node('lot')],
-    ['op' => 'set_values', 'record' => '@lot', 'values' => [(string) $st->field('lot_thing') => (string) ($r['ne555'] ?? 0), (string) $st->field('lot_purchase') => '@k1']],
+    ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $st->field('order_status') => (string) $st->value($status)]],
+    ...$teile,
 ]]);
+// The 5 piece line, read back by its quantity: a part's key is no ref of the act.
+$neu    = new StockService();
+$fuenf  = 0;
+foreach (is_array($bestellt) ? $neu->table('order')->all((int) $bestellt['refs']['b'], $st->field('order_lines')) : [] as $line) {
+    $fuenf = abs((float) ($neu->table('purchase')->first((int) $line, $st->field('purchase_quantity')) ?? 0) - 5.0) < 0.001 ? (int) $line : $fuenf;
+}
+$posten = $fuenf > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
+    ['op' => 'create_record', 'ref' => 'lot', 'node' => $st->node('lot')],
+    ['op' => 'set_values', 'record' => '@lot', 'values' => [(string) $st->field('lot_thing') => (string) ($r['ne555'] ?? 0), (string) $st->field('lot_purchase') => (string) $fuenf]],
+]]) : null;
+$bestellt = is_array($posten) ? $bestellt : ($posten ?? $bestellt);
 $offen = (new StockService())->queryFigures([(int) ($r['ne555'] ?? 0)])['ordered'][(int) ($r['ne555'] ?? 0)] ?? -1.0;
-$pruefe(is_array($bestellt) && $offen === 3.0, 'a received line of a «' . $status . '» order is no longer wanted / ordered, the open one still is (' . $offen . ')'
+$pruefe(is_array($bestellt) && $offen === 3.0, 'a received line of a «' . $status . '» order is no longer wanted / ordered, the open one still is (' . $offen . ', line ' . $fuenf . ')'
     . ($bestellt instanceof WP_Error ? ': ' . $bestellt->get_error_message() : ''));
 $pruefe(substr_count((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/PurchasePage.php'), 'openQuantities($orders, $purchases, $this->stock->receivedPurchases())') === 2,
     'Nachbestellen asks the open quantities without the received lines too');

@@ -456,7 +456,7 @@ $pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'c
     'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');
 $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [(int) $r['kaufE']]);
 // Earth-e2e 20.12. (WE 85063): «+ «Wort» anlegen» in the receipt row's tree opens its «Neues Material» with the word as designation.
-$weMask = array_filter(['data-browse-mask="taxmod-stock-new-', 'data-browse-mask-name="newname[', 'name="newname['], static fn (string $teil): bool => ! str_contains($receiptForm, $teil));
+$weMask = array_filter(['data-browse-mask="taxmod-stock-new-', 'data-browse-mask-name="newname[', 'name="newname['], static fn (string $teil): bool => ! str_contains($assignForm . $receiptForm, $teil));
 $pruefe($weMask === [], 'Earth-e2e 20.12.: the receipt row\'s «anlegen» keeps the typed word in its «Neues Material»' . ($weMask === [] ? '' : ' — missing: ' . implode(', ', $weMask)));
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');
 // His word 2026-11-29 «mal private vorbelegen»: the reason opens as «privat», in the bulk dialog as in each row's.

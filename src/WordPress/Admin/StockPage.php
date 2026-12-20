@@ -150,8 +150,8 @@ final class StockPage
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
 
-    /** Stefan 20.12.: the Feldkatalog elements «Extras» shows — process fields of the group, kept out of the material's data. */
-    private const EXTRAS_ELEMENTS = ['split_by_element', 'cut_loss_element'];
+    /** Stefan 20.12.: the prefix the «Extras» controls post under. */
+    private const EXTRAS_PREFIX = 'extras';
     private const FILTER_FORM = 'taxmod-stock-filter';
     private const BULK_FORM   = 'taxmod-stock-bulk';
     /** D-1611: the ticks of the closed counts, apart from the open ones on the same page. */
@@ -383,6 +383,7 @@ final class StockPage
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Stocktaking', 'taxmod-stock'), $today)),
                 'lager'        => $this->saveLagerTab($thing),
+                'extras'       => $this->stock->saveExtras($thing, is_array($_POST[self::EXTRAS_PREFIX] ?? null) ? wp_unslash($_POST[self::EXTRAS_PREFIX]) : []),
                 'verschieben'  => $this->stock->moveThing($thing, absint($_POST['group'] ?? 0)),
                 'postenumbuchen' => $this->stock->moveLotsWhole(self::lotsAt(), absint($_POST['location'] ?? 0), $today, $this->title(__('Transfer', 'taxmod-stock'), $today)),
                 // Stefan 07.12. «könnte ich sie jetzt hier nicht umlagern bei eingebucht. Das würde ich als Korrektur erwarten»: the
@@ -615,6 +616,7 @@ final class StockPage
                 'platzart'       => __('Place type created; the other fields are now ready to fill in.', 'taxmod-stock'),
                 'unterplaetze'   => __('Sub-places created as the place type specifies.', 'taxmod-stock'),
                 'quellen'        => __('Sources saved.', 'taxmod-stock'),
+                'extras'         => __('Extras saved.', 'taxmod-stock'),
                 'kurzzeichen'    => __('Short codes created; existing ones stayed.', 'taxmod-stock'),
                 'reihenfolge'    => __('Ordered: the places of this level are now in the new order.', 'taxmod-stock'),
                 'artwechsel'     => __('Type changed: the new sub-places stand, the stock is transferred, the old sub-places are removed.', 'taxmod-stock'),
@@ -700,6 +702,7 @@ final class StockPage
                 'neuevariante' => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
                 'variantegruppe', 'varianteloesen', 'gruppeaufloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
+                'extras'       => ['material', ['thing' => $thing, 'view' => 'extras']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen' => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => absint($_POST['material'] ?? 0), 'view' => 'bestand']],
@@ -754,6 +757,7 @@ final class StockPage
                 'seteinlagern'      => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'set' => absint($_POST['purchase'] ?? 0)]],
                 'setaendern'        => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
+                'extras'            => ['material', ['thing' => $thing, 'view' => 'extras']],
                 'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
                 'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
@@ -1499,24 +1503,7 @@ final class StockPage
      */
     private function extrasFields(int $node): array
     {
-        $s      = $this->stock->structure();
-        $wanted = [];
-
-        foreach (self::EXTRAS_ELEMENTS as $role) {
-            if ($s->hasNode($role)) {
-                $wanted[$s->node($role)] = true;
-            }
-        }
-
-        $out = [];
-
-        foreach ($wanted === [] ? [] : $this->stock->fieldsOf($node) as $relation => $field) {
-            if (isset($wanted[(int) ($field['target'] ?? 0)])) {
-                $out[$relation] = $field;
-            }
-        }
-
-        return $out;
+        return $this->stock->extrasFieldsOf($node);
     }
 
     /** The places where a thing has a rest, by path and project; a lot may lie at several (D-1039). */
@@ -1903,7 +1890,7 @@ final class StockPage
             'bearbeiten' => $this->editView($thing, $node),
             'einkauf' => $this->purchaseView($thing),
             'lager'   => $this->lagerView($thing),
-            'extras'  => $this->recordFieldsView($thing, $node, $this->extrasFields($node)),
+            'extras'  => $this->extrasView($thing, $node),
             'bestand' => $stock['details'],
             'verkauf' => '<p>' . esc_html__('The sales view (sales price, offers) comes later.', 'taxmod-stock') . '</p>',
             default   => $this->dataView($thing, $node),
@@ -2005,6 +1992,31 @@ final class StockPage
         // His finding 2026-11-19 20:56 «bearbeiten button bei material details immer noch unten»: «Bearbeiten» stands in the
         // record's one bar on top (D-1373, D-1403, D-1677), not here a second time.
         return $this->recordFieldsView($thing, $node, $this->technicalFields($node));
+    }
+
+    /**
+     * Stefan 20.12.: the material's «Extras» — with the right to change data a form of the modeller's own controls (Earth probe:
+     * «Bearbeiten» showed bare text boxes), else read only like «Technische Daten».
+     */
+    private function extrasView(int $thing, int $node): string
+    {
+        $fields = $this->extrasFields($node);
+
+        if (! current_user_can(StockRights::ofKind('extras'))) {
+            return $this->recordFieldsView($thing, $node, $fields);
+        }
+
+        $formId   = 'taxmod-stock-extras-' . $thing;
+        $controls = $this->stock->extrasControls($thing, self::EXTRAS_PREFIX, $formId);
+        $rows     = [];
+
+        foreach ($fields as $relation => $field) {
+            $rows[] = ['label' => (string) $field['name'], 'control' => $controls[$relation] ?? ''];
+        }
+
+        return str_replace('<form ', '<form id="' . esc_attr($formId) . '" ', $this->formStart('extras'))
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">'
+            . ListPage::form($rows, self::saveButton()) . '</form>';
     }
 
     /**

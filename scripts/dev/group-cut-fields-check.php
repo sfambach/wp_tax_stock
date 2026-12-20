@@ -110,5 +110,18 @@ $mitTab = (string) (((array) $record->invoke(new StockPage(), $g))['views'] ?? '
 $ohne   = (string) (((array) $record->invoke(new StockPage(), $l))['views'] ?? '');
 $pruefe(str_contains($mitTab, 'view=extras') && ! str_contains($ohne, 'view=extras'), 'the tab «Extras» shows only where the group carries such fields');
 
+echo "Editing «Extras» (Earth probe 20.12.: bare text boxes under «Technische Daten»)\n";
+$claims = (array) apply_filters('taxmod_claimed_fields', [], $g, (int) $f['grp']);
+$pruefe(isset($claims[(int) $f['g_split']], $claims[(int) $f['g_loss']]) && str_contains((string) ($claims[(int) $f['g_loss']]['url'] ?? ''), 'view=extras'),
+    'the record editor leaves both fields to «Extras» (read only, button to the tab)');
+$pruefe((array) apply_filters('taxmod_claimed_fields', [], $l, $teile) === [], 'a material without such fields has nothing claimed');
+$steuer = (new StockService())->extrasControls($g, 'extras', 'taxmod-stock-extras-' . $g);
+$pruefe(isset($steuer[(int) $f['g_split']], $steuer[(int) $f['g_loss']]) && str_contains((string) $steuer[(int) $f['g_loss']], 'extras['),
+    'the tab «Extras» draws the modeller\'s controls for both fields');
+(new StockService())->saveExtras($g, [(string) $f['g_split'] => $pole, (string) $f['g_loss'] => '7']);
+$pruefe((new StockService())->cutLossesOf([$g]) === [$g => 7], 'saving «Extras» writes the material\'s own loss');
+(new StockService())->saveExtras($g, [(string) $f['g_split'] => $pole]);
+$pruefe((new StockService())->cutLossesOf([$g]) === [$g => 5], 'a loss left empty drops the own value; the Lager record speaks again');
+
 echo $fehler === 0 ? "group-cut-fields-check: green\n" : "group-cut-fields-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

@@ -1261,6 +1261,11 @@ final class Plugin
             $stock = self::reading();
             $s     = $stock->structure();
 
+            // Stefan 20.12. (Earth probe): a material's «Extras» are edited on their own tab, not among its data.
+            foreach (array_keys($stock->extrasFieldsOf($nodeId)) as $relation) {
+                $claims[$relation] = ['label' => __('Edit in «Extras»', 'taxmod-stock'), 'url' => StockPage::thingUrl($recordId, 'extras')];
+            }
+
             if (! $s->hasNode('location') || $nodeId !== $s->node('location') || ! $s->hasField('location_place_type') || $stock->locationTree()->nestedBelow($recordId) === []) {
                 return $claims;
             }

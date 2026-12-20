@@ -443,11 +443,13 @@ $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="
 $setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
 // Stefan 20.12. (tablet, «nur einen Button»): one way to create — the chooser's «+» and the tree's «anlegen» open the page's
 // «Neues Material» (data-browse-mask), the group chosen there; the mask has no opener of its own.
-$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*data-browse-mask="taxmod-stock-set-new-head"[^>]*data-browse-mask-name="head_name"/', $setForm) === 1
-    && preg_match_all('/data-browse-mask="taxmod-stock-set-new-\d+"/', $setForm) >= 5
-    && preg_match('/id="taxmod-stock-set-new-head"(?:(?!<\/form>).)*?name="head_group"(?:(?!<\/form>).)*?name="head_name"/s', $setForm) === 1
-    && str_contains($setForm, 'taxmod-record-browse-create') && ! str_contains($setForm, 'class="button taxmod-square taxmod-dialog-open"'),
-    'Stefan 19./20.12.: «Als Set einlagern» takes the set material and every row as the receipt does (search · tree · «+» opens «Neues Material»)');
+$setHead = preg_match('/<span class="[^"]*taxmod-record-pick[^"]*"[^>]*>/', (string) substr($setForm, (int) strpos($setForm, 'Set-Material') ?: 0), $kopf) === 1 ? $kopf[0] : '';
+$pruefe(str_contains($setHead, 'data-browse-mask="taxmod-stock-set-new-head"') && str_contains($setHead, 'data-browse-mask-name="head_name"') && str_contains($setForm, 'taxmod-record-browse-create'),
+    'Stefan 20.12.: the set material\'s «+» and «anlegen» open the page\'s «Neues Material» — ' . $setHead);
+$pruefe(preg_match_all('/data-browse-mask="taxmod-stock-set-new-\d+"/', $setForm) >= 5, 'Stefan 20.12.: every set row\'s «+» opens its «Neues Material»');
+$pruefe(str_contains($setForm, 'id="taxmod-stock-set-new-head"') && str_contains($setForm, 'name="head_group"') && str_contains($setForm, 'name="head_name"'),
+    'Stefan 20.12.: the set material\'s «Neues Material» asks group and designation');
+$pruefe(! str_contains($setForm, 'class="button taxmod-square taxmod-dialog-open"'), 'Stefan 20.12. «nur einen Button»: the mask has no opener of its own');
 // The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
 $pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
     'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');

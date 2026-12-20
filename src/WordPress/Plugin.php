@@ -169,8 +169,8 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    // D-1794: live node presets, make_group and dissolve_group (modeller PR #849).
-    public const MIN_MODELLER = '0.2.419';
+    // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
+    public const MIN_MODELLER = '0.2.431';
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';

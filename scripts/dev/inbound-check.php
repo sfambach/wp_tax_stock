@@ -441,10 +441,16 @@ $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="
 // every row in the receipt's material field (search · tree · «+» in the modeller's tree dialog), no group/name columns of its own,
 // and the storage place chosen in the dialog, not a tree standing in the form.
 $setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
-$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*>(?:(?!<\/form>).)*?name="head"/s', $setForm) === 1
-    && preg_match_all('/taxmod-record-browse-create/', $setForm) >= 1 + 5
-    && ! str_contains($setForm, 'name="head_name"') && ! str_contains($setForm, 'name="head_group"') && ! str_contains($setForm, '[group]"'),
-    'Stefan 19.12.: «Als Set einlagern» takes the set material and every row as the receipt does (field with «+» in the tree dialog)');
+// Stefan 20.12. (tablet, «nur einen Button»): one way to create — the chooser's «+» and the tree's «anlegen» open the page's
+// «Neues Material» (data-browse-mask), the group chosen there; the mask has no opener of its own.
+$setHead = preg_match('/<span class="[^"]*taxmod-record-pick[^"]*"[^>]*>/', (string) substr($setForm, (int) strpos($setForm, 'Set-Material') ?: 0), $kopf) === 1 ? $kopf[0] : '';
+$pruefe(str_contains($setHead, 'data-browse-mask="taxmod-stock-set-new-head"') && str_contains($setHead, 'data-browse-mask-name="head_name"') && str_contains($setForm, 'taxmod-record-browse-create'),
+    'Stefan 20.12.: the set material\'s «+» and «anlegen» open the page\'s «Neues Material» — ' . $setHead);
+$pruefe(preg_match_all('/data-browse-mask="taxmod-stock-set-new-\d+"/', $setForm) >= 5, 'Stefan 20.12.: every set row\'s «+» opens its «Neues Material»');
+// The group chooser stays empty where the test tree has no material root (groupChooser); the mask's switch and name field always stand.
+$setMask = array_filter(['id="taxmod-stock-set-new-head"', 'name="head_name"'], static fn (string $teil): bool => ! str_contains($setForm, $teil));
+$pruefe($setMask === [], 'Stefan 20.12.: the set material\'s «Neues Material» asks the designation' . ($setMask === [] ? '' : ' — missing: ' . implode(', ', $setMask)));
+$pruefe(! str_contains($setForm, 'class="button taxmod-square taxmod-dialog-open"'), 'Stefan 20.12. «nur einen Button»: the mask has no opener of its own');
 // The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
 $pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
     'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');
@@ -474,10 +480,9 @@ $pruefe(str_contains(InboundPage::orderUrl($r['o4'], 'ordered'), 'tab=arrived'),
 $plugin = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php');
 $pruefe(str_contains($plugin, "'admin_post_' . StockPage::ASSIGN"), 'the choice is saved without a reload, under its own action');
 $stockPage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
-$pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 2 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
-// D-1681: split rows and inventory rows each make a «Neues Material» under «Material»; the set form creates through the
-// receipt's material field instead (Stefan 19.12. «wie in we maske»), its «+» in the modeller's tree dialog.
-$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 2 && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
+$pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 4 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
+// D-1681: split rows make a «Neues Material» under «Material»; inventory and set form through the one dialog (Stefan 20.12.).
+$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 1 && str_contains($stockPage, "groupChooser(\$group, 0, '', '', true)") && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
 // D-1254: no act ends on an empty page.
 preg_match_all("/add_action\('admin_post_' \. [A-Za-z]+::[A-Z_]+, (.*)\);/", $plugin, $handlers);
 $pruefe($handlers[1] !== [] && array_filter($handlers[1], static fn (string $h): bool => ! str_starts_with($h, 'static fn () => Acts::run(') && ! str_starts_with($h, 'static fn () => Acts::json(')) === [], 'D-1254: every handler runs through Acts, a failure becomes a message on the page it came from');
@@ -885,7 +890,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *D-1680/D-1684 (Prüftor 03.12.): Lager-Links über Link::to (+18) und «Neues Material» neben dem Material-Feld (+4), 5459 Bytes gemessen; die Decke steigt auf 5460.*
 // *D-1680/D-1684/D-1685 (Prüftor 03.12. 23:15): Material-Verweisfeld (Baum · Anlegen · Ansehen), Link::to und Ort an Boxen, zusammen 5485 Bytes gemessen; die Decke steigt auf 5490.*
 // *Stefan 12.12. («Versendet» nicht wählbar): der Zeilen-Knopf heißt «Nicht angekommen (zurück zu Versendet bzw. Bestellt)», +27 Zeichen in Titel und Beschriftung; die Decke steigt auf 5550; Prüftor 12.12. misst 5578, die Decke steigt auf 5580.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5580];
+// *Stefan 20.12. (Tablet, «nur einen Button»): das Material-Feld der Zeile trägt «+»/«anlegen» mit der Maske «Neues Material» (Worte, Knopf, Maske), 5858 Bytes gemessen (ohne Modeller #876, der die Maske als data-browse-mask anhängt, ≈ +45); die Decke steigt auf 5950.*
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 5950];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

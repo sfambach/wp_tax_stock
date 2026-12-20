@@ -3591,7 +3591,10 @@ final class StockService
             $rows
         );
 
-        return $this->modelWrite(($this->bookings($today))->inventory($named, $title));
+        $result = $this->modelWrite(($this->bookings($today))->inventory($named, $title));
+        $this->bookedIn(array_map(static fn (InventoryRow $r): ?int => (float) $r->quantity > 0 ? $r->thing : null, $rows));
+
+        return $result;
     }
 
     /**
@@ -4143,6 +4146,7 @@ final class StockService
         $result  = $this->modelWrite([...$changes, ...$pictures, ...$rest]);
         // Booked: the lot holds the place now, the plan has done its work.
         $this->planPlaces(array_fill_keys(array_keys($choices), 0));
+        $this->bookedIn([...array_values($things), ...array_values(array_filter($chosen, 'is_int'))]);
 
         return $result;
     }
@@ -8122,7 +8126,25 @@ final class StockService
                 ? array_fill(0, (int) $r['quantity'], ['quantity' => 1.0] + $r) : [$r], $new));
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        $deal = $this->dealOf($this->modelWrite(($this->bookings($today))->output($new, $plan['back'], $place, $reference, $title, $tested, $stageId, $unitCost === null ? null : rtrim(rtrim(number_format($unitCost, 4, '.', ''), '0'), '.'), $calculation)));
+        $this->bookedIn(array_column($plan['new'], 'thing'));
+
+        return $deal;
+    }
+
+    /**
+     * Stefan 20.12.2026 «wenn ich neuen Bestand einbuche aus Fertigung oder Wareneingang und da ist ein Verkauf zu da, dass dann
+     * ein Dialog abfragt»: tells the modules which materials just came into stock, so one with a recorded sale can ask.
+     *
+     * @param list<int|null> $things
+     */
+    private function bookedIn(array $things): void
+    {
+        $things = array_values(array_unique(array_filter(array_map('intval', array_filter($things, static fn ($t): bool => $t !== null)))));
+
+        if ($things !== []) {
+            do_action(self::BOOKED_IN, $things);
+        }
     }
 
     /**
@@ -9715,6 +9737,22 @@ final class StockService
         // D-1720 (e2e Earth 06.12.): a sale that names no offer but sells lots exactly one offer's quota names comes from that quota.
         $offer = $offer > 0 ? $offer : $this->quotaOfferOf(array_keys($lines));
 
+        [$rows, $quota] = $this->saleRows($sale, $lines, $offer);
+        /* translators: %s: the sale's title */
+        $quotaTitle = sprintf(__('Quota: %s', 'taxmod-stock'), $title);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title, $quota, $quotaTitle)));
+    }
+
+    /**
+     * The lines a sale's goods out takes, checked like every consumption (reservations, places, rests), and what it takes of an
+     * offer's quota (D-1720) — shared by {@see bookSale()} and {@see rebookRecorded()}, so both check the same.
+     *
+     * @param array<int, string> $lines lot → quantity
+     * @return array{0: list<array{lot: int, place: int|null, quantity: string}>, 1: array<string, mixed>}
+     */
+    private function saleRows(int $sale, array $lines, int $offer): array
+    {
         $ledger   = $this->ledger();
         $reserved = $this->reservedPlaces();
         // D-1720: from an offer's quota the checks take what the offer holds as the sale's own; the Bezug stays the sale.
@@ -9746,10 +9784,109 @@ final class StockService
         }
 
         $quota = $offer > 0 ? $this->reservations()->quotaTaken($offer, $sold, $ledger) : [];
-        /* translators: %s: the sale's title */
-        $quotaTitle = sprintf(__('Quota: %s', 'taxmod-stock'), $title);
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->sale($rows, $sale, $title, $quota, $quotaTitle)));
+        return [$rows, $quota];
+    }
+
+    /**
+     * Stefan 20.12.2026 «eine Aufräummöglichkeit … nach diesen manuell eingebuchten Beständen schauen»: the recordings
+     * («Nacherfassung», D-1260) of sales that still stand — a lot whose receipt names a sale, with the goods out that took it.
+     * Read once, in three tables (CD-7).
+     *
+     * @return list<array{lot: int, sale: int, thing: int, quantity: float, receipt: int, out: int, place: int|null}> lines by id
+     */
+    public function recordedLots(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('sale') || ! $s->hasValue('kind_sale') || ! $s->hasField('transaction_reference') || ! $s->hasField('line_reverses')) {
+            return [];
+        }
+
+        $sales  = $this->labels('sale');
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $paired = (new Storno($s))->pairedLines($lines);
+        $where  = $s->hasField('line_location') ? $s->field('line_location') : null;
+        $ledger = $this->ledger();
+        $in     = [];
+        $out    = [];
+
+        foreach ($deals->ids() as $deal) {
+            $sale = (int) $deals->first($deal, $s->field('transaction_reference'));
+            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
+
+            if (! isset($sales[$sale]) || ($kind !== $s->value('kind_receipt') && $kind !== $s->value('kind_sale'))) {
+                continue;
+            }
+
+            foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+                $quantity = (float) $lines->first($line, $s->field('line_quantity'));
+
+                if (isset($paired[$line]) || ($kind === $s->value('kind_receipt') ? $quantity <= 1e-9 : $quantity >= -1e-9)) {
+                    continue;
+                }
+
+                $lot = (int) $lines->first($line, $s->field('line_lot'));
+                $row = ['line' => $line, 'sale' => $sale, 'quantity' => abs($quantity), 'place' => $where === null ? null : ((int) $lines->first($line, $where) ?: null)];
+
+                if ($kind === $s->value('kind_receipt')) {
+                    $in[$lot] = $row;
+                } else {
+                    $out[$lot][$sale] ??= $row;
+                }
+            }
+        }
+
+        $found = [];
+
+        foreach ($in as $lot => $receipt) {
+            $sold = $out[$lot][$receipt['sale']] ?? null;
+
+            if ($sold !== null) {
+                $found[] = ['lot' => $lot, 'sale' => $receipt['sale'], 'thing' => (int) $ledger->thingOf($lot), 'quantity' => $receipt['quantity'],
+                    'receipt' => $receipt['line'], 'out' => $sold['line'], 'place' => $receipt['place']];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Stefan 20.12.2026: a recorded sale gets real stock — in one act the recording is taken back (its receipt and its goods
+     * out, each by Storno) and the same pieces leave `$to` as «Verkauf» of the same sale, checked like any sale. Every place
+     * that assigns stock to a recorded sale calls this, nothing books it twice («kapseln … nicht doppelt implementieren»).
+     * Answers the new goods out.
+     */
+    public function rebookRecorded(int $lot, int $to, string $now, string $who): int
+    {
+        $recorded = array_values(array_filter($this->recordedLots(), static fn (array $r): bool => $r['lot'] === $lot))[0] ?? throw StockError::notRecorded($lot);
+        $ledger   = $this->ledger();
+        $others   = array_column($this->recordedLots(), 'lot');
+
+        if ($to === $lot || in_array($to, $others, true) || $ledger->thingOf($to) !== $recorded['thing'] || $ledger->restOf($to) + 1e-9 < $recorded['quantity']) {
+            throw StockError::notForRecorded($to);
+        }
+
+        $amount  = DecimalText::stored($recorded['quantity']);
+        [$rows]  = $this->saleRows($recorded['sale'], [$to => $amount], 0);
+        /* translators: %s: record id of the sale */
+        $title   = sprintf(__('Stock assigned to sale #%s', 'taxmod-stock'), $recorded['sale']);
+        $book    = $this->bookings(substr($now, 0, 10));
+        $changes = [
+            ...$book->cancelRecording(
+                [['lot' => $lot, 'place' => $recorded['place'], 'quantity' => '-' . $amount, 'reverses' => $recorded['receipt']]],
+                [['lot' => $lot, 'place' => $recorded['place'], 'quantity' => $amount, 'reverses' => $recorded['out']]],
+                $recorded['sale'], $title, $who . ', ' . $now),
+            ...$book->sale($rows, $recorded['sale'], $title),
+        ];
+
+        $deals = array_filter((array) ($this->modelWrite($changes)['refs'] ?? []), static fn (string $ref): bool => preg_match('/^v\d+$/', $ref) === 1, ARRAY_FILTER_USE_KEY);
+
+        // The goods out is the act's last Vorgang, after the two Stornos.
+        uksort($deals, static fn (string $a, string $b): int => (int) substr($a, 1) <=> (int) substr($b, 1));
+
+        return $deals === [] ? throw StockError::nothingToBook() : (int) end($deals);
     }
 
     /**
@@ -12272,6 +12409,9 @@ final class StockService
     }
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';
+
+    /** Action: materials just booked into stock (goods in, build output, inventory), as a list of ids. */
+    public const BOOKED_IN = 'taxmod_stock_booked_in';
 
     /** Action: the numbers a shop is about to be asked for, all at once, for modules that ask many in one call (Nexar BOM match). */
     public const OFFERS_PREFETCH = 'taxmod_supplier_offers_prefetch';

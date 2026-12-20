@@ -11,6 +11,8 @@ final class ModelGateway
     /**
      * What the ability `taxmod/<name>` answers to `$input`; `null` while the modeller does not offer it.
      *
+     * `mixed` because an ability answers its own shape (an array per ability) or a `WP_Error`; each caller checks the one it asked.
+     *
      * @param array<string, mixed> $input
      */
     public static function ask(string $name, array $input): mixed

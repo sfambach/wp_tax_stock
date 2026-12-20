@@ -26,7 +26,9 @@ foreach ([
     'the answer has its admin-post handler'                     => str_contains($plugin, "'admin_post_' . \\TaxmodStock\\WordPress\\Admin\\SimilarHint::ACTION"),
     'the answer asks the right before the nonce'                => strpos($answer, 'Rights::VIEW') < strpos($answer, 'Acts::ajaxNonce'),
     'one rule: the modeller\'s filter, no comparison here'      => str_contains($service, "apply_filters('taxmod_similar_records'") && ! str_contains($service, 'levenshtein') && ! str_contains($service, 'similar_text'),
-    'the part-number fields are read in one ask'                => substr_count($service, "ModelGateway::ask('fields'") === 1, // through the gateway since the Design-Nachtcheck 20.12. (G6)
+    'the part-number fields are read in one ask'                => substr_count($service, "ModelGateway::ask('fields'") === 1,
+    // Design-Nachtcheck 20.12. (G6, D-1186): abilities only through the stock's ModelGateway.
+    'no ability is asked outside the gateway'                   => ! str_contains($service, 'wp_get_ability(') && substr_count((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/ModelGateway.php'), 'wp_get_ability(') >= 1,
     'material links go to the Logistik module'                  => str_contains($answer, "StockPage::thingUrl(\$h['record'], 'bestand')") && ! str_contains($answer, "'page' => 'taxmod'"),
     'the hint writes nothing'                                   => ! str_contains($answer, 'modelWrite') && ! str_contains($answer, 'serially'),
     'the gate asks at least the modeller of D-1695'             => preg_match("/MIN_MODELLER = '([0-9.]+)'/", $plugin, $gate) === 1 && version_compare($gate[1], '0.2.327', '>=') && str_contains($plugin, 'Plugin::VERSION, self::MIN_MODELLER, \'<\')'),

@@ -4657,9 +4657,11 @@ final class StockPage
         $group = $key === 'head' ? 'head_group' : 'rows[' . $key . '][group]';
         $line  = $key === 'head' ? 'head_name' : 'rows[' . $key . '][name]';
 
+        $switch = 'taxmod-stock-set-new-' . $key;
+
         return $this->referenceField(
-            $this->recordPicker($name, $value, $word, null, '', true),
-            $this->newThingFields('taxmod-stock-set-new-' . $key, $group, $line, self::SET_FIELDS . $key, __('Created with «Put away set».', 'taxmod-stock'), true),
+            $this->recordPicker($name, $value, $word, null, '', true, true, ['mask' => $switch, 'mask-name' => $line]),
+            $this->newThingFields($switch, $group, $line, self::SET_FIELDS . $key, __('Created with «Put away set».', 'taxmod-stock')),
             '',
             $name
         );
@@ -4739,7 +4741,7 @@ final class StockPage
 
         for ($i = 0; $i < self::ROWS; $i++) {
             $row   = array_map(static fn (string $control): string => str_replace(self::ROW_TOKEN, (string) $i, $control), $controls);
-            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->referenceField($this->recordPicker('rows[' . $i . '][thing]', null, ''), $this->inventoryNewThing($i), '', 'rows[' . $i . '][thing]') . '</td>'
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . $this->referenceField($this->recordPicker('rows[' . $i . '][thing]', null, '', create: true, mask: ['mask' => 'taxmod-stock-count-new-' . $i, 'mask-name' => 'rows[' . $i . '][name]']), $this->inventoryNewThing($i), '', 'rows[' . $i . '][thing]') . '</td>'
                 . '<td>' . $this->consumptionQuantity($row['quantity'], '') . '</td>'
                 . '<td>' . $row['value'] . '</td>'
                 . '<td>' . $row['total'] . '</td>'
@@ -4791,10 +4793,10 @@ final class StockPage
 
     /**
      * «Neues Material» that sends nothing: group, designation with the similar ones (D-1695) and the group's manufacturer (D-1255) stay
-     * in the page's form and the material is made with its booking. `$square`: the «+» square of a reference field (D-1684) instead
-     * of the worded button.
+     * in the page's form and the material is made with its booking. Stefan 20.12. «dann brauchen wir aber nur einen Button»: it has
+     * no opener of its own — the material chooser's «+» and the tree's «anlegen» open it (`mask`, {@see self::recordPicker()}).
      */
-    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, bool $square = false): string
+    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint): string
     {
         $chooser = $this->stock->groupChooser($group, 0, '', '', true);
         $body    = self::actForm([
@@ -4803,18 +4805,16 @@ final class StockPage
             ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $name, '', ['size' => 40]) . SimilarHint::element('material', $name), 'hint' => $hint],
             ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
         ]);
-        $icon    = $square ? self::icon('ICON_NEW') : '';
 
         return \Taxmod\Core\Renderer\DialogMarkup::of(
             $switch,
-            $icon === '' ? esc_html__('+ New material', 'taxmod-stock') : ListPage::untitledIcon($icon, __('New material', 'taxmod-stock')),
+            esc_html__('New material', 'taxmod-stock'),
             esc_html__('Create new material', 'taxmod-stock'),
             $body,
             '',
-            $icon === '' ? 'button button-small taxmod-dialog-open' : 'button taxmod-square taxmod-dialog-open',
+            'screen-reader-text',
             __('Apply', 'taxmod-stock'),
-            __('Cancel', 'taxmod-stock'),
-            openerTitle: $icon === '' ? '' : __('New material', 'taxmod-stock')
+            __('Cancel', 'taxmod-stock')
         );
     }
 
@@ -5771,7 +5771,8 @@ final class StockPage
             // His word 2026-12-03 «das plus für neues material sollte auch beim material stehen»: the «+» beside the chooser it fills.
             // D-1684 (his word 03.12. «funktionsfeld für material … mit anlegen und ansehen»): field · create · view in one line.
             . $this->referenceField(
-                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true),
+                // Stefan 20.12.: the tree's «anlegen» opens the same «Neues Material» as the square beside it, group chosen there.
+                $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true, true, ['mask' => 'taxmod-stock-new-' . $purchase]),
                 // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
                 $this->newThingDialog($purchase, $formId),
                 // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
@@ -7978,7 +7979,12 @@ final class StockPage
      *
      * @param int|null $purchase D-1111: the receipt row whose «Material» dialog the chosen word opens; null: a plain word
      */
-    private function recordPicker(string $name, ?int $value, string $word, ?int $purchase = null, string $placeholder = '', bool $wrap = false, bool $create = false): string
+    /**
+     * @param array{mask?: string, 'mask-name'?: string} $mask Stefan 20.12.: the page's «Neues Material» dialog (its switch, its name
+     *                                                         field) the chooser's «+» and the tree's «anlegen» open instead of
+     *                                                         creating in the tree — one way, the group chosen in the mask
+     */
+    private function recordPicker(string $name, ?int $value, string $word, ?int $purchase = null, string $placeholder = '', bool $wrap = false, bool $create = false, array $mask = []): string
     {
         // Stefan 18.12. «Material anlegen geht auch nicht»: a chooser that may create offers the modeller's «+» (F26b) — the tree dialog
         // with the typed name, the group chosen on its left; the new material is chosen at once.
@@ -7990,7 +7996,7 @@ final class StockPage
             'clear'  => __('Reset', 'taxmod-stock'),
         ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase, '', [],
             /* translators: %s: the name typed in the search */
-            $create ? ['create' => __('Create «%s»', 'taxmod-stock'), 'new' => __('Create new material', 'taxmod-stock')] : [])
+            $create ? ['create' => __('Create «%s»', 'taxmod-stock'), 'new' => __('Create new material', 'taxmod-stock')] + $mask : [])
             . ($create ? \Taxmod\WordPress\Admin\RecordPick::words() : '');
     }
 

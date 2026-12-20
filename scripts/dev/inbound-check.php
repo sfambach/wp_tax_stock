@@ -441,13 +441,13 @@ $pruefe(str_contains($assignForm, 'value="angekommen"') && ! preg_match('/name="
 // every row in the receipt's material field (search · tree · «+» in the modeller's tree dialog), no group/name columns of its own,
 // and the storage place chosen in the dialog, not a tree standing in the form.
 $setForm  = (string) $privat(new StockPage(), 'setForm', (int) $r['o4'], (int) $r['kaufE'], InboundPage::BACK);
-// Stefan 20.12. (tablet, «nur einen Button»): one way to create — the «+» square opens «Neues Material»; the tree dialog only finds.
-$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*>(?:(?!<\/form>).)*?name="head"/s', $setForm) === 1
-    && ! str_contains($setForm, 'taxmod-record-browse-create')
+// Stefan 20.12. (tablet, «nur einen Button»): one way to create — the chooser's «+» and the tree's «anlegen» open the page's
+// «Neues Material» (data-browse-mask), the group chosen there; the mask has no opener of its own.
+$pruefe(preg_match('/class="[^"]*taxmod-record-pick[^"]*"[^>]*data-browse-mask="taxmod-stock-set-new-head"[^>]*data-browse-mask-name="head_name"/', $setForm) === 1
+    && preg_match_all('/data-browse-mask="taxmod-stock-set-new-\d+"/', $setForm) >= 5
     && preg_match('/id="taxmod-stock-set-new-head"(?:(?!<\/form>).)*?name="head_group"(?:(?!<\/form>).)*?name="head_name"/s', $setForm) === 1
-    && preg_match_all('/id="taxmod-stock-set-new-\d+"/', $setForm) >= 5
-    && preg_match_all('/class="button taxmod-square taxmod-dialog-open"/', $setForm) >= 6,
-    'Stefan 19./20.12.: «Als Set einlagern» takes the set material and every row as the receipt does (search · tree · one «+» square for «Neues Material»)');
+    && str_contains($setForm, 'taxmod-record-browse-create') && ! str_contains($setForm, 'class="button taxmod-square taxmod-dialog-open"'),
+    'Stefan 19./20.12.: «Als Set einlagern» takes the set material and every row as the receipt does (search · tree · «+» opens «Neues Material»)');
 // The modeller wraps only an inline place tree in «taxmod-record-tree»; the dialog chooser stands without it.
 $pruefe(str_contains($setForm, 'name="location"') && ! str_contains($setForm, 'class="taxmod-record-tree"'),
     'Stefan 19.12.: «Als Set einlagern» chooses the storage place in the dialog, no tree standing in the form');

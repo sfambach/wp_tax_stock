@@ -2097,7 +2097,7 @@ final class StockService
     {
         $ledger = $this->ledger();
         $held   = $this->unavailableByThing();
-        $open   = $this->purchasing()->openQuantities($this->table('order'), $this->table('purchase'));
+        $open   = $this->purchasing()->openQuantities($this->table('order'), $this->table('purchase'), $this->receivedPurchases());
         $out    = ['stock' => [], 'held' => [], 'ordered' => []];
 
         foreach ($things as $thing) {

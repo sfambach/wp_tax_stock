@@ -552,7 +552,7 @@ final class PurchasePage
         $lager  = $this->stock->table('lager');
         $ledger = $this->stock->ledger();
         $things = $this->stock->things();
-        $open   = $this->stock->purchasing()->openQuantities($orders, $purchases);
+        $open   = $this->stock->purchasing()->openQuantities($orders, $purchases, $this->stock->receivedPurchases());
         $held   = $this->stock->unavailableByThing();
         $out    = [];
 
@@ -610,7 +610,7 @@ final class PurchasePage
         $labels  = $this->stock->recordLabels($things);
         $ledger  = $this->stock->ledger();
         $lager   = $this->stock->table('lager');
-        $open    = $this->stock->purchasing()->openQuantities($orders, $purchases);
+        $open    = $this->stock->purchasing()->openQuantities($orders, $purchases, $this->stock->receivedPurchases());
         $held    = $this->stock->unavailableByThing();
         $units   = $this->stock->unitWords($things);
         $choices = [];

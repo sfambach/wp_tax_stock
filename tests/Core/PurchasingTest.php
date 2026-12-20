@@ -432,6 +432,15 @@ final class PurchasingTest extends TestCase
         self::assertSame([3912 => 3.0, 4000 => 2.0, 4100 => 10.0, 4200 => 4.0], $open);
     }
 
+    /** Earth-e2e 20.12.: an order stays «zugestellt» after its receipt; a line a lot already names is in stock, not coming. */
+    #[Test]
+    public function a_received_line_is_no_longer_open(): void
+    {
+        $open = (new Purchasing(self::structure(), '2026-10-30'))->openQuantities($this->orders(), $this->purchases(), [73 => true]);
+
+        self::assertSame([3912 => 3.0, 4000 => 2.0, 4100 => 10.0], $open);
+    }
+
     #[Test]
     public function the_cart_lists_article_number_and_quantity(): void
     {

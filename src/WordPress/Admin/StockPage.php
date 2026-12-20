@@ -1262,7 +1262,9 @@ final class StockPage
         $body    = [];
 
         foreach ($found as $row) {
-            $uses = array_map(static fn (array $use): string => ($use['url'] !== '' ? \Taxmod\WordPress\Admin\Link::to($use['url'], $use['project_label'] . ' · ' . $use['revision_label']) : esc_html($use['project_label'] . ' · ' . $use['revision_label']))
+            // Earth-e2e 20.12.: a revision whose word begins with its project's name stands alone, not «Cart · Cart - Nano-Platine 1.2».
+            $word = static fn (array $use): string => $use['project_label'] !== '' && str_starts_with($use['revision_label'], $use['project_label']) ? $use['revision_label'] : $use['project_label'] . ' · ' . $use['revision_label'];
+            $uses = array_map(static fn (array $use): string => ($use['url'] !== '' ? \Taxmod\WordPress\Admin\Link::to($use['url'], $word($use)) : esc_html($word($use)))
                 . ' (' . esc_html(ListPage::number($use['count'])) . ')', $row['usage']);
             $body[] = [
                 \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $row['name'] . ' (' . \Taxmod\WordPress\Admin\ObjectNumber::text('M', $row['thing']) . ')'),

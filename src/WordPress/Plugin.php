@@ -98,6 +98,10 @@ final class Plugin
     /** D-1260: material → lot → rest, for the sales module to pick lots from. */
     public const LOTS_OF = 'taxmod_stock_lots_of';
 
+    /** Stefan 20.12.2026: the recordings of sales that still stand (read), and one given real stock (write, one act). */
+    public const RECORDED_LOTS   = 'taxmod_stock_recorded_lots';
+    public const REBOOK_RECORDED = 'taxmod_stock_rebook_recorded';
+
     /** D-1038: the modeller's inbox reports «versendet» / «zugestellt» for an order (Modeller ≥ 0.2.78, D-1326). */
     public const ORDER_EVENT = 'taxmod_stock_event';
 
@@ -410,6 +414,8 @@ final class Plugin
         add_filter(self::CANCEL_SALE, self::booked([self::class, 'cancelSale']), 10, 2);
         add_filter(self::BOOK_BACKFILL, self::booked([self::class, 'bookBackfill']), 10, 2);
         add_filter(self::LOTS_OF, [self::class, 'lotsOf'], 10, 2);
+        add_filter(self::RECORDED_LOTS, [self::class, 'recordedLots'], 10, 1);
+        add_filter(self::REBOOK_RECORDED, self::booked([self::class, 'rebookRecorded']), 10, 2);
         // D-1499: the inbox's report as a core event where the modeller sends one; the action only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\OrderReported::class)) {
             add_action('taxmod_listen', static function (\Taxmod\Core\Event\ListenerProvider $listeners): void {
@@ -2200,6 +2206,55 @@ final class Plugin
 
         try {
             return self::writing()->cancelSale(absint($args['sale']), current_time('Y-m-d H:i:s'), sanitize_text_field((string) ($args['who'] ?? wp_get_current_user()->display_name)));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stefan 20.12.2026: `apply_filters('taxmod_stock_recorded_lots', null)` — the recordings («Nacherfassung») of sales that
+     * still stand: list of `{lot, sale, thing, quantity, receipt, out, place}`, or a WP_Error.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     */
+    public static function recordedLots(mixed $previous): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        try {
+            return self::reading()->recordedLots();
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stefan 20.12.2026: `apply_filters('taxmod_stock_rebook_recorded', null, ['lot' => recorded lot, 'to' => real lot])` —
+     * the recording back by Storno and the pieces out of the real lot, one act; answers the new goods out or a WP_Error.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     the lots as the caller sends them; `mixed`: checked here
+     */
+    public static function rebookRecorded(mixed $previous, mixed $args): int|\WP_Error
+    {
+        if (is_int($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::SELL))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return self::writing()->rebookRecorded(absint($args['lot'] ?? 0), absint($args['to'] ?? 0), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

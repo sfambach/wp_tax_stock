@@ -149,6 +149,18 @@ final class StockError extends \RuntimeException
         return new self('unknown_lot', (string) $lot);
     }
 
+    /** Stefan 20.12.2026: the lot is no recording («Nacherfassung») of a sale that still stands. */
+    public static function notRecorded(int $lot): self
+    {
+        return new self('not_recorded', (string) $lot);
+    }
+
+    /** Stefan 20.12.2026: the stock to give a recorded sale is another material, a recording itself, or holds too little. */
+    public static function notForRecorded(int $lot): self
+    {
+        return new self('not_for_recorded', (string) $lot);
+    }
+
     /** D-1609: the lot came in without a frozen calculation of a completion. */
     public static function noCalculation(int $lot): self
     {

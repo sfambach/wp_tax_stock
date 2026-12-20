@@ -975,6 +975,21 @@ final class Bookings
     }
 
     /**
+     * Stefan 20.12.2026: a recording («Nacherfassung», D-1260) taken back — its receipt by a Vorgang «Wareneingang» and its goods
+     * out by a Vorgang «Verkauf», both naming the sale and each line the line it cancels. Its lot stays, at zero.
+     *
+     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $receipt
+     * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $out
+     * @return list<array<string, mixed>>
+     */
+    public function cancelRecording(array $receipt, array $out, int $sale, string $title, string $note): array
+    {
+        $bezug = [(string) $this->structure->field('transaction_reference') => (string) $sale];
+
+        return [...$this->reversal($receipt, $title, $note, 'kind_receipt', $bezug), ...$this->reversal($out, $title, $note, 'kind_sale', $bezug)];
+    }
+
+    /**
      * A Storno Vorgang of `$kind`: per row one line naming the line it cancels (D-1036).
      *
      * @param list<array{lot: int, place: int|null, quantity: string, reverses: int}> $rows

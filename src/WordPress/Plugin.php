@@ -104,6 +104,9 @@ final class Plugin
     /** D-1328 (D9): longer strips to cut from, and the cuts booked, for the manufacturing module. */
     public const CUT_SOURCES = 'taxmod_stock_cut_sources';
 
+    /** Stefan 20.12.: thing → pieces lost per cut, from the material's group field or its Lager record ({@see self::cutLosses()}). */
+    public const CUT_LOSSES = 'taxmod_stock_cut_losses';
+
     /** D-1535 (P1): the one cut plan of all pieces of a strip counted in pins, per place — read only. */
     public const PIN_CUT_PLANS = 'taxmod_stock_pin_cut_plans';
 
@@ -419,6 +422,7 @@ final class Plugin
             add_action(self::ORDER_EVENT, [self::class, 'orderEvent'], 10, 2);
         }
         add_filter(self::CUT_SOURCES, [self::class, 'cutSources'], 10, 2);
+        add_filter(self::CUT_LOSSES, [self::class, 'cutLosses'], 10, 2);
         add_filter(self::PIN_CUT_PLANS, [self::class, 'pinCutPlans'], 10, 2);
         add_filter(self::ROUND_COUNTERPARTS, [self::class, 'roundCounterparts'], 10, 2);
         add_filter(self::BOOK_CUT, self::booked([self::class, 'bookCut']), 10, 2);
@@ -774,6 +778,34 @@ final class Plugin
 
         try {
             return self::reading()->cutSources($wanted, absint($args['except'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stefan 20.12.: `apply_filters('taxmod_stock_cut_losses', null, ['things' => [id, …]])` answers thing → pieces lost per cut
+     * — «Verlust je Schnitt» at the material's group, else in its Lager record, else 0 — so the Fertigung reads it the one way
+     * the stock does. Read only, one call.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     */
+    public static function cutLosses(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args   = is_array($args) ? $args : [];
+        $things = array_values(array_unique(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))));
+
+        try {
+            return $things === [] ? [] : self::reading()->cutLossesOf($things);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

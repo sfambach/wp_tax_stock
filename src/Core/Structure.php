@@ -30,6 +30,9 @@ final class Structure
     private const OPTIONAL_NODES = ['lager_use', 'source', 'firm', 'base_units', 'prefixes', 'project', 'sale', 'offer',
         // D-1695: the data element «Teilenummer»; every field of a material pointing at it identifies the material.
         'part_number',
+        // Stefan 20.12.: the data elements «Teilbar nach» and «Verlust je Schnitt»; the fields pointing at them hang at the groups
+        // that need them (Stift-/Buchsenleiste) and win over the former ones in the Lager record.
+        'split_by_element', 'cut_loss_element',
         // D-1123: the kinds of place and the parts a kind brings along.
         'location_type', 'location_type_part',
         // D-1381: the lines of a set's wanted content.

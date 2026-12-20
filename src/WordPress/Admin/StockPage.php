@@ -4526,10 +4526,11 @@ final class StockPage
     {
         $rows = [];
 
-        foreach ((array) ($_POST['rows'] ?? []) as $row) {
+        foreach ((array) ($_POST['rows'] ?? []) as $index => $row) {
             $row   = is_array($row) ? wp_unslash($row) : [];
             $thing = absint($row['thing'] ?? 0) ?: null;
             $name  = sanitize_text_field((string) ($row['name'] ?? ''));
+            $group = absint($row['group'] ?? 0);
 
             if ($thing === null && $name === '') {
                 continue;
@@ -4541,7 +4542,8 @@ final class StockPage
 
             $rows[] = new SplitRow(
                 $thing,
-                $thing === null ? new NewThing(absint($row['group'] ?? 0), $name) : null,
+                // Stefan 20.12.: a set row's «Neues Material» asks the manufacturer as the receipt's does (D-1255); the split asks none.
+                $thing === null ? new NewThing($group, $name, null, $this->stock->manufacturerTyped((array) wp_unslash($_POST[self::SET_FIELDS . absint($index)] ?? []), $group)) : null,
                 $name,
                 sanitize_text_field((string) ($row['quantity'] ?? '')) ?: '1',
                 sanitize_text_field((string) ($row['price'] ?? '')) ?: null
@@ -4607,8 +4609,8 @@ final class StockPage
             ListPage::money($total)
         )) . '</p>';
         $fields  = self::actForm([
-            // Stefan 19.12. «suchen von material oder anlegen wie in we maske»: the receipt's material field — search · tree · create · view.
-            ['label' => __('Set material', 'taxmod-stock'), 'control' => $this->setThing('head', $model > 0 ? $model : null, $names)],
+            // Stefan 19.12. «suchen von material oder anlegen wie in we maske»: the receipt's material field — search · tree · «+» · view.
+            ['label' => __('Set material', 'taxmod-stock'), 'control' => $this->setThing('head', $model > 0 ? $model : null, $names, 'head')],
             // Stefan 19.12. «kraut und rüben»: the place as in the receipt row, its tree in the one dialog instead of standing in the form.
             ['label' => __('Storage place', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', $this->stock->receiptInbound(), '', [], [], false, true)],
             ['label' => __('Set content (target)', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'write_wanted', '1', ['checked' => $wanted === [] || is_array($kept)]) . ' '
@@ -4619,7 +4621,7 @@ final class StockPage
         for ($i = 0; $i < max(self::ROWS, count($prefill) + 3); $i++) {
             $row    = $prefill[$i] ?? null;
             $rows[] = [
-                $this->setThing('rows[' . $i . '][thing]', $row === null ? null : $row['thing'], $names),
+                $this->setThing('rows[' . $i . '][thing]', $row === null ? null : $row['thing'], $names, (string) $i),
                 ListPage::field(InputKind::Number, 'rows[' . $i . '][quantity]', $row === null ? '' : ListPage::number($row['quantity']), ['min' => 1]),
                 '<span class="taxmod-stock-set-each">—</span>',
             ];
@@ -4642,17 +4644,29 @@ final class StockPage
     }
 
     /**
-     * Stefan 19.12. «neues set material anlegen sollte wie in we maske sein»: a material field of the set form as in the receipt
-     * row — the modeller's chooser with search, tree and «+» (create in the tree dialog, chosen at once) and «view» (D-1684).
+     * Stefan 19.12. «neues set material anlegen sollte wie in we maske sein», 20.12. on the tablet «nur einen Button … oder den
+     * Plus-Button, der gleich … die Maske zum Material erstellen bietet»: a material field of the set form as in the receipt row —
+     * search and tree only find, the one «+» square beside them opens «Neues Material» (group, designation, manufacturer); the
+     * material is made when the set is put away (D-1072, as in the count).
      *
      * @param array<int, string> $names
      */
-    private function setThing(string $name, ?int $value, array $names): string
+    private function setThing(string $name, ?int $value, array $names, string $key): string
     {
-        $word = $value === null ? '' : ($names[$value] ?? '#' . $value);
+        $word  = $value === null ? '' : ($names[$value] ?? '#' . $value);
+        $group = $key === 'head' ? 'head_group' : 'rows[' . $key . '][group]';
+        $line  = $key === 'head' ? 'head_name' : 'rows[' . $key . '][name]';
 
-        return $this->referenceField($this->recordPicker($name, $value, $word, null, '', true, true), '', '', $name);
+        return $this->referenceField(
+            $this->recordPicker($name, $value, $word, null, '', true),
+            $this->newThingFields('taxmod-stock-set-new-' . $key, $group, $line, self::SET_FIELDS . $key, __('Created with «Put away set».', 'taxmod-stock'), true),
+            '',
+            $name
+        );
     }
+
+    /** The prefix of the manufacturer fields of a set form's «Neues Material» (D-1255), one per row and «head». */
+    private const SET_FIELDS = 'setfields_';
 
     /** D-1681: the price per piece shown as the quantities are typed — the same division the booking makes (total ÷ all pieces). */
     private static function setAssets(): void
@@ -4675,12 +4689,18 @@ final class StockPage
     private function bookSet(int $order, int $purchase, string $today): array
     {
         $head  = absint($_POST['head'] ?? 0);
+        $name  = sanitize_text_field(wp_unslash((string) ($_POST['head_name'] ?? '')));
+        $group = absint($_POST['head_group'] ?? 0);
         $model = (int) ($this->stock->table('purchase')->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $place = absint($_POST['location'] ?? 0);
         $set   = new SetReceipt($this->splitRows(), ($_POST['write_wanted'] ?? '') === '1');
 
-        // A new set material is made in its field's «+» before the form is sent, so the head is always a chosen material.
-        $choice = $head > 0 && $head !== $model ? ReceiptChoice::existing($head) : ReceiptChoice::keep();
+        // Stefan 20.12.: a new set material comes from the field's «Neues Material», made as the set is put away.
+        $choice = match (true) {
+            $head === 0 && $name !== '' => ReceiptChoice::create(new NewThing($group, $name, null, $this->stock->manufacturerTyped((array) wp_unslash($_POST[self::SET_FIELDS . 'head'] ?? []), $group))),
+            $head > 0 && $head !== $model => ReceiptChoice::existing($head),
+            default                     => ReceiptChoice::keep(),
+        };
 
         $result = $this->stock->bookReceipt($order, [$purchase => $choice->at($place > 0 ? $place : null)->asSet($set)], $today, $this->title(__('Goods in', 'taxmod-stock'), $today));
         delete_transient(self::SET_ROWS . get_current_user_id());
@@ -4766,24 +4786,35 @@ final class StockPage
     /** D-1072 in the count: group and name asked in the row's dialog; the material is made when the count is booked. */
     private function inventoryNewThing(int $row): string
     {
-        $chooser = $this->stock->groupChooser('rows[' . $row . '][group]', 0, '', '', true);
+        return $this->newThingFields('taxmod-stock-count-new-' . $row, 'rows[' . $row . '][group]', 'rows[' . $row . '][name]', 'countfields_' . $row, __('Created with «Book stocktaking».', 'taxmod-stock'));
+    }
+
+    /**
+     * «Neues Material» that sends nothing: group, designation with the similar ones (D-1695) and the group's manufacturer (D-1255) stay
+     * in the page's form and the material is made with its booking. `$square`: the «+» square of a reference field (D-1684) instead
+     * of the worded button.
+     */
+    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, bool $square = false): string
+    {
+        $chooser = $this->stock->groupChooser($group, 0, '', '', true);
         $body    = self::actForm([
             ['label' => __('Group', 'taxmod-stock'), 'control' => $chooser],
             // e2e 20261204-072647-s3: the hint is escaped text, the similar list is markup — it goes with the control.
-            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'rows[' . $row . '][name]', '', ['size' => 40]) . SimilarHint::element('material', 'rows[' . $row . '][name]'),
-                'hint' => __('Created with «Book stocktaking».', 'taxmod-stock')],
-            ...(($maker = $this->manufacturerControl('countfields_' . $row, 'rows[' . $row . '][group]')) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $name, '', ['size' => 40]) . SimilarHint::element('material', $name), 'hint' => $hint],
+            ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
         ]);
+        $icon    = $square ? self::icon('ICON_NEW') : '';
 
         return \Taxmod\Core\Renderer\DialogMarkup::of(
-            'taxmod-stock-count-new-' . $row,
-            esc_html__('+ New material', 'taxmod-stock'),
+            $switch,
+            $icon === '' ? esc_html__('+ New material', 'taxmod-stock') : ListPage::untitledIcon($icon, __('New material', 'taxmod-stock')),
             esc_html__('Create new material', 'taxmod-stock'),
             $body,
             '',
-            'button button-small taxmod-dialog-open',
+            $icon === '' ? 'button button-small taxmod-dialog-open' : 'button taxmod-square taxmod-dialog-open',
             __('Apply', 'taxmod-stock'),
-            __('Cancel', 'taxmod-stock')
+            __('Cancel', 'taxmod-stock'),
+            openerTitle: $icon === '' ? '' : __('New material', 'taxmod-stock')
         );
     }
 

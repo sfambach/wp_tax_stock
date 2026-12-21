@@ -5971,7 +5971,8 @@ final class StockPage
             return $this->locationList($edit);
         }
 
-        $newPlace = $edit ? '<label class="button button-small" for="taxmod-stock-new-place-0">' . esc_html__('+ New storage place', 'taxmod-stock') . '</label>' : ''; // G20: Schalter eines Aufklappers (label for=), kein Knopf, Lager
+        // Stefan 21.12. «gleiche Darstellung = gleicher Baustein»: the dialog's second opener is the modeller's, not a hand-made label.
+        $newPlace = $edit ? ListPage::dialogOpener('taxmod-stock-new-place-0', __('New storage place', 'taxmod-stock'), ListPage::ICON_NEW) : '';
         $top      = $edit ? '<div class="taxmod-stock-places-top" data-taxmod-drop-record="0">' . esc_html__('— top level —', 'taxmod-stock') . '</div>' : '';
 
         return $this->treeOverview(self::PLACE_TREE, __('Storage places', 'taxmod-stock'), $top . $left, $newPlace,

@@ -28,6 +28,7 @@ final class LogisticsAddress
     public static function boot(): void
     {
         add_action('init', [self::class, 'register']);
+        add_action('wp_loaded', [self::class, 'flushOnce']);
         add_filter('query_vars', static fn (array $vars): array => [...$vars, self::VAR]);
         add_action('template_redirect', [self::class, 'route'], 1);
         add_filter('wp_nav_menu_objects', [self::class, 'menuItems']);
@@ -37,8 +38,14 @@ final class LogisticsAddress
     public static function register(): void
     {
         add_rewrite_rule('^' . HostAddress::PATH . '/?$', 'index.php?' . self::VAR . '=1', 'top');
+    }
 
-        // The rules are written once per release, never on every request.
+    /**
+     * The rules are written once per release, never on every request — on wp_loaded, after every plugin has added its rules on
+     * init, so a flush here drops none of theirs.
+     */
+    public static function flushOnce(): void
+    {
         if (get_option(self::BUILT) !== TAXMOD_STOCK_VERSION) {
             flush_rewrite_rules(false);
             update_option(self::BUILT, TAXMOD_STOCK_VERSION, true);

@@ -14,10 +14,13 @@ $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
 $modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
 
 define('WP_USE_THEMES', false);
+// wp-admin, so the modules hang their pages under the taxmod menu when admin_menu fires below.
+define('WP_ADMIN', true);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require __DIR__ . '/../../vendor/autoload.php';
+require_once ABSPATH . 'wp-admin/includes/admin.php';
 
 use TaxmodStock\WordPress\Front\LogisticsAddress;
 
@@ -94,16 +97,19 @@ set_query_var('taxmod_log', '1');
 $to = $redirect([LogisticsAddress::class, 'route']);
 $claim($to === LogisticsAddress::dashboard(), '/log with the right goes on to wp-admin (got ' . $to . ')');
 
-// In wp-admin after admin_menu: the taxmod pages are known, the dashboard hands on to the start page of the role.
-global $submenu, $pagenow;
-$submenu['taxmod'] = [['Logistik', 'taxmod_view', 'taxmod-lager-cockpit'], ['Lager', 'taxmod_stock_book', 'taxmod-stock']];
-\Taxmod\WordPress\Admin\FullScreen::capture();
-$pagenow           = 'index.php';
+// In wp-admin as WordPress runs it: admin_menu fires (the real menus of the active modules), then load-index.php hands the
+// dashboard on to the start page of the role — a taxmod page, never the profile.
+global $menu, $submenu;
+$menu = $submenu = [];
+remove_action('admin_menu', [\Taxmod\WordPress\Admin\TaxmodUser::class, 'guard'], PHP_INT_MAX);
+do_action('admin_menu', '');
+$claim(\Taxmod\WordPress\Admin\FullScreen::pages() !== [], 'after admin_menu the taxmod pages are known');
+$claim(has_action('load-index.php', [LogisticsAddress::class, 'onward']) !== false, 'the start page is chosen on load-index.php');
 $_GET['taxmod_log'] = '1';
-$to = $redirect([LogisticsAddress::class, 'onward']);
-$claim(str_contains($to, 'admin.php?page=taxmod-') && ! str_contains($to, 'profile.php'), 'the dashboard hands on to a taxmod start page, not the profile (got ' . $to . ')');
+$to = $redirect(static fn () => do_action('load-index.php'));
+$claim(str_contains($to, 'admin.php?page=taxmod') && ! str_contains($to, 'profile.php'), 'load-index.php hands on to a taxmod start page, not the profile (got ' . $to . ')');
 unset($_GET['taxmod_log']);
-$claim($redirect([LogisticsAddress::class, 'onward']) === '', 'the dashboard without taxmod_log stays');
+$claim($redirect(static fn () => do_action('load-index.php')) === '', 'the dashboard without taxmod_log stays');
 
 // Not logged in: the menu loses the link too (route() would ask for the login and exit, so it is not called here).
 $GLOBALS['current_user'] = new WP_User(0);

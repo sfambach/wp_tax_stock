@@ -68,6 +68,43 @@ set_query_var('taxmod_log', '1');
 LogisticsAddress::route();
 $claim($wp_query->is_404(), 'route() answers 404 to a person without the right');
 
+$sub = ['blockName' => 'core/navigation-submenu', 'attrs' => ['url' => home_url('/log/')]];
+$claim(apply_filters('render_block_core/navigation-submenu', '<li>Logistik<ul></ul></li>', $sub) === '', 'without the right a navigation submenu on /log is empty');
+
+// Where the redirects lead, caught before they exit (Earth-e2e 21.12.: the start page fell back to the profile).
+final class RedirectCaught extends RuntimeException
+{
+}
+add_filter('wp_redirect', static function (string $to): string {
+    throw new RedirectCaught($to);
+}, PHP_INT_MAX);
+$redirect = static function (callable $run): string {
+    try {
+        $run();
+    } catch (RedirectCaught $caught) {
+        return $caught->getMessage();
+    }
+
+    return '';
+};
+
+wp_set_current_user(1);
+$wp_query = new WP_Query();
+set_query_var('taxmod_log', '1');
+$to = $redirect([LogisticsAddress::class, 'route']);
+$claim($to === LogisticsAddress::dashboard(), '/log with the right goes on to wp-admin (got ' . $to . ')');
+
+// In wp-admin after admin_menu: the taxmod pages are known, the dashboard hands on to the start page of the role.
+global $submenu, $pagenow;
+$submenu['taxmod'] = [['Logistik', 'taxmod_view', 'taxmod-lager-cockpit'], ['Lager', 'taxmod_stock_book', 'taxmod-stock']];
+\Taxmod\WordPress\Admin\FullScreen::capture();
+$pagenow           = 'index.php';
+$_GET['taxmod_log'] = '1';
+$to = $redirect([LogisticsAddress::class, 'onward']);
+$claim(str_contains($to, 'admin.php?page=taxmod-') && ! str_contains($to, 'profile.php'), 'the dashboard hands on to a taxmod start page, not the profile (got ' . $to . ')');
+unset($_GET['taxmod_log']);
+$claim($redirect([LogisticsAddress::class, 'onward']) === '', 'the dashboard without taxmod_log stays');
+
 // Not logged in: the menu loses the link too (route() would ask for the login and exit, so it is not called here).
 $GLOBALS['current_user'] = new WP_User(0);
 $claim(! is_user_logged_in() && $ids(apply_filters('wp_nav_menu_objects', $menu, (object) [])) === [1, 4], 'not logged in the link to /log leaves the menu');

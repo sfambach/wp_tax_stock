@@ -263,7 +263,7 @@ final class SettingsPage
      */
     private static function section(string $title, string $sent, string $body): string
     {
-        return '<h2>' . esc_html($title) . '</h2><input type="hidden" name="' . esc_attr($sent) . '" value="1">' . $body;
+        return Screen::title($title) . '<input type="hidden" name="' . esc_attr($sent) . '" value="1">' . $body;
     }
 
     /**

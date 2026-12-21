@@ -193,7 +193,7 @@ final class ContactsPage
         $paged  = absint($_GET['paged'] ?? 1);
         $url    = static fn (array $change): string => self::url($change + ['tab' => (string) $node, 's' => $search]);
         $count  = sprintf(/* translators: %d: number of contacts */ _n('%d contact', '%d contacts', count($rows), 'taxmod-stock'), count($rows));
-        $html   = '<h2>' . esc_html($node === $root ? __('All contacts', 'taxmod-stock') : $tree[$node]['name']) . '</h2>'
+        $html   = Screen::title($node === $root ? __('All contacts', 'taxmod-stock') : $tree[$node]['name'])
             . $this->tiles($tree, $node, $all)
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neu» stands in the bulk bar's row; D-1500: the
             // search on the right of the same row.

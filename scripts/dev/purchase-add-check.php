@@ -39,7 +39,13 @@ $dialog   = static function (int $person): string {
     wp_set_current_user($person);
     $add = new ReflectionMethod(PurchasePage::class, 'addDialog');
 
-    return (string) $add->invoke(new PurchasePage(), 4711, 'bedarf');
+    $html = (string) $add->invoke(new PurchasePage(), 4711, 'bedarf');
+    // G3 (Stefan 21.12.): the page's scripts are handed to WordPress (PageAssets), not written into the page.
+    foreach (wp_scripts()->queue as $handle) {
+        $html .= str_starts_with((string) $handle, 'taxmod-stock-') ? implode("\n", (array) wp_scripts()->get_data($handle, 'after')) : '';
+    }
+
+    return $html;
 };
 $picker   = static function (string $html): string {
     $from = (int) strpos($html, 'taxmod-record-pick taxmod-record-remote');

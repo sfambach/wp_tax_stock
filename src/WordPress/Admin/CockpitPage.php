@@ -60,7 +60,7 @@ final class CockpitPage
             // D-1241: the period (D-1167) stands below what is due, on the same page; it is no longer an item of its own.
             $html .= $found === null
                 ? $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
-                    . '<h2 id="' . esc_attr(PeriodPage::ANCHOR) . '" class="taxmod-tiles-heading">' . esc_html__('Period', 'taxmod-stock') . '</h2>'
+                    . Screen::title(__('Period', 'taxmod-stock'), 'taxmod-tiles-heading', PeriodPage::ANCHOR)
                     . (new PeriodPage($this->inbound->stock()))->render()
                 // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.
                 : $this->processBar($found['key'], $group) . ($found['key'] === 'inbound' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))

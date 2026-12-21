@@ -1093,6 +1093,7 @@ return [
         'Stocktaking open (via %s)'                                                      => 'Inventur offen (über %s)',
         'Stocktaking open again: the storage place is back in the list «Stocktaking open».' => 'Inventur wieder offen: der Lagerort steht wieder in der Liste «Inventur offen».',
         'Stocktaking, consumption'                                                       => 'Inventur, Verbrauch',
+        'Query' => 'Abfrage',
         'Storage place'                                                                  => 'Lagerort',
         'Storage place #%s cannot lie in itself or in something that lies in it.'        => 'Lagerort #%s kann nicht in sich selbst oder in etwas liegen, das in ihm liegt.',
         'Storage place #%s is a sales box: consumption there is only for a sale; for everything else transfer out of the box first.' => 'Lagerort #%s ist eine Verkaufsbox: verbraucht wird dort nur für einen Verkauf, für alles andere erst aus der Box umbuchen.',

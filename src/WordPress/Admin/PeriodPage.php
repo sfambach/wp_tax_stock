@@ -3,6 +3,7 @@
 namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Table;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\Core\Tile\Period;
 use Taxmod\Core\Tile\PeriodChart;
@@ -109,7 +110,7 @@ final class PeriodPage
         );
 
         return Tiles::grid($tiles, sprintf(__('Stock · %s', 'taxmod-stock'), Tiles::periodName($period)))
-            . '<h2 class="taxmod-tiles-heading">' . esc_html__('History', 'taxmod-stock') . '</h2>' . $chart
+            . Screen::title(__('History', 'taxmod-stock'), 'taxmod-tiles-heading') . $chart
             . '<div class="taxmod-panels"><section class="taxmod-panel"><h3>' . esc_html__('What happened', 'taxmod-stock') . '</h3>' . $this->eventList($events, $book) . '</section>'
             . '<section class="taxmod-panel"><h3>' . esc_html__('Most moved material', 'taxmod-stock') . '</h3>' . $this->mostMoved($activity, $period, $book) . '</section></div>'
             . $this->consumptionByKind($s);
@@ -153,7 +154,7 @@ final class PeriodPage
         }
         $columns = [[__('Kind', 'taxmod-stock')], ...array_map(static fn (string $year): array => [$year, GridMarkup::NUMBER], $years)];
 
-        return '<h2 class="taxmod-tiles-heading">' . esc_html__('Consumption by kind and year', 'taxmod-stock') . '</h2>'
+        return Screen::title(__('Consumption by kind and year', 'taxmod-stock'), 'taxmod-tiles-heading')
             . '<p class="description">' . esc_html__('Value: booked-out quantity times the lot\'s value per piece. Rows without value per piece do not count and are shown as «without value» beside it.', 'taxmod-stock') . '</p>'
             . Table::plain($columns, $rows);
     }

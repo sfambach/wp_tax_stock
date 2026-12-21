@@ -170,7 +170,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '0.2.437'; // ListPage::dialogAction(needs:) since 0.2.437 (#889).
+    public const MIN_MODELLER = '0.2.438'; // Screen::title and Screen::list sections since 0.2.438 (#892).
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
@@ -2517,12 +2517,12 @@ final class Plugin
                 $out = \Taxmod\WordPress\ModelDoor::remembering($render);
             } catch (\Throwable $e) {
                 error_log('taxmod-stock ' . $slug . ': ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-                $out = \Taxmod\WordPress\Admin\ListPage::page(__('Logistics', 'taxmod-stock'), [], [['html' => '<div class="notice notice-error"><p>' . esc_html(sprintf(
+                $out = \Taxmod\WordPress\Admin\Screen::settings(__('Logistics', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html(sprintf(
                     /* translators: 1: error text, 2: file and line */
                     __('The page could not be drawn: %1$s (%2$s)', 'taxmod-stock'),
                     $e->getMessage(),
                     basename($e->getFile()) . ':' . $e->getLine()
-                )) . '</p></div>']], (string) TAXMOD_STOCK_VERSION);
+                )) . '</p></div>', (string) TAXMOD_STOCK_VERSION);
             }
 
             print is_array($out) ? LogisticsShell::wrap($slug, $out['main'], $out['side']) : LogisticsShell::wrap($slug, $out);
@@ -2545,7 +2545,7 @@ final class Plugin
             add_submenu_page(self::PARENT, __('Whole tree', 'taxmod-stock'), __('Whole tree', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::WHOLE_TREE), Pages::WHOLE_TREE, $page(Pages::WHOLE_TREE, static fn (): string => (new \TaxmodStock\WordPress\Admin\WholeTreePage())->render())),
             // D-1558: the one rules page (the modeller's building block), Einstellungen › Regeln › one item per type.
             add_submenu_page(self::PARENT, __('Rules', 'taxmod-stock'), __('Rules', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RULES), Pages::RULES, $page(Pages::RULES, static fn (): string => \Taxmod\WordPress\Admin\RulesPage::fromSetup()?->render()
-                ?? \Taxmod\WordPress\Admin\ListPage::page(__('Rules', 'taxmod-stock'), [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('No node «Rules» is set up in the model yet.', 'taxmod-stock') . '</p></div>']], (string) TAXMOD_STOCK_VERSION))),
+                ?? \Taxmod\WordPress\Admin\Screen::settings(__('Rules', 'taxmod-stock'), '', '', '<div class="notice notice-warning inline"><p>' . esc_html__('No node «Rules» is set up in the model yet.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION))),
             // D-1555: Logistik › Einstellungen › Feldkatalog.
             add_submenu_page(self::PARENT, __('Field catalogue', 'taxmod-stock'), __('Field catalogue', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::FIELD_CATALOGUE), Pages::FIELD_CATALOGUE, $page(Pages::FIELD_CATALOGUE, static fn (): string => (new FieldCataloguePage())->render())),
             // D-1666: Logistik › Datensatz, where the eye opens a record no page here keeps; no menu entry.
@@ -2591,6 +2591,13 @@ final class Plugin
         add_action('admin_enqueue_scripts', static function (): void {
             if (in_array(sanitize_key((string) ($_GET['page'] ?? '')), self::MODELLER_STYLED, true)) {
                 do_action('taxmod_enqueue_admin_style');
+            }
+        });
+
+        // G3 (Stefan 21.12.): the logistics frame's look as a stylesheet in the head, not an inline style tag in the page.
+        add_action('admin_enqueue_scripts', static function (): void {
+            if (str_starts_with(sanitize_key((string) ($_GET['page'] ?? '')), 'taxmod')) {
+                wp_enqueue_style('taxmod-stock-shell', plugins_url('assets/logistics-shell.css', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION);
             }
         });
 

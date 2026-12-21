@@ -272,7 +272,8 @@ final class LogisticsShell
             return $side . $html;
         }
 
-        return self::style() . (self::isFullscreen() ? self::fullscreenStyle() : '') . '<div class="taxmod-shell' . ($side === '' ? '' : ' has-side') . '">'
+        // G3 (Stefan 21.12.): the frame's look is assets/logistics-shell.css, enqueued with the page (Plugin, admin_enqueue_scripts).
+        return '<div class="taxmod-shell' . (self::isFullscreen() ? ' is-fullscreen' : '') . ($side === '' ? '' : ' has-side') . '">'
             // D-1521, his word 2026-11-20: «wenn … das Menü auf Höhe des unteren Kästchen anfangen würde. Mach doch da einfach mal ein
             // Kästchen drüber in der Größe der Überschrift», «Tax Logistik … diesen oberen Punkt im Menü Logistik einfach weglassen» —
             // the module's name in a box as high as the page head beside it, and no title inside the menu any more.
@@ -438,12 +439,6 @@ final class LogisticsShell
         return $html . '</ul>';
     }
 
-    /** Full screen: the modeller hides the WordPress bars (D-1585 step 2); the shell only moves up into the room they leave. */
-    private static function fullscreenStyle(): string
-    {
-        return '<style>.taxmod-shell-column{top:10px}.taxmod-shell.has-side .taxmod-shell-column{height:auto;min-height:calc(100vh - 20px)}</style>';
-    }
-
     /**
      * The address of a navigation item: always a page of the stock interface (D-1085).
      *
@@ -460,87 +455,4 @@ final class LogisticsShell
         return ' style="--taxmod-depth:' . $depth . '" class="taxmod-shell-indent' . ($current ? ' is-current" aria-current="page"' : '"');
     }
 
-    private static function style(): string
-    {
-        // The current item is marked by weight and a bar, not by colour alone (design 29).
-        // His word 2026-11-09: «das genaze menü etwas breiter machen 1,5 mal so viel» — 300 px. Inline because the module has
-        // no stylesheet of its own yet (G3, noted for the architecture thread).
-        return '<style>'
-            . '.taxmod-shell{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;margin:10px 20px 0 0;box-sizing:border-box;max-width:calc(100% - 20px)}'
-            . '.taxmod-shell-column{align-self:start;position:sticky;top:42px;display:flex;flex-direction:column;gap:12px;min-width:0}'
-            . '.taxmod-shell-nav{background:#fff;border:1px solid #c3c4c7;padding:8px 0;flex:none}'
-            . '.taxmod-shell-title{margin:0 12px 6px;font-weight:600;font-size:14px}'
-            // D-1521: the box above the menu and the page head (ListPage::head, or a page's first title) share one height.
-            . '.taxmod-shell-head,.taxmod-shell-main>h2:first-child{display:flex;align-items:center;min-height:var(--taxmod-head-height,44px);box-sizing:border-box;margin:0 0 12px;padding:4px 12px;background:#fff;border:1px solid #c3c4c7;font-weight:600;font-size:14px}'
-            . '.taxmod-shell-main>h2:first-child{font-size:1.3em}'
-            // Stefan 04.12. «links die Überschrift über dem Menü genauso groß wie die Überschrift über den Seiten»: the box is drawn like
-            // the page head's card of the modeller (D-1675), same height, frame, corners and type (D-1702).
-            . '.taxmod-shell-head{border-color:#e2e4e7;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);font-size:16px}'
-            . '.taxmod-shell-nav ul{margin:0;list-style:none}.taxmod-shell-nav li{margin:0}'
-            . '.taxmod-shell-nav a{display:block;padding:5px 12px;text-decoration:none;border-left:3px solid transparent}'
-            . '.taxmod-shell-area>a{font-weight:600;color:#1d2327}'
-            . '.taxmod-shell-area ul a{padding-left:24px;color:#2271b1}'
-            . '.taxmod-shell-area:not(.is-open) ul{display:none}'
-            . '.taxmod-shell-group>a{color:#2271b1}.taxmod-shell-group:not(.is-open)>ul{display:none}'
-            . '.taxmod-shell-nav a.is-current{font-weight:600;border-left-color:#2271b1;background:#f0f6fc}'
-            . '.taxmod-shell-nav a:focus{box-shadow:0 0 0 2px #2271b1;outline:none}'
-            . '.taxmod-shell-mode{margin:10px 12px 0;padding-top:8px;border-top:1px solid #dcdcde}.taxmod-shell-mode+.taxmod-shell-mode{border-top:0;padding-top:0;margin-top:4px}'
-            // Live-Check 16: the frame of what scrolls here, or a clipped screen-reader text inside escapes to #wpbody and widens the page.
-            . '.taxmod-shell-main{overflow-x:auto;position:relative}.taxmod-shell-main>.wrap{margin-top:0}'
-            . '.taxmod-shell-back{margin:0 0 6px}.taxmod-shell-back a{text-decoration:none;font-weight:600}'
-            // The narrower column leaves fixed layout too little room for a header without a width.
-            . '.taxmod-shell-main .wp-list-table{table-layout:auto}'
-            // e2e 04.12.: a table whose heads carry widths keeps its fixed layout, or «auto» ignores them and the last column leaves the card.
-            . '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'
-            // e2e 12.12. (0.64.390): a quantity box in a list is as wide as a quantity, so «Position» keeps the room (Bedarf, 1137 px).
-            . '.taxmod-shell-main .wp-list-table input[type="number"][name^="quantity["]{width:6em;max-width:100%}'
-            . self::sideStyle()
-            // F21 (BAU-1): the tree overview over the whole width — the modeller's card (.taxmod-card, design check 19.12.), flush for the
-            // tree; the tree unbounded (the page scrolls, not the tree).
-            . '.taxmod-page .taxmod-card.taxmod-stock-tree-overview{margin:0 0 16px;padding:8px 0 4px}'
-            . '.taxmod-stock-tree-overview .taxmod-record-tree,.taxmod-stock-tree-overview .taxmod-chooser{max-height:none;overflow:visible;min-width:0;width:100%;padding:0}'
-            . '.taxmod-stock-tree-overview .taxmod-chooser-tree{max-height:none;overflow:visible;min-width:0;border:0;border-top:1px solid #dcdcde;border-radius:0;margin:0;padding:4px 8px}'
-            . '.taxmod-stock-tree-overview .taxmod-tree-search{padding:6px 12px}'
-            . '@media (max-width:782px){.taxmod-shell{grid-template-columns:1fr}.taxmod-shell-column{position:static}.taxmod-shell.has-side .taxmod-shell-column{height:auto}.taxmod-shell-side .taxmod-chooser-tree{max-height:50vh}}'
-            . '</style>';
-    }
-
-    /**
-     * D-1092: the page's box under the navigation runs to the bottom of the window and scrolls inside; in the modeller's
-     * tree only the frame changes here — its rows, folding and highlight stay as the modeller draws them. In the frame of
-     * another page (html.taxmod-in-frame) the navigation is hidden and the box stands above the content.
-     * Stefan 21.11.2026 «den auschnitt für den tree … bitte etwas länger nach unten»: the box is at least 70 % of the window
-     * high even under an open navigation, never higher than the window, and only the tree list in it scrolls (D-1575); the column
-     * then grows past the window instead of squeezing the tree.
-     */
-    private static function sideStyle(): string
-    {
-        $css = '.taxmod-shell.has-side .taxmod-shell-column{height:auto;min-height:calc(100vh - 52px)}'
-            . '.taxmod-shell-side{flex:none;height:max(16em,70vh);max-height:max(16em,calc(100vh - 52px));display:flex;flex-direction:column;background:#fff;border:1px solid #c3c4c7;padding:8px 0 0;overflow:hidden}'
-            . '.taxmod-shell-side>*{flex:none}'
-            . '.taxmod-shell-side>.taxmod-stock-places{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column}'
-            . '.taxmod-stock-places-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 8px 6px 0}'
-            . '.taxmod-stock-places-head{flex-wrap:wrap;padding-left:12px}.taxmod-stock-places-head .taxmod-shell-title{margin:0}'
-            . '.wp-core-ui .taxmod-stock-places-head .button-small{padding:0 6px;font-size:12px;white-space:nowrap}'
-            . '.taxmod-stock-places-top{margin:0 8px 4px 12px;padding:3px 6px;border:1px dashed #c3c4c7;border-radius:3px;color:#50575e;font-size:12px}'
-            . '.taxmod-shell-side .taxmod-record-tree,.taxmod-shell-side .taxmod-record-tree>.taxmod-chooser{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;width:100%;min-width:0}'
-            // Live-Check 15 (D-1575): the record tree's own dialog limit (60vh, overflow) would be a second scroller here; only the tree list scrolls.
-            . '.taxmod-shell-side .taxmod-record-tree{max-height:none;overflow:hidden;padding:0}'
-            . '.taxmod-shell-side .taxmod-chooser-tree{flex:1 1 auto;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;border:0;border-top:1px solid #dcdcde;border-radius:0;padding:0;margin:0}'
-            . '.taxmod-shell-side .taxmod-tree-search{padding:6px 8px}.taxmod-shell-side .taxmod-tree-filter{min-width:0;width:100%}'
-            . '.taxmod-shell-side .taxmod-tree-row{padding:1px 4px}'
-            . '.taxmod-shell-side .taxmod-tree-fold-box{width:1.1em}'
-            . '.taxmod-shell-side .taxmod-chooser-row{display:flex;min-width:0;max-width:100%}'
-            . '.taxmod-shell-side .taxmod-tree-node{min-width:0;overflow:hidden}'
-            . '.taxmod-shell-side .taxmod-tree-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-            . 'html.taxmod-in-frame .taxmod-shell.has-side .taxmod-shell-column{position:static;height:auto;margin-bottom:16px}'
-            . 'html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}';
-
-        // A deep tree in a narrow box: each level indents less than the modeller's 1.4em (its width stands inline per row).
-        for ($depth = 1; $depth <= 16; $depth++) {
-            $css .= '.taxmod-shell-side .taxmod-tree-row[data-depth="' . $depth . '"]>.taxmod-tree-indent{width:' . ($depth * 0.8) . 'em!important}';
-        }
-
-        return $css;
-    }
 }

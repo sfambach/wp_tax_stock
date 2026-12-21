@@ -217,6 +217,8 @@ final class Plugin
     {
         // D-1585 step 3: the stock's own right «Wareneingang», derived from purchasing or booking stock.
         \TaxmodStock\WordPress\Admin\StockRights::boot();
+        // Stefan 21.12.2026: fambach.net/log opens the logistics; its menu link only for whoever may see it.
+        Front\LogisticsAddress::boot();
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);
         // D-1741 (Stefan 09.12.2026): the modules' Configuration tabs stand under Logistik › Einstellungen › Module.
         \TaxmodStock\WordPress\Admin\ModuleSettings::boot();

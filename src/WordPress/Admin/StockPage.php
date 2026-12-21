@@ -2129,7 +2129,7 @@ final class StockPage
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
                 . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>'),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
-                . ($shop === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop))),
+                . ($shop === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop)),
                 esc_html($merchant === '' ? '—' : $merchant),
                 // Nacht-Review 12.12. (Datum/Zahl): date and quantity as the site writes them.
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : (ListPage::date($date) ?: $date)),
@@ -2238,29 +2238,32 @@ final class StockPage
             . Bar::buttons([[self::saveButton()], [ListPage::button(__('+ Row', 'taxmod-stock'), $more, attributes: ['title' => __('Show another empty row for a source.', 'taxmod-stock')])],
                 ...($asking ? [[$fetchBtn]] : [])])
             . ($offers === null ? '' : implode('', array_map(static fn (string $e): string => '<div class="notice notice-warning inline"><p>' . esc_html($e) . '</p></div>', $offers['errors'])))
-            . $nothing
-            // Nacht-Review 12.12. (N1, D5/D6): the look of every plain table, and what is still too wide rolls inside the frame.
-            . '<div class="taxmod-table-scroll"><table class="widefat striped taxmod-grid"><thead><tr><th>' . esc_html__('Company', 'taxmod-stock') . '</th><th>' . esc_html__('Number', 'taxmod-stock') . '</th>'
-            . ($s->hasField('source_content') ? '<th>' . esc_html__('Pack content', 'taxmod-stock') . '</th>' : '')
-            . '<th>' . esc_html(sprintf(/* translators: %s: the material's base unit */ __('Last price per %s', 'taxmod-stock'), $unit)) . '</th><th>' . esc_html__('History', 'taxmod-stock') . '</th>'
-            . ($offers === null ? '' : '<th>' . esc_html__('Quote', 'taxmod-stock') . '</th>') . '<th>' . esc_html__('Remove', 'taxmod-stock') . '</th></tr></thead><tbody>';
+            . $nothing;
+        // G24 (Stefan 21.12. «same look = same building block»): the modeller's plain table (Nacht-Review 12.12., N1: it rolls in its frame).
+        $columns = [[__('Company', 'taxmod-stock')], [__('Number', 'taxmod-stock')], ...($s->hasField('source_content') ? [[__('Pack content', 'taxmod-stock')]] : []),
+            [sprintf(/* translators: %s: the material's base unit */ __('Last price per %s', 'taxmod-stock'), $unit)], [__('History', 'taxmod-stock')],
+            ...($offers === null ? [] : [[__('Quote', 'taxmod-stock')]]), [__('Remove', 'taxmod-stock')]];
+        $cells   = [];
 
         foreach ($lines as $i => $line) {
             $row     = $line['row'];
             $link    = $row->firm === null ? null : \TaxmodStock\Core\PlatformLink::filled($this->stock->linkTemplates((string) ($firms[$row->firm] ?? ''))['product'], $row->number);
             $history = $prices[$i] ?? [];
             // Stefan 10.12. («Alle Sätze durch…» abgeschnitten): the firm's chooser takes the modeller's standard width.
-            $html   .= '<tr><td class="taxmod-cell-chooser">' . ($line['part'] === null ? '' : '<input type="hidden" name="quelle[' . $i . '][part]" value="' . esc_attr((string) $line['part']) . '">') . $cell($line, 'source_firm') . '</td>'
-                . '<td>' . $cell($line, 'source_number') . ($link === null ? '' : ' ' . str_replace('<a ', '<a target="_blank" rel="noopener noreferrer" ', ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $link))) . '</td>'
-                . ($s->hasField('source_content') ? '<td class="taxmod-nowrap">' . $content($line) . '</td>' : '')
-                . '<td>' . esc_html($history === [] ? '—' : $price($history[0])) . '</td>'
-                . '<td>' . (count($history) < 2 ? '' : '<details><summary>' . esc_html(sprintf(/* translators: %d: earlier purchases */ _n('%d earlier order item', '%d earlier order items', count($history) - 1, 'taxmod-stock'), count($history) - 1)) . '</summary>'
-                    . implode('<br>', array_map(static fn (array $p): string => esc_html($price($p)), array_slice($history, 1))) . '</details>') . '</td>'
-                . ($offers === null ? '' : '<td>' . ($offers['rows'][$i] ?? '—') . '</td>')
-                . '<td>' . ($line['part'] === null ? '' : ListPage::field(InputKind::Tick, 'quelle[' . $i . '][remove]', '1')) . '</td></tr>';
+            $cells[] = [
+                '<span class="taxmod-cell-chooser">' . ($line['part'] === null ? '' : '<input type="hidden" name="quelle[' . $i . '][part]" value="' . esc_attr((string) $line['part']) . '">') . $cell($line, 'source_firm') . '</span>',
+                // D-1680: the supplier's page opens where Link decides (a foreign site: a new tab).
+                $cell($line, 'source_number') . ($link === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $link)),
+                ...($s->hasField('source_content') ? ['<span class="taxmod-nowrap">' . $content($line) . '</span>'] : []),
+                esc_html($history === [] ? '—' : $price($history[0])),
+                count($history) < 2 ? '' : '<details><summary>' . esc_html(sprintf(/* translators: %d: earlier purchases */ _n('%d earlier order item', '%d earlier order items', count($history) - 1, 'taxmod-stock'), count($history) - 1)) . '</summary>'
+                    . implode('<br>', array_map(static fn (array $p): string => esc_html($price($p)), array_slice($history, 1))) . '</details>',
+                ...($offers === null ? [] : [$offers['rows'][$i] ?? '—']),
+                $line['part'] === null ? '' : ListPage::field(InputKind::Tick, 'quelle[' . $i . '][remove]', '1'),
+            ];
         }
 
-        return $html . '</tbody></table></div></form>' . ($search ?? '');
+        return $html . \Taxmod\WordPress\Admin\Table::plain($columns, $cells) . '</form>' . ($search ?? '');
     }
 
     /**
@@ -5512,13 +5515,15 @@ final class StockPage
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
             . ($tab === null ? '' : '<input type="hidden" name="stage" value="' . esc_attr($tab->value) . '">')
             . $this->receiptHelp($assign, $look['closing'])
-            . '<table class="wp-list-table widefat fixed striped table-view-list"><thead>' . $this->receiptHead() . '</thead><tbody>' . ($plan === [] ? $this->noItems(5) : '');
+            ;
+        $rows = $plan === [] ? $this->noItems(5) : '';
 
         foreach ($plan as $purchase => $row) {
-            $html .= $this->receiptRow($order, (int) $purchase, $row, $look, $assign, $pick, $back, false);
+            $rows .= $this->receiptRow($order, (int) $purchase, $row, $look, $assign, $pick, $back, false);
         }
 
-        return $html . '</tbody></table></form>' . $this->stock->sharedTrees();
+        // G24 (Stefan 21.12.): the modeller's list under the receipt's bar (receiptBar).
+        return $html . $this->receiptList($this->receiptColumns(), $rows) . '</form>' . $this->stock->sharedTrees();
     }
 
     /**
@@ -5570,22 +5575,26 @@ final class StockPage
             // form the browser drops that inner <form>, its fields (action = label print) join this one and «Rückgängig» printed.
             // Here the form ends before the table, and the rows' controls name it.
             . ($look['booked_stage'] ? '</form>' : '')
-            . '<table class="wp-list-table widefat fixed striped table-view-list taxmod-stock-receipt-all"><thead>' . $this->receiptHead(true, $look['booked_stage'], $look['leading'] !== null) . '</thead><tbody>' . ($all === [] ? $this->noItems($look['leading'] !== null ? 7 : 6) : '');
+            ;
+        $rows = $all === [] ? $this->noItems($look['leading'] !== null ? 7 : 6) : '';
 
         // D-1448, his word 2026-11-18 17:29: no line per order — every purchase a row, its order in its own column, in the order of the orders.
         $look['heads'] = $heads;
 
         foreach (array_keys($heads) as $order) {
             foreach ($plans[$order] as $purchase => $row) {
-                $html .= $this->receiptRow($order, (int) $purchase, $row, $look, false, [], $back, true);
+                $rows .= $this->receiptRow($order, (int) $purchase, $row, $look, false, [], $back, true);
             }
         }
 
+        // G24 (Stefan 21.12.): the modeller's list under the receipt's bar (receiptBar).
+        $html .= $this->receiptList($this->receiptColumns(true, $look['booked_stage'], $look['leading'] !== null), $rows);
+
         if ($look['booked_stage']) {
-            return $html . '</tbody></table>' . $this->stock->sharedTrees();
+            return $html . $this->stock->sharedTrees();
         }
 
-        return $html . '</tbody></table></form>' . $this->stock->sharedTrees();
+        return $html . '</form>' . $this->stock->sharedTrees();
     }
 
     /**
@@ -5636,31 +5645,43 @@ final class StockPage
 
     /** With `$withOrder` (D-1448, «Angekommen» over all orders) the first column names each row's order. */
     /** With `$booked` (D-1452, «Eingebucht») the last column is the day it was booked, linked to its lot, instead of the acts. */
-    private function receiptHead(bool $withOrder = false, bool $booked = false, bool $picture = false): string
+    /**
+     * The columns of a receipt list for Table::list (G24, Stefan 21.12.: the modeller's table, not a hand-written head).
+     *
+     * @return list<array{0: string, 1?: string}>
+     */
+    private function receiptColumns(bool $withOrder = false, bool $booked = false, bool $picture = false): array
     {
         // D-1448, his word 2026-11-18 17:57: «Material ist ja jetzt relativ breit … könnte ja auch ruhig umbrechen» — the purchase gets the room.
         // Sichtprüfung 04.12.: in a card of 816 px the fixed columns must leave «Lagerort» room for its field and tree; the purchase text wraps instead.
-        $buy  = $withOrder ? '17%' : '24%';
-        $wide = $withOrder ? '14%' : '18%';
         // Earth-e2e 12.12.: the picture column of «Eingebucht» squeezed «Lagerort» to 33 px (its path one letter a line) —
         // there the purchase and material give way and the place keeps a width of its own.
-        $buy   = $picture ? '14%' : $buy;
-        $wide  = $picture ? '12%' : $wide;
-        $place = $picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:16%">' : '<th scope="col" class="manage-column">';
+        $buy  = $picture ? '14%' : ($withOrder ? '17%' : '24%');
+        $wide = $picture ? '12%' : ($withOrder ? '14%' : '18%');
 
-        // D-1751 (Stefan 12.12. «mindestens 4 Knöpfe»; Earth-e2e 12.12.: «Eingebucht» 104 px, three squares on two rows): the
-        // acts get the room of four squares side by side (4 × 32 px + gaps), as in every list; a fifth goes to a second row.
-        $acts  = '<th scope="col" class="manage-column taxmod-column-width taxmod-actions-head" style="--taxmod-column-width:144px">' . esc_html__('Actions', 'taxmod-stock') . '</th></tr>';
-
-        return '<tr><td class="manage-column column-cb check-column">' . ListPage::field(InputKind::Tick, '', '', ['label' => __('Select all', 'taxmod-stock')]) . '</td>'
-            . ($picture ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:52px">' . esc_html__('Image', 'taxmod-stock') . '</th>' : '')
-            . ($withOrder ? '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:10%">' . esc_html__('Order', 'taxmod-stock') . '</th>' : '')
-            . '<th scope="col" class="manage-column taxmod-column-width" style="--taxmod-column-width:' . $buy . '">' . esc_html__('Order item', 'taxmod-stock') . '</th><th scope="col" class="manage-column taxmod-stock-receipt-material taxmod-column-width" style="--taxmod-column-width:' . $wide . '">' . esc_html__('Material', 'taxmod-stock')
-            . '</th><th scope="col" class="manage-column taxmod-width-6em">' . esc_html__('Quantity', 'taxmod-stock') . '</th>' . $place . esc_html__('Storage place', 'taxmod-stock') . '</th>'
+        return [
+            ...($picture ? [[__('Image', 'taxmod-stock'), '52px']] : []),
+            ...($withOrder ? [[__('Order', 'taxmod-stock'), '10%']] : []),
+            [__('Order item', 'taxmod-stock'), $buy],
+            [__('Material', 'taxmod-stock'), $wide],
+            [__('Quantity', 'taxmod-stock'), '6em'],
+            [__('Storage place', 'taxmod-stock'), $picture ? '16%' : ''],
             // His word 2026-11-01: «buttons immer nach rechts».
-            . ($booked ? '<th scope="col" class="manage-column taxmod-width-8em">' . esc_html__('Booked in on', 'taxmod-stock') . '</th>'
-                . $acts
-                : $acts);
+            ...($booked ? [[__('Booked in on', 'taxmod-stock'), '8em']] : []),
+        ];
+    }
+
+    /**
+     * A receipt's list: the rows under the one bar drawn by {@see self::receiptBar()}.
+     *
+     * D-1751 (Stefan 12.12. «mindestens 4 Knöpfe»; Earth-e2e 12.12.: «Eingebucht» 104 px, three squares on two rows): the acts get
+     * the room of four squares side by side (4 × 32 px + gaps), as in every list; a fifth goes to a second row.
+     *
+     * @param list<array{0: string, 1?: string}> $columns
+     */
+    private function receiptList(array $columns, string $rows): string
+    {
+        return \Taxmod\WordPress\Admin\Table::list($columns, $rows, '', false, '144px');
     }
 
     /**
@@ -6093,11 +6114,8 @@ final class StockPage
         if (isset($proposals[$place])) {
             $facts[] = [__('Short code suggestion', 'taxmod-stock'), $proposals[$place]];
         }
-        $table = '';
-
-        foreach ($facts as [$name, $value]) {
-            $table .= '<tr><th scope="row" class="taxmod-width-14em">' . esc_html($name) . '</th><td>' . esc_html($value) . '</td></tr>';
-        }
+        // G24 (Stefan 21.12.): the facts as the modeller's plain table, name and value, no head.
+        $table = \Taxmod\WordPress\Admin\Table::plain([], array_map(static fn (array $fact): array => [esc_html($fact[0]), esc_html($fact[1])], $facts), '', 'taxmod-max-40em');
 
         // D-1308: the place's acts are the editor's toolbar after «Speichern», grouped by what they do.
         $groups = [
@@ -6112,7 +6130,7 @@ final class StockPage
         $form = (string) apply_filters('taxmod_record_editor', '', $place, $back, $groups);
         $html = $this->placeHead($place, $tree, 'lagerstruktur')
             . ($form === '' ? Bar::buttons([[self::editorMissing()], ...$groups])
-                . '<table class="widefat striped taxmod-max-40em">' . $table . '</table>' : $form)
+                . $table : $form)
             . $this->childList($place, $tree, $rows);
 
         if ($tree->isMovable($place) && $this->stock->relocates()) {
@@ -7488,11 +7506,11 @@ final class StockPage
             $carry .= '<input type="hidden" name="skip[]" value="' . esc_attr((string) $thing) . '">';
         }
 
-        $body = '';
+        $body = [];
 
         foreach ($shown as $thing) {
             $carry .= '<input type="hidden" name="shown[]" value="' . esc_attr((string) $thing) . '">';
-            $body  .= '<tr><th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'selected[]', (string) $thing, ['checked' => ! in_array($thing, $skipped, true), 'label' => $names[$thing] ?? (string) $thing]) . '</th><td>' . esc_html((string) $thing) . '</td><td>' . esc_html($names[$thing] ?? '—') . '</td></tr>';
+            $body[] = [ListPage::field(InputKind::Tick, 'selected[]', (string) $thing, ['checked' => ! in_array($thing, $skipped, true), 'label' => $names[$thing] ?? (string) $thing]), esc_html((string) $thing), esc_html($names[$thing] ?? '—')];
         }
 
         $turn = static fn (int $to, string $word): string => ListPage::button($word, '', false, 'paged', (string) $to) . ' ';
@@ -7507,7 +7525,8 @@ final class StockPage
                 _n('%d material fits; whatever stays ticked goes into this group — also on the pages that were not viewed.', '%d materials fit; whatever stays ticked goes into this group — also on the pages that were not viewed.', count($matched), 'taxmod-stock'),
                 count($matched)
             )) . '</p>'
-            . '<table class="wp-list-table widefat fixed striped"><thead><tr><td class="manage-column check-column"></td><th class="taxmod-width-5em">' . esc_html__('No.', 'taxmod-stock') . '</th><th>' . esc_html__('Material', 'taxmod-stock') . '</th></tr></thead><tbody>' . $body . '</tbody></table>'
+            // G24 (Stefan 21.12.): the modeller's plain table, the tick first.
+            . \Taxmod\WordPress\Admin\Table::plain([[''], [__('No.', 'taxmod-stock')], [__('Material', 'taxmod-stock')]], $body)
             // Nacht-Review 12.12. (lager-stockpage Nr. 21, D-1683): no filled button at page level.
             . $nav . '<p>' . ListPage::button(__('Apply', 'taxmod-stock'), '', false, 'booking', 'uebernehmen', attributes: ['formmethod' => 'post', 'formaction' => $act]) . '</p></form>';
     }

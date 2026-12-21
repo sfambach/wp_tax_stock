@@ -347,7 +347,7 @@ update_option(PrintService::OPTION, $druckdienst, false);
 
 // F34 (design night check 18.12.): every settings section, «Purchasing» too, through the one section() helper.
 $pruefe($privat(new SettingsPage(), 'section', 'Purchasing', 'taxmod_stock_standard_shops_sent', '<p>x</p>') === '<h2>Purchasing</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1"><p>x</p>'
-    && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 1
+    && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 0 && substr_count($quelle0, 'Screen::title(') === 1
     && substr_count($quelle0, 'self::section(') === 5, 'F34: the five settings sections draw heading and sent marker through section(), none by hand');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
@@ -701,7 +701,7 @@ $pruefe($stock->receiptLocations($plan) === [$r['kaufT'] => $r['ortTest'], $r['k
 $html = (new \TaxmodStock\WordPress\Admin\StockPage())->receiptTable([$r['o9'] => 'o9'], InboundPage::BACK, '');
 // 2026-11-18, measured on «Angekommen» (7 MB and 880 statements for 30 purchases): a row's choosers ask for the shared tree, and
 // both receipt tables hand the trees out once, after their form.
-$pruefe(substr_count($stockPage, "</tbody></table></form>' . \$this->stock->sharedTrees()") === 2
+$pruefe(substr_count($stockPage, "'</form>' . \$this->stock->sharedTrees()") === 2
     && str_contains($stockPage, "\$model === null ? [] : (\$look['preferred'][\$model] ?? []), false, true)")
     && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/StockService.php'), "apply_filters('taxmod_shared_templates', '')"),
     'the receipt draws the tree of places and of groups once per table, not once per purchase');

@@ -458,6 +458,10 @@ $receiptForm = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositio
 // Earth-e2e 20.12. (WE 85063): «+ «Wort» anlegen» in the receipt row's tree opens its «Neues Material» with the word as designation.
 // Earth-e2e 20.12.: the row's «Anlegen» stays grey until a group is chosen.
 $pruefe(preg_match('/value="zuordnen" disabled data-taxmod-needs="newgroup\[\d+\]"/', $assignForm . $receiptForm) === 1, 'Earth-e2e 20.12.: the receipt row\'s «Neues Material» creates only with a group');
+// Design-Nachtcheck 21.12.: the button comes from the modeller's dialogAction(needs:); the page keeps no script of its own for it.
+$pruefe(preg_match('/value="zuordnen" disabled data-taxmod-needs="newgroup\[\d+\]" title="[^"]+"/', $assignForm . $receiptForm) === 1
+    && ! str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), 'function needs(')
+    && ! str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "preg_replace('/<button type=\"submit\""), 'Design-Nachtcheck 21.12.: «Anlegen» off through the modeller\'s building block, no rewritten HTML, no page script');
 $weMask = array_filter(['data-browse-mask="taxmod-stock-new-', 'data-browse-mask-name="newname[', 'name="newname['], static fn (string $teil): bool => ! str_contains($assignForm . $receiptForm, $teil));
 $pruefe($weMask === [], 'Earth-e2e 20.12.: the receipt row\'s «anlegen» keeps the typed word in its «Neues Material»' . ($weMask === [] ? '' : ' — missing: ' . implode(', ', $weMask)));
 $pruefe(! (new StockService())->canCloseWithoutStock() || str_contains($receiptForm, 'value="sammelnichteinlagern"'), 'D-1400: «Angehakte nicht einlagern …» with one reason for all');

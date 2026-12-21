@@ -170,7 +170,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '0.2.431';
+    public const MIN_MODELLER = '0.2.437'; // ListPage::dialogAction(needs:) since 0.2.437 (#889).
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';

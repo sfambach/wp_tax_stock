@@ -630,7 +630,7 @@ final class PurchasePage
             . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
             . Screen::title(__('Reorder', 'taxmod-stock'), 'taxmod-flush-top')
             // D-1308: the acts in the toolbar above the form.
-            . Bar::buttons([[ListPage::button(__('Add', 'taxmod-stock'), primary: true)], [ListPage::button(__('Cancel', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
+            . Bar::buttons([[ListPage::button(__('Add', 'taxmod-stock'))], [ListPage::button(__('Cancel', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
         $rows = [];
 
         foreach ($things as $thing) {
@@ -1143,7 +1143,7 @@ final class PurchasePage
             . Screen::title(sprintf(/* translators: 1: position, 2: quantity */ __('Quotes for %1$s (%2$d pcs)', 'taxmod-stock'), $label, $quantity))
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
-            . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Item no., manufacturer number or search term', 'taxmod-stock') . '"> ' . ListPage::button(__('Search', 'taxmod-stock')) . '</form>'
+            . ListPage::field(InputKind::Line, 'q', $typed, ['size' => '40', 'placeholder' => __('Item no., manufacturer number or search term', 'taxmod-stock')]) . ' ' . ListPage::button(__('Search', 'taxmod-stock')) . '</form>'
             . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Searched with: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
 
         foreach ($errors as $merchant => $error) {
@@ -1956,7 +1956,7 @@ final class PurchasePage
 
         $html = '<p><label><strong>' . esc_html__('Cart list', 'taxmod-stock') . '</strong> <span class="description">'
             . esc_html($firm['cart_line'] === '' ? __('(item no. quantity, for the shop\'s quick order; format per supplier under Contacts › Company «Cart line»)', 'taxmod-stock') : __('(in the supplier\'s format, to paste or upload as a file)', 'taxmod-stock')) . '</span><br>'
-            . '<textarea readonly rows="' . esc_attr((string) max(2, count($cart->lines))) . '" class="taxmod-cart-list">' . esc_textarea($cart->text("\n")) . '</textarea></label></p>';
+            . ListPage::field(InputKind::Code, 'taxmod_cart_list', $cart->text("\n"), ['rows' => (string) max(2, count($cart->lines))]) . '</label></p>';
 
         if ($cart->missing !== []) {
             /* translators: %s: the positions without article number */

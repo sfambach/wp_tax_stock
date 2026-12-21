@@ -178,7 +178,7 @@ final class MaterialPicker
     {
         return '<label class="taxmod-material-search-title' . ($big ? '' : ' is-small') . '" for="' . esc_attr($id) . '">' . esc_html($title) . '</label>'
             . '<span class="taxmod-material-search-field"><span class="dashicons dashicons-search" aria-hidden="true"></span>'
-            . '<input type="search" id="' . esc_attr($id) . '" class="taxmod-material-search-input"' . ($name === '' ? '' : ' name="' . esc_attr($name) . '"') . ' value="' . esc_attr($value) . '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="' . esc_attr($id . '-hits') . '" aria-autocomplete="list" placeholder="'
+            . '<input type="search" id="' . esc_attr($id) . '" class="taxmod-material-search-input"' . ($name === '' ? '' : ' name="' . esc_attr($name) . '"') . ' value="' . esc_attr($value) . '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="' . esc_attr($id . '-hits') . '" aria-autocomplete="list" placeholder="' // G20: the Lager's one material search (D-1385), a combobox with hits below; no modeller field draws one.
             . esc_attr__('Find material …', 'taxmod-stock') . '">'
             . '<ul id="' . esc_attr($id . '-hits') . '" class="taxmod-material-search-hits" role="listbox" hidden></ul></span>';
     }
@@ -197,7 +197,7 @@ final class MaterialPicker
 
         self::$assets = true;
 
-        return '<style>'
+        return PageAssets::style('taxmod-stock-materialpicker-style-1', ''
             . '.taxmod-material-search{position:relative;box-sizing:border-box}.taxmod-material-search.is-picker{display:flex;flex-direction:column}.taxmod-material-search.is-picker>.taxmod-material-search-chips{order:-1}'
             . '.taxmod-material-search.is-page{max-width:640px;margin:20px 0 8px;padding:16px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px}'
             . '.taxmod-material-search-title{display:block;margin:0 0 10px;font-size:15px;font-weight:600}.taxmod-material-search-title.is-small{font-size:13px;margin-bottom:6px}'
@@ -219,7 +219,7 @@ final class MaterialPicker
             . '.taxmod-material-search-places{margin:0 0 8px}.taxmod-material-search-places legend{font-weight:600;margin-bottom:4px}.taxmod-material-search-places ul{margin:0}'
             . '.taxmod-material-search-msg{margin:4px 0 0;color:#b32d2e}.taxmod-material-search-hits li.is-empty{padding:6px 10px;color:#646970}.taxmod-material-search-hits li.is-failed{color:#b32d2e}.taxmod-material-search-msg:empty{display:none}'
             . '.taxmod-material-search-places li{margin:0 0 2px}.taxmod-material-search-places .n{color:#646970;margin-left:6px}'
-            . '</style><script>(function(){if(window.taxmodMaterialSearch){return;}window.taxmodMaterialSearch=1;var ready=new WeakSet();'
+            . '') . PageAssets::script('taxmod-stock-materialpicker-script-2', '(function(){if(window.taxmodMaterialSearch){return;}window.taxmodMaterialSearch=1;var ready=new WeakSet();'
             . 'function el(t,c,x){var e=document.createElement(t);if(c){e.className=c;}if(x!==undefined){e.textContent=x;}return e;}'
             . 'function num(v){return parseFloat(String(v).replace(",","."))||0;}'
             . 'function setup(root){if(ready.has(root)){return;}ready.add(root);var d=root.dataset,f=root.querySelector(".taxmod-material-search-input"),list=root.querySelector(".taxmod-material-search-hits"),'
@@ -267,6 +267,6 @@ final class MaterialPicker
             . 'root.querySelectorAll(".taxmod-material-search-out").forEach(function(o){o.value=v[o.dataset.part];});var c=root.querySelector(".taxmod-material-search-chosen");if(c){c.hidden=false;c.textContent=e.detail.word+" \u00b7 "+e.detail.path;}'
             . 'root.dispatchEvent(new CustomEvent("' . self::EVENT . '",{bubbles:true,detail:{key:root.dataset.key,thing:e.detail.thing,word:e.detail.word,place:e.detail.place,path:e.detail.path}}));});'
             . 'function all(){document.querySelectorAll(".taxmod-material-search[data-mode]").forEach(setup);}'
-            . 'var wait=null;all();document.addEventListener("DOMContentLoaded",all);new MutationObserver(function(){if(!wait){wait=setTimeout(function(){wait=null;all();},100);}}).observe(document.documentElement,{childList:true,subtree:true});})();</script>';
+            . 'var wait=null;all();document.addEventListener("DOMContentLoaded",all);new MutationObserver(function(){if(!wait){wait=setTimeout(function(){wait=null;all();},100);}}).observe(document.documentElement,{childList:true,subtree:true});})();');
     }
 }

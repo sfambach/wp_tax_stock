@@ -47,7 +47,7 @@ final class SimilarHint
         $said = ['identifier' => __('same part number', 'taxmod-stock'), 'name' => __('similar name', 'taxmod-stock'), 'head' => __('Something similar already exists, please check first:', 'taxmod-stock'),
             'tab' => __('opens in a new tab', 'taxmod-stock')];
 
-        return $html . '<script>(function(){var url=' . wp_json_encode($url) . ',said=' . wp_json_encode($said) . ',wait;'
+        return $html . PageAssets::script('taxmod-stock-similarhint-script-1', '(function(){var url=' . wp_json_encode($url) . ',said=' . wp_json_encode($said) . ',wait;'
             . 'function nameOf(b){if(!b.dataset.nameInput){return b.dataset.name||"";}var d=b.closest(".taxmod-dialog-panel")||document,i=d.querySelector("[name=\"" + CSS.escape(b.dataset.nameInput) + "\"]");return i?i.value.trim():"";}'
             . 'function ask(b){var n=nameOf(b),m=b.dataset.number||"",k=n+"|"+m;if(b.dataset.asked===k){return;}b.dataset.asked=k;b.textContent="";b.classList.remove("notice","notice-warning","inline");if(n===""&&m===""){return;}'
             . 'fetch(url+"&kind="+encodeURIComponent(b.dataset.kind)+"&name="+encodeURIComponent(n)+"&number="+encodeURIComponent(m),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(a){'
@@ -56,7 +56,7 @@ final class SimilarHint
             . 'b.classList.add("notice","notice-warning","inline");b.appendChild(p);b.appendChild(u);}).catch(function(){});}'
             . 'document.addEventListener("change",function(e){var t=e.target;if(t.classList&&t.classList.contains("taxmod-dialog-switch")&&t.checked){var d=t.parentNode;(d?d.querySelectorAll(".taxmod-stock-similar"):[]).forEach(ask);}});'
             . 'document.addEventListener("input",function(e){var t=e.target;if(!t.name){return;}clearTimeout(wait);wait=setTimeout(function(){document.querySelectorAll(".taxmod-stock-similar[data-name-input]").forEach(function(b){if(b.dataset.nameInput===t.name){ask(b);}});},400);});'
-            . '})();</script>';
+            . '})();');
     }
 
     /** Capability, nonce, then the modeller's answer with the address of each hit; read only. */

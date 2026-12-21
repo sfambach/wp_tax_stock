@@ -530,7 +530,7 @@ final class InboundPage
                 . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="store">'
                 . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
                 . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-                . ListPage::button(__('Put away', 'taxmod-stock'), primary: true) . '</form>'), '');
+                . ListPage::iconButton('download', __('Put away', 'taxmod-stock'), primary: true) . '</form>'), '');
         }
 
         // D-1611: «Zurück in Test» is the way back of the result, per row and ticked.
@@ -1204,7 +1204,7 @@ final class InboundPage
         // His choice 2026-11-09 (INF-116): «Material schon am Kauf wählen» — the receipt's own choosing, before anything arrives;
         // it keeps the choice and books nothing. His word 2026-11-16 «eine bitte nur mit beiden funktionen»: then it is the one table.
         $html = '<h4 class="taxmod-space-below-0-3em">' . esc_html__('Order items', 'taxmod-stock') . '</h4>'
-            . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : \Taxmod\WordPress\Admin\Table::list($columns, $rows));
+            . ($merged ? '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-assign="1" data-stage="' . esc_attr($stage->value) . '"></div>' : \Taxmod\WordPress\Admin\Bar::list('') . \Taxmod\WordPress\Admin\Table::list($columns, $rows)); // G17 (Stefan 21.12.): under the one bar
 
         $html .= $this->events($order);
 

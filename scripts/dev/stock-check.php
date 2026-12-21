@@ -942,7 +942,8 @@ $pruefe(str_contains($geoeffnet['main'], 'zuletzt=' . $kiste) && (bool) preg_mat
     'F52: «Zurück zum Baum» names the place it came from, and the tree has it chosen');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'lagerstruktur', 'ort' => $kiste];
 $html = (new StockPage())->render();
-$pruefe(str_contains($html, 'taxmod-tree-back') && ! str_contains($html, 'data-taxmod-pick=') && ! str_contains($html, 'id="taxmod-stock-new-place-0"'), 'F21: an opened place stands alone with «Zurück zum Baum», no tree and no second «Neuer Lagerort» beside it');
+// Stefan 21.12. «gleiche Darstellung = gleicher Baustein»: the opened place is the modeller's record page, its way back «Zurück zum Baum».
+$pruefe(str_contains($html, 'taxmod-back') && str_contains($html, 'Zurück zum Baum') && ! str_contains($html, 'data-taxmod-pick=') && ! str_contains($html, 'id="taxmod-stock-new-place-0"'), 'F21: an opened place stands alone with «Zurück zum Baum», no tree and no second «Neuer Lagerort» beside it');
 $pruefe(str_contains($html, '>Lagerort – __Kiste<') && str_contains($html, 'Lager › __Schrank › __Schublade 2') && str_contains($html, 'Umlagerungen') && str_contains($html, 'taxmod-stock-move-place-' . $kiste) && str_contains($html, 'taxmod-stock-new-place-' . $kiste), 'Lagerstruktur: the place on the right with where it lies, its moves and its actions');
 $pruefe(str_contains($html, 'name="return_ort" value="' . $kiste . '"'), 'Lagerstruktur: the forms come back to the place');
 $pruefe(! str_contains($html, 'name="parent[' . $kiste . ']" value="' . $kiste . '"'), 'Verschieben does not offer the box itself');
@@ -1990,7 +1991,15 @@ $pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress
 // Stefan 02.12. «die we nummer mit anzeigen»: each Vorgang names its record number behind its kind.
 $pruefe((bool) preg_match('~>Wareneingang\b.*?</a> #\\d+~', $html), 'Vorgänge: «Wareneingang» shows its Vorgang number');
 // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to a row lands on it after the page settled, and the row is marked.
-$pruefe(str_contains($html, ':target>*{background:') && str_contains($html, 'addEventListener("load"') && str_contains($html, 'scrollIntoView({block:"center"})'),
+// G3 (Stefan 21.12.): the page's style and script are handed to WordPress (PageAssets), not written into the page.
+$beigabe = '';
+foreach (wp_styles()->queue as $griff) {
+    $beigabe .= str_starts_with((string) $griff, 'taxmod-stock-') ? implode("\n", (array) wp_styles()->get_data($griff, 'after')) : '';
+}
+foreach (wp_scripts()->queue as $griff) {
+    $beigabe .= str_starts_with((string) $griff, 'taxmod-stock-') ? implode("\n", (array) wp_scripts()->get_data($griff, 'after')) : '';
+}
+$pruefe(str_contains($beigabe, ':target>*{background:') && str_contains($beigabe, 'addEventListener("load"') && str_contains($beigabe, 'scrollIntoView({block:"center"})'),
     'a link to one row (#taxmod-stock-…) is scrolled to after load and marked');
 // D-1310: Material › Einkauf links purchase and order to the order's own view in the Wareneingang.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf'];

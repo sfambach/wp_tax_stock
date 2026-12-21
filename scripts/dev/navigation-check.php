@@ -207,7 +207,8 @@ $fertigungKeys = array_column($fertigung, 'key');
 $pruefe(in_array('project-boxes', $fertigungKeys, true) === (StockPage::boxesInModule() === null) && (StockPage::boxesInModule() !== null || $fertigungKeys[0] === 'project-boxes') && end($fertigungKeys) === 'module-__navcheck-production',
     'D-1142: a page announced with area «production» stands under Fertigung, after Projekt-Gebinde where the stock still shows it (' . implode(', ', $fertigungKeys) . ')');
 $_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-deep'];
-$tief = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
+// G3 (Stefan 21.12.): the frame's look is the stylesheet assets/logistics-shell.css, enqueued on every logistics page.
+$tief = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>') . "\n" . (string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css');
 $pruefe(substr_count($tief, 'taxmod-shell-group is-open') === 2 && str_contains($tief, '>Ebene B</a><ul><li><a') && str_contains($tief, 'aria-current="page">Tief</a>'), 'a page with a path of two groups stands three levels deep, its groups open (n levels)');
 // D-1521, his word 2026-11-20 «die Box rechts, die verschwindet ein bisschen aus dem Bild raus»: the shell keeps WordPress's right margin.
 $pruefe((bool) preg_match('~\.taxmod-shell\{[^}]*margin:10px 20px 0 0~', $tief), 'D-1521: the shell keeps a right margin, a box on the right stays inside the screen');
@@ -215,7 +216,7 @@ $pruefe(str_contains($tief, '<div class="taxmod-shell-column"><div class="taxmod
 $pruefe(str_contains($tief, '.taxmod-shell-main{overflow-x:auto;position:relative}'), 'Live-Check 16: what scrolls beside the menu is the frame of its absolute children, so none widens the page');
 $pruefe(str_contains($tief, '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'), 'e2e 04.12.: a fixed table with column widths stays fixed beside the menu, so its last column stays in the card');
 $pruefe(str_contains($tief, 'input[type="number"][name^="quantity["]{width:6em'), 'e2e 12.12.: a quantity box in a list is as wide as a quantity (Bedarf at 1137 px)');
-$seite = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/LogisticsShell.php');
+$seite = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/LogisticsShell.php') . (string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css');
 $pruefe(str_contains($seite, ".taxmod-shell-side .taxmod-record-tree{max-height:none;overflow:hidden;padding:0}") && str_contains($seite, '.taxmod-shell-side .taxmod-chooser-tree{flex:1 1 auto;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto') && str_contains($seite, '.taxmod-shell-side{flex:none;height:max(16em,70vh);max-height:max(16em,calc(100vh - 52px));'), 'D-1575: the tree box beside the menu is 70vh high, never past the window, and has exactly one scroller, the tree list');
 // D-1128, his word «auf dem hauptknoten eine übersicht zu bekommen mit abstprung»: an area and a group open an overview of tiles.
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'stock'];
@@ -343,7 +344,7 @@ $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand'];
 $parts = (new StockPage())->parts();
 $html  = LogisticsShell::wrap(StockPage::PAGE, $parts['main'], $parts['side']);
 $pruefe(! method_exists(ListPage::class, 'sideTree') || ! str_contains($parts['side'], 'class="taxmod-chooser') || (str_contains($parts['side'], 'data-taxmod-tree="taxmod_stock_groups"') && str_contains($parts['side'], 'taxmod-side-tree-collapse')), 'Gruppenbestand: the tree on the left is the modeller\'s side tree, with «Alle aufklappen / zuklappen» and the kept state');
-$pruefe(str_contains($html, 'grid-template-columns:300px'), 'his word «das genaze menü etwas breiter machen 1,5 mal so viel»: the left column is 300 px');
+$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css'), 'grid-template-columns:300px') && str_contains($html, 'class="taxmod-shell'), 'his word «das genaze menü etwas breiter machen 1,5 mal so viel»: the left column is 300 px');
 
 echo "Grundeinstellungen\n";
 $_GET = ['page' => SettingsPage::PAGE];

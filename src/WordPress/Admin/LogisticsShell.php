@@ -273,13 +273,16 @@ final class LogisticsShell
         }
 
         // G3 (Stefan 21.12.): the frame's look is assets/logistics-shell.css, enqueued with the page (Plugin, admin_enqueue_scripts).
-        return '<div class="taxmod-shell' . (self::isFullscreen() ? ' is-fullscreen' : '') . ($side === '' ? '' : ' has-side') . '">'
+        // Stefan 21.12. («Split Layout … für mehrere Splits»): menu | page is the modeller's split layout, the menu 300 px wide.
+        return \Taxmod\WordPress\Admin\Split::layout([
             // D-1521, his word 2026-11-20: «wenn … das Menü auf Höhe des unteren Kästchen anfangen würde. Mach doch da einfach mal ein
             // Kästchen drüber in der Größe der Überschrift», «Tax Logistik … diesen oberen Punkt im Menü Logistik einfach weglassen» —
             // the module's name in a box as high as the page head beside it, and no title inside the menu any more.
-            . '<div class="taxmod-shell-column"><div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
-            . self::menu($navigation, $active) . '</nav>' . ($side === '' ? '' : '<div class="taxmod-shell-side" id="taxmod-shell-side" data-taxmod-morph>' . $side . '</div>')
-            . '</div><div class="taxmod-shell-main">' . self::backLink() . $html . '</div></div>';
+            ['class' => 'taxmod-shell-column', 'width' => '300px',
+                'html' => '<div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
+                    . self::menu($navigation, $active) . '</nav>' . ($side === '' ? '' : '<div class="taxmod-shell-side" id="taxmod-shell-side" data-taxmod-morph>' . $side . '</div>')],
+            ['class' => 'taxmod-shell-main', 'html' => self::backLink() . $html],
+        ], 'taxmod-shell' . (self::isFullscreen() ? ' is-fullscreen' : '') . ($side === '' ? '' : ' has-side'));
     }
 
     /**

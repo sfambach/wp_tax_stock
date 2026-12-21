@@ -628,7 +628,7 @@ final class PurchasePage
         $html   = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-reorder-box">'
             . $this->hidden('reorder', 'neu')
             . ($return === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode($return)) . '">')
-            . '<h2 class="taxmod-flush-top">' . esc_html__('Reorder', 'taxmod-stock') . '</h2>'
+            . Screen::title(__('Reorder', 'taxmod-stock'), 'taxmod-flush-top')
             // D-1308: the acts in the toolbar above the form.
             . Bar::buttons([[ListPage::button(__('Add', 'taxmod-stock'), primary: true)], [ListPage::button(__('Cancel', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
         $rows = [];
@@ -1140,7 +1140,7 @@ final class PurchasePage
         }
 
         $html = '<p><a href="' . esc_url($back) . '">← ' . esc_html__('Back to the demand', 'taxmod-stock') . '</a></p>'
-            . '<h2>' . esc_html(sprintf(/* translators: 1: position, 2: quantity */ __('Quotes for %1$s (%2$d pcs)', 'taxmod-stock'), $label, $quantity)) . '</h2>'
+            . Screen::title(sprintf(/* translators: 1: position, 2: quantity */ __('Quotes for %1$s (%2$d pcs)', 'taxmod-stock'), $label, $quantity))
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
             . '<input type="search" name="q" class="regular-text" value="' . esc_attr($typed) . '" placeholder="' . esc_attr__('Item no., manufacturer number or search term', 'taxmod-stock') . '"> ' . ListPage::button(__('Search', 'taxmod-stock')) . '</form>'

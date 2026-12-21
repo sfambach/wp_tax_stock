@@ -541,7 +541,7 @@ final class InboundPage
             $bar
         );
 
-        return '<h2>' . esc_html__('Tested – put away', 'taxmod-stock') . '</h2>'
+        return Screen::title(__('Tested – put away', 'taxmod-stock'))
             . '<p>' . esc_html__('Tested and still at the test place in goods in. «Put away» transfers to the material\'s storage place (otherwise that of its product group). Back: cancel the transfer «Put away after test» at the material under Stock › Transactions; the lot is then back here. Defective and Partly OK go to clarification right away with the result.', 'taxmod-stock') . '</p>'
             . $bar
             . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Lies at', 'taxmod-stock'), '12em'], [__('Target', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
@@ -584,7 +584,7 @@ final class InboundPage
             $bar
         );
 
-        return '<h2>' . esc_html__('With finding', 'taxmod-stock') . '</h2>'
+        return Screen::title(__('With finding', 'taxmod-stock'))
             . '<p>' . esc_html__('Defective, Partly OK or Maintenance needed, still at the test place or in clarification. «Back to test» takes the result back: the lot is untested again, the transfer to clarification is cancelled.', 'taxmod-stock') . '</p>'
             . $bar
             . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Finding', 'taxmod-stock'), ''], [__('Lies at', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
@@ -768,7 +768,7 @@ final class InboundPage
         // His mark 2026-11-09: no empty line between the arrows and the way back — the arrows keep their own margin.
         return '<p class="taxmod-flush-top"><a href="' . esc_url(self::url(['tab' => $tab])) . '">← ' . esc_html(sprintf(/* translators: %s: name of the tab */ __('Back to «%s»', 'taxmod-stock'), $this->tabName($tab))) . '</a></p>'
             . '<div class="taxmod-order-head">'
-            . '<div><h2 class="taxmod-order-title">' . esc_html($label) . ($late ? ' <span class="taxmod-error taxmod-smaller">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '') . '</h2>'
+            . '<div>' . Screen::title($label, 'taxmod-order-title', after: $late ? ' <span class="taxmod-error taxmod-smaller">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
             . ($about === '' ? '' : '<p class="description taxmod-flush-top">' . esc_html($about) . '</p>') . '</div></div>'
             // D-1308: the order's acts as the toolbar, top left under its name — unless the purchases come as the one table,
             // whose bar carries them (D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»).

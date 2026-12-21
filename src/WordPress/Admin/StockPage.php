@@ -1187,7 +1187,7 @@ final class StockPage
             $this->createDrawn = $newThing !== '';
             $bar      = array_values(array_filter([$newGroup, $newThing]));
 
-            return $this->backToTree($back) . '<h2>' . esc_html($this->stock->path($group)) . '</h2>' . ($bar === [] ? '' : Bar::buttons([$bar]))
+            return $this->backToTree($back) . Screen::title($this->stock->path($group)) . ($bar === [] ? '' : Bar::buttons([$bar]))
                 . $this->groupProperties($group) . $this->groupPreset($group) . $this->materialList($list, true, $group);
         }
 
@@ -3884,7 +3884,7 @@ final class StockPage
             );
         }
 
-        return '<h2>' . esc_html__('Project containers', 'taxmod-stock') . '</h2><p>' . esc_html__('Each storage place with a project against its project\'s parts list: what is there, what is missing, what is too much. Everything in the container and in the places in it is counted.', 'taxmod-stock') . '</p>'
+        return Screen::title(__('Project containers', 'taxmod-stock')) . '<p>' . esc_html__('Each storage place with a project against its project\'s parts list: what is there, what is missing, what is too much. Everything in the container and in the places in it is counted.', 'taxmod-stock') . '</p>'
             . Bar::list(sprintf(/* translators: %d: boxes */ _n('%d container', '%d container', count($boxes), 'taxmod-stock'), count($boxes)), '', '', true)
             . \Taxmod\WordPress\Admin\Table::list([[__('Container', 'taxmod-stock'), ''], [__('Project', 'taxmod-stock'), '14em'], [__('Parts', 'taxmod-stock'), '5em'], [__('Status', 'taxmod-stock'), '10em'], [__('Too much', 'taxmod-stock'), '6em']],
                 $body === '' ? $this->noItems(5) : $body);
@@ -4510,11 +4510,11 @@ final class StockPage
             // D-1308: the acts in the toolbar above the form.
             // Nacht-Review 12.12. (lager-stockpage Nr. 7, D-1683): a page's bar holds no filled button.
             . Bar::buttons([[ListPage::button(__('Split up', 'taxmod-stock'), '', false, 'submit', __('Split up', 'taxmod-stock'))], [ListPage::button(__('Cancel', 'taxmod-stock'), $cancel)]])
-            . '<h2>' . esc_html(sprintf(
+            . Screen::title(sprintf(
                 /* translators: %s: the lot purchase */
                 __('Split bundle: %s', 'taxmod-stock'),
                 $labels[$purchase] ?? '#' . $purchase
-            )) . '</h2>'
+            ))
             . (($about[$purchase] ?? '') === '' ? '' : '<p class="description">' . esc_html($about[$purchase]) . '</p>')
             . '<p>' . esc_html__('One row per part: find a material or create it new in a material group, quantity, optionally price per piece. The first row takes over the bundle order item (without prices the whole price stays there), each further one becomes its own order item of the order. Putting away only happens with goods in.', 'taxmod-stock') . '</p>';
         $rows = [];
@@ -5900,7 +5900,7 @@ final class StockPage
             . '<button type="submit" name="booking" value="ort" tabindex="-1" aria-hidden="true" class="taxmod-default-submit"></button>' // G20: unsichtbarer Standardknopf für Enter, Lager
             . '<p>' . esc_html__('Places are a tree: stock → area → place. Boxes and cartons are movable places; «Re-hang» moves them with their content.', 'taxmod-stock') . '</p>'
             . $table
-            . '<h2>' . esc_html__('New storage place', 'taxmod-stock') . '</h2><div class="taxmod-space-y-1em">'
+            . Screen::title(__('New storage place', 'taxmod-stock')) . '<div class="taxmod-space-y-1em">'
             . '<label>' . esc_html__('Name', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 20]) . '</label> '
             . '<span>' . esc_html__('lies in', 'taxmod-stock') . ' ' . $this->stock->placeChooser('new_parent') . ' <span class="description">' . esc_html__('empty: top level', 'taxmod-stock') . '</span></span> '
             . '<label>' . ListPage::field(InputKind::Tick, 'movable', '1') . ' ' . esc_html__('movable (box, carton)', 'taxmod-stock') . '</label> '
@@ -6540,7 +6540,7 @@ final class StockPage
     {
         $s     = $this->stock->structure();
         $types = $this->stock->placeTypes();
-        $html  = '<h2>' . esc_html__('Place types', 'taxmod-stock') . '</h2>';
+        $html  = Screen::title(__('Place types', 'taxmod-stock'));
 
         if (! $s->hasNode('location_type')) {
             return $html . '<p class="description">' . esc_html__('The model knows no place types yet.', 'taxmod-stock') . '</p>';
@@ -7382,7 +7382,7 @@ final class StockPage
         $submit = ListPage::button(__('Book consumption', 'taxmod-stock'), '', true, 'submit', __('Book consumption', 'taxmod-stock'));
 
         // D-1436: the page says what it does, like a dialog.
-        return '<h2>' . esc_html__('Book consumption (book out)', 'taxmod-stock') . '</h2>'
+        return Screen::title(__('Book consumption (book out)', 'taxmod-stock'))
             . str_replace('<form ', '<form id="taxmod-stock-consumption" ', $this->formStart('verbrauch')) . self::actForm($rows, $submit) . '</form>';
     }
 
@@ -7449,11 +7449,11 @@ final class StockPage
         }
 
         $name = (string) ($this->stock->tree()[$parent]['name'] ?? '');
-        $html = '<h2>' . esc_html(sprintf(
+        $html = Screen::title(sprintf(
             /* translators: %s: name of the group above */
             __('Take over from «%s»', 'taxmod-stock'),
             $name
-        )) . '</h2><p>' . esc_html__('Set filters, press «Preview», untick everything that should stay. Every filter set must fit; without filters everything from the group above counts.', 'taxmod-stock') . '</p>'
+        )) . '<p>' . esc_html__('Set filters, press «Preview», untick everything that should stay. Every filter set must fit; without filters everything from the group above counts.', 'taxmod-stock') . '</p>'
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">' . $hidden
             . \Taxmod\WordPress\Admin\Table::plain([[__('Field', 'taxmod-stock')], [__('Operator', 'taxmod-stock')], [__('Value', 'taxmod-stock')]], $lines, '', 'taxmod-stock-takeover-filters')
             . '<p>' . ListPage::button(__('Preview', 'taxmod-stock'), '', false, 'vorschau', '1') . ' <a class="button-link" href="' . esc_url($back) . '">' . esc_html__('Cancel', 'taxmod-stock') . '</a></p></form>';

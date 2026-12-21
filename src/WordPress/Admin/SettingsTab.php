@@ -3,6 +3,7 @@
 namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Table;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\Structure;
@@ -49,7 +50,7 @@ final class SettingsTab
 
         $raw = get_option(StockService::OPTION, []);
 
-        $html .= '<h2>' . esc_html__('Stock structure ids', 'taxmod-stock') . '</h2>'
+        $html .= Screen::title(__('Stock structure ids', 'taxmod-stock'))
             . '<p>' . esc_html__('The ids of the nodes, fields and values in which the stock writes its records.', 'taxmod-stock') . '</p>'
             . '<p><label for="taxmod-stock-structure"><strong>' . esc_html__('Take structure as JSON', 'taxmod-stock') . '</strong></label><br>'
             . '<textarea id="taxmod-stock-structure" name="taxmod_stock_structure" rows="12" class="large-text code"></textarea></p>';

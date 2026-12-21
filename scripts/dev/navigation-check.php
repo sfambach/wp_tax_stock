@@ -212,7 +212,7 @@ $tief = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>') . "\n" . (string) fil
 $pruefe(substr_count($tief, 'taxmod-shell-group is-open') === 2 && str_contains($tief, '>Ebene B</a><ul><li><a') && str_contains($tief, 'aria-current="page">Tief</a>'), 'a page with a path of two groups stands three levels deep, its groups open (n levels)');
 // D-1521, his word 2026-11-20 «die Box rechts, die verschwindet ein bisschen aus dem Bild raus»: the shell keeps WordPress's right margin.
 $pruefe((bool) preg_match('~\.taxmod-shell\{[^}]*margin:10px 20px 0 0~', $tief), 'D-1521: the shell keeps a right margin, a box on the right stays inside the screen');
-$pruefe(str_contains($tief, '<div class="taxmod-shell-column"><div class="taxmod-shell-head">Tax Logistik</div><nav') && ! str_contains($tief, 'taxmod-shell-title">Logistik') && (bool) preg_match('~\.taxmod-shell-head,\.taxmod-shell-main>h2:first-child\{[^}]*min-height:var\(--taxmod-head-height~', $tief), 'D-1521: a box as high as the page head stands above the menu, so menu and content start on one line');
+$pruefe(str_contains($tief, '<div class="taxmod-split-pane taxmod-shell-column"><div class="taxmod-shell-head">Tax Logistik</div><nav') && ! str_contains($tief, 'taxmod-shell-title">Logistik') && (bool) preg_match('~\.taxmod-shell-head,\.taxmod-shell-main>h2:first-child\{[^}]*min-height:var\(--taxmod-head-height~', $tief), 'D-1521: a box as high as the page head stands above the menu, so menu and content start on one line');
 $pruefe(str_contains($tief, '.taxmod-shell-main{overflow-x:auto;position:relative}'), 'Live-Check 16: what scrolls beside the menu is the frame of its absolute children, so none widens the page');
 $pruefe(str_contains($tief, '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'), 'e2e 04.12.: a fixed table with column widths stays fixed beside the menu, so its last column stays in the card');
 $pruefe(str_contains($tief, 'input[type="number"][name^="quantity["]{width:6em'), 'e2e 12.12.: a quantity box in a list is as wide as a quantity (Bedarf at 1137 px)');
@@ -344,13 +344,13 @@ $_GET = ['page' => StockPage::PAGE, 'tab' => 'gruppenbestand'];
 $parts = (new StockPage())->parts();
 $html  = LogisticsShell::wrap(StockPage::PAGE, $parts['main'], $parts['side']);
 $pruefe(! method_exists(ListPage::class, 'sideTree') || ! str_contains($parts['side'], 'class="taxmod-chooser') || (str_contains($parts['side'], 'data-taxmod-tree="taxmod_stock_groups"') && str_contains($parts['side'], 'taxmod-side-tree-collapse')), 'Gruppenbestand: the tree on the left is the modeller\'s side tree, with «Alle aufklappen / zuklappen» and the kept state');
-$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css'), 'grid-template-columns:300px') && str_contains($html, 'class="taxmod-shell'), 'his word «das genaze menü etwas breiter machen 1,5 mal so viel»: the left column is 300 px');
+$pruefe(str_contains($html, 'class="taxmod-split taxmod-shell') && str_contains($html, '--taxmod-split-columns:300px minmax(0,1fr)'), 'his word «das genaze menü etwas breiter machen 1,5 mal so viel»: the left column is 300 px');
 
 echo "Grundeinstellungen\n";
 $_GET = ['page' => SettingsPage::PAGE];
 $html = LogisticsShell::wrap(SettingsPage::PAGE, (new SettingsPage())->render());
 $pruefe(str_contains($html, 'aria-current="page">Grundeinstellungen</a>'), 'the page stands inside the navigation');
-$pruefe(! str_contains($html, 'class="taxmod-shell-side"') && str_contains($html, 'class="taxmod-shell"'), 'a page without a box under the navigation keeps the plain navigation (D-1092)');
+$pruefe(! str_contains($html, 'class="taxmod-shell-side"') && str_contains($html, 'class="taxmod-split taxmod-shell"'), 'a page without a box under the navigation keeps the plain navigation (D-1092)');
 $pruefe(str_contains($html, 'name="taxmod_stock_material_in[0]"') && str_contains($html, 'name="taxmod_stock_test_place"') && ! str_contains($html, 'name="taxmod_stock_tests[0]"') && str_contains($html, 'name="taxmod_stock_views[material]"'), 'it carries the business settings');
 $pruefe(str_contains($html, 'value="' . SettingsPage::ACTION . '"') && str_contains($html, 'name="_wpnonce"'), 'it posts to its own handler with a nonce');
 $pruefe(! str_contains($html, 'taxmod_stock_structure'), 'the structure JSON is not on it');

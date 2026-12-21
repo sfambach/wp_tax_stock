@@ -8132,10 +8132,6 @@ final class StockPage
             // A required chooser ({@see self::materialPicker()}): the submit buttons of its form stay off until a material is chosen.
             . 'function need(){document.querySelectorAll(' . wp_json_encode('.' . self::NEEDS_MATERIAL) . ').forEach(function(w){var f=w.closest("form");'
             . 'var r=w.querySelector(\'input[type="radio"]:checked\');if(f){f.querySelectorAll(\'button[type="submit"]\').forEach(function(b){b.disabled=!(r&&r.value);});}});}'
-            // Earth-e2e 20.12.: a dialog's button that needs a choice ({@see self::newThingDialog()}) stays off until that field holds one.
-            . 'function needs(){document.querySelectorAll("button[data-taxmod-needs]").forEach(function(b){var n=b.getAttribute("data-taxmod-needs");'
-            . 'var v=[].slice.call(document.querySelectorAll(\'[name="\'+CSS.escape(n)+\'"]\')).some(function(i){return (i.type==="radio"||i.type==="checkbox")?i.checked&&i.value!=="":i.value!==""&&i.value!=="0";});b.disabled=!v;});}'
-            . 'var was=need;need=function(){was();needs();};'
             . 'document.addEventListener("change",function(r){put(r);need();});document.addEventListener("taxmod-record-picked",function(r){put(r);need();});'
             . 'document.addEventListener("click",function(){setTimeout(need,0);});'
             . 'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",need);}else{need();}})();</script>';
@@ -8389,12 +8385,10 @@ final class StockPage
         // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens and as the name is typed.
         $field    .= SimilarHint::element('material', 'newname[' . $purchase . ']', $label, $s->hasField('purchase_number') ? (string) ($purchases->first($purchase, $s->field('purchase_number')) ?? '') : '');
 
-        $dialog = ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW'));
-
         // Earth-e2e 20.12.: without a group «Anlegen» only saved the row and made nothing, silently — it stays grey until a group is
-        // chosen, as in the set and the count, its reason as tooltip ({@see self::unitScript()}).
-        return preg_replace('/<button type="submit" class="button button-primary" name="booking" value="zuordnen"/', '<button type="submit" class="button button-primary" name="booking" value="zuordnen" disabled'
-            . ' data-taxmod-needs="' . esc_attr('newgroup[' . $purchase . ']') . '" title="' . esc_attr__('Choose a group first.', 'taxmod-stock') . '"', $dialog, 1) . ' ';
+        // chosen, its reason as tooltip. Design-Nachtcheck 21.12.: through the modeller's dialogAction(needs:), not rewritten HTML.
+        return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW'),
+            needs: 'newgroup[' . $purchase . ']', needsTitle: __('Choose a group first.', 'taxmod-stock')) . ' ';
     }
 
     /**

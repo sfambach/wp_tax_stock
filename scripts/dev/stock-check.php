@@ -1508,6 +1508,11 @@ $f58Pick = apply_filters('taxmod_stock_book_pick', null, ['reference' => $auftra
 $f58Nach = array_values(apply_filters('taxmod_stock_reservations_of', null, ['subjects' => [$auftrag]])[$auftrag] ?? []);
 $pruefe($f58Lot > 0 && is_array($f58Res) && is_int($f58Pick) && count($f58Nach) === 1 && abs((float) $f58Nach[0]['quantity'] - 1.0) < 1e-6 && $f58Nach[0]['place'] === $f58Ort && $f58Nach[0]['position'] === $r['t1'],
     'F58: 2 reserved at a place, 1 picked into the box — 1 stays reserved there, with its position' . ($f58Res instanceof WP_Error ? ': ' . $f58Res->get_error_message() : '') . ($f58Pick instanceof WP_Error ? ': ' . $f58Pick->get_error_message() : '') . ' ' . wp_json_encode($f58Nach));
+// E45 (e2e): what an order reserved is free for that order — «Bestand hinzufügen» in the fitting finds it, any other asker does not.
+$e45S    = new StockService();
+$e45Fremd = array_sum($e45S->freeStockByPlace([$bc])[$bc] ?? []);
+$e45Eigen = array_sum($e45S->freeStockByPlace([$bc], 0, 0, $auftrag)[$bc] ?? []);
+$pruefe($f58Lot > 0 && abs($e45Eigen - $e45Fremd - 1.0) < 1e-6, "E45: the order's own reserved piece counts as free for it, not for others ({$e45Fremd} → {$e45Eigen})");
 apply_filters('taxmod_stock_release', null, ['subject' => $auftrag]);
 
 // D-1097, his word «eine Position gehört zu genau einem Kopf»: after every booking above, each line and each purchase has one head.

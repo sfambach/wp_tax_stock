@@ -5109,7 +5109,7 @@ final class StockPage
             // hit carries its stocks — where it lies free, read once for all hits with the rules of the picker's places (D-1146, D-1582).
             $ids   = array_map(static fn (array $hit): int => (int) $hit['id'], $hits);
             $free  = [];
-            $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free);
+            $where = empty($_GET['where']) ? [] : $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free, absint($_GET['for'] ?? 0));
             // Stefan 19:36: stock reserved elsewhere does not show — the picker lists only what lies free, by the same source as the
             // places (freeStockByPlace), and a hit's quantity is what lies free.
             if (! empty($_GET['where'])) {
@@ -5138,9 +5138,9 @@ final class StockPage
      * @param array<int, float>  $total filled: thing → all it has free
      * @return array<int, list<array{place: int, path: string, quantity: string, unit: string}>> thing → its stocks
      */
-    private function freeWhere(array $things, int $except, int $within, array $units, array &$total): array
+    private function freeWhere(array $things, int $except, int $within, array $units, array &$total, int $for = 0): array
     {
-        $free   = $things === [] ? [] : $this->stock->freeStockByPlace($things, $except, $within);
+        $free   = $things === [] ? [] : $this->stock->freeStockByPlace($things, $except, $within, $for);
         $places = $free === [] ? [] : $this->stock->places();
         $out    = [];
 
@@ -5234,7 +5234,7 @@ final class StockPage
                 $ids    = array_values(array_filter(array_map(static fn (array $hit): int => (int) $hit['id'], $things)));
                 $units  = $this->stock->unitWords($ids);
                 $free   = [];
-                $where  = $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free);
+                $where  = $this->freeWhere($ids, absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), $units, $free, absint($_GET['for'] ?? 0));
                 $things = array_values(array_map(static fn (array $hit): array => $hit + ['quantity' => ListPage::number($free[(int) $hit['id']] ?? 0.0),
                     'unit' => $units[(int) $hit['id']] ?? '', 'places' => $where[(int) $hit['id']] ?? []],
                     array_filter($things, static fn (array $hit): bool => ($where[(int) $hit['id']] ?? []) !== [])));

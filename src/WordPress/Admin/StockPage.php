@@ -833,10 +833,6 @@ final class StockPage
     }
 
     /**
-     * D-997: the things the stock knows as one list; a group chosen adds the columns of its technical data, and a
-     * row's details are its lots.
-     */
-    /**
      * Load time 22.12.: the list «← Zur Liste» comes back to, written only when it changed or half its day is gone — before, every
      * view of the material list wrote two options (value and timeout), 2 × 15 ms on Slot 4 and more live.
      */
@@ -852,6 +848,10 @@ final class StockPage
         set_transient($key, $url, DAY_IN_SECONDS);
     }
 
+    /**
+     * D-997: the things the stock knows as one list; a group chosen adds the columns of its technical data, and a
+     * row's details are its lots.
+     */
     private function materialList(StockList $list, bool $branch = false, int $chosen = 0): string
     {
         $tab    = $branch ? 'gruppenbestand' : 'material';

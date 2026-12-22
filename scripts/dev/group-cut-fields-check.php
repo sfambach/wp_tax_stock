@@ -93,6 +93,21 @@ $pruefe(isset($teilbar[$l]) && ($teilbar[$l]['loss'] ?? 0) === 3, 'without a gro
 $antwort = apply_filters('taxmod_stock_cut_losses', null, ['things' => [$g, $l]]);
 $pruefe($antwort === [$g => 2, $l => 3], 'the filter taxmod_stock_cut_losses answers the same');
 
+echo "Load time 22.12. (Earth profile, order 138338: every Fertigung page counted all values of the model for the cut losses)\n";
+$gezaehlt = 0;
+$zaehler  = static function (string $sql) use (&$gezaehlt): string {
+    $gezaehlt += preg_match('/COUNT\(DISTINCT node_record_id\).*GROUP BY relation_id/s', $sql);
+
+    return $sql;
+};
+add_filter('query', $zaehler);
+$frisch = new StockService();
+$pruefe($frisch->cutLossesOf([$g, $l]) === [$g => 2, $l => 3] && $gezaehlt === 0, "the cut losses count no values of the model (counted {$gezaehlt}×)");
+remove_filter('query', $zaehler);
+$liste  = wp_get_ability('taxmod/fields')->execute(['target' => (int) $f['e_loss'], 'limit' => 1000]);
+$soll   = array_map(static fn (array $row): int => (int) $row[0], (array) ($liste['rows'] ?? []));
+$pruefe($frisch->elementFieldsOf('cut_loss_element') === $soll && count($soll) === 2, 'the same fields of the element as the field list, in its order');
+
 echo "The tab «Extras»\n";
 $seite  = new StockPage();
 $extras = new ReflectionMethod(StockPage::class, 'extrasFields');

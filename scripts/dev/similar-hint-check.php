@@ -32,7 +32,7 @@ foreach ([
     'no ability is asked outside the gateway'                   => ! str_contains($service, 'wp_get_ability(') && substr_count((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/ModelGateway.php'), 'wp_get_ability(') >= 1,
     'material links go to the Logistik module'                  => str_contains($answer, "StockPage::thingUrl(\$h['record'], 'bestand')") && ! str_contains($answer, "'page' => 'taxmod'"),
     'the hint writes nothing'                                   => ! str_contains($answer, 'modelWrite') && ! str_contains($answer, 'serially'),
-    'the gate asks at least the modeller of D-1695'             => preg_match("/MIN_MODELLER = '([0-9.]+)'/", $plugin, $gate) === 1 && version_compare($gate[1], '0.2.327', '>=') && str_contains($plugin, 'Plugin::VERSION, self::MIN_MODELLER, \'<\')'),
+    'the gate asks at least the modeller of D-1695'             => preg_match("/MIN_MODELLER = '([0-9A-Za-z.-]+)'/", $plugin, $gate) === 1 && version_compare($gate[1], '0.2.327', '>=') && str_contains($plugin, 'Plugin::VERSION, self::MIN_MODELLER, \'<\')'),
 ] as $what => $green) {
     echo ($green ? '  OK   ' : '  FAIL ') . $what . "\n";
     $red += $green ? 0 : 1;

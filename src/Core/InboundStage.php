@@ -21,4 +21,14 @@ enum InboundStage: string
     {
         return [self::Ordered, self::Shipped, self::Arrived, self::Booked];
     }
+
+    /**
+     * Shown under «Alle»: every stage but the archive, unless he searches there. Stefan 22.12. (Amazon 306-1001755-8609103,
+     * ordered before the start day: «die ist nicht sichtbar wegen archiv fehler»): «Alle» is where an order is looked up (F46),
+     * so a search finds an archived order too.
+     */
+    public function inAll(bool $searching): bool
+    {
+        return $searching || $this !== self::Archived;
+    }
 }

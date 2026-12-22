@@ -170,8 +170,10 @@ final class Bookings
         $unit  = $part === null ? null : ($part[(string) $s->field('money_unit')] ?? null);
         $total = $part === null ? 0.0 : (float) ($part[(string) $s->field('money_amount')] ?? 0) * (float) $quantity;
         $head  = $this->lot($name, $thing, (string) $purchase, $this->moneyPart('0', $unit), '', $choice->location);
+        // Stefan 22.12.: the head holds the sets the form names; the purchase's count (often pieces) only prices them.
+        $sets  = $set->sets ?? $quantity;
 
-        $this->line($name, $head, $quantity, null, $this->homeOf($head));
+        $this->line($name, $head, $sets, null, $this->homeOf($head));
 
         $counts = array_map(static fn (SplitRow $row): string => Quantity::positive($row->quantity), $set->rows);
         $each   = $part === null ? null : $this->moneyPart(self::signed(SetReceipt::piecePrice($total, array_sum(array_map('floatval', $counts)))), $unit);
@@ -189,7 +191,7 @@ final class Bookings
                 (string) $s->field('set_content_thing')    => $member,
                 (string) $s->field('set_content_quantity') => $this->quantities->written(
                     $s->field('set_content_quantity'),
-                    self::signed((float) $counts[$index] / max(1.0, (float) $quantity)),
+                    self::signed((float) $counts[$index] / max(1.0, (float) $sets)),
                     ctype_digit($member) ? (int) $member : null,
                     null
                 ),

@@ -212,6 +212,17 @@ final class Consistency
         $lotsOf      = [];
 
         $count       = $this->s->value('kind_count');
+        // Beta 1.0.1 (S08, overbooked 11 → 12): a set's head holds the sets, its sub-lots the pieces the purchase counts (D-1381) —
+        // the head brought nothing in on top.
+        $heads       = [];
+        if ($this->s->hasField('lot_from_set')) {
+            foreach ($this->lots->ids() as $id) {
+                $from = (int) ($this->lots->first($id, $this->s->field('lot_from_set')) ?? 0);
+                if ($from > 0) {
+                    $heads[$from] = true;
+                }
+            }
+        }
 
         foreach ($this->transactions->ids() as $deal) {
             $kind = $this->kindOf($deal);
@@ -225,7 +236,7 @@ final class Consistency
                 $quantity = (float) $this->lines->first($line, $this->s->field('line_quantity'));
                 $purchase = $lot > 0 && $this->lots->has($lot) ? $this->purchaseOf($lot) : 0;
 
-                if (isset($cancelled[$line]) || $purchase <= 0) {
+                if (isset($cancelled[$line]) || $purchase <= 0 || isset($heads[$lot])) {
                     continue;
                 }
 

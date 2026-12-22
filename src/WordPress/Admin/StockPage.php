@@ -4222,9 +4222,11 @@ final class StockPage
      * The row act whose icon the settings may leave empty (D-1661): the shared icon button, or the shared text button with the word.
      * Without `$value` it is shown locked, `$why` as its tooltip.
      */
-    private function iconOrWordButton(string $constant, string $word, string $value, bool $primary = false, string $why = '', string $form = ''): string
+    private function iconOrWordButton(string $constant, string $word, string $value, bool $primary = false, string $why = '', string $form = '', string $needs = ''): string
     {
         $icon = self::icon($constant);
+        // F59: off until the field named holds a value — the modeller's script turns it on (data-taxmod-needs).
+        $wait = $needs === '' ? [] : ['disabled' => '', 'data-taxmod-needs' => $needs];
 
         if ($icon !== '') {
             // D-1683: a row's main function is blue, grey while it cannot be done; an older modeller without the flag draws it plain.
@@ -4233,13 +4235,13 @@ final class StockPage
             $main    = $primary && $knows;
 
             return $main
-                ? ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why, primary: true)
-                : ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why);
+                ? ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why, attributes: $wait, primary: true)
+                : ListPage::iconButton($icon, $word, name: $value === '' ? '' : 'booking', value: $value, form: $form, disabled: $why, attributes: $wait);
         }
 
         return $why !== ''
             ? ListPage::button($word, attributes: ['type' => 'button', 'disabled' => '', 'title' => $why])
-            : ListPage::button($word, '', $primary, 'booking', $value, $form, ['title' => $word]);
+            : ListPage::button($word, '', $primary, 'booking', $value, $form, ['title' => $word] + $wait);
     }
 
 
@@ -5879,8 +5881,11 @@ final class StockPage
         // dann wird es in den Wareneingang gelegt.» Without that place set and none proposed, the button says what is missing.
         $proposed = (int) ($look['where'][$purchase] ?? 0);
         // His finding 2026-11-18 17:19: «Einlagern» per row in the order's own view too, not only in the overview; never while assigning («Versendet»).
+        // F59 (Earth 22.12.): without a material «Put away» stays grey and says what is missing, until one is chosen in the row.
         $store    = $assign ? '' : ($look['arrival'] > 0 || $proposed > 0
-            ? $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true) . ' '
+            ? ($model === null
+                ? $this->iconOrWordButton('ICON_STORE', __('Put away — choose a material first', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true, needs: 'thing[' . $purchase . ']')
+                : $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true)) . ' '
             : $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), '', true, __('Without a storage place «Put away» needs the «Goods-in storage place» in the settings.', 'taxmod-stock')) . ' ');
 
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).

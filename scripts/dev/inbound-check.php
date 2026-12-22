@@ -902,7 +902,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *Stefan 20.12. (Tablet, «nur einen Button»): das Material-Feld der Zeile trägt «+»/«anlegen» mit der Maske «Neues Material» (Worte, Knopf, Maske), 5858 Bytes gemessen (ohne Modeller #876, der die Maske als data-browse-mask anhängt, ≈ +45); die Decke steigt auf 5950.*
 // *Earth-e2e 20.12. (WE 85063): «Neues Material» der Zeile fragt die Bezeichnung (Feld, Wort der Wahl als mask-name, Ähnliche am Feld), 6187 Bytes gemessen; die Decke steigt auf 6200.*
 // *Earth-e2e 20.12.: «Anlegen» der Zeilen-Maske grau bis zur Gruppe (disabled, data-taxmod-needs, Tooltip), ≈ +110 Bytes; die Decke steigt auf 6320.*
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6320];
+// F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing, 6362 measured.
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6380];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 
@@ -1012,6 +1013,54 @@ preg_match_all('/__Archiv (\d+)</', $alle, $folge);
 // 2003-05-03 is the newest day; 19 and 4 share 2003-05-02, the later made first. «__Archiv 7» has no day and is not archived.
 $pruefe(count($folge[1]) === 22 && $folge[1][0] === '14' && array_search('19', $folge[1], true) === array_search('4', $folge[1], true) - 1, 'load time: newest first, the later made first on the same day (' . implode(' ', $folge[1]) . ')');
 delete_option(InboundPage::PAGE_FIRST);
+
+// F59 (Earth 22.12., «Einlagern» without a material came back without a word): the row's «Einlagern» stays grey and says what is
+// missing until a material is chosen in the row; the server refuses it with the notice — the real handler, its redirect caught.
+// The row is drawn alike for both kinds of «Positionen»; checked once, in the aggregation run.
+if ($kind === 'aggregation') {
+    final class F59Redirect extends RuntimeException
+    {
+    }
+
+    $ohne = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'f59k', 'node' => (string) $r['pur']],
+        ['op' => 'set_values', 'record' => '@f59k', 'values' => [(string) $r['label'] => '__Kauf ohne Material']],
+        ['op' => 'create_record', 'ref' => 'f59o', 'node' => (string) $r['ord']],
+        ['op' => 'set_values', 'record' => '@f59o', 'values' => [(string) $r['label'] => '__F59', (string) $r['o_best'] => '2026-12-20', (string) $r['o_ein'] => '2026-12-22',
+            (string) $r['o_pos'] => ['values' => ['@f59k']]]],
+    ]]);
+    $f59k = (int) ($ohne['refs']['f59k'] ?? 0);
+    $f59o = (int) ($ohne['refs']['f59o'] ?? 0);
+    update_option(StockService::RECEIPT_INBOUND, (int) $r['ortRegal']);
+    $zeile = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
+    $pruefe($f59k > 0 && preg_match('#<button type="submit"[^>]*disabled data-taxmod-needs="thing\[' . $f59k . '\]"[^>]*value="positioneinlagern-' . $f59k . '"|<button type="submit"[^>]*value="positioneinlagern-' . $f59k . '"[^>]*disabled data-taxmod-needs="thing\[' . $f59k . '\]"#', $zeile) === 1
+        && str_contains($zeile, 'erst Material'),
+        'F59: without a material the row\'s «Einlagern» is grey until «thing[' . $f59k . ']» holds one, and its tooltip says what is missing');
+
+    delete_transient(StockPage::NOTICE . get_current_user_id());
+    $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'positioneinlagern-' . $f59k,
+        'order' => '0', 'stage' => 'arrived', 'order_of' => [$f59k => (string) $f59o], 'thing' => [$f59k => ''], 'model' => [$f59k => ''], 'quantity' => [$f59k => '1']];
+    $weg = static fn (string $to): never => throw new F59Redirect($to);
+    add_filter('wp_redirect', $weg, 1);
+    $zurueck = '';
+
+    try {
+        (new StockPage())->handle();
+    } catch (F59Redirect $redirect) {
+        $zurueck = $redirect->getMessage();
+    }
+
+    remove_filter('wp_redirect', $weg, 1);
+    $_POST = $_REQUEST = [];
+    $gesagt = get_transient(StockPage::NOTICE . get_current_user_id());
+    $pruefe(is_array($gesagt) && ($gesagt['type'] ?? '') === 'error' && str_contains((string) ($gesagt['text'] ?? ''), '#' . $f59k),
+        'F59: the server refuses «Einlagern» without a material with an error naming the order item (' . (is_array($gesagt) ? (string) $gesagt['text'] : 'no notice') . ')');
+    $_GET = $_REQUEST = [];
+    wp_parse_str((string) wp_parse_url($zurueck, PHP_URL_QUERY), $_GET);
+    $seite = $zurueck === '' ? '' : (str_contains($zurueck, 'page=' . InboundPage::PAGE) ? (new InboundPage())->render() : (string) (new StockPage())->render());
+    $pruefe(str_contains($seite, 'notice-error') && str_contains($seite, '#' . $f59k), 'F59: the page it comes back to shows that notice (' . ($zurueck === '' ? 'no redirect' : (string) wp_parse_url($zurueck, PHP_URL_QUERY)) . ')');
+    delete_option(StockService::RECEIPT_INBOUND);
+}
 
 // D-1487: «Plattform» becomes a reference to the firm — the code goes live first, the data after; both must read alike.
 $vorText = (new InboundService())->orderFacts($r['o2']);

@@ -1348,6 +1348,7 @@ return [
         'With finding'                                                                   => 'Mit Befund',
         'With stock'                                                                     => 'Mit Bestand',
         'Without a storage place «Put away» needs the «Goods-in storage place» in the settings.' => 'Ohne Lagerort braucht «Einlagern» den «Lagerort Wareneingang» in den Einstellungen.',
+        'Put away — choose a material first' => 'Einlagern – erst Material zuordnen',
         'Without default storage place: %s. Choose the target for these lots with «Transfer to …».' => 'Ohne Standard-Lagerort: %s. Für diese Posten das Ziel mit «Umbuchen nach …» wählen.',
         'Without empty lots'                                                             => 'Ohne leere Posten',
         'Without item no. and manufacturer number, not in the cart: %s'                  => 'Ohne Art.-Nr. und Herstellernummer, nicht im Warenkorb: %s',

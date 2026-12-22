@@ -920,7 +920,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *Earth-e2e 20.12.: «Anlegen» der Zeilen-Maske grau bis zur Gruppe (disabled, data-taxmod-needs, Tooltip), ≈ +110 Bytes; die Decke steigt auf 6320.*
 // F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing (6362 measured), and
 // «Angehakte einlagern …» names it as not put away (6381 measured).
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6420];
+// Stefan 22.12. («Knöpfe verteilt»): material and action cells carry their class for the one-line look (6453 measured).
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6460];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

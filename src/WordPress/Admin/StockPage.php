@@ -5894,7 +5894,8 @@ final class StockPage
         // His finding 2026-11-18 17:35 «machen wir jetzt button gößen bingo»: one size, one per line, right-aligned.
         // D-1451, his word 17:57 «Icons … für Einlagern, Material, nicht einlagern … 3 Quadrate»: equal squares in one line, the word as tooltip.
         // His finding 18:24 «wieder unterschiedliche Größen»: framed squares of one size, the modeller's row-act container (D-1451).
-        $actions  = static fn (string $buttons): string => '<td><span class="taxmod-stock-row-actions taxmod-row-actions">' . $buttons . '</span></td>';
+        // Stefan 22.12. («Knöpfe verteilt»): the receipt's acts in one line (taxmod-stock-receipt-acts, logistics-shell.css).
+        $actions  = static fn (string $buttons): string => '<td class="taxmod-stock-receipt-acts"><span class="taxmod-stock-row-actions taxmod-row-actions">' . $buttons . '</span></td>';
         // The row's choosers name their form, so they can share their tree with the other rows ({@see StockService::sharedTrees()}).
         $formId   = self::receiptFormId($multi ? 0 : $order);
         // On «Eingebucht» the rows stand outside the form ({@see self::receiptTable()}); their controls name it.
@@ -5956,7 +5957,9 @@ final class StockPage
             : $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), '', true, __('Without a storage place «Put away» needs the «Goods-in storage place» in the settings.', 'taxmod-stock')) . ' ');
 
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
-        return $html . '<td><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
+        // Stefan 22.12. («Knöpfe verteilt»): field and its squares in one line; the chooser's own «+» opens «Neues Material», the
+        // dialog's second opener is hidden (taxmod-stock-receipt-material, logistics-shell.css).
+        return $html . '<td class="taxmod-stock-receipt-material"><input type="hidden" name="model[' . esc_attr((string) $purchase) . ']" value="' . esc_attr((string) ($model ?? '')) . '">'
             // His word 2026-12-03 «das plus für neues material sollte auch beim material stehen»: the «+» beside the chooser it fills.
             // D-1684 (his word 03.12. «funktionsfeld für material … mit anlegen und ansehen»): field · create · view in one line.
             . $this->referenceField(

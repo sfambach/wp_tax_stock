@@ -62,6 +62,11 @@ $aenderungen = [
     ['op' => 'create_record', 'ref' => 'setlager', 'node' => (string) $r['mat']],
     ['op' => 'set_values', 'record' => '@setlager', 'values' => [(string) $r['m_ding'] => '@set', (string) $r['m_einz'] => '0', (string) $r['m_ort'] => (string) $r['platz']]],
 ];
+// Two more set materials without a set content (beta 1.0.1, S08): one bought as «55 St», one as «1 St» à 15 €.
+foreach (['set4' => '__PTC-Set ohne Soll A', 'set5' => '__PTC-Set ohne Soll B'] as $ref => $label) {
+    $aenderungen[] = ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['teile']];
+    $aenderungen[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $r['label'] => $label]];
+}
 foreach (['0,5', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as $i => $ampere) {
     $aenderungen[] = ['op' => 'create_record', 'ref' => 'ptc' . $i, 'node' => (string) $r['teile']];
     $aenderungen[] = ['op' => 'set_values', 'record' => '@ptc' . $i, 'values' => [(string) $r['label'] => '__PTC ' . $ampere . ' A']];
@@ -69,10 +74,10 @@ foreach (['0,5', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as $i => $am
 $m = $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => $aenderungen]), 'setup');
 $sorten = array_map(static fn (int $i): int => (int) $m['ptc' . $i], range(0, 10));
 
-$bestellung = static fn (string $ref, string $anzahl = '1', string $preis = '0.2727272727'): array => $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => [
+$bestellung = static fn (string $ref, string $anzahl = '1', string $preis = '0.2727272727', string $setRef = 'set'): array => $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']],
     ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => $ref, (string) $r['o_pos'] => ['k' => [
-        (string) $r['label'] => 'HUABAN 11 Typen x 5 Stück', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m['set'],
+        (string) $r['label'] => 'HUABAN 11 Typen x 5 Stück', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m[$setRef],
         (string) $r['k_anz'] => $anzahlWert($anzahl), (string) $r['k_preis'] => ['neu' => ['4234' => $preis]], (string) $r['k_ges'] => ['neu' => ['4234' => '15.00']],
     ]]]],
 ]]), $ref);
@@ -96,6 +101,10 @@ $ort   = static fn (string $html): int => preg_match('/<input type="radio" name=
 
 $html = $form($order, $purchase);
 $pruefe($purchase > 0 && $zeilen($html) === 6, 'a set without set content opens with six rows (' . $zeilen($html) . ')');
+// Beta 1.0.1 (S08, Stefan 22.12. the same): 55 pieces bought, no set content yet — 1 set proposed, not 55.
+$satz = static fn (string $html): string => preg_match('/name="sets"[^>]*value="([^"]*)"|value="([^"]*)"[^>]*name="sets"/', $html, $t) === 1 ? ($t[1] !== '' ? $t[1] : ($t[2] ?? '')) : '?';
+$pruefe($satz($html) === '1' && str_contains($html, 'data-bought="55"') && str_contains($html, 'data-bought-differs="'),
+    'beta 1.0.1 S08: «55 St» without a set content proposes 1 set (not 55) and carries the 55 pieces for the hint (' . $satz($html) . ')');
 $pruefe(str_contains($html, 'value="setzeile"') && str_contains($html, 'value="setentwurf"') && preg_match_all('/value="setzeileweg-\d+"/', $html) === 6,
     'Stefan 22.12.: the bar has «Speichern» and «Zeile hinzufügen», every row its «Zeile entfernen»');
 $pruefe(str_contains($html, 'href="' . esc_url(\TaxmodStock\WordPress\Admin\InboundPage::url(['order' => $order])) . '"')
@@ -246,6 +255,38 @@ $pruefe(in_array($purchase3, $weg['done'], true) && abs($ende['anzahl'] - 1.0) <
 // A purchase counting pieces already (55 St for 1 set) stays as it is — the first set above.
 $erst = $kauf($purchase);
 $pruefe(abs($erst['anzahl'] - 55.0) < 1e-9 && abs((float) $erst['preis'] - 15.0 / 55.0) < 1e-6, 'a purchase of 55 pieces for one set is not converted (' . json_encode($erst) . ')');
+
+// Beta 1.0.1 (S08) end to end: a set material without a set content, «55 St» bought, 11 × 5 typed, the number of sets as
+// proposed — the head holds 1, and the consistency check names no overbooked purchase for it (was 11 → 12 on Earth).
+$ohne = static function (string $ref, string $anzahl, string $preis, string $setRef) use ($bestellung, $teilVon, $privat, $typed, $m, $satz): array {
+    $o    = (int) $bestellung($ref, $anzahl, $preis, $setRef)['b'];
+    $p    = $teilVon($o);
+    $html = (string) $privat(new StockPage(), 'setForm', $o, $p, '');
+    $_POST = ['purchase' => (string) $p, 'order' => (string) $o, 'head' => (string) $m[$setRef], 'location' => '', 'write_wanted' => '1', 'sets' => $satz($html), 'rows' => $typed(11)];
+    try {
+        $privat(new StockPage(), 'bookSet', $o, $p, '2026-12-22');
+    } catch (\Throwable $e) {
+        echo '  booking: ', $e->getMessage(), "\n";
+    }
+
+    return [$o, $p, $satz($html)];
+};
+[$order4, $purchase4, $vorschlag4] = $ohne('Set-Bestellung 4', '55', '0.2727272727', 'set4');
+$s4   = new StockService();
+$over = array_column($s4->consistency('2000-01-01')['overbooked'] ?? [], 'purchase');
+$pruefe($vorschlag4 === '1' && abs($s4->ledger()->stockOf((int) $m['set4']) - 1.0) < 1e-9 && ! in_array($purchase4, $over, true),
+    'beta 1.0.1 S08: «55 St», no set content, booked as proposed — the head holds 1 set, nothing overbooked (head ' . $s4->ledger()->stockOf((int) $m['set4']) . ', overbooked ' . json_encode($over) . ')');
+$pruefe(abs($setWert($purchase4) - 15.0) < 0.01, 'and the set is worth its purchase, 15 € (' . round($setWert($purchase4), 4) . ')');
+// With #685: «1 St» à 15 €, no set content — 1 set proposed, the purchase counted in pieces as it is put away.
+[$order5, $purchase5, $vorschlag5] = $ohne('Set-Bestellung 5', '1', '15.00', 'set5');
+$k5 = $kauf($purchase5);
+$s5 = new StockService();
+$pruefe($vorschlag5 === '1' && abs($s5->ledger()->stockOf((int) $m['set5']) - 1.0) < 1e-9 && abs($k5['anzahl'] - 55.0) < 1e-9 && abs((float) $k5['gesamt'] - 15.0) < 1e-9
+    && abs($setWert($purchase5) - 15.0) < 0.01 && ! in_array($purchase5, array_column($s5->consistency('2000-01-01')['overbooked'] ?? [], 'purchase'), true),
+    'beta 1.0.1 S08 with «1 St = 1 Set»: 1 set proposed and booked, the purchase 55 St, 15 € in all, the set worth 15 €, nothing overbooked (' . json_encode($k5) . ')');
+// The proposal itself: no content → 1; 110 pieces of 55 → 2; «2 St» of a 55er set → 2; 60 pieces of 55 → 1.
+$pruefe(StockPage::proposedSets(55, 0) === 1.0 && StockPage::proposedSets(110, 55) === 2.0 && StockPage::proposedSets(2, 55) === 2.0 && StockPage::proposedSets(60, 55) === 1.0,
+    'the proposed number of sets: no content 1, 110 of 55 → 2, «2 St» → 2, 60 of 55 → 1');
 
 $_POST = [];
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";

@@ -1094,16 +1094,6 @@ $pruefe($verweis->platformValue('__ALI') === (string) $r['ali'] && $verweis->pla
 // Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): a similar material copied and assigned in the row.
 $pruefe(preg_match('/value="kopiezuweisen-\\d+" disabled data-taxmod-needs="copyfrom\\[\\d+\\]"/', $assignForm . $receiptForm) === 1 && str_contains($assignForm . $receiptForm, 'name="copyname['),
     'Stefan 22.12.: each receipt row offers «Copy similar material», grey until a material is chosen');
-$kopierer = new StockService();
-$kopie    = $kopierer->copyThingForPurchase((int) $r['et4000'], (int) $r['kaufE'], (int) $r['o2'], 'Edge Card 3 V');
-$kopierer->assignPurchases((int) $r['o2'], [(int) $r['kaufE'] => $kopie]);
-$danach   = new StockService();
-$pruefe($kopie > 0 && $kopie !== (int) $r['et4000'] && (int) $danach->table('purchase')->first((int) $r['kaufE'], $danach->structure()->field('purchase_model')) === $kopie,
-    'Stefan 22.12.: the copy is a new material and the order item points at it');
-$pruefe(($danach->recordLabels([$kopie])[$kopie] ?? '') === 'Edge Card 3 V' && $danach->lagerRecordOf($kopie) !== null, 'Stefan 22.12.: the copy carries the typed name and a Lager record of its own');
-$quellen = $danach->sourcesOfThings([$kopie])[$kopie] ?? [];
-$pruefe(! $danach->structure()->hasField('lager_sources') || in_array('1005003647067417', array_map(static fn ($q): string => $q->number, $quellen), true),
-    'Stefan 22.12.: the copy\'s source is the order item\'s number');
 
 update_option('taxmod_import_targets', ['order_fields' => ['received_at' => 0]]);
 

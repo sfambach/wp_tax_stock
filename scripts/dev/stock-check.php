@@ -233,6 +233,23 @@ try {
     $pruefe($e->reason === 'not_a_quantity' && (new StockService())->table('purchase')->first($r['kaufD'], $r['k_anz']) === '4', 'a quantity below 1 is refused, nothing written');
 }
 
+// Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0»): a similar material copied for an order item and assigned to it.
+$kopierer = new StockService();
+$kopie    = $kopierer->copyThingForPurchase((int) $r['t1'], (int) $r['kaufD'], (int) $r['best2'], 'Buzzer 3 V');
+$kopierer->assignPurchases((int) $r['best2'], [(int) $r['kaufD'] => $kopie]);
+$danach   = new StockService();
+$pruefe($kopie > 0 && $kopie !== (int) $r['t1'] && (int) $danach->table('purchase')->first((int) $r['kaufD'], $danach->structure()->field('purchase_model')) === $kopie,
+    'Stefan 22.12.: the copy is a new material and the order item points at it');
+$pruefe(($danach->recordLabels([$kopie])[$kopie] ?? '') === 'Buzzer 3 V' && $danach->lagerRecordOf($kopie) !== null, 'Stefan 22.12.: the copy carries the typed name and a Lager record of its own');
+$quellen = $danach->sourcesOfThings([$kopie])[$kopie] ?? [];
+$nummer  = $danach->structure()->hasField('purchase_number') ? trim((string) $danach->table('purchase')->first((int) $r['kaufD'], $danach->structure()->field('purchase_number'))) : '';
+$pruefe(! $danach->structure()->hasField('lager_sources') || $nummer === '' || in_array($nummer, array_map(static fn ($q): string => $q->number, $quellen), true),
+    'Stefan 22.12.: the copy\'s source is the order item\'s number');
+
+// Way back as the notice says: «Reset» in the row, then the copy deleted — the receipt below sees the row as before.
+(new StockService())->assignPurchases($r['best2'], [(int) $r['kaufD'] => 0]);
+(new StockService())->deleteThing($kopie);
+
 // D-1264: the purchases carry pictures; the receipt hands them to materials without one.
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['kaufD'], 'values' => [(string) $r['bilder'] => ['values' => ['media:4711']]]],
     ['op' => 'set_values', 'record' => (string) $r['kaufC'], 'values' => [(string) $r['bilder'] => ['values' => ['media:4712']]]]]);

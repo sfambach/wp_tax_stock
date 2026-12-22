@@ -6912,7 +6912,12 @@ final class StockPage
             . ($s->hasField('location_reserved') ? '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'reserved', '1') . ' ' . esc_html__('reserved for production', 'taxmod-stock') . '</label>' : '')
             // Stefan 07.12.2026: a new box whose content is not counted yet.
             . ($s->hasField('location_inventory_open') ? '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'inventory_open', '1') . ' ' . esc_html__('Stocktaking open (content not counted yet)', 'taxmod-stock') . '</label>' : '')
-            . ($projects === [] ? '' : '<div class="taxmod-space-above-half">' . esc_html__('Project', 'taxmod-stock') . '<br>' . $this->recordChoice('project', 'project') . '</div>');
+            // Stefan 22.12.2026: a chosen project fills an empty name with its own (assets/place-name.js).
+            . ($projects === [] ? '' : '<div class="taxmod-space-above-half" data-taxmod-stock-name-from-project="1">' . esc_html__('Project', 'taxmod-stock') . '<br>' . $this->recordChoice('project', 'project') . '</div>');
+
+        if ($projects !== []) {
+            wp_enqueue_script('taxmod-stock-place-name', plugins_url('assets/place-name.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+        }
 
         return $this->formStart('ort') . $this->returnFields($tab, $parent)
             . ListPage::dialogAction(

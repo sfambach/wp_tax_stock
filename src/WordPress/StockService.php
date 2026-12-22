@@ -9279,9 +9279,42 @@ final class StockService
         }
 
         $ledger = $this->ledger();
-        $inBox  = array_flip($this->locationTree()->withAllBelow($box));
-        $from   = $this->pickedFrom($reference);
-        $rows   = [];
+        $rows   = $this->returnRows($box, $reference, $ledger);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+    }
+
+    /**
+     * What {@see self::bookReturn()} would book, read only — for the window that shows each part with its target before the bulk
+     * «Empty the container» books (stage 1.2, coordinator 22.12.: «ein Fenster je Teil zeigt den Zielort»).
+     *
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>
+     */
+    public function returnPlan(int $box, int $reference): array
+    {
+        if (! $this->table('location')->has($box)) {
+            throw StockError::notALocation($box);
+        }
+
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $places = $this->table('location');
+        $name   = static fn (Table $t, int $id): string => (string) ($t->first($id, $s->field('label')) ?? '#' . $id);
+        $out    = [];
+
+        foreach ($this->returnRows($box, $reference, $this->ledger()) as $row) {
+            $out[] = ['lot' => $row->lot, 'name' => $name($lots, $row->lot), 'quantity' => (float) $row->quantity, 'from' => $name($places, $row->from), 'to' => $name($places, $row->to)];
+        }
+
+        return $out;
+    }
+
+    /** @return list<TransferRow> each lot in the box (and the places in it) back where the pick took it from, else its home */
+    private function returnRows(int $box, int $reference, Ledger $ledger): array
+    {
+        $inBox = array_flip($this->locationTree()->withAllBelow($box));
+        $from  = $this->pickedFrom($reference);
+        $rows  = [];
 
         foreach ($ledger->stockByPlace() as $lot => $at) {
             foreach (array_intersect_key($at, $inBox) as $place => $quantity) {
@@ -9293,7 +9326,7 @@ final class StockService
             }
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+        return $rows;
     }
 
     /**

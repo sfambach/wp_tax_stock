@@ -128,6 +128,8 @@ final class Plugin
 
     /** D-1301: «Box leer räumen» — back to where it came from. */
     public const BOOK_RETURN = 'taxmod_stock_book_return';
+    /** Stage 1.2: what BOOK_RETURN would move, read only — each lot with its quantity, where it lies and where it goes. */
+    public const RETURN_PLAN = 'taxmod_stock_return_plan';
 
     /** D-1302: scrap from a build, as «Defekt/Ausschuss». */
     public const BOOK_SCRAP = 'taxmod_stock_book_scrap';
@@ -462,6 +464,7 @@ final class Plugin
         add_filter(self::RESERVATIONS_OF, [self::class, 'reservationsOf'], 10, 2);
         add_filter(self::RELEASE, self::booked([self::class, 'release']), 10, 2);
         add_filter(self::BOOK_RETURN, self::booked([self::class, 'bookReturn']), 10, 2);
+        add_filter(self::RETURN_PLAN, [self::class, 'returnPlan'], 10, 2);
         add_filter(self::BOOK_SCRAP, self::booked([self::class, 'bookScrap']), 10, 2);
         add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
         add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
@@ -1057,6 +1060,33 @@ final class Plugin
 
         try {
             return self::writing()->bookReturn(absint($args['box'] ?? 0), absint($args['reference'] ?? 0), $date, sanitize_text_field((string) ($args['title'] ?? __('Empty the box', 'taxmod-stock'))));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stage 1.2: `apply_filters('taxmod_stock_return_plan', null, ['box' => place, 'reference' => order])` → what
+     * {@see self::bookReturn()} would move, nothing booked: list of lot, name, quantity, from, to.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>|\WP_Error
+     */
+    public static function returnPlan(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new StockService())->returnPlan(absint($args['box'] ?? 0), absint($args['reference'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

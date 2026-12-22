@@ -91,7 +91,7 @@ final class StockService
 
     /** D-1259: the group properties the stock declares — tested after the goods receipt, and the group's usual place. */
     public const TEST_PROPERTY  = 'stock_test_after_inbound';
-    private const MOVE_FAILURES = 'taxmod_stock_branch_move_failures';
+    public const BRANCH_MOVE_FAILURES = 'taxmod_stock_branch_move_failures';
     /** D-1535 (P2): a rest of fewer pins is scrap — «Einser braucht keiner mehr». */
     private const MIN_REST_PINS = 2;
     public const PLACE_PROPERTY = 'stock_default_place';
@@ -3513,14 +3513,14 @@ final class StockService
 
     private function logMoveFailureOnce(string $row, StockError $error): void
     {
-        $logged = (array) get_option(self::MOVE_FAILURES, []);
+        $logged = (array) get_option(self::BRANCH_MOVE_FAILURES, []);
 
         if (in_array($row, $logged, true)) {
             return;
         }
 
         error_log('taxmod-stock D-1259: branch row ' . $row . ' not moved to its group: ' . $error->getMessage()); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- a once-only operator note.
-        update_option(self::MOVE_FAILURES, [...$logged, $row], false);
+        update_option(self::BRANCH_MOVE_FAILURES, [...$logged, $row], false);
     }
 
     /** D-1259: set a group's own value; null lets it inherit again. */

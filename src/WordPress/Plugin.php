@@ -180,6 +180,15 @@ final class Plugin
     /** Load time 22.12.: from this modeller on a dialog loads its lazy inside when it opens (modeller PR #912). */
     public const LAZY_LABELS_MODELLER = '0.2.444';
 
+    /** The modeller's filter for options that say nothing about the model (ShapeSnapshots::QUIET_FILTER). */
+    public const QUIET_OPTIONS_FILTER = 'taxmod_quiet_options';
+
+    /** The modeller's filter for options that are state, not settings (SettingsJournal::SKIP_FILTER): kept out of the chronicle. */
+    public const JOURNAL_SKIP_FILTER = 'taxmod_settings_journal_skip';
+
+    /** @var list<string> */
+    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
+
     public static function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins»: WordPress matches that header against the folder name, and the
@@ -225,6 +234,12 @@ final class Plugin
         // Stefan 21.12.2026: fambach.net/log opens the logistics; its menu link only for whoever may see it.
         Front\LogisticsAddress::boot();
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);
+        // Load time 22.12. (live, goods-in acts): where a receipt is planned to go, the last consistency run, the once-only note of
+        // a branch row not moved and the last quantity conversion are process state, never a field of the model; named here they no longer make the modeller's kept snapshots stale (an older modeller asks no filter).
+        add_filter(self::QUIET_OPTIONS_FILTER, static fn (mixed $names): array => [...(is_array($names) ? $names : []), ...self::QUIET_OPTIONS]);
+        // Load time 22.12. (Slot 4, K7): a goods-in post also wrote the planned places into the chronicle as a setting changed, and
+        // a row of that kind leaves the chronicle window unknown — the next page read the large nodes anew all the same.
+        add_filter(self::JOURNAL_SKIP_FILTER, static fn (mixed $names): array => [...(is_array($names) ? $names : []), ...self::QUIET_OPTIONS]);
         // D-1741 (Stefan 09.12.2026): the modules' Configuration tabs stand under Logistik › Einstellungen › Module.
         \TaxmodStock\WordPress\Admin\ModuleSettings::boot();
         // D-1480: a merged material takes its doubled Lager record to the trash, or the merge is vetoed — applied by the modeller.

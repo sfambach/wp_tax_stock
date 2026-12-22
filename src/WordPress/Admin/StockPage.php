@@ -95,6 +95,11 @@ final class StockPage
     public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
 
+    /** Load time 22.12.: the lot's print dialog drawn when it opens ({@see self::lotLabelInside()}). */
+    public const DETAILS_LOT_LABEL = 'stock_lot_label';
+
+    public const LAZY_LABELS = 'taxmod_stock_lazy_labels';
+
     /** D-1597: the lots the last «Zerlegen» brought in, per user, until the next Bestand page offers their labels. */
     private const SPLIT_LOTS = 'taxmod_stock_split_lots_';
     /** D-1574: the hosted list's way back, posted with its bulk form. */
@@ -833,6 +838,22 @@ final class StockPage
     }
 
     /**
+     * Load time 22.12.: the list «← Zur Liste» comes back to, written only when it changed or half its day is gone — before, every
+     * view of the material list wrote two options (value and timeout), 2 × 15 ms on Slot 4 and more live.
+     */
+    private static function keepLastList(string $url): void
+    {
+        $key     = self::LAST_LIST . get_current_user_id();
+        $expires = (int) get_option('_transient_timeout_' . $key, 0);
+
+        if (get_transient($key) === $url && $expires - time() > DAY_IN_SECONDS / 2) {
+            return;
+        }
+
+        set_transient($key, $url, DAY_IN_SECONDS);
+    }
+
+    /**
      * D-997: the things the stock knows as one list; a group chosen adds the columns of its technical data, and a
      * row's details are its lots.
      */
@@ -957,7 +978,7 @@ final class StockPage
 
         // «← Zur Liste» in the material view comes back to exactly this list (design 7.3) — kept before a single hit opens, so
         // «back» shows this list with its one row, not the one before.
-        set_transient(self::LAST_LIST . get_current_user_id(), $url(['paged' => absint($_GET['paged'] ?? 0) > 1 ? (string) absint($_GET['paged']) : '']), DAY_IN_SECONDS);
+        self::keepLastList($url(['paged' => absint($_GET['paged'] ?? 0) > 1 ? (string) absint($_GET['paged']) : '']));
 
         // D-1329, changed by D-1468: a search with exactly one hit opens that material only where it is chosen — in the
         // Grundeinstellungen, or by the person, whose choice wins. Otherwise the list stays with its one row. A search begun on
@@ -1652,8 +1673,23 @@ final class StockPage
      * @param list<int> $lots
      * @return array<int, string> lot → button
      */
-    public function lotLabelButtons(array $lots): array
+    public function lotLabelButtons(array $lots, bool $lazy = false): array
     {
+        // Load time 22.12.: «Eingebucht» draws a print dialog per lot; there each dialog gets its inside when it opens.
+        if ($lazy && self::lazyLabels()) {
+            $thingOf = array_filter($this->stock->thingsOfLots($lots));
+            $names   = $this->stock->recordLabels(array_values(array_unique($thingOf)));
+            $out     = [];
+
+            foreach ($thingOf as $lot => $thing) {
+                $label     = (string) ($names[$thing] ?? '');
+                $out[$lot] = (string) apply_filters('taxmod_label_button', '', 'P', $lot, $label === '' ? '#' . $thing : $label, '', 1,
+                    ['lazy' => ['source' => self::DETAILS_LOT_LABEL, 'args' => ['lot' => (string) $lot]]]);
+            }
+
+            return $out;
+        }
+
         // D-1644 S3: only these lots — their materials, groups and places — not the whole book and all materials.
         $thingOf = array_filter($this->stock->thingsOfLots($lots));
         $names   = $this->stock->recordLabels(array_values(array_unique($thingOf)));
@@ -1673,11 +1709,47 @@ final class StockPage
 
     private function lotLabel(int $thing, int $lot, string $label, string $charge): string
     {
+        [$copies, $template] = $this->lotLabelTemplate($thing, $lot, $charge);
+
+        return (string) apply_filters('taxmod_label_button', '', 'P', $lot, $label === '' ? '#' . $thing : $label, '', $copies, $template);
+    }
+
+    /** @return array{0: int, 1: array<string, mixed>} copies, the template for the dialog */
+    private function lotLabelTemplate(int $thing, int $lot, string $charge): array
+    {
         [$templates, $first, $origin, $copies] = $this->thingLabel($thing, 'lot', $lot);
         $chosen   = $first > 0 ? $templates->get($first) : null;
         $template = $chosen === null ? ['no_rule' => true] : $templates->dialog($first, $origin + ['record' => $thing, 'values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $charge)]]);
 
-        return (string) apply_filters('taxmod_label_button', '', 'P', $lot, $label === '' ? '#' . $thing : $label, '', $copies ?? $chosen['copies'] ?? 1, $template);
+        return [(int) ($copies ?? $chosen['copies'] ?? 1), $template];
+    }
+
+    /**
+     * Load time 22.12.: the inside of a lot's print dialog, asked when the dialog opens ({@see self::lotLabelButtons()} `lazy`) —
+     * the same label, printer and copies the dialog had when it was drawn with the page.
+     *
+     * @param array<string, string> $args
+     */
+    public function lotLabelInside(array $args): ?string
+    {
+        $lot   = absint($args['lot'] ?? 0);
+        $thing = (int) ($this->stock->thingsOfLots([$lot])[$lot] ?? 0);
+
+        if ($lot <= 0 || $thing <= 0 || ! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return null;
+        }
+
+        $label = (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
+        [$copies, $template] = $this->lotLabelTemplate($thing, $lot, $this->charges([$lot])[$lot] ?? '');
+
+        return (string) apply_filters('taxmod_label_inside', '', 'P', $lot, $label === '' ? '#' . $thing : $label, '', $copies, $template);
+    }
+
+    /** Lazy print dialogs need the modeller's loader on opening and Etiketten's inside; option taxmod_stock_lazy_labels '0' turns them off. */
+    private static function lazyLabels(): bool
+    {
+        return get_option(self::LAZY_LABELS, '1') !== '0' && has_filter('taxmod_label_inside') !== false
+            && version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::LAZY_LABELS_MODELLER, '>=');
     }
 
     /**

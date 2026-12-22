@@ -757,7 +757,8 @@ final class StockPage
             if ($kind === 'wareneingang' && $this->priceLeftOut !== []) {
                 set_transient(self::PRICE_REFUSED . get_current_user_id(), $this->priceLeftOut, 5 * MINUTE_IN_SECONDS);
                 /* translators: %s: order item ids */
-                Notice::append('warning', sprintf(__('Left out for the price check: %s — check the price, tick «Price is right», then put away.', 'taxmod-stock'), '#' . implode(', #', $this->priceLeftOut)));
+                // Ablauf-Test 23.12. (S09): the ids alone made him search the rows — named as «#id name», as the dialog does (F59).
+                Notice::append('warning', sprintf(__('Left out for the price check: %s — check the price, tick «Price is right», then put away.', 'taxmod-stock'), $this->namedPurchases($this->priceLeftOut)));
             }
 
             if ($kind === 'wareneingang') {
@@ -8204,6 +8205,19 @@ final class StockPage
     }
 
     /**
+     * The order items as «#id name», read from their own rows only.
+     *
+     * @param list<int> $purchases
+     */
+    private function namedPurchases(array $purchases): string
+    {
+        $table = $this->stock->table('purchase');
+        $label = $this->stock->structure()->field('label');
+
+        return implode(', ', array_map(static fn (int $id): string => trim('#' . $id . ' ' . (string) ($table->first($id, $label) ?? '')), $purchases));
+    }
+
+    /**
      * F59: the ticked order items with neither a material in their row nor «Neues Material» — «Put away ticked» leaves them out.
      *
      * @return list<int>
@@ -8991,7 +9005,9 @@ final class StockPage
     private function closeControls(int $purchase): string
     {
         $id     = (string) $purchase;
-        $field  = self::actForm([['label' => __('Reason', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', self::presetReason(), ['list' => 'taxmod-stock-reasons', 'size' => 40])]]);
+        $field  = self::actForm([['label' => __('Reason', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', self::presetReason(), ['list' => 'taxmod-stock-reasons', 'size' => 40]),
+            // Ablauf-Test 23.12. (S06): the goods receipt deletes nothing — a wrong or doubled order item is closed here too.
+            'hint' => __('Also for a wrong or doubled order item. Back: «Undo» at the order item.', 'taxmod-stock')]]);
         $action = 'nichteinlagern-' . $id;
 
         // D-1063: the reason is asked in the one dialog every list uses.

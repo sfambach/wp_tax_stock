@@ -187,6 +187,7 @@ return [
         'Amount'                                                                         => 'Betrag',
         'An answer came for %d tracking number.'                                         => 'Für %d Sendungsnummer kam eine Antwort.' . "\0" . 'Für %d Sendungsnummern kam eine Antwort.',
         'announced'                                                                      => 'angekündigt',
+        'Also for a wrong or doubled order item. Back: «Undo» at the order item.' => 'Auch für falsche oder doppelte Bestellpositionen. Zurück: «Zurücknehmen» an der Bestellposition.',
         'Applies to all ticked order items.'                                             => 'Gilt für alle angehakten Bestellpositionen.',
         'Applies to the material search.'                                                => 'Gilt für die Suche nach Material.',
         'Apply'                                                                          => 'Übernehmen',

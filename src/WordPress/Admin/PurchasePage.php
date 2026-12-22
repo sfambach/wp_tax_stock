@@ -1002,7 +1002,9 @@ final class PurchasePage
             // Stefan 10.12. «die Anzahl Positionen unter die Tabelle»; «Verschieben nach …» acts on the ticked rows, so it stands in the list's bar.
             return $html . \Taxmod\WordPress\Admin\Bar::list('', '', '', false, $bulk)
                 . \Taxmod\WordPress\Admin\Table::list($columns, $rows, '', true)
-                . '<p class="description">' . ($matrix['shops'] === [] ? esc_html($label) : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ esc_html__('%1$s · %2$s chosen · %3$d shops · %4$d loaded', 'taxmod-stock'),
+                // E25 (e2e): the picks here are not stored — the head's «Ausgewählt» counts what went into a supplier's order, so
+                // the line says which is which instead of «gewählt» beside «Ausgewählt 0».
+                . '<p class="description">' . ($matrix['shops'] === [] ? esc_html($label) : sprintf(/* translators: 1: positions, 2: picked, 3: shops, 4: shops loaded */ esc_html__('%1$s · %2$s marked in the comparison (count as «Selected» once in a supplier order) · %3$d shops · %4$d loaded', 'taxmod-stock'),
                     esc_html($label), '<span class="taxmod-stock-picked">' . count($matrix['pick']) . '</span>', count($matrix['shops']), count($matrix['shops']) - count($matrix['asked']))) . '</p>';
         }
 

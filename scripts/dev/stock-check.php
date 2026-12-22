@@ -734,7 +734,10 @@ $pruefe(str_contains($mit, 'value="positioneinlagern-' . $r['kaufC'] . '"') && !
     'D-1440: each open row has «Einlagern»; without a place and without «Lagerort Wareneingang» it is greyed and says why');
 delete_option(StockService::RECEIPT_INBOUND);
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material'];
+// D-1675 (1): the head reads its module from the page WordPress is on ($plugin_page, set by wp-admin), as on the site.
+$GLOBALS['plugin_page'] = StockPage::PAGE;
 $html = (new StockPage())->render();
+unset($GLOBALS['plugin_page']);
 // D-1462 (Modeller 0.2.152): the foot repeats the head only below rows — a search prompt or an empty list has none (PR-9: the
 // check follows the current target state).
 $fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">Lager<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
@@ -848,7 +851,7 @@ $_GET = [];
 $pruefe(! method_exists(\Taxmod\WordPress\ModelDoor::class, 'recordsDated') || ($ganzGelesen === [] && $fenster === $zeitraum),
     'Live-Check 53: the cockpit\'s period reads no whole node of the book, and shows the same' . ($ganzGelesen === [] ? '' : ' (read whole: ' . implode(',', array_map(static fn (int $n): string => (string) array_search($n, array_combine(['transaction', 'line', 'lot', 'order', 'lager'], $buchKnoten), true), array_unique($ganzGelesen))) . ')') . ($fenster === $zeitraum ? '' : ' (drawn differently)'));
 // D-1500: the day stands in the shared date cell (the site's date format, sortable by its moment).
-$pruefe(substr_count($zeitraum, '<td>' . ListPage::dateCell('2026-10-21') . '</td>') >= 2 && str_contains($zeitraum, 'aria-current="true">Day</a>'), 'Zeitraum: the Vorgänge of the day are listed, the span «Day» is marked');
+$pruefe(substr_count($zeitraum, '<td>' . ListPage::dateCell('2026-10-21') . '</td>') >= 2 && str_contains($zeitraum, 'aria-current="true">' . __('Day', 'taxmod') . '</a>'), 'Zeitraum: the Vorgänge of the day are listed, the span «Day» is marked');
 
 // D-1139, his word «projekt gebinde … haben die ja ein bom und auch evtl einen bestand … ob der übereinstimmt bzw was fehlt».
 $bom = wp_get_ability('taxmod/apply')->execute(['changes' => [
@@ -1427,8 +1430,9 @@ $pruefe($angeboteSeite !== '' && $pos('__Staffel') < $pos('__Teuer') && $pos('__
 $unbekAngebot = preg_match('~__Unbekannt</td>.*?</tr>~s', $angeboteSeite, $m) === 1 ? $m[0] : '';
 $pruefe($unbekAngebot !== '' && $pos('__Teuer') < $pos('__Unbekannt') && $pos('__Unbekannt') < $pos('__Ohne') && (bool) preg_match('~<td[^>]*>—</td>~', $unbekAngebot) && ! preg_match('~<td[^>]*>0</td>~', $unbekAngebot),
     'e2e 18.12. (AliExpress): an offer without a stock figure counts as deliverable (#534) and shows «—», not «0»');
-$pruefe(str_contains($angeboteSeite, 'title="Bestellen bei __Staffel"') && ! str_contains($angeboteSeite, '>Bestellen bei __Staffel</button>'),
-    'E44 (e2e 12.12.): «Bestellen bei …» is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
+// Stefan 12.12. (card «Zuordnen, bleibt im Bedarf», #508, 0.64.397): the act of an offer is «Zuordnen», no longer «Bestellen bei …».
+$pruefe(str_contains($angeboteSeite, 'button-primary taxmod-square" title="Zuordnen: in die Spalte __Staffel') && ! str_contains($angeboteSeite, '>Zuordnen: in die Spalte __Staffel'),
+    'E44 (e2e 12.12.): the offer\'s act («Zuordnen», #508) is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
 
 // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
 $zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');
@@ -1817,8 +1821,12 @@ $verkauf = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_SALE, null, ['sale' 
 $s       = new StockService();
 $pruefe(is_int($verkauf) && $s->ledger()->stockOf($r['t1']) === $vorher - 1.0 && $kinds($s, $verkauf) === $r['k_vk']
     && (int) $s->table('transaction')->first($verkauf, $s->structure()->field('transaction_reference')) === $auftrag, 'D-1260: a sale leaves as one Vorgang «Verkauf» naming the sale' . ($verkauf instanceof WP_Error ? ': ' . $verkauf->get_error_message() : ''));
-$storno  = is_int($verkauf) ? apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_SALE, null, ['deal' => $verkauf, 'who' => 'check']) : null;
-$pruefe(is_int($storno) && (new StockService())->ledger()->stockOf($r['t1']) === $vorher, 'D-1260: the Storno of a sale puts the piece back' . ($storno instanceof WP_Error ? ': ' . $storno->get_error_message() : ''));
+// Earth-e2e 19.12. (#612, Lager 0.64.441): a sale's goods out goes back only with its sale, never as a Vorgang on its own.
+$einzeln = is_int($verkauf) ? apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_SALE, null, ['deal' => $verkauf, 'who' => 'check']) : null;
+$pruefe($einzeln instanceof WP_Error && $einzeln->get_error_code() === 'taxmod_stock_not_cancellable' && (new StockService())->ledger()->stockOf($r['t1']) === $vorher - 1.0,
+    '#612: the «Verkauf» Vorgang alone is not cancelled, the piece stays sold');
+$storno  = is_int($verkauf) ? apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_SALE, null, ['sale' => $auftrag, 'who' => 'check']) : null;
+$pruefe($storno === 1 && (new StockService())->ledger()->stockOf($r['t1']) === $vorher, 'D-1260: the Storno of a sale, by its sale, puts the piece back' . ($storno instanceof WP_Error ? ': ' . $storno->get_error_message() : ''));
 $eins    = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_SALE, null, ['sale' => $auftrag, 'lines' => [$losLot => '1'], 'date' => '2026-11-06']);
 $zwei    = apply_filters(TaxmodStock\WordPress\Plugin::BOOK_SALE, null, ['sale' => $auftrag, 'lines' => [$losLot => '1'], 'date' => '2026-11-07']);
 $alle    = apply_filters(TaxmodStock\WordPress\Plugin::CANCEL_SALE, null, ['sale' => $auftrag, 'who' => 'check']);

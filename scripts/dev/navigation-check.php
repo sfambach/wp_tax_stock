@@ -146,6 +146,22 @@ if ($roots !== []) {
     $pruefe(array_filter((array) apply_filters('taxmod_scoped_tabs', [], $roots[0], 999999999, $back), static fn (mixed $t): bool => is_array($t) && ($t['key'] ?? '') === 'materials') === [],
         'D-1574: a branch that is no «Material steht in» gets no «Materialien»');
 }
+// O2 (Stefan 19.12., Prüftor PR-9): with the modeller's fifth argument the tab «Materialien» hands a Closure, run only when the tab is open;
+// four arguments keep the HTML. Its own group as «Material steht in», so the claim runs on every seed (the bracket rolls both back).
+$o2Gruppe = (int) ((array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'o2', 'name' => '__nav O2 Gruppe', 'parent' => 402]]]))['refs']['o2'];
+$o2Vorher = get_option(StockService::MATERIAL_IN, null);
+update_option(StockService::MATERIAL_IN, [$o2Gruppe]);
+$o2Back   = add_query_arg(['page' => \TaxmodStock\WordPress\Admin\Pages::MATERIAL_GROUPS, 'taxmod_node' => (string) $o2Gruppe], admin_url('admin.php'));
+$o2Tab    = static fn (array $tabs): array => array_values(array_filter($tabs, static fn (mixed $t): bool => is_array($t) && ($t['key'] ?? '') === 'materials'))[0] ?? [];
+// Each drawing numbers its dialogs and lists anew within the request («-group-2», «taxmod-list-2») and says its own time: the same list, compared without them.
+$o2Gleich = static fn (string $html): string => (string) preg_replace(['/(id|for)="(taxmod-dialog-[^"]*?)(-\d+)?"/', '/taxmod-list-\d+/', '/\d+ ms\b/'], ['$1="$2"', 'taxmod-list-n', 'n ms'], $html);
+$o2Html   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back));
+$o2Faul   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back, true));
+$o2Bild   = ($o2Faul['html'] ?? null) instanceof \Closure ? (string) ($o2Faul['html'])() : null;
+$o2Vorher === null ? delete_option(StockService::MATERIAL_IN) : update_option(StockService::MATERIAL_IN, $o2Vorher);
+$pruefe($o2Gruppe > 0 && is_string($o2Html['html'] ?? null) && str_contains($o2Html['html'], 'name="host_return"'), 'O2: with four arguments the tab «Materialien» carries its list as HTML, as before');
+$pruefe(($o2Faul['html'] ?? null) instanceof \Closure && $o2Bild !== null && $o2Gleich($o2Bild) === $o2Gleich((string) ($o2Html['html'] ?? '')),
+    'O2: with $lazy the tab is a Closure, and what it draws is the same list');
 // D-1558 (replaces D-1541's place, PR-9, visible change): Einstellungen › Regeln holds one item per rule type, each opening the one
 // rules page with that type; Stammdaten › Test › Testregeln opens the same page at the test rules.
 $regeln = array_values(array_filter($settings, static fn (array $item): bool => str_starts_with((string) $item['key'], 'rules-')));

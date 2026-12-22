@@ -301,8 +301,6 @@ final class StockPage
 
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        // Review 10.12. (H1): only rows that sent their tick «aus Artikeltext» are converted and price-checked by the text's count.
-        $this->stock->acceptTextPacks(array_map('absint', array_keys(array_filter((array) ($_POST['pack_text'] ?? [])))));
         $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
         // Review 12.12.2026: «reservieren-<Ort>» (D-1082, the flag of a place) and «reservieren» (a reservation of material) met in one
@@ -560,8 +558,8 @@ final class StockPage
                     array_intersect_key($this->assignedThings(), array_flip($only)),
                     array_intersect_key($this->assignedPlaces(), array_flip($only)),
                     array_intersect_key($this->newThings(), array_flip($only)),
-                    array_intersect_key($this->receiptQuantities(), array_flip($only))
-                )) : $this->stock->assignPurchases(absint($_POST['order'] ?? 0), $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities()),
+                    array_intersect_key($this->receiptQuantities(false), array_flip($only))
+                )) : $this->stock->assignPurchases(absint($_POST['order'] ?? 0), $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities(false)),
                 'materialwechsel' => $this->stock->changeLotMaterial([absint($_POST['lot'] ?? 0)], absint($_POST['material'] ?? 0)),
                 // A ticked row is a lot («Bestand») or «lot:place:thing» («Platzbestand»); the lot is the first part either way.
                 'sammelmaterialwechsel' => $this->stock->changeLotMaterial(
@@ -5396,7 +5394,7 @@ final class StockPage
         $order = absint($_POST['order'] ?? 0);
 
         try {
-            $this->stock->assignPurchases($order, $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities());
+            $this->stock->assignPurchases($order, $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities(false));
             wp_send_json_success([
                 'message' => __('Assignment saved: material and storage place stay, nothing booked in yet.', 'taxmod-stock'),
                 'html'    => $this->receiptPositions($order, InboundPage::BACK, true, [], sanitize_key((string) ($_POST['stage'] ?? ''))),
@@ -5841,6 +5839,7 @@ final class StockPage
         $model    = $row['model'];
         $models   = $look['models'];
         $quantity = (string) $look['bought']->first($purchase, $look['amount']);
+        $pack     = $this->stock->receiptPack($purchase, $order, $model);
         // His finding 2026-11-18 17:35 «machen wir jetzt button gößen bingo»: one size, one per line, right-aligned.
         // D-1451, his word 17:57 «Icons … für Einlagern, Material, nicht einlagern … 3 Quadrate»: equal squares in one line, the word as tooltip.
         // His finding 18:24 «wieder unterschiedliche Größen»: framed squares of one size, the modeller's row-act container (D-1451).
@@ -5919,8 +5918,10 @@ final class StockPage
                 'thing[' . $purchase . ']'
             ) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
-            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $quantity, ['min' => '0', 'step' => 'any'])
-                . ($assign ? '' : $this->packHint($this->stock->receiptPack($purchase, $order, $model), $purchase)) . '</td>'
+            // Stefan 22.12. «schöner wäre, wenn die richtige Menge da erscheinen würde»: the field shows the pieces that go in, the
+            // line below what they are counted from; no tick. A number typed over it is pieces ({@see StockService::typedPieces()}).
+            . '<td>' . ListPage::field(InputKind::Number, 'quantity[' . (string) $purchase . ']', $pack->converts() ? DecimalText::stored($pack->drawn((float) $quantity)) : $quantity, ['min' => '0', 'step' => 'any'])
+                . $this->packHint($pack, (float) $quantity) . '</td>'
             // The place the server proposed, so the page can tell it from one he chose in the row (D-1361).
             . '<td class="taxmod-stock-receipt-place" data-drawn="' . esc_attr((string) $proposed) . '">' . $this->stock->placeChooser('location[' . $purchase . ']', $proposed, $formId, [], $model === null ? [] : ($look['preferred'][$model] ?? []), false, true) . '</td>'
             . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
@@ -5928,30 +5929,25 @@ final class StockPage
                 . (isset($look['takable'][$purchase]) ? ListPage::iconButton('format-image', __('Take over image', 'taxmod-stock'), name: 'booking', value: 'bilduebernehmen-' . $purchase) : '')) . '</tr>';
     }
 
-    /** D-1646: what the receipt does with the row's packs — converted by its source, or why not («nie still geraten»). */
-    private function packHint(SourcePack $pack, int $purchase = 0): string
+    /**
+     * D-1646: what the receipt does with the row's packs — converted by its source, or why not («nie still geraten»). Stefan 22.12.:
+     * the field shows the pieces; this line says what they are counted from («1 × 10 Stück je Packung»), without a tick.
+     */
+    private function packHint(SourcePack $pack, float $bought = 0.0): string
     {
-        // Review 10.12. (H1): a count read from the article text is offered with a tick — unticked, the quantity stays as typed
-        // (a purchase already counted in pieces: «10» with «10 Stück» is 10, not 100).
-        if ($pack->fromText && $pack->converts() && $purchase > 0) {
-            return '<br><label class="description taxmod-stock-pack-hint taxmod-nowrap">'
-                . ListPage::field(InputKind::Tick, 'pack_text[' . (string) $purchase . ']', '1', ['checked' => true]) . ' '
-                /* translators: %d: pieces in one pack, read from the purchase's own words */
-                . esc_html(sprintf(__('× %d pcs per pack (from item text)', 'taxmod-stock'), $pack->factor)) . '</label>';
-        }
-
-        $text = match ($pack->missing) {
+        $packs = ListPage::number($bought);
+        $text  = match ($pack->missing) {
             '' => $pack->converts()
-                /* translators: %d: pieces in one pack, from the purchase's source */
                 ? ($pack->fromText
-                    /* translators: %d: pieces in one pack, read from the purchase's own words */
-                    ? sprintf(__('× %d pcs per pack (from item text)', 'taxmod-stock'), $pack->factor)
-                    /* translators: %d: pieces in one pack, from the purchase's source */
-                    : sprintf(__('× %d pcs per pack (source)', 'taxmod-stock'), $pack->factor)) : '',
+                    /* translators: 1: packs the order item holds, 2: pieces in one pack, read from the purchase's own words */
+                    ? sprintf(__('%1$s × %2$d pcs per pack (from item text)', 'taxmod-stock'), $packs, $pack->factor)
+                    /* translators: 1: packs the order item holds, 2: pieces in one pack, from the purchase's source */
+                    : sprintf(__('%1$s × %2$d pcs per pack (source)', 'taxmod-stock'), $packs, $pack->factor)) : '',
             SourcePack::SEVERAL_SOURCES => __('Several matching sources: not converted to pieces', 'taxmod-stock'),
             SourcePack::NO_CONTENT      => __('Source without pack content: not converted to pieces', 'taxmod-stock'),
             SourcePack::NOT_WHOLE       => __('Pack content not a whole number: not converted to pieces', 'taxmod-stock'),
-            SourcePack::FROM_DEMAND     => '',
+            SourcePack::FROM_DEMAND, SourcePack::TYPED_PIECES => '',
+            SourcePack::IN_PIECES       => __('Already counted in pieces (item text)', 'taxmod-stock'),
             /* translators: %d: pieces in one bought unit of the material, e.g. 40 pins of a strip */
             SourcePack::NOT_WHOLE_UNITS => sprintf(__('Pack content not a multiple of %d: counted as whole strips', 'taxmod-stock'), $pack->unit),
             default                     => __('No source for supplier and item number: not converted to pieces', 'taxmod-stock'),
@@ -7967,8 +7963,12 @@ final class StockPage
         return $out;
     }
 
-    /** @return array<int, string> purchase id → the quantity typed in its row; the service checks it */
-    private function receiptQuantities(): array
+    /**
+     * Stefan 22.12.: the row shows pieces; the service reads them back as the purchase counts them ({@see StockService::typedPieces()}).
+     *
+     * @return array<int, string> purchase id → the quantity typed in its row; the service checks it
+     */
+    private function receiptQuantities(bool $booking = true): array
     {
         $out = [];
 
@@ -7978,7 +7978,7 @@ final class StockPage
             }
         }
 
-        return $out;
+        return $this->stock->typedPieces($out, $this->assignedThings(), $booking);
     }
 
     /**
@@ -8414,14 +8414,13 @@ final class StockPage
             // The rows of an order arrive after the page (lazy details), so the switch is looked for until it is there.
             . 'var t=setInterval(function(){var ms=document.getElementById("taxmod-stock-material-"+mo);if(ms){clearInterval(t);ms.checked=true;ms.dispatchEvent(new Event("change",{bubbles:true}));}else if(++n>40){clearInterval(t);}},250);})();'
             // Stefan 10.12.: typing the row's quantity weighs the price per piece again, a moment after the last key — the warning
-            // and «Preis stimmt» come or go; a quantity left as the purchase holds it counts by the pack, as the booking will.
+            // and «Preis stimmt» come or go; a quantity left as drawn counts by the pack, as the booking will.
             // E42, D-1750: fewer than bought is a partial delivery — the price per piece stays, only more than bought shares the total.
-            . 'var wait={};var weigh=function(e){var q=e.target,m=q&&q.name&&/^(?:quantity|pack_text)\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
-            // Review 10.12. (H1/H2): the tick «aus Artikeltext» counts like the server does, and so does a quantity typed over an empty one.
-            . 'var f=q.form||document,pt=f.querySelector("input[type=checkbox][name=\\"pack_text["+m[1]+"]\\"]");q=f.querySelector("input[name=\\"quantity["+m[1]+"]\\"]")||q;'
+            . 'var wait={};var weigh=function(e){var q=e.target,m=q&&q.name&&/^quantity\\[(\\d+)\\]$/.exec(q.name);if(!m){return;}'
             . 'clearTimeout(wait[m[1]]);wait[m[1]]=setTimeout(function(){document.querySelectorAll(".taxmod-stock-price-live[data-purchase=\\""+m[1]+"\\"]").forEach(function(w){'
             . 'var d=w.dataset,n=parseFloat(String(q.value).replace(/\\s/g,"").replace(",",".")),was=parseFloat(d.was),u=parseFloat(d.unit),b=parseFloat(d.before);if(!(b>0)||!(u>0)){return;}'
-            . 'var pk=pt&&!pt.checked&&pt.closest(".taxmod-stock-pack-hint")?1:(parseFloat(d.pack)||1),typed=!isNaN(n)&&Math.abs(n-(was||0))>1e-7,each=typed?(n>was&&was>0?u*was/n:u):u/pk,r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
+            // Stefan 22.12.: the field shows pieces (packs × content); left so, the pack counts — any other number is pieces, as on the server.
+            . 'var pk=parseFloat(d.pack)||1,drawn=(was||0)*pk,each=isNaN(n)||Math.abs(n-drawn)<1e-7?u/pk:(n>was&&was>0?u*was/n:u),r=(each/b-1)*100,on=Math.abs(r)>parseFloat(d.limit);'
             . 'var line=w.querySelector(".taxmod-stock-price-warning-line"),ok=w.querySelector(".taxmod-stock-price-ok"),tx=w.querySelector(".taxmod-stock-price-warning a,.taxmod-stock-price-text");'
             . 'if(line){line.hidden=!on;}if(ok){ok.hidden=!on;}if(tx){tx.textContent=(r<0?d.below:d.above).replace("{p}",Math.round(Math.abs(r)).toLocaleString("de-DE"));}});},400);};document.addEventListener("input",weigh);document.addEventListener("change",weigh);'
             . '})();');
@@ -8582,7 +8581,7 @@ final class StockPage
             throw StockError::nothingToBook();
         }
 
-        $this->stock->assignPurchases($order, $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities());
+        $this->stock->assignPurchases($order, $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities(false));
 
         // D-1411: only the ticked purchases arrive; the others stay where they are.
         return (new \TaxmodStock\WordPress\InboundService($this->stock))->markPurchasesArrived($order, $ticked, $today);

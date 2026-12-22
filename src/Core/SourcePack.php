@@ -25,6 +25,8 @@ final class SourcePack
     public const NOT_WHOLE       = 'not_whole';
     public const NOT_WHOLE_UNITS = 'not_whole_units';
     public const FROM_DEMAND     = 'from_demand';
+    public const IN_PIECES       = 'in_pieces';
+    public const TYPED_PIECES    = 'typed_pieces';
 
     /**
      * @param string $missing why nothing is converted; '' when the factor comes from the source
@@ -39,12 +41,20 @@ final class SourcePack
      * content, the purchase's own words do — «10 Stück», «10 pcs», «10er Pack», «Packung mit 10», «5 x 10 Stück». Shown on the
      * row, so it is never guessed silently; with several different counts in the text nothing is taken.
      *
-     * @param int $unit the pieces of the material's bought unit (a «Stück» of the text is one such unit)
+     * Stefan 22.12. («10 mal 10, das wären 100, aber das ist einmal 10»): a purchase whose own words say «1 × 10 Stück» and that
+     * holds 10 is counted in pieces already — the import wrote packs × content — and is not converted again.
+     *
+     * @param int   $unit   the pieces of the material's bought unit (a «Stück» of the text is one such unit)
+     * @param float $bought the purchase's «Anzahl»; 0 where it is not known
      */
-    public function orFromText(string $text, int $unit = 1): self
+    public function orFromText(string $text, int $unit = 1, float $bought = 0.0): self
     {
         if (! in_array($this->missing, [self::NO_SOURCE, self::NO_CONTENT], true)) {
             return $this;
+        }
+
+        if ($bought > 1.0 && self::namesPiecesOf($text, $bought)) {
+            return new self(1, self::IN_PIECES);
         }
 
         $count = self::countInText($text);
@@ -52,12 +62,38 @@ final class SourcePack
         return $count === null ? $this : new self($count * max(1, $unit), '', 0, true);
     }
 
+    /** Whether the text names packs × content («1 × 10 Stück») whose product is what the purchase holds. */
+    private static function namesPiecesOf(string $text, float $bought): bool
+    {
+        $text = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+
+        if (preg_match_all('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
+            foreach ($m as $hit) {
+                if (abs((int) $hit[1] * (int) $hit[2] - $bought) < 1e-7) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private const PIECE = '(?:stück|stueck|stk\.?|st\.|pcs?\.?|pieces?|er[\s-]*(?:packung|pack|set|beutel))(?!\p{L})';
+
     /** The one count of pieces the text names, more than one; null where it names none or several different ones. */
     public static function countInText(string $text): ?int
     {
         $text   = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
-        $piece  = '(?:stück|stueck|stk\.?|st\.|pcs?\.?|pieces?|er[\s-]*(?:packung|pack|set|beutel))(?!\p{L})';
+        $piece  = self::PIECE;
         $counts = [];
+
+        // Stefan 22.12. («11 Typen x 5 Stück, insgesamt 55 Stück», «5 Farben x 20 Stück = 100 Stück»): the total named as such is the pack.
+        if (preg_match_all('/(?:insgesamt|gesamt|total|=)\s*(\d{1,5})\s*-?\s*' . $piece . '/u', $text, $m) > 0 && count(array_unique($m[1])) === 1 && (int) $m[1][0] > 1) {
+            return (int) $m[1][0];
+        }
+
+        // «10x stk Buchsenleiste»: ten pieces, the «x» between number and word.
+        $text = (string) preg_replace('/(?<![\d])(?<!\d[.,])(\d{1,5})\s*[x×]\s*(?=' . $piece . ')/u', '$1 ', $text);
 
         // «5 x 10 Stück»: five packs of ten.
         $text = (string) preg_replace_callback('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
@@ -161,6 +197,32 @@ final class SourcePack
     public function converts(): bool
     {
         return $this->factor > 1;
+    }
+
+    /**
+     * Stefan 22.12. («schöner wäre, wenn die richtige Menge da erscheinen würde»): the pieces the receipt row shows for what the
+     * purchase holds — packs × content where it converts, else the quantity as it is.
+     */
+    public function drawn(float $bought): float
+    {
+        return $this->converts() ? $bought * $this->factor : $bought;
+    }
+
+    /**
+     * Whether the quantity typed in the row is the one it was drawn with: then the receipt converts by the pack. Any other number
+     * is pieces, even one equal to the packs the purchase holds.
+     */
+    public function isDrawn(string $typed, float $bought): bool
+    {
+        $number = DecimalText::typed(trim($typed));
+
+        return $number !== null && abs((float) $number - $this->drawn($bought)) < 0.0000001;
+    }
+
+    /** Stefan 22.12.: pieces typed over the shown ones replace the pack — the row's number is what goes in. */
+    public static function typedPieces(): self
+    {
+        return new self(1, self::TYPED_PIECES);
     }
 
     public static function key(string $number): string

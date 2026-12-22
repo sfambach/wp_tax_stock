@@ -5636,6 +5636,30 @@ final class StockService
     }
 
     /**
+     * Stefan 22.12.2026 (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): «Kopieren» of a similar material from the
+     * goods receipt's row — the same copy as {@see self::copyThing()}, named as typed (or as the purchase), with the purchase's shop
+     * and number as its source instead of the original's numberless ones. The caller assigns it to the purchase.
+     *
+     * @return int the copy of the thing
+     */
+    public function copyThingForPurchase(int $thing, int $purchase, int $order, string $name): int
+    {
+        $this->checkThings([$thing]);
+
+        $s       = $this->structure();
+        $lager   = $this->lagerRecordOf($thing);
+        $node    = (int) ($this->nodesOf([$thing])[$thing] ?? 0);
+        $name    = trim($name) !== '' ? trim($name) : trim((string) ($this->table('purchase')->first($purchase, $s->field('label')) ?? ''));
+        // F37: where the group composes the «Bezeichnung», the model writes it; a typed one is not written.
+        $label   = $this->labelComposedAt($node) || $name === '' ? null : $name;
+        [$firm, $number] = $this->sourceKeyOf($purchase, $order);
+        $own     = $firm === null && $number === '' ? null : [new SourceRow(null, $firm, $number)];
+        $answer  = $this->modelWrite((new MaterialCopy($s))->copy($thing, $lager, $this->table('lager'), $this->sourcesOf($lager), $label, $own));
+
+        return (int) ($answer['refs']['kopie'] ?? 0) ?: throw StockError::nothingToBook();
+    }
+
+    /**
      * «Umhängen»: the place with all it holds; into a reserved area only what is not reserved yet (D-1082).
      *
      * @return array<string, mixed> the modeller's answer

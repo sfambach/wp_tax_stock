@@ -427,6 +427,22 @@ $pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#Artike
 $pruefe($asked === 0, 'drawing the page never asks DHL');
 $pruefe(str_contains($html, 'href="https://shop.test/order?id=8199"') && str_contains($html, 'href="https://shop.test/item/1005003647067417.html"'), 'D-1249: the order and the article number link to the platform, from the template of the firm its «Plattform» names');
 $pruefe(! str_contains($html, '{nr}'), 'a template is never shown as it stands');
+// Stefan 22.12. «Links an externe Anbieter sollten immer in einem externen Fenster passieren … nicht bei angekommen»: every link to
+// another site, on every tab and in the purchases of an order, opens a new window (D-1680 L5).
+$fremd = static function (string $html): array {
+    preg_match_all('#<a\s[^>]*href="(https?://[^"]+)"[^>]*>#i', $html, $m, PREG_SET_ORDER);
+    $host = (string) wp_parse_url(admin_url(), PHP_URL_HOST);
+
+    return array_values(array_filter(array_map(static fn (array $a): string => strcasecmp((string) wp_parse_url(html_entity_decode($a[1]), PHP_URL_HOST), $host) !== 0
+        && ! str_contains($a[0], 'target="_blank"') ? $a[0] : '', $m)));
+};
+$aussen = $html;
+foreach (['ordered', 'shipped', 'arrived', 'booked', 'archived', 'all'] as $reiter) {
+    $_GET    = ['page' => InboundPage::PAGE, 'tab' => $reiter];
+    $aussen .= (new InboundPage())->render() . $details($reiter);
+}
+$ohne = $fremd($aussen);
+$pruefe(str_contains($aussen, 'https://shop.test/') && $ohne === [], 'Stefan 22.12.: every link to a supplier opens a new window, on every tab' . ($ohne === [] ? '' : ' — ' . implode(' ', array_slice($ohne, 0, 3))));
 // His report 2026-11-09 «habe kein link zur bestellung wie wirs vereinbart hatten»: the material's «Einkauf» links them too.
 wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['kaufE'], 'values' => [(string) $r['k_mod'] => (string) $r['kabel']]]]]);
 $einkauf = (string) (new ReflectionMethod(StockPage::class, 'purchaseView'))->invoke(new StockPage(), $r['kabel']);
@@ -1090,6 +1106,10 @@ $alsVerweis = (new InboundService($verweis))->orderFacts($r['o2']);
 $pruefe($vorText['link'] !== null && $alsVerweis['link'] === $vorText['link'], 'D-1487: the order link stays the same once the platform is the firm (' . ($alsVerweis['link'] ?? 'none') . ')');
 $pruefe($alsVerweis['platform'] === '__Ali', 'D-1487: the order names the firm by its word, not its id (' . $alsVerweis['platform'] . ')');
 $pruefe($verweis->platformValue('__ALI') === (string) $r['ali'] && $verweis->platformValue('__nobody') === null, 'D-1487: «Als bestellt» writes the firm\'s id, and nothing for a name no firm has');
+
+// Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): a similar material copied and assigned in the row.
+$pruefe(str_contains($receiptForm, 'value="ask:taxmod-stock-copy-assign-') && preg_match('/value="kopiezuweisen" form="[^"]+" disabled data-taxmod-needs="copyfrom"/', $receiptForm) === 1
+    && substr_count($receiptForm, 'name="copyname"') === 1, 'Stefan 22.12.: «Copy similar material …» is one choice of the receipt\'s bulk bar, grey until a material is chosen');
 
 update_option('taxmod_import_targets', ['order_fields' => ['received_at' => 0]]);
 

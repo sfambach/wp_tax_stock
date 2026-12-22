@@ -257,6 +257,12 @@ final class StockError extends \RuntimeException
         return new self('not_a_quantity', $given);
     }
 
+    /** Freigabe-Lauf 22.12.: pieces typed at a pack purchase that are no whole packs are not saved, only booked. */
+    public static function notWholePacks(string $given, int $content): self
+    {
+        return new self('not_whole_packs', $given . '|' . $content);
+    }
+
     /** D-1342: the lot waits for its test; it is not moved, used, sold or reserved before. */
     public static function lotBlocked(int $lot): self
     {

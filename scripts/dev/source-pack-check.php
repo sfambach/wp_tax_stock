@@ -263,5 +263,23 @@ $pruefe($stueck($tk['T-USB']) === 10.0 && $anzahl($tk['T-USB']) === '10' && abs(
     && array_values($posten($tk['T-USB'])) === [SourcePack::note(1, 10)], 'Stefan 22.12.: the USB pack left as drawn goes in as 10 at 0.5, the lot marked 1 × 10 (' . $stueck($tk['T-USB']) . ' · ' . $anzahl($tk['T-USB']) . ' · ' . $preis($tk['T-USB']) . ' · ' . json_encode($posten($tk['T-USB']), JSON_UNESCAPED_UNICODE) . ')');
 $pruefe($stueck($tk['T-XH']) === 2.0 && array_values($posten($tk['T-XH'])) === [''], 'Stefan 22.12.: 2 typed over 100 drawn go in as 2 pieces, no pack, no mark');
 
+
+// 7. Freigabe-Lauf 22.12. (Slot 4): at «1 × 3 Stück» a save of 4 or 5 fell back to 3 while the page said «gespeichert». A save keeps
+// whole packs (6 → 2 packs) and refuses other pieces aloud; «Einlagern» books them as typed.
+$drei = $antwort($schreibe([
+    ...$bestellung('oDrei', ['kDrei' => [(string) $r['label'] => 'Taster 6x6 1 × 3 Stück', (string) $m['k_artnr'] => 'T-DREI'] + $kauf('T-DREI', '1')]),
+]), 'data');
+$kDrei = (int) ((new StockService())->table('order')->all((int) $drei['oDrei'], $r['o_pos'])[0] ?? 0);
+$grund = '';
+try {
+    (new StockService())->typedPieces([$kDrei => '4'], [], false);
+} catch (TaxmodStock\Core\StockError $e) {
+    $grund = $e->reason . ':' . $e->detail;
+}
+$pruefe($grund === 'not_whole_packs:4|3', 'Freigabe-Lauf 22.12.: 4 pieces at a pack of 3 are refused on save, not dropped (' . $grund . ')');
+$pruefe((new StockService())->typedPieces([$kDrei => '6'], [], false) === [$kDrei => '2'], 'Freigabe-Lauf 22.12.: 6 pieces are saved as 2 packs of 3');
+(new StockService())->assignPurchases((int) $drei['oDrei'], [], [], [], (new StockService())->typedPieces([$kDrei => '6'], [], false));
+$pruefe($anzahl($kDrei) === '2', 'Freigabe-Lauf 22.12.: after the save the purchase holds 2 packs, drawn as 6 (' . $anzahl($kDrei) . ')');
+
 echo $fehler === 0 ? "source-pack-check: green\n" : "source-pack-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

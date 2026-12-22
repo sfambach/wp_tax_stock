@@ -18,20 +18,25 @@ final class MaterialCopy
      * @param int|null        $lager   the original's Lager record, null when it has none
      * @param list<SourceRow> $sources the original's sources
      * @param string|null     $label   the copy's own label; null when the thing has no label of its own (it is derived, D-888)
-     * @return list<array<string, mixed>> the copy answers the ref «kopie»
+     * @param list<SourceRow>|null $own the copy's sources as they are, numbers kept — a copy made for an order item takes that
+     *                                  item's shop and number instead of the original's (Stefan 22.12., copy while assigning)
+     * @param string $ref the ref the copy answers; several copies in one write each take their own (Prüftor 22.12., one act)
+     * @return list<array<string, mixed>> the copy answers the ref `$ref` («kopie»), its Lager record `$ref` . «lager»
      */
-    public function copy(int $thing, ?int $lager, Table $lagerRecords, array $sources, ?string $label): array
+    public function copy(int $thing, ?int $lager, Table $lagerRecords, array $sources, ?string $label, ?array $own = null, string $ref = 'kopie'): array
     {
         $s       = $this->structure;
-        $changes = [['op' => 'duplicate_record', 'ref' => 'kopie', 'record' => (string) $thing]];
+        $changes = [['op' => 'duplicate_record', 'ref' => $ref, 'record' => (string) $thing]];
 
         if ($label !== null && trim($label) !== '') {
-            $changes[] = ['op' => 'set_values', 'record' => '@kopie', 'values' => [(string) $s->field('label') => trim($label)]];
+            $changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $s->field('label') => trim($label)]];
         }
 
         // F27: a copy is a material the stock knows, like its original — with a Lager record even where the original had none.
         if ($lager === null || ! $lagerRecords->has($lager)) {
-            return [...$changes, ...(new LagerChanges($s))->save('@kopie', null, LagerInput::none(), 'kopielager')];
+            $input = $own === null || $own === [] ? LagerInput::none() : new LagerInput(false, null, null, null, $own);
+
+            return [...$changes, ...(new LagerChanges($s))->save('@' . $ref, null, $input, $ref . 'lager')];
         }
 
         $id    = static fn (string $key): ?int => $s->hasField($key) && ($v = $lagerRecords->first($lager, $s->field($key))) !== null && (int) $v > 0 ? (int) $v : null;
@@ -41,13 +46,13 @@ final class MaterialCopy
             $id('lager_use'),
             $id('lager_location'),
             $min === null || $min === '' ? null : (int) $min,
-            array_map(static fn (SourceRow $row): SourceRow => new SourceRow(null, $row->firm, '', $row->content), $sources),
+            $own ?? array_map(static fn (SourceRow $row): SourceRow => new SourceRow(null, $row->firm, '', $row->content), $sources),
             $id('lager_unit'),
             $id('lager_prefix'),
             // D-1360: the copy keeps every Standard-Lagerort, in order.
             $s->hasField('lager_location') ? array_values(array_slice(array_filter(array_map('intval', $lagerRecords->all($lager, $s->field('lager_location')))), 1)) : [],
         );
 
-        return [...$changes, ...(new LagerChanges($s))->save('@kopie', null, $input, 'kopielager')];
+        return [...$changes, ...(new LagerChanges($s))->save('@' . $ref, null, $input, $ref . 'lager')];
     }
 }

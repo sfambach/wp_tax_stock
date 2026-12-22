@@ -251,6 +251,12 @@ $dienst = new StockService();
 $typed  = $dienst->typedPieces([$tk['T-BUZ'] => '10', $tk['T-USB'] => '10', $tk['T-XH'] => '2'], [], true);
 $pruefe($typed === [$tk['T-BUZ'] => '10', $tk['T-XH'] => '2'], 'Stefan 22.12.: the drawn 10 of T-USB is no correction, the 2 over 100 drawn is pieces (' . json_encode($typed) . ')');
 $dienst->bookReceipt((int) $text['oText'], array_fill_keys(array_values($tk), ReceiptChoice::keep()), $heute, 'Wareneingang ' . $heute, $typed);
+// After section 5 «Preis je Stück» is the data element: its parts are read as the receipt reads them.
+$preis  = static function (int $k) use ($r): float {
+    $s = new StockService();
+
+    return (float) ($s->purchaseMoney([$k])->first((int) ($s->table('purchase')->first($k, $r['k_preis']) ?? 0), 4234) ?? 0);
+};
 $stueck = static fn (int $k): float => array_sum(array_map($menge, array_keys($posten($k))));
 $pruefe($stueck($tk['T-BUZ']) === 10.0 && $anzahl($tk['T-BUZ']) === '10' && abs($preis($tk['T-BUZ']) - 5.0) < 1e-9, 'Stefan 22.12.: the buzzer goes in as 10, not 100, at 5 each (' . $stueck($tk['T-BUZ']) . ' · ' . $anzahl($tk['T-BUZ']) . ' · ' . $preis($tk['T-BUZ']) . ' · ' . json_encode($posten($tk['T-BUZ'])) . ')');
 $pruefe($stueck($tk['T-USB']) === 10.0 && $anzahl($tk['T-USB']) === '10' && abs($preis($tk['T-USB']) - 0.5) < 1e-9

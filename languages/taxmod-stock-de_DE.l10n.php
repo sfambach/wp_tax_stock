@@ -49,7 +49,7 @@ return [
         '%1$s min × %2$s €/h'                                                         => '%1$s min × %2$s €/h',
         '%1$s set(s), together %2$s. The head lot gets value 0; each row becomes a sub-lot «from set», each piece with total price ÷ number of pieces.' => '%1$s Set(s), zusammen %2$s. Der Kopf-Posten bekommt Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.',
         '%1$s · %2$s #%3$s'                                                             => '%1$s · %2$s #%3$s',
-        '%1$s · %2$s chosen · %3$d shops · %4$d loaded'                               => '%1$s · %2$s gewählt · %3$d Shops · %4$d geladen',
+        '%1$s · %2$s marked in the comparison (count as «Selected» once in a supplier order) · %3$d shops · %4$d loaded' => '%1$s · %2$s im Vergleich vorgemerkt (zählen unter «Ausgewählt», sobald im Händler-Entwurf) · %3$d Shops · %4$d geladen',
         '%1$s · lot #%2$s'                                                              => '%1$s · Posten #%2$s',
         '%1$s, %2$s'                                                                     => '%1$s, %2$s',
         '%1$s: %2$s ms (target %3$s) · %4$s×'                                          => '%1$s: %2$s ms (Ziel %3$s) · %4$s×',

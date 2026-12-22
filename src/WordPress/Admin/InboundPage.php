@@ -276,7 +276,7 @@ final class InboundPage
         }
 
         $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
-        $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
+        $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage->inAll(trim($search) !== '') : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
         // Load time 22.12. (Slot 4: «Archiviert» built every archived order, 418 of 542 ms): a paged tab without search or filter
         // is sorted by the order date alone, and only its page is built.
         $early   = $this->pageFirst($tab, $inTab, $open, $search, $filter);

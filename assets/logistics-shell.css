@@ -80,3 +80,6 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 /* Full screen: the modeller hides the WordPress bars (D-1585 step 2); the shell only moves up into the room they leave. */
 .taxmod-shell.is-fullscreen .taxmod-shell-column{top:10px}
 .taxmod-shell.is-fullscreen.has-side .taxmod-shell-column{height:auto;min-height:calc(100vh - 20px)}
+
+/* Stefan 22.12.: the set form names a sum of pieces that differs from what the set content wants. */
+.taxmod-stock-set-pieces.taxmod-stock-set-differs{color:var(--taxmod-red);font-weight:600}

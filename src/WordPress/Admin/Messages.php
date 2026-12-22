@@ -156,6 +156,8 @@ final class Messages
             /* translators: %s: record id of the Vorgang */
             'not_cancellable'           => sprintf(__('Transaction #%s cannot be cancelled here.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
+            /* translators: %s: record id of the lot */
+            'lot_in_reserved_area'      => sprintf(__('Lot #%s lies in a project box or is reserved: not transferred with the others. Transfer it at the lot; nothing was booked.', 'taxmod-stock'), $error->detail),
             'already_reserved'          => sprintf(__('Lot #%s is already reserved and may not go into an area reserved for production.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the place */
             'not_same_level'            => sprintf(__('Storage place #%s is on another level: ordering only works between siblings. To move, drag onto the row itself.', 'taxmod-stock'), $error->detail),

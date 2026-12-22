@@ -12034,6 +12034,21 @@ final class StockService
     }
 
     /**
+     * Stefan 22.12. (bulk «Umbuchen nach …» on «Eingebucht»): as {@see moveLotsWhole()}, but never for a lot lying in a reserved
+     * area (project box, «Produktion», sale box) or named by a reservation — moved out it would end that reservation unasked
+     * (D-1582). Refused and named; such a lot is moved at the lot itself.
+     *
+     * @param list<array{0: int, 1: int}> $lotsAt lot and the place it lies at
+     * @return array<string, mixed>
+     */
+    public function moveReceivedLots(array $lotsAt, int $location, string $today, string $title): array
+    {
+        $this->reservedPlaces()->checkBulkTransfer($lotsAt, $this->boundLots());
+
+        return $this->moveLotsWhole($lotsAt, $location, $today, $title);
+    }
+
+    /**
      * D-1637 «Falsches Material»: the lots, their purchases and the purchases' other lots of the same material go to `$to`, in
      * one act (D-1410). The way back is the same step to the old material (D-1611).
      *

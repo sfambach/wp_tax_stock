@@ -451,10 +451,26 @@ $pruefe($amPlatz > 0.0 && $nachAus === 0.0 && $undoAbgelehnt($zurueck)
 $letzterVorgang = max([0, ...(new StockService())->table('transaction')->ids()]);
 $res      = $amPlatz > 0.0 ? (new StockService())->reserveLots($r['t2'], '', [[$hakLot, $hakOrt]], '2026-12-02', 'Reservierung, angehakt') : [];
 $gehalten = (new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0;
+// Stefan 22.12. (bulk «Umbuchen nach …» on «Eingebucht»): a reserved lot is refused and named, nothing is written — never moved silently.
+$vorUmbuchen = count((new StockService())->table('transaction')->ids());
+try {
+    (new StockService())->moveReceivedLots([[$hakLot, $hakOrt]], $r['lager'] !== $hakOrt ? $r['lager'] : (int) ((new StockService())->createPlace('__E-Umbuchen', 0, false, 0)['refs']['ort'] ?? 0), '2026-12-22', 'Umbuchung, angehakt');
+    $pruefe(false, 'Stefan 22.12.: bulk «Umbuchen nach …» refuses a reserved lot');
+} catch (StockError $e) {
+    $pruefe($amPlatz > 0.0 && $e->reason === 'lot_in_reserved_area' && (int) $e->detail === $hakLot && count((new StockService())->table('transaction')->ids()) === $vorUmbuchen
+        && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz, 'Stefan 22.12.: bulk «Umbuchen nach …» refuses a reserved lot, names it and writes nothing');
+}
 $zurueck  = isset($res['act']) ? $undo((int) $res['act']) : [];
 $stornoSeit($letzterVorgang);
 $pruefe($gehalten === $amPlatz && $undoAbgelehnt($zurueck) && ((new StockService())->reservations()->boundLots()[$hakLot] ?? 0.0) === 0.0 && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === $amPlatz,
     'Stefan 02.12.: «Reservieren …» holds what lies at the ticked place for the Bezug, stock unchanged; undo refused, Storno frees it (D-1701)');
+// Stefan 22.12.: free again, the same lot moves whole with the bulk «Umbuchen nach …» as one Vorgang «Umbuchung», and back.
+$ziel     = (int) ((new StockService())->createPlace('__E-Umbuchen-Ziel', 0, false, 0)['refs']['ort'] ?? 0);
+$vorUmbuchen = count((new StockService())->table('transaction')->ids());
+$amPlatz > 0.0 && (new StockService())->moveReceivedLots([[$hakLot, $hakOrt]], $ziel, '2026-12-22', 'Umbuchung, angehakt');
+$pruefe($amPlatz > 0.0 && count((new StockService())->table('transaction')->ids()) === $vorUmbuchen + 1 && (new StockService())->ledger()->restAt($hakLot, $ziel) === $amPlatz
+    && (new StockService())->ledger()->restAt($hakLot, $hakOrt) === 0.0, 'Stefan 22.12.: bulk «Umbuchen nach …» moves a free lot whole, one Vorgang');
+$amPlatz > 0.0 && (new StockService())->moveLotsWhole([[$hakLot, $ziel]], $hakOrt, '2026-12-22', 'zurück');
 
 // Prüftor 02.12. (D-1611, CD-7): the bulk Vorgang is cancelled whole by its one «Stornieren»; 20 ticked lots cost the reads of one.
 $zwanzig = (new StockService())->bookInventory(array_map(static fn (int $i): InventoryRow => new InventoryRow($r['t1'], null, 'Massen-Probe ' . $i, '1', null, ''), range(1, 20)), '2026-12-02', 'Massen-Probe');

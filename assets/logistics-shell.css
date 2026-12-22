@@ -80,3 +80,10 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 /* Full screen: the modeller hides the WordPress bars (D-1585 step 2); the shell only moves up into the room they leave. */
 .taxmod-shell.is-fullscreen .taxmod-shell-column{top:10px}
 .taxmod-shell.is-fullscreen.has-side .taxmod-shell-column{height:auto;min-height:calc(100vh - 20px)}
+
+/* Stefan 22.12. (WE «Angekommen», «Knöpfe verteilt»): the material field with its squares in one line, one «+» (the chooser's,
+   it opens «Neues Material»; the dialog's own opener is hidden), and the row's acts in one line. */
+.taxmod-stock-receipt-material .taxmod-ref{display:flex;flex-wrap:nowrap;align-items:flex-start}
+.taxmod-stock-receipt-material .taxmod-ref>.taxmod-chooser>.taxmod-dialog-open{display:none}
+.taxmod-stock-receipt-acts{white-space:nowrap}
+.taxmod-stock-receipt-acts .taxmod-row-actions{flex-wrap:nowrap}

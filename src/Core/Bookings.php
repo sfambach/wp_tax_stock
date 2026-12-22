@@ -117,7 +117,7 @@ final class Bookings
 
             // D-1681: a set comes in as its head and one sub-lot per row of content.
             if ($choice->set !== null) {
-                $this->receiveSet($name, $thing, $purchase, $quantity, $price, $choice);
+                $this->receiveSet($name, $thing, $purchase, $quantity, $price, $choice, $counted[$purchase] ?? '');
                 continue;
             }
 
@@ -162,14 +162,15 @@ final class Bookings
      *
      * @param array<string, array<string, string>>|null $price the purchase's price per set as a money part
      */
-    private function receiveSet(string $name, string $thing, int $purchase, string $quantity, ?array $price, ReceiptChoice $choice): void
+    private function receiveSet(string $name, string $thing, int $purchase, string $quantity, ?array $price, ReceiptChoice $choice, string $mark = ''): void
     {
         $s     = $this->structure;
         $set   = $choice->set ?? throw StockError::setWithoutContent();
         $part  = $price === null ? null : (array) array_values($price)[0];
         $unit  = $part === null ? null : ($part[(string) $s->field('money_unit')] ?? null);
         $total = $part === null ? 0.0 : (float) ($part[(string) $s->field('money_amount')] ?? 0) * (float) $quantity;
-        $head  = $this->lot($name, $thing, (string) $purchase, $this->moneyPart('0', $unit), '', $choice->location);
+        // Stefan 22.12.: the head carries the mark of a purchase counted in pieces here, for its way back (D-1646).
+        $head  = $this->lot($name, $thing, (string) $purchase, $this->moneyPart('0', $unit), $mark, $choice->location);
         // Stefan 22.12.: the head holds the sets the form names; the purchase's count (often pieces) only prices them.
         $sets  = $set->sets ?? $quantity;
 

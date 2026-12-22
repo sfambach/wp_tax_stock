@@ -4206,6 +4206,9 @@ final class StockService
         }
         // D-1646: packs bought, pieces received — the purchase is counted in pieces before the receipt reads it.
         [$packFix, $purchases, $money, $converted] = $this->packChanges($order, $things, $purchases, $money, $this->correctedQuantities($quantities));
+        // Stefan 22.12. (JST-XH 8.932 €): a purchase that counts the sets is counted in pieces before the receipt reads it.
+        [$setFix, $purchases, $money, $choices, $converted] = $this->setPieceChanges($choices, $purchases, $money, $converted);
+        $packFix = [...$packFix, ...$setFix];
 
         $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
             $order,
@@ -6586,6 +6589,14 @@ final class StockService
             $scaled  = static fn (?string $part): ?string => $part === null || $money->first((int) $part, $s->field('money_amount')) === null
                 ? null : DecimalText::stored((float) $money->first((int) $part, $s->field('money_amount')) * $factor);
             $newUnit = $scaled($unit);
+            // Stefan 22.12. (Set back from 55 St à 0,272727 €: 14,999985 €): where «Preis gesamt» is what the purchase cost at its
+            // count, the price each is that total over the new count, so there and back gives the price it had.
+            $all  = $s->hasField('purchase_total_price') ? $purchases->first($purchase, $s->field('purchase_total_price')) : null;
+            $sum  = $all === null ? null : $money->first((int) $all, $s->field('money_amount'));
+            $was  = $money->first((int) $unit, $s->field('money_amount'));
+            if ($newUnit !== null && is_numeric($sum) && is_numeric($was) && $to > 0 && abs((float) $was * $from - (float) $sum) < 0.005) {
+                $newUnit = DecimalText::stored((float) $sum / $to);
+            }
             if ($newUnit !== null) {
                 // Key «0»: the money part the purchase already holds is filled, its unit stays.
                 $values[(string) $s->field('purchase_unit_price')] = ['0' => [(string) $s->field('money_amount') => $newUnit]];
@@ -6629,6 +6640,52 @@ final class StockService
         }
 
         return [$changes, $purchases, $money, $done];
+    }
+
+    /**
+     * Stefan 22.12. (Set-Kopf-Prüfung, JST-XH «1 St» = 1 Set à 7,99 €, every one of 460 pieces worth 7,99 €): a set whose purchase
+     * counts the sets is counted in pieces in the same act as its receipt — «Anzahl» = the pieces of its rows, «Preis je Stück» =
+     * the purchase's total over them, «Preis gesamt» kept — so the model's «Wert je Stück» (Einstandspreis first, D-1627) is the
+     * piece's share (D-1381) and not the set's price. The head lot carries the D-1646 mark (sets × pieces per set), so
+     * «Rückgängig» and «Set ändern» ({@see self::packsBack()}) count the purchase in sets again. A purchase that counts pieces
+     * already (HUABAN «55 St» for 1 set), or sets whose pieces are no whole number per set, is left as it is; counted in
+     * pieces once, it no longer counts the sets, so a second receipt converts nothing.
+     *
+     * @param array<int, ReceiptChoice> $choices
+     * @param array<int, string>        $converted purchase → the mark of its conversion
+     * @return array{0: list<array<string, mixed>>, 1: Table, 2: Table, 3: array<int, ReceiptChoice>, 4: array<int, string>}
+     */
+    private function setPieceChanges(array $choices, Table $purchases, Table $money, array $converted): array
+    {
+        $s       = $this->structure();
+        $changes = [];
+
+        if (! $s->hasField('description')) {
+            return [$changes, $purchases, $money, $choices, $converted];
+        }
+
+        foreach ($choices as $purchase => $choice) {
+            $set = $choice->set;
+
+            if ($set === null || isset($converted[$purchase])) {
+                continue;
+            }
+
+            $was    = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+            $sets   = $set->sets === null ? $was : (float) $set->sets;
+            $pieces = array_sum(array_map(static fn (SplitRow $row): float => (float) Quantity::positive($row->quantity), $set->rows));
+            $each   = $sets > 0.0 ? $pieces / $sets : 0.0;
+
+            if ($was < 1.0 || abs($was - $sets) > 0.0000001 || abs($was - round($was)) > 0.0000001 || $each < 2.0 || abs($each - round($each)) > 0.0000001) {
+                continue;
+            }
+
+            [$changes[], $purchases, $money] = $this->rescaled($purchase, $was, $pieces, $purchases, $money, true);
+            $converted[$purchase] = SourcePack::note((int) round($was), (int) round($each));
+            $choices[$purchase]   = $choice->asSet($set->sets(QuantityParts::text($sets)));
+        }
+
+        return [$changes, $purchases, $money, $choices, $converted];
     }
 
     /**

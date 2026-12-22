@@ -55,6 +55,8 @@ $aenderungen = [
     ['op' => 'add_field', 'ref' => 'sinh_menge', 'node' => '@sinh', 'target' => $decimal, 'name' => '__Menge', 'kind' => 'composition', 'multiplicity' => '1..1'],
     ['op' => 'add_field', 'ref' => 'sinh_feld', 'node' => (string) $r['mat'], 'target' => '@sinh', 'name' => '__Set-Inhalt', 'kind' => 'composition', 'multiplicity' => '0..*'],
     ['op' => 'add_field', 'ref' => 'ausset', 'node' => (string) $r['lot'], 'target' => (string) $r['lot'], 'name' => '__aus Set', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
+    // The lot's «Bemerkung» carries the D-1646 mark of a purchase counted in pieces, as live.
+    ['op' => 'add_field', 'ref' => 'l_bem', 'node' => (string) $r['lot'], 'target' => (string) $text, 'name' => '__Bemerkung', 'kind' => 'composition', 'multiplicity' => '0..1'],
     ['op' => 'create_record', 'ref' => 'set', 'node' => (string) $r['teile']],
     ['op' => 'set_values', 'record' => '@set', 'values' => [(string) $r['label'] => '__PTC-Set 11 Sorten']],
     ['op' => 'create_record', 'ref' => 'setlager', 'node' => (string) $r['mat']],
@@ -67,11 +69,11 @@ foreach (['0,5', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as $i => $am
 $m = $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => $aenderungen]), 'setup');
 $sorten = array_map(static fn (int $i): int => (int) $m['ptc' . $i], range(0, 10));
 
-$bestellung = static fn (string $ref, string $anzahl = '1'): array => $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => [
+$bestellung = static fn (string $ref, string $anzahl = '1', string $preis = '0.2727272727'): array => $antwort(wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']],
     ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => $ref, (string) $r['o_pos'] => ['k' => [
         (string) $r['label'] => 'HUABAN 11 Typen x 5 Stück', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => (string) $m['set'],
-        (string) $r['k_anz'] => $anzahlWert($anzahl), (string) $r['k_preis'] => ['neu' => ['4234' => '0.2727272727']], (string) $r['k_ges'] => ['neu' => ['4234' => '15.00']],
+        (string) $r['k_anz'] => $anzahlWert($anzahl), (string) $r['k_preis'] => ['neu' => ['4234' => $preis]], (string) $r['k_ges'] => ['neu' => ['4234' => '15.00']],
     ]]]],
 ]]), $ref);
 $teilVon  = static fn (int $order): int => (int) ((new StockService())->table('order')->all($order, $r['o_pos'])[0] ?? 0);
@@ -82,7 +84,7 @@ $purchase = $teilVon($order);
 
 update_option(StockService::OPTION, array_replace_recursive($struktur, [
     'nodes'  => ['set_content' => $m['sinh']],
-    'fields' => ['lager_set_content' => $m['sinh_feld'], 'set_content_thing' => $m['sinh_mat'], 'set_content_quantity' => $m['sinh_menge'], 'lot_from_set' => $m['ausset']],
+    'fields' => ['lager_set_content' => $m['sinh_feld'], 'set_content_thing' => $m['sinh_mat'], 'set_content_quantity' => $m['sinh_menge'], 'lot_from_set' => $m['ausset'], 'description' => $m['l_bem']],
 ]));
 update_option(StockService::RECEIPT_INBOUND, (int) $r['lager']);
 
@@ -165,6 +167,85 @@ $voll      = array_filter($sorten, static fn (int $thing): bool => str_contains(
 $pruefe($zeilen($html) === 14 && count($voll) === 11 && str_contains($html, 'data-per-set="55"') && preg_match('/name="sets"[^>]*value="1"|value="1"[^>]*name="sets"/', $html) === 1
     && preg_match_all('/name="rows\[\d+\]\[quantity\]"[^>]*value="5"|value="5"[^>]*name="rows\[\d+\]\[quantity\]"/', $html) === 11,
     'a purchase of 55 pieces opens as 1 set: eleven rows of 5 prefilled (14 with room), 55 pieces per set (' . $zeilen($html) . ' rows, ' . count($voll) . ' prefilled)');
+
+// Stefan 22.12. (JST-XH: «1 St» = 1 set à 7,99 €, each of 460 pieces worth 7,99 €): bought as «1 St» à 15 €, the set receipt
+// counts the purchase in pieces in its own act — 55 St à 15 € ÷ 55, 15 € in all — and «Set ändern» and «Rückgängig» count it in
+// sets again; put away a second time it is converted once, not twice.
+$dritte    = $bestellung('Set-Bestellung 3', '1', '15.00');
+$order3    = (int) $dritte['b'];
+$purchase3 = $teilVon($order3);
+$kauf      = static function (int $p) use ($r): array {
+    $s     = new StockService();
+    $st    = $s->structure();
+    $rows  = $s->table('purchase');
+    $money = $s->purchaseMoney([$p]);
+    $betrag = static fn (string $key): ?float => ($part = $rows->first($p, $st->field($key))) === null ? null : (float) $money->first((int) $part, $st->field('money_amount'));
+
+    return ['anzahl' => (float) ($rows->first($p, $st->field('purchase_quantity')) ?? 0), 'preis' => $betrag('purchase_unit_price'), 'gesamt' => $betrag('purchase_total_price')];
+};
+// The set's value in stock: every lot of the purchase, its rest times its «Wert je Stück».
+$setWert = static function (int $p): float {
+    $s     = new StockService();
+    $lots  = $s->table('lot');
+    $wort  = static fn (int $lot): float => (float) str_replace(',', '.', (string) preg_replace('/[^0-9,.-]/', '', (string) ($s->fieldWords([$lot], ['lot_value'])['lot_value'][$lot] ?? '')));
+    $summe = 0.0;
+    foreach ($lots->ids() as $lot) {
+        if ((int) $lots->first($lot, $s->structure()->field('lot_purchase')) === $p) {
+            $summe += $s->ledger()->restOf($lot) * $wort($lot);
+        }
+    }
+
+    return $summe;
+};
+$einlagern = static function () use ($privat, $typed, $order3, $purchase3, $m): ?array {
+    $_POST = ['purchase' => (string) $purchase3, 'order' => (string) $order3, 'head' => (string) $m['set'], 'location' => '', 'write_wanted' => '1', 'sets' => '1', 'rows' => $typed(11)];
+    try {
+        return $privat(new StockPage(), 'bookSet', $order3, $purchase3, '2026-12-22');
+    } catch (\Throwable $e) {
+        echo '  booking: ', $e->getMessage(), "\n";
+
+        return null;
+    }
+};
+$kopfVon = static function (int $p) use ($m): int {
+    $s    = new StockService();
+    $lots = $s->table('lot');
+    foreach ($s->ledger()->lotsOf((int) $m['set']) as $lot) {
+        if ((int) $lots->first((int) $lot, $s->structure()->field('lot_purchase')) === $p && $s->ledger()->restOf((int) $lot) > 0.0) {
+            return (int) $lot;
+        }
+    }
+
+    return 0;
+};
+$vorher = $kauf($purchase3);
+$pruefe(abs($vorher['anzahl'] - 1.0) < 1e-9 && abs((float) $vorher['preis'] - 15.0) < 1e-9, 'the third purchase counts one set à 15 € (' . json_encode($vorher) . ')');
+$einlagern();
+$nach = $kauf($purchase3);
+$pruefe(abs($nach['anzahl'] - 55.0) < 1e-9 && abs((float) $nach['preis'] - 15.0 / 55.0) < 1e-6 && abs((float) $nach['gesamt'] - 15.0) < 1e-9,
+    'Stefan 22.12.: «1 St» = 1 set is counted in pieces in the receipt\'s act: 55 St à 15 € ÷ 55, 15 € in all (' . json_encode($nach) . ')');
+$pruefe(abs($setWert($purchase3) - 15.0) < 0.01, 'the set\'s value in stock is the purchase\'s price, 15 € (' . round($setWert($purchase3), 4) . ')');
+$kopf3 = $kopfVon($purchase3);
+$zurueck = null;
+try {
+    $zurueck = $privat(new StockPage(), 'reopenSet', $kopf3);
+} catch (\Throwable $e) {
+    echo '  Set ändern: ', $e->getMessage(), "\n";
+}
+$wieder = $kauf($purchase3);
+$pruefe($kopf3 > 0 && is_array($zurueck) && abs($wieder['anzahl'] - 1.0) < 1e-9 && abs((float) $wieder['preis'] - 15.0) < 1e-6 && abs((float) $wieder['gesamt'] - 15.0) < 1e-9,
+    '«Set ändern» counts the purchase in sets again: 1 St à 15 € (' . json_encode($wieder) . ')');
+$einlagern();
+$zweimal = $kauf($purchase3);
+$pruefe(abs($zweimal['anzahl'] - 55.0) < 1e-9 && abs((float) $zweimal['preis'] - 15.0 / 55.0) < 1e-6 && abs($setWert($purchase3) - 15.0) < 0.01,
+    'put away again, it is converted once: 55 St, the set worth 15 € (' . json_encode($zweimal) . ', ' . round($setWert($purchase3), 4) . ')');
+$weg = (new \TaxmodStock\WordPress\InboundService(new StockService()))->unbookFree($order3, [$purchase3]);
+$ende = $kauf($purchase3);
+$pruefe(in_array($purchase3, $weg['done'], true) && abs($ende['anzahl'] - 1.0) < 1e-9 && abs((float) $ende['preis'] - 15.0) < 1e-6 && abs((float) $ende['gesamt'] - 15.0) < 1e-9,
+    '«Wareneingang rückgängig» counts it in sets again: 1 St à 15 € (' . json_encode($ende) . ')');
+// A purchase counting pieces already (55 St for 1 set) stays as it is — the first set above.
+$erst = $kauf($purchase);
+$pruefe(abs($erst['anzahl'] - 55.0) < 1e-9 && abs((float) $erst['preis'] - 15.0 / 55.0) < 1e-6, 'a purchase of 55 pieces for one set is not converted (' . json_encode($erst) . ')');
 
 $_POST = [];
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";

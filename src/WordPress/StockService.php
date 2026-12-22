@@ -2619,11 +2619,7 @@ final class StockService
     public function inboundTablesOf(array $orders): ?array
     {
         $s      = $this->structure();
-        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
-        $node   = $s->node('order');
-        // Only records of the order node: an id that names nothing, or a record elsewhere, is no order.
-        $orders = isset($this->tables[$node]) ? array_values(array_filter($orders, fn (int $id): bool => $this->tables[$node]->has($id)))
-            : array_keys(array_filter($this->modelNodesOf($orders), static fn (int|string $at): bool => (int) $at === $node));
+        $orders = $this->ordersAmong($orders);
         $order  = $this->recordsOf('order', $orders);
         $bought = [];
 
@@ -2654,6 +2650,21 @@ final class StockService
             'line'        => $this->withStornoLines($this->recordsOf('line', array_values(array_unique(array_filter([...$lines, ...$ofDeals]))))),
             'transaction' => $dealTable,
         ];
+    }
+
+    /**
+     * Only records of the order node: an id that names nothing, or a record elsewhere, is no order.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function ordersAmong(array $ids): array
+    {
+        $ids  = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        $node = $this->structure()->node('order');
+
+        return isset($this->tables[$node]) ? array_values(array_filter($ids, fn (int $id): bool => $this->tables[$node]->has($id)))
+            : array_keys(array_filter($this->modelNodesOf($ids), static fn (int|string $at): bool => (int) $at === $node));
     }
 
     /**

@@ -969,6 +969,50 @@ if (is_array($gebaut) && $kind === 'aggregation') {
     printf("       «Angekommen» with %d purchase rows: %d statements, %d KB\n", $zwei[2], $zwei[0], intdiv($zwei[1], 1024));
 }
 
+// Load time 22.12. (Stefan «Ja, vor 1.0 umbauen»): «Eingebucht» and «Archiviert» build only the orders of the page shown. The page must
+// read exactly as when the whole tab was built — the same rows in the same order, the same count, the same pages, the opened order first.
+$viele = [];
+foreach (range(1, 23) as $n) {
+    // Some share a day: the higher id first, as the built list sorts them.
+    $viele[] = ['op' => 'create_record', 'ref' => 'a' . $n, 'node' => (string) $r['ord']];
+    $viele[] = ['op' => 'set_values', 'record' => '@a' . $n, 'values' => [(string) $r['label'] => '__Archiv ' . $n] + ($n === 7 ? [] : [(string) $r['o_best'] => sprintf('2003-%02d-%02d', 1 + $n % 5, 1 + $n % 3)])];
+}
+foreach (range(1, 12) as $n) {
+    $viele[] = ['op' => 'create_record', 'ref' => 'b' . $n, 'node' => (string) $r['ord']];
+    $viele[] = ['op' => 'set_values', 'record' => '@b' . $n, 'values' => [(string) $r['label'] => '__Gebucht ' . $n, (string) $r['o_stat'] => (string) $r['s_ganz'], (string) $r['o_ein'] => '2026-11-0' . (1 + $n % 4)] + ($n === 5 ? [] : [(string) $r['o_best'] => '2026-10-' . (10 + $n % 3)])];
+}
+$mehr = wp_get_ability('taxmod/apply')->execute(['changes' => $viele]);
+$pruefe(is_array($mehr), 'load time: 23 more archived and 12 more booked orders' . (is_wp_error($mehr) ? ' — ' . $mehr->get_error_message() : ''));
+$seiteMit = static function (array $get, string $switch): array {
+    global $wpdb;
+    update_option(InboundPage::PAGE_FIRST, $switch, false);
+    $_GET = ['page' => InboundPage::PAGE] + $get;
+    $vor  = (int) $wpdb->num_queries;
+    // A dialog's and a form field's id count what the request drew before, so they are read without their number.
+    $html = (string) preg_replace(['/(taxmod-dialog-[\w-]+?)-\d+"/', '/taxmod-form-field-\d+"/'], ['$1"', 'taxmod-form-field"'], (new InboundPage())->render());
+
+    return [$html, (int) $wpdb->num_queries - $vor];
+};
+$gebucht = array_keys(array_filter((new InboundService())->stageMap(current_time('Y-m-d')), static fn (array $at): bool => in_array(InboundStage::Booked, $at[1], true)));
+foreach ([['tab' => 'archived'], ['tab' => 'archived', 'paged' => '2'], ['tab' => 'archived', 'paged' => '3'], ['tab' => 'booked'], ['tab' => 'booked', 'paged' => '2'],
+    ['tab' => 'booked', 'order' => (string) max($gebucht === [] ? [0] : $gebucht)], ['tab' => 'booked', 'order' => (string) min($gebucht === [] ? [0] : $gebucht), 'paged' => '2'],
+    ['tab' => 'archived', 's' => 'Archiv 1'], ['tab' => 'archived', 'filter' => 'x']] as $get) {
+    $get += ['per_page' => '10'];
+    [$alt, $qAlt] = $seiteMit($get, '0');
+    [$neu, $qNeu] = $seiteMit($get, '1');
+    $was = http_build_query($get);
+    if ($alt !== $neu && getenv('L1_DIFF')) {
+        file_put_contents('/tmp/l1-alt.html', $alt);
+        file_put_contents('/tmp/l1-neu.html', $neu);
+    }
+    $pruefe($alt === $neu && $alt !== '', "load time: «{$was}» reads the same when only its page is built ({$qAlt} → {$qNeu} statements)");
+}
+[$alle] = $seiteMit(['tab' => 'archived', 'per_page' => '50'], '1');
+preg_match_all('/__Archiv (\d+)</', $alle, $folge);
+// 2003-05-03 is the newest day; 19 and 4 share 2003-05-02, the later made first. «__Archiv 7» has no day and is not archived.
+$pruefe(count($folge[1]) === 22 && $folge[1][0] === '14' && array_search('19', $folge[1], true) === array_search('4', $folge[1], true) - 1, 'load time: newest first, the later made first on the same day (' . implode(' ', $folge[1]) . ')');
+delete_option(InboundPage::PAGE_FIRST);
+
 // D-1487: «Plattform» becomes a reference to the firm — the code goes live first, the data after; both must read alike.
 $vorText = (new InboundService())->orderFacts($r['o2']);
 $umbau   = wp_get_ability('taxmod/apply')->execute(['changes' => [

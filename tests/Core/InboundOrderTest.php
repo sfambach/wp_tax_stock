@@ -32,6 +32,15 @@ final class InboundOrderTest extends TestCase
     }
 
     #[Test]
+    public function a_search_under_all_finds_an_archived_order_too(): void
+    {
+        self::assertFalse(InboundStage::Archived->inAll(false), 'the archive stays out of «Alle» without a search');
+        self::assertTrue(InboundStage::Archived->inAll(true), 'Amazon 306-1001755-8609103, ordered before the start day');
+        self::assertTrue(InboundStage::Arrived->inAll(false));
+        self::assertTrue(InboundStage::None->inAll(false));
+    }
+
+    #[Test]
     public function history_and_long_booked_orders_are_archived(): void
     {
         $s       = $this->structure();

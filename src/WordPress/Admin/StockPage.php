@@ -6625,11 +6625,13 @@ final class StockPage
     {
         $text = sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', $count, 'taxmod-stock'), $count);
 
+        // Live-Check 88 (02.12.), as on «Bestand»: a required field in a closed dialog must not stop the bar's other choices.
         return str_replace(
-            ['name="action" id="' . self::PLACE_FORM . '-action"', '</form>'],
-            ['name="bulk" id="' . self::PLACE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            ['<form method="post" id="' . self::PLACE_FORM . '"', 'name="action" id="' . self::PLACE_FORM . '-action"', '</form>'],
+            ['<form novalidate method="post" id="' . self::PLACE_FORM . '"', 'name="bulk" id="' . self::PLACE_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
                 . '<input type="hidden" name="return_tab" value="lagerorte"><input type="hidden" name="return_ort" value="' . esc_attr((string) $place) . '"></form>'],
-            self::bulkBar(self::PLACE_FORM, $text, $beside, $this->lotActions(self::PLACE_FORM) + $this->materialChangeAsk(self::PLACE_FORM))
+            // Plan 1.1 P2 (Aktionen-Matrix Nr. 5): «Ausbuchen …» and «Reservieren …» as on a material's «Bestand», same acts, back to this place.
+            self::bulkBar(self::PLACE_FORM, $text, $beside, $this->lotActions(self::PLACE_FORM) + $this->materialChangeAsk(self::PLACE_FORM) + $this->lotsBookOutAsk(self::PLACE_FORM) + $this->lotsReserveAsk(self::PLACE_FORM))
         );
     }
 
@@ -6692,9 +6694,8 @@ final class StockPage
      *
      * @return array<string, array{0: string, 1: string}>
      */
-    private function lotsBookOutAsk(): array
+    private function lotsBookOutAsk(string $form = self::LOT_FORM): array
     {
-        $form     = self::LOT_FORM;
         $controls = $this->stock->consumptionControls($form);
         $rows     = [$this->purposeRow(0, $form, false, $form)];
 
@@ -6716,13 +6717,12 @@ final class StockPage
      *
      * @return array<string, array{0: string, 1: string}>
      */
-    private function lotsReserveAsk(): array
+    private function lotsReserveAsk(string $form = self::LOT_FORM): array
     {
         if (! $this->stock->structure()->hasValue('kind_reservation')) {
             return [];
         }
 
-        $form = self::LOT_FORM;
         // D-1488: a choice of records is the modeller's RecordPick — the subjects by their group, projects and sales.
         $tree = [];
 

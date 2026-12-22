@@ -50,8 +50,14 @@ final class ConsistencyWatch
                 self::soon();
             }
         });
-        add_action(self::HOOK, static fn () => self::run());
-        add_action(self::HOOK_ONCE, static fn () => self::run());
+        // D-1805 (INF-159, Stefan 22.12. «Eigener Leser für nachts»): cron has no user, so the run reads the model as the
+        // scheduled reader of its own hook — read only; «Jetzt prüfen» and catchUp read as the user who asked.
+        add_filter('taxmod_scheduled_readers', static fn (array $readers): array => $readers + [
+            self::HOOK      => __('Stock: consistency check at night', 'taxmod-stock'),
+            self::HOOK_ONCE => __('Stock: consistency check after an update', 'taxmod-stock'),
+        ]);
+        add_action(self::HOOK, static fn () => \Taxmod\WordPress\ModelDoor::asScheduledReader(self::HOOK, static fn (): array => self::run()));
+        add_action(self::HOOK_ONCE, static fn () => \Taxmod\WordPress\ModelDoor::asScheduledReader(self::HOOK_ONCE, static fn (): array => self::run()));
     }
 
     /** Asks for one run in the next cron, unless one is waiting already. */

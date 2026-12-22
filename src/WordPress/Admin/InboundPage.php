@@ -1142,12 +1142,12 @@ final class InboundPage
         $parts  = $this->setPartsOf($all);
         $folded = [];
 
-        $placeLinks = static function (array $at) use ($places, $stock): string {
-            return implode(', ', array_map(static function (int $one) use ($places, $stock): string {
-                $place = $one > 0 ? ($places[$one] ?? $stock->locationTree()->pathOf($one)) : '';
+        $placeLinks = static function (array $where) use ($places, $stock): string {
+            return implode(', ', array_map(static function (int $at) use ($places, $stock): string {
+                $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
 
-                return $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $one], admin_url('admin.php')), $place);
-            }, $at));
+                return $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
+            }, $where));
         };
 
         $where = [];

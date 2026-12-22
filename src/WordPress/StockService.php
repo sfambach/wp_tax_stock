@@ -853,6 +853,12 @@ final class StockService
             return SourcePack::none();
         }
 
+        // Schlusslauf 1.0 (3a): a receipt save wrote this purchase in pieces and marked it — no pack converts it again.
+        if ($this->structure()->hasField('description')
+            && SourcePack::markedInPieces((string) ($this->table('purchase')->first($purchase, $this->structure()->field('description')) ?? ''))) {
+            return SourcePack::inPieces();
+        }
+
         [$firm, $number] = $this->sourceKeyOf($purchase, $order);
 
         // Stefan 22.12. (replaces the tick of review 10.12., H1): the purchase's words count, unless they show it holds pieces already.
@@ -890,12 +896,15 @@ final class StockService
     /** @var array<int, true> purchases whose row was typed with pieces other than the ones it showed: no pack this request */
     private array $typedOverPack = [];
 
+    /** @var array<int, true> purchases a save writes in pieces that are no whole packs: their «Beschreibung» gets the mark */
+    private array $savedInPieces = [];
+
     /**
      * Stefan 22.12. («schöner wäre, wenn die richtige Menge da erscheinen würde», the tick of review 10.12. H1 goes): the receipt
      * row shows pieces ({@see SourcePack::drawn()}); this reads the typed numbers back as the purchase counts them. A row left as
      * drawn is no correction — the receipt converts it by its pack and marks the lot (D-1646, D-1611). Any other number is pieces:
      * booked, it replaces the pack; saved without booking (also the row's own save as it is typed), it is written as packs where it
-     * is whole packs and refused where not — written as pieces, the next drawing would multiply them again.
+     * is whole packs, and as pieces with the purchase marked where not, so the next drawing shows them as they are.
      *
      * @param array<int, string> $typed   purchase → the quantity typed in its row
      * @param array<int, int>    $things  purchase → the material chosen in its row; missing or 0 for none
@@ -933,11 +942,13 @@ final class StockService
                 continue;
             }
 
-            // Freigabe-Lauf 22.12. (Slot 4): «4» at «1 × 3 Stück» fell back to 3 on save while the page said «gespeichert» — a
-            // number that is no whole packs cannot be kept as the purchase counts, so the save says so instead of dropping it.
+            // Schlusslauf 1.0 (3a, «4» at «1 × 3 Stück» jumped back to 3 and went in as 3): pieces that are no whole packs are
+            // written as pieces and the purchase is marked so ({@see SourcePack::PIECES_MARK}) — the row shows them after the
+            // save and «Einlagern» books exactly them.
             $packs = (float) $number / $pack->factor;
             if (abs($packs - round($packs)) > 0.0000001 || round($packs) < 1) {
-                throw StockError::notWholePacks(trim($text), $pack->factor);
+                $this->savedInPieces[$purchase] = true;
+                continue;
             }
 
             $typed[$purchase] = (string) (int) round($packs);
@@ -6557,6 +6568,13 @@ final class StockService
                 $share = DecimalText::stored((float) $sum * $to / $was);
                 $change['values'][(string) $s->field('purchase_total_price')] = ['0' => [(string) $s->field('money_amount') => $share]];
                 $money = $money->with((int) $total, $s->field('money_amount'), $share);
+            }
+            // Schlusslauf 1.0 (3a): pieces saved over a pack are marked in the same act, so no drawing converts them again.
+            if (isset($this->savedInPieces[$purchase]) && $s->hasField('description')) {
+                $words = trim((string) ($purchases->first($purchase, $s->field('description')) ?? ''));
+                if (! SourcePack::markedInPieces($words)) {
+                    $change['values'][(string) $s->field('description')] = trim($words . "\n" . SourcePack::PIECES_MARK);
+                }
             }
             $changes[] = $change;
         }

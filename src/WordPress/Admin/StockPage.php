@@ -5956,7 +5956,7 @@ final class StockPage
             SourcePack::NO_CONTENT      => __('Source without pack content: not converted to pieces', 'taxmod-stock'),
             SourcePack::NOT_WHOLE       => __('Pack content not a whole number: not converted to pieces', 'taxmod-stock'),
             SourcePack::FROM_DEMAND, SourcePack::TYPED_PIECES => '',
-            SourcePack::IN_PIECES       => __('Already counted in pieces (item text)', 'taxmod-stock'),
+            SourcePack::IN_PIECES       => __('Already counted in pieces', 'taxmod-stock'),
             /* translators: %d: pieces in one bought unit of the material, e.g. 40 pins of a strip */
             SourcePack::NOT_WHOLE_UNITS => sprintf(__('Pack content not a multiple of %d: counted as whole strips', 'taxmod-stock'), $pack->unit),
             default                     => __('No source for supplier and item number: not converted to pieces', 'taxmod-stock'),

@@ -757,7 +757,8 @@ final class StockPage
             if ($kind === 'wareneingang' && $this->priceLeftOut !== []) {
                 set_transient(self::PRICE_REFUSED . get_current_user_id(), $this->priceLeftOut, 5 * MINUTE_IN_SECONDS);
                 /* translators: %s: order item ids */
-                Notice::append('warning', sprintf(__('Left out for the price check: %s — check the price, tick «Price is right», then put away.', 'taxmod-stock'), '#' . implode(', #', $this->priceLeftOut)));
+                // Ablauf-Test 23.12. (S09): the ids alone made him search the rows — named as «#id name», as the dialog does (F59).
+                Notice::append('warning', sprintf(__('Left out for the price check: %s — check the price, tick «Price is right», then put away.', 'taxmod-stock'), $this->namedPurchases($this->priceLeftOut)));
             }
 
             if ($kind === 'wareneingang') {
@@ -4781,8 +4782,10 @@ final class StockPage
         // Stefan 22.12. (55 sets booked for one): the purchase often counts pieces; with a set content that divides them, the sets
         // are pieces ÷ pieces per set, else the purchase's count — said and changeable in the form, and booked as said.
         $perSet  = array_sum($wanted);
-        $sets    = $draft !== null && $draft['sets'] !== '' ? $draft['sets']
-            : ListPage::number($perSet > 0.0 && $count >= $perSet && abs(fmod($count, $perSet)) < 1e-9 ? $count / $perSet : $count);
+        // Beta 1.0.1 (S08, Stefan 22.12. the same): without a set content the purchase's 55 pieces were proposed as 55 sets. Without
+        // one it is 1 set, the pieces typed make the rest; with one, pieces ÷ pieces per set where they divide, the purchase's count
+        // where it is below one set's pieces (it counts the sets, «1 St» = 1 set), else 1.
+        $sets    = $draft !== null && $draft['sets'] !== '' ? $draft['sets'] : ListPage::number(self::proposedSets($count, $perSet));
         $setsNum = (float) str_replace(',', '.', $sets) ?: 1.0;
         // A kept form comes back row by row as it was left; else the set material's «Set-Inhalt» times the sets bought.
         $prefill = $draft !== null
@@ -4838,6 +4841,9 @@ final class StockPage
         // 22.12., the pieces the set material's «Set-Inhalt» wants for the sets bought, so a sum that differs is named.
         $content = '<div id="taxmod-stock-set-rows" class="taxmod-stock-set-rows" data-total="' . esc_attr((string) $total) . '"'
             . ' data-per-set="' . esc_attr((string) $perSet) . '"'
+            // Beta 1.0.1 (S08): the pieces the purchase counts, named when the rows differ — unless it counts the sets.
+            . ' data-bought="' . esc_attr((string) $count) . '"'
+            . ' data-bought-differs="' . esc_attr__('%1$s pieces — the order item counts %2$s pieces; check the number of sets and the rows before putting away', 'taxmod-stock') . '"'
             . ' data-pieces="' . esc_attr__('%s pieces', 'taxmod-stock') . '"'
             . ' data-differs="' . esc_attr__('%1$s pieces — the set content wants %2$s', 'taxmod-stock') . '">'
             . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Quantity', 'taxmod-stock')], [__('€ per piece', 'taxmod-stock')], [__('Actions', 'taxmod-stock')]], $rows)
@@ -4852,6 +4858,21 @@ final class StockPage
             $intro . $fields . $content,
             []
         ) . '</form>';
+    }
+
+    /**
+     * Beta 1.0.1 (S08): the sets the form proposes for a purchase counting `$count`, a set holding `$perSet` pieces (0: no set
+     * content yet) — 1 without a content, pieces ÷ pieces per set where they divide, the count where it is below one set's pieces
+     * (the purchase counts the sets), else 1. The form says it and the number stays changeable.
+     */
+    public static function proposedSets(float $count, float $perSet): float
+    {
+        return match (true) {
+            $perSet <= 0.0                                         => 1.0,
+            $count >= $perSet && abs(fmod($count, $perSet)) < 1e-9 => $count / $perSet,
+            $count < $perSet                                       => max(1.0, $count),
+            default                                                => 1.0,
+        };
     }
 
     /**
@@ -4963,8 +4984,10 @@ final class StockPage
             . 'function f(){var q=[].slice.call(t.querySelectorAll("input[name$=\\"[quantity]\\"]"));var sum=q.reduce(function(a,i){return a+n(i.value);},0);'
             . 'var each=sum>0?(total/sum).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:4}):"—";'
             . 'q.forEach(function(i){i.closest("tr").querySelector(".taxmod-stock-set-each").textContent=n(i.value)>0?each:"—";});'
-            . 'var p=t.querySelector(".taxmod-stock-set-pieces"),wanted=per*(sets?n(sets.value)||1:1),off=wanted>0&&Math.abs(sum-wanted)>1e-9;'
-            . 'p.textContent=off?t.dataset.differs.replace("%1$s",w(sum)).replace("%2$s",w(wanted)):(sum>0?t.dataset.pieces.replace("%s",w(sum)):"");'
+            . 'var p=t.querySelector(".taxmod-stock-set-pieces"),k=sets?n(sets.value)||1:1,wanted=per*k,bought=n(t.dataset.bought),off=wanted>0&&Math.abs(sum-wanted)>1e-9;'
+            // Beta 1.0.1 (S08): a purchase counting pieces (not the sets) wants that many pieces in the rows.
+            . 'var away=!off&&sum>0&&bought>0&&Math.abs(bought-k)>1e-9&&Math.abs(sum-bought)>1e-9;off=off||away;'
+            . 'p.textContent=away?t.dataset.boughtDiffers.replace("%1$s",w(sum)).replace("%2$s",w(bought)):(off?t.dataset.differs.replace("%1$s",w(sum)).replace("%2$s",w(wanted)):(sum>0?t.dataset.pieces.replace("%s",w(sum)):""));'
             . 'p.classList.toggle("taxmod-stock-set-differs",off);}(form||t).addEventListener("input",f);f();})();');
     }
 
@@ -8204,6 +8227,19 @@ final class StockPage
     }
 
     /**
+     * The order items as «#id name», read from their own rows only.
+     *
+     * @param list<int> $purchases
+     */
+    private function namedPurchases(array $purchases): string
+    {
+        $table = $this->stock->table('purchase');
+        $label = $this->stock->structure()->field('label');
+
+        return implode(', ', array_map(static fn (int $id): string => trim('#' . $id . ' ' . (string) ($table->first($id, $label) ?? '')), $purchases));
+    }
+
+    /**
      * F59: the ticked order items with neither a material in their row nor «Neues Material» — «Put away ticked» leaves them out.
      *
      * @return list<int>
@@ -8991,7 +9027,9 @@ final class StockPage
     private function closeControls(int $purchase): string
     {
         $id     = (string) $purchase;
-        $field  = self::actForm([['label' => __('Reason', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', self::presetReason(), ['list' => 'taxmod-stock-reasons', 'size' => 40])]]);
+        $field  = self::actForm([['label' => __('Reason', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason[' . $id . ']', self::presetReason(), ['list' => 'taxmod-stock-reasons', 'size' => 40]),
+            // Ablauf-Test 23.12. (S06): the goods receipt deletes nothing — a wrong or doubled order item is closed here too.
+            'hint' => __('Also for a wrong or doubled order item. Back: «Undo» at the order item.', 'taxmod-stock')]]);
         $action = 'nichteinlagern-' . $id;
 
         // D-1063: the reason is asked in the one dialog every list uses.

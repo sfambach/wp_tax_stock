@@ -81,8 +81,8 @@ $laut = static function (array $changes): array {
 };
 $b = (array) ($laut([
     ['op' => 'create_node', 'ref' => 'bf', 'name' => '__F37 Bauformen', 'parent' => 402],
-    $field('bauform', '@g', '__F37 Bauform', '@bf', 'aggregation', '0..1'),
-    ['op' => 'set_list', 'node' => '@g', 'field' => (string) $r['label'], 'attribute' => 'summary_fields', 'members' => [(string) $wertFeld, '@bauform']],
+    $field('bauform', (string) $gruppe, '__F37 Bauform', '@bf', 'aggregation', '0..1'),
+    ['op' => 'set_list', 'node' => (string) $gruppe, 'field' => (string) $r['label'], 'attribute' => 'summary_fields', 'members' => [(string) $wertFeld, '@bauform']],
     ['op' => 'create_record', 'ref' => 'alt', 'node' => '@bf', 'values' => [(string) $r['label'] => 'TQFP-32']],
 ])['refs'] ?? []);
 $bauform = (int) ($b['bauform'] ?? 0);

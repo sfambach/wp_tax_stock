@@ -1111,6 +1111,56 @@ $pruefe($verweis->platformValue('__ALI') === (string) $r['ali'] && $verweis->pla
 $pruefe(str_contains($receiptForm, 'value="ask:taxmod-stock-copy-assign-') && preg_match('/value="kopiezuweisen" form="[^"]+" disabled data-taxmod-needs="copyfrom"/', $receiptForm) === 1
     && substr_count($receiptForm, 'name="copyname"') === 1, 'Stefan 22.12.: «Copy similar material …» is one choice of the receipt\'s bulk bar, grey until a material is chosen');
 
+// Stefan 22.12. (Aktionen-Matrix 1–3): the bulk acts of «Eingebucht» do what each row does, on the ticked order items only.
+// o9's two order items booked in by one receipt Vorgang, as o8's (the reduced model here has no place on a line).
+$teile = ['posT' => [(string) $r['p_lot'] => '@lotT', (string) $r['p_menge'] => '1'], 'posU' => [(string) $r['p_lot'] => '@lotU', (string) $r['p_menge'] => '1']];
+$beide = wp_get_ability('taxmod/write-data')->execute(['changes' => [
+    ['op' => 'create_record', 'ref' => 'lotT', 'node' => (string) $r['lot']],
+    ['op' => 'set_values', 'record' => '@lotT', 'values' => [(string) $r['l_mat'] => (string) $r['et4000'], (string) $r['l_dat'] => '2026-12-22', (string) $r['l_zust'] => (string) $r['z_neu'], (string) $r['l_kauf'] => (string) $r['kaufT']]],
+    ['op' => 'create_record', 'ref' => 'lotU', 'node' => (string) $r['lot']],
+    ['op' => 'set_values', 'record' => '@lotU', 'values' => [(string) $r['l_mat'] => (string) $r['kabel'], (string) $r['l_dat'] => '2026-12-22', (string) $r['l_zust'] => (string) $r['z_neu'], (string) $r['l_kauf'] => (string) $r['kaufU']]],
+    // D-1097: as a composition the Vorgang holds its lines as parts, otherwise it names line records.
+    ...($kind === 'composition' ? [] : array_merge(...array_map(static fn (string $ref, array $values): array => [
+        ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['vp']],
+        ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values],
+    ], array_keys($teile), $teile))),
+    ['op' => 'create_record', 'ref' => 'vg9', 'node' => (string) $r['vg']],
+    ['op' => 'set_values', 'record' => '@vg9', 'values' => [(string) $r['v_art'] => (string) $r['a_we'], (string) $r['v_best'] => (string) $r['o9'],
+        (string) $r['v_pos'] => $kind === 'composition' ? $teile : ['values' => ['@posT', '@posU']]]],
+]]);
+$gebucht = is_array($beide);
+$pruefe($gebucht, 'Stefan 22.12.: «Eingebucht» bulk acts — o9 booked in for the test' . (is_wp_error($beide) ? ' (' . $beide->get_error_message() . ')' : ''));
+
+if ($gebucht) {
+    $_GET  = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+    $seite = (new InboundPage())->render();
+    $pruefe(str_contains($seite, 'value="eingangsammelumbuchen"') && str_contains($seite, 'value="eingangetiketten"') && str_contains($seite, 'wieder aus dem Bestand'),
+        'Stefan 22.12.: «Eingebucht» offers «Umbuchen nach …» and «Etiketten drucken …» for the ticked order items, «Wareneingang rückgängig …» still warns');
+
+    // «Umbuchen nach …» (one Vorgang, never a reserved lot) is checked in stock-check, whose model books places; the guard in ReservedPlacesTest.
+    $pruefe(str_contains($quelle('WordPress/StockService.php'), '$this->reservedPlaces()->checkBulkTransfer($lotsAt, $this->boundLots());'),
+        'Stefan 22.12.: bulk «Umbuchen nach …» goes through the guard against project boxes and reservations');
+
+    // «Etiketten drucken …»: by print rule; without a print service nothing goes out and the notice says so — never «Booked in».
+    $druckdienst = get_option(PrintService::OPTION, []);
+    update_option(PrintService::OPTION, [], false);
+    $gerendert = null;
+    set_transient(StockPage::NOTICE . get_current_user_id(), ['type' => 'success', 'text' => 'Labels.'], 60);
+    $privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kaufU']], false);
+    $gesagt = $hinweis();
+    $pruefe($gerendert === null && str_contains($gesagt, 'Kein Etikett gedruckt') && ! str_contains($gesagt, 'Eingebucht, aber'),
+        'Stefan 22.12.: bulk «Etiketten drucken …» without a print service prints nothing and says so (' . $gesagt . ')');
+    update_option(PrintService::OPTION, $druckdienst, false);
+
+    // «Wareneingang rückgängig …» on «Eingebucht»: only the ticked order item; its order's other one stays booked.
+    $_POST = ['purchases' => [$r['kaufT']], 'order_of' => [$r['kaufT'] => $r['o9'], $r['kaufU'] => $r['o9']], 'stage' => InboundStage::Booked->value];
+    $zurueck = $privat(new StockPage(new StockService()), 'unbookOrders');
+    $nach9   = new InboundService();
+    $pruefe(in_array($r['kaufT'], $zurueck['done'], true) && ! in_array($r['kaufU'], $zurueck['done'], true) && $nach9->lotsOf($r['kaufU']) !== [],
+        'Stefan 22.12.: bulk «Wareneingang rückgängig …» on «Eingebucht» takes back only the ticked order item, the other stays booked');
+    $_POST = [];
+}
+
 update_option('taxmod_import_targets', ['order_fields' => ['received_at' => 0]]);
 
 try {

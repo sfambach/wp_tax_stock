@@ -190,4 +190,24 @@ final class ReservedPlacesTest extends TestCase
             81 => [$s->field('line_lot') => ['61'], $s->field('line_quantity') => ['2']],
         ]));
     }
+
+    /** Stefan 22.12.: the bulk «Umbuchen nach …» of «Eingebucht» moves free lots, never out of a project box or a reservation. */
+    #[Test]
+    public function bulkTransferRefusesReservedAreaAndBoundLots(): void
+    {
+        $places = new ReservedPlaces(new LocationTree([3 => 'Kiste', 4 => 'Fach', 5 => 'Regal'], [3 => 0, 4 => 3, 5 => 0]), [3 => true]);
+
+        $places->checkBulkTransfer([[10, 5], [11, 5]], []);
+        $this->addToAssertionCount(1);
+
+        foreach ([[[[10, 5], [12, 4]], []], [[[10, 5], [11, 5]], [11 => true]]] as [$lotsAt, $bound]) {
+            try {
+                $places->checkBulkTransfer($lotsAt, $bound);
+                $this->fail('a lot in a reserved area or bound by a reservation is refused');
+            } catch (StockError $e) {
+                self::assertSame('lot_in_reserved_area', $e->reason);
+                self::assertSame($lotsAt[1][0], (int) $e->detail);
+            }
+        }
+    }
 }

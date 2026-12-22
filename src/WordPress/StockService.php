@@ -12023,14 +12023,7 @@ final class StockService
      */
     public function moveReceivedLots(array $lotsAt, int $location, string $today, string $title): array
     {
-        $areas = $this->reservedPlaces();
-        $bound = $this->boundLots();
-
-        foreach ($lotsAt as [$lot, $from]) {
-            if (isset($bound[$lot]) || $areas->reservingPlaceOf($from) !== null) {
-                throw StockError::lotInReservedArea($lot);
-            }
-        }
+        $this->reservedPlaces()->checkBulkTransfer($lotsAt, $this->boundLots());
 
         return $this->moveLotsWhole($lotsAt, $location, $today, $title);
     }

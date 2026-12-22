@@ -549,7 +549,7 @@ final class StockPage
                 // His word 2026-11-29: «Rückgängig» per position takes back just that purchase; the order's others stay booked.
                 'wareneingangzurueck' => $undone = $rowPurchase > 0
                     ? (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree($multi ? absint(((array) ($_POST['order_of'] ?? []))[$rowPurchase] ?? 0) : absint($_POST['order'] ?? 0), [$rowPurchase])
-                    : ($multi ? $this->unbookOrders() : (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree(absint($_POST['order'] ?? 0))),
+                    : ($multi ? $this->unbookOrders() : (new \TaxmodStock\WordPress\InboundService($this->stock))->unbookFree(absint($_POST['order'] ?? 0), array_values(array_filter(array_map('absint', (array) ($_POST['purchases'] ?? [])))))),
                 // Stefan 16.11. «nicht möglich zu sagen dass einzelne teile angekommen sind»: the choice is kept, the order
                 // arrives («Eingegangen am» only when empty), and the receipt opens with the ticked purchases alone.
                 'angekommen'   => $this->arriveTicked(absint($_POST['order'] ?? 0), $arrivedPick, $today),
@@ -5519,8 +5519,10 @@ final class StockPage
             // D-1009 per purchase (D-1400): a purchase whose lot was moved on or used stays and is named.
             $asks['taxmod-stock-unbook-' . $order] = $ask('taxmod-stock-unbook-' . $order, __('Undo goods in …', 'taxmod-stock'), __('Undo goods in', 'taxmod-stock'),
                 '<p>' . esc_html($order > 0
-                    ? __('Takes the booked order items of this order out of stock again; an order item whose lot is already transferred or consumed stays and is named.', 'taxmod-stock')
-                    : __('Takes the booked order items of the orders of the ticked order items out of stock again; an order item whose lot is already transferred or consumed stays and is named.', 'taxmod-stock')) . '</p>', 'wareneingangzurueck', __('Revert', 'taxmod-stock'));
+                    ? __('Takes the ticked booked order items of this order out of stock again (none ticked: all of the order); an order item whose lot is already transferred or consumed stays and is named.', 'taxmod-stock')
+                    : ($unbookOnly
+                        ? __('Takes exactly the ticked booked order items out of stock again; the other order items of their orders stay booked. An order item whose lot is already transferred or consumed stays and is named.', 'taxmod-stock')
+                        : __('Takes the booked order items of the orders of the ticked order items out of stock again; an order item whose lot is already transferred or consumed stays and is named.', 'taxmod-stock'))) . '</p>', 'wareneingangzurueck', __('Revert', 'taxmod-stock'));
         }
 
         $buttons = '<div class="alignleft actions">' . Bar::buttons([
@@ -8032,11 +8034,20 @@ final class StockPage
             throw StockError::nothingToBook();
         }
 
+        // Stefan 22.12. (Aktionen-Matrix 3): on «Eingebucht» only the ticked order items, as the row does — the order's others stay
+        // booked. On «Angekommen» the booked rows cannot be ticked; there the ticked rows name their orders, as before.
+        $ticked = [];
+        $booked = sanitize_key((string) ($_POST['stage'] ?? '')) === \TaxmodStock\Core\InboundStage::Booked->value;
+
+        foreach ($booked ? array_filter(array_map('absint', (array) ($_POST['purchases'] ?? []))) : [] as $purchase) {
+            $ticked[$orderOf[$purchase] ?? 0][] = $purchase;
+        }
+
         $out     = ['done' => [], 'skipped' => []];
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
 
         foreach ($orders as $order) {
-            $one = $inbound->unbookFree($order);
+            $one = $inbound->unbookFree($order, $ticked[$order] ?? []);
             $out = ['done' => [...$out['done'], ...$one['done']], 'skipped' => $out['skipped'] + $one['skipped']];
         }
 

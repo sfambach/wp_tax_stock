@@ -1323,6 +1323,35 @@ final class InboundService
     }
 
     /**
+     * Load time 22.12. (Slot 4, «Archiviert» 418 of 542 ms in {@see StockService::inboundTablesOf()} for every archived order):
+     * the order date of these orders, from the orders alone — enough to sort a paged tab before its page is built. The same
+     * field and the same first value as {@see InboundOrder::$orderedOn}; an id that is no order stays out, as in {@see self::ordersOf()}.
+     *
+     * @param list<int> $ids
+     * @return array<int, string> order id → its order date ('' without one)
+     */
+    public function orderedOnOf(array $ids): array
+    {
+        $ids = $this->stock->ordersAmong($ids);
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $table = $this->stock->recordsOf('order', $ids);
+        $field = $this->fields()['ordered_at'];
+        $out   = [];
+
+        foreach ($ids as $id) {
+            if ($table->has($id)) {
+                $out[$id] = (string) $table->first($id, $field);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The order fields from the modeller's import targets.
      *
      * @return array<string, int> role → relation id

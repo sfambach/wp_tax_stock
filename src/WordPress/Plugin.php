@@ -174,6 +174,11 @@ final class Plugin
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
+    /** Load time 22.12.: from this modeller on the material names come from ModelDoor::firstValuesOf (kept); before, the full read stays. */
+    public const KEPT_NAMES_MODELLER = '0.2.444';
+
+    /** Load time 22.12.: from this modeller on a dialog loads its lazy inside when it opens (modeller PR #912). */
+    public const LAZY_LABELS_MODELLER = '0.2.444';
 
     public static function boot(): void
     {
@@ -467,6 +472,7 @@ final class Plugin
             StockPage::DETAILS_MATERIAL => (new StockPage())->listDetails($html, $source, $args),
             ContactsPage::DETAILS       => (new ContactsPage())->listDetails($html, $source, $args),
             RecordPage::DETAILS         => (new RecordPage())->referrers($args),
+            StockPage::DETAILS_LOT_LABEL => (new StockPage())->lotLabelInside($args),
             default                     => $html,
         }, 10, 3);
         // D-1203: the modeller's scanner test page opens a scanned place, box or material here.

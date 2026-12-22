@@ -578,6 +578,26 @@ final class StockService
     }
 
     /**
+     * Load time 22.12. (Slot 4: {@see self::things()} named ~2700 materials on every list page, 80–122 ms): just the name fields,
+     * as the modeller shows them (a naming rule's name computed), kept by it between requests from modeller 0.2.444 on.
+     * `taxmod_stock_kept_names` = 0 reads every value as before.
+     *
+     * @param list<int> $records
+     * @param list<int> $fields
+     */
+    private function labelTable(array $records, array $fields): Table
+    {
+        if (get_option(self::KEPT_NAMES, '1') === '0' || version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::KEPT_NAMES_MODELLER, '<')) {
+            return $this->modelRecords($records) ?? new Table([]);
+        }
+
+        return new Table(array_map(static fn (array $values): array => array_map(static fn (string $v): array => [$v], $values), ModelDoor::shared()->firstValuesOf($records, $fields)));
+    }
+
+    /** Switch of {@see self::labelTable()}: `0` reads every value of the named records, as before 22.12. */
+    public const KEPT_NAMES = 'taxmod_stock_kept_names';
+
+    /**
      * The labels of records anywhere in the model, grouped by node so that each node is read once. A record whose «Bezeichnung» is
      * empty is named by the start of its «Beschreibung» — his report 2026-11-09 «bestand ohne material ?»: imported resistors
      * had only a description, and the list showed «—».
@@ -625,7 +645,7 @@ final class StockService
         }
 
         if ($rest !== []) {
-            $table = $this->modelRecords(array_values(array_unique($rest))) ?? new Table([]);
+            $table = $this->labelTable(array_values(array_unique($rest)), array_values(array_filter([$field, $about])));
 
             foreach ($rest as $id) {
                 $out[$id] = $name($table, $id);
@@ -2619,11 +2639,7 @@ final class StockService
     public function inboundTablesOf(array $orders): ?array
     {
         $s      = $this->structure();
-        $orders = array_values(array_unique(array_filter(array_map('intval', $orders))));
-        $node   = $s->node('order');
-        // Only records of the order node: an id that names nothing, or a record elsewhere, is no order.
-        $orders = isset($this->tables[$node]) ? array_values(array_filter($orders, fn (int $id): bool => $this->tables[$node]->has($id)))
-            : array_keys(array_filter($this->modelNodesOf($orders), static fn (int|string $at): bool => (int) $at === $node));
+        $orders = $this->ordersAmong($orders);
         $order  = $this->recordsOf('order', $orders);
         $bought = [];
 
@@ -2654,6 +2670,21 @@ final class StockService
             'line'        => $this->withStornoLines($this->recordsOf('line', array_values(array_unique(array_filter([...$lines, ...$ofDeals]))))),
             'transaction' => $dealTable,
         ];
+    }
+
+    /**
+     * Only records of the order node: an id that names nothing, or a record elsewhere, is no order.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function ordersAmong(array $ids): array
+    {
+        $ids  = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        $node = $this->structure()->node('order');
+
+        return isset($this->tables[$node]) ? array_values(array_filter($ids, fn (int $id): bool => $this->tables[$node]->has($id)))
+            : array_keys(array_filter($this->modelNodesOf($ids), static fn (int|string $at): bool => (int) $at === $node));
     }
 
     /**

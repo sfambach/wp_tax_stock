@@ -277,7 +277,10 @@ final class InboundPage
 
         $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
         $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage !== InboundStage::Archived : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
-        $orders  = $this->inbound->ordersOf($open > 0 && isset($stages[$open]) ? [...$inTab, $open] : $inTab);
+        // Load time 22.12. (Slot 4: «Archiviert» built every archived order, 418 of 542 ms): a paged tab without search or filter
+        // is sorted by the order date alone, and only its page is built.
+        $early   = $this->pageFirst($tab, $inTab, $open, $search, $filter);
+        $orders  = $this->inbound->ordersOf($early !== null ? $early['build'] : ($open > 0 && isset($stages[$open]) ? [...$inTab, $open] : $inTab));
         $labels  = $this->inbound->labelsOf(array_keys($orders));
 
         // His word 2026-11-05: «man klickt auf das item und bekommt eine teilview des listeneintrags mit den postionen».
@@ -340,7 +343,10 @@ final class InboundPage
 
             // Review 10.12. (M9, live 11,4 s and a page 60 000 px high): «Eingebucht» holds every order ever booked — it is
             // shown page by page (D-1545); an order opened by a link stands first, so its rows are on the page it lands on.
-            if ($tab === InboundStage::Booked->value) {
+            if ($tab === InboundStage::Booked->value && $early !== null) {
+                $shown = self::inPageOrder($shown, $early['rows']);
+                $pages = $early['pages'];
+            } elseif ($tab === InboundStage::Booked->value) {
                 if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
                     $shown = [$open => $shown[$open]] + $shown;
                 }
@@ -362,9 +368,12 @@ final class InboundPage
         // Load time 11.12. («Archiviert» 2018 rows, 3,6 s on the server and 20 s in the browser): the archive is shown page by page
         // (D-1545), like «Eingebucht»; an order opened by a link stands first.
         $pages = '';
-        $count = count($shown);
+        $count = $early !== null ? $early['total'] : count($shown);
 
-        if ($tab === InboundStage::Archived->value) {
+        if ($tab === InboundStage::Archived->value && $early !== null) {
+            $shown = self::inPageOrder($shown, $early['rows']);
+            $pages = $early['pages'];
+        } elseif ($tab === InboundStage::Archived->value) {
             if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
                 $shown = [$open => $shown[$open]] + $shown;
             }
@@ -392,6 +401,61 @@ final class InboundPage
 
         return $html . \Taxmod\WordPress\Admin\Table::list($columns, $rows) . (new StockPage($this->inbound->stock()))->script(true);
     }
+
+    /**
+     * The page of a paged tab («Eingebucht», «Archiviert») chosen before the orders are built: sorted as the built list is
+     * (newest order date first, then the higher id; an order opened by a link first on the first page), paged by the same list.
+     * Null with a search or a filter: those need the built orders, and the whole tab is built as before.
+     *
+     * @param list<int> $inTab
+     * @return array{rows: list<int>, pages: string, total: int, build: list<int>}|null
+     */
+    private function pageFirst(string $tab, array $inTab, int $open, string $search, string $filter): ?array
+    {
+        if ($search !== '' || $filter !== '' || ! in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
+            || get_option(self::PAGE_FIRST, '1') === '0') {
+            return null;
+        }
+
+        $dates = $this->inbound->orderedOnOf($inTab);
+        $ids   = array_keys($dates);
+        usort($ids, static fn (int $a, int $b): int => strcmp($dates[$b], $dates[$a]) ?: $b <=> $a);
+
+        if ($open > 0 && in_array($open, $ids, true) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
+            $ids = [$open, ...array_values(array_diff($ids, [$open]))];
+        }
+
+        $archived = $tab === InboundStage::Archived->value;
+        $page     = ListPage::paged(
+            $archived ? 'stock-inbound-archived' : 'stock-inbound-booked',
+            $ids,
+            static fn (array $query): string => add_query_arg($query, self::url(array_filter($archived ? ['tab' => $tab, 's' => $search, 'filter' => $filter] : ['tab' => $tab, 's' => $search])))
+        );
+        $rows     = array_values(array_map('intval', $page['rows']));
+
+        return ['rows' => $rows, 'pages' => $page['pages'], 'total' => count($ids), 'build' => $open > 0 ? [...$rows, $open] : $rows];
+    }
+
+    /**
+     * @param array<int, InboundOrder> $shown
+     * @param list<int>                $rows
+     * @return array<int, InboundOrder>
+     */
+    private static function inPageOrder(array $shown, array $rows): array
+    {
+        $out = [];
+
+        foreach ($rows as $id) {
+            if (isset($shown[$id])) {
+                $out[$id] = $shown[$id];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Switch: `0` builds every order of a paged tab, as before 22.12. (the check compares both). */
+    public const PAGE_FIRST = 'taxmod_stock_inbound_page_first';
 
     /** @return list<string> */
     private static function tabSlugs(): array
@@ -1017,7 +1081,7 @@ final class InboundPage
             }
         }
 
-        $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))));
+        $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))), true);
 
         return function (int $purchase) use ($lotsOf, $labels): array {
             $cells = $this->whereItWent($purchase);

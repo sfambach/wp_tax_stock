@@ -377,8 +377,13 @@ delete_option(StockService::PRICE_WARN_PERCENT);
 $pruefe((new StockService())->priceWarnPercent() === 50, 'D-1375: 50 % unless changed');
 // His choice 2026-12-03: both bookings of a purchase wait for «Preis stimmt» when its price is warned of.
 $lager = $quelle('WordPress/Admin/StockPage.php');
-$pruefe(substr_count($lager, '$this->requirePriceConfirmed(') === 2 && str_contains($lager, "'price_ok['") && str_contains($quelle('WordPress/Admin/Messages.php'), "'price_unconfirmed'"),
+// Stefan 22.12. (error log of a bulk action): «Put away ticked» leaves a warned row out and names it, the rest goes in; one row alone
+// and a put-away with nothing else ticked are still refused.
+$pruefe(substr_count($lager, '$this->requirePriceConfirmed(') === 1 && str_contains($lager, '$this->priceLeftOut = $this->unconfirmedPrices(array_keys($choices));')
+    && str_contains($lager, 'throw StockError::priceUnconfirmed($this->priceLeftOut);') && str_contains($lager, "'price_ok['") && str_contains($quelle('WordPress/Admin/Messages.php'), "'price_unconfirmed'"),
     'D-1375: «Einbuchen» and «Einlagern» refuse a warned price until «Preis stimmt» is ticked');
+$pruefe(str_contains($lager, 'Notice::report(') && str_contains($quelle('WordPress/Admin/Notice.php'), 'ListPage::reportDialog('),
+    'Stefan 22.12.: rows «Put away ticked» left behind are shown in the error log with link and reason');
 $pruefe((new InboundService())->priceWarnings(array_values(array_map('intval', (new StockService())->table('purchase')->ids()))) === [], 'D-1375: without unit prices nothing warns, and nothing breaks');
 
 // His word 2026-11-05: no rows to open any more — a click on an order opens its own view with its purchases.
@@ -507,7 +512,7 @@ $pruefe(str_contains($plugin, "'admin_post_' . StockPage::ASSIGN"), 'the choice 
 $stockPage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');
 $pruefe(substr_count($stockPage, '$this->manufacturerControl(') === 2 && substr_count($stockPage, '$this->stock->manufacturerTyped(') === 4 && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Plugin.php'), "'admin_post_' . StockPage::MAKER"), 'D-1255, D-1256: both «Neues Material» dialogs ask the manufacturer of the chosen group with the modeller\'s control and pass it into the new material');
 // D-1681: split rows make a «Neues Material» under «Material»; inventory and set form through the one dialog (Stefan 20.12.).
-$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 1 && str_contains($stockPage, "groupChooser(\$group, 0, '', '', true)") && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
+$pruefe(substr_count($stockPage, "[group]', 0, '', '', true)") === 1 && str_contains($stockPage, "groupChooser(\$group, \$groupValue, '', '', true)") && str_contains($stockPage, "groupChooser('newgroup[' . \$purchase . ']', 0, \$formId, '', true, true)"), 'D-1257: every «Neues Material» chooses its group under «Material»');
 // D-1254: no act ends on an empty page.
 preg_match_all("/add_action\('admin_post_' \. [A-Za-z]+::[A-Z_]+, (.*)\);/", $plugin, $handlers);
 $pruefe($handlers[1] !== [] && array_filter($handlers[1], static fn (string $h): bool => ! str_starts_with($h, 'static fn () => Acts::run(') && ! str_starts_with($h, 'static fn () => Acts::json(')) === [], 'D-1254: every handler runs through Acts, a failure becomes a message on the page it came from');
@@ -920,7 +925,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *Earth-e2e 20.12.: «Anlegen» der Zeilen-Maske grau bis zur Gruppe (disabled, data-taxmod-needs, Tooltip), ≈ +110 Bytes; die Decke steigt auf 6320.*
 // F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing (6362 measured), and
 // «Angehakte einlagern …» names it as not put away (6381 measured).
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6420];
+// Stefan 22.12. («Knöpfe verteilt»): material and action cells carry their class for the one-line look (6453 measured).
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6460];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 
@@ -1110,6 +1116,56 @@ $pruefe($verweis->platformValue('__ALI') === (string) $r['ali'] && $verweis->pla
 // Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): a similar material copied and assigned in the row.
 $pruefe(str_contains($receiptForm, 'value="ask:taxmod-stock-copy-assign-') && preg_match('/value="kopiezuweisen" form="[^"]+" disabled data-taxmod-needs="copyfrom"/', $receiptForm) === 1
     && substr_count($receiptForm, 'name="copyname"') === 1, 'Stefan 22.12.: «Copy similar material …» is one choice of the receipt\'s bulk bar, grey until a material is chosen');
+
+// Stefan 22.12. (Aktionen-Matrix 1–3): the bulk acts of «Eingebucht» do what each row does, on the ticked order items only.
+// o9's two order items booked in by one receipt Vorgang, as o8's (the reduced model here has no place on a line).
+$teile = ['posT' => [(string) $r['p_lot'] => '@lotT', (string) $r['p_menge'] => '1'], 'posU' => [(string) $r['p_lot'] => '@lotU', (string) $r['p_menge'] => '1']];
+$beide = wp_get_ability('taxmod/write-data')->execute(['changes' => [
+    ['op' => 'create_record', 'ref' => 'lotT', 'node' => (string) $r['lot']],
+    ['op' => 'set_values', 'record' => '@lotT', 'values' => [(string) $r['l_mat'] => (string) $r['et4000'], (string) $r['l_dat'] => '2026-12-22', (string) $r['l_zust'] => (string) $r['z_neu'], (string) $r['l_kauf'] => (string) $r['kaufT']]],
+    ['op' => 'create_record', 'ref' => 'lotU', 'node' => (string) $r['lot']],
+    ['op' => 'set_values', 'record' => '@lotU', 'values' => [(string) $r['l_mat'] => (string) $r['kabel'], (string) $r['l_dat'] => '2026-12-22', (string) $r['l_zust'] => (string) $r['z_neu'], (string) $r['l_kauf'] => (string) $r['kaufU']]],
+    // D-1097: as a composition the Vorgang holds its lines as parts, otherwise it names line records.
+    ...($kind === 'composition' ? [] : array_merge(...array_map(static fn (string $ref, array $values): array => [
+        ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['vp']],
+        ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $values],
+    ], array_keys($teile), $teile))),
+    ['op' => 'create_record', 'ref' => 'vg9', 'node' => (string) $r['vg']],
+    ['op' => 'set_values', 'record' => '@vg9', 'values' => [(string) $r['v_art'] => (string) $r['a_we'], (string) $r['v_best'] => (string) $r['o9'],
+        (string) $r['v_pos'] => $kind === 'composition' ? $teile : ['values' => ['@posT', '@posU']]]],
+]]);
+$gebucht = is_array($beide);
+$pruefe($gebucht, 'Stefan 22.12.: «Eingebucht» bulk acts — o9 booked in for the test' . (is_wp_error($beide) ? ' (' . $beide->get_error_message() . ')' : ''));
+
+if ($gebucht) {
+    $_GET  = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+    $seite = (new InboundPage())->render();
+    $pruefe(str_contains($seite, 'value="eingangsammelumbuchen"') && str_contains($seite, 'value="eingangetiketten"') && str_contains($seite, 'wieder aus dem Bestand'),
+        'Stefan 22.12.: «Eingebucht» offers «Umbuchen nach …» and «Etiketten drucken …» for the ticked order items, «Wareneingang rückgängig …» still warns');
+
+    // «Umbuchen nach …» (one Vorgang, never a reserved lot) is checked in stock-check, whose model books places; the guard in ReservedPlacesTest.
+    $pruefe(str_contains($quelle('WordPress/StockService.php'), '$this->reservedPlaces()->checkBulkTransfer($lotsAt, $this->boundLots());'),
+        'Stefan 22.12.: bulk «Umbuchen nach …» goes through the guard against project boxes and reservations');
+
+    // «Etiketten drucken …»: by print rule; without a print service nothing goes out and the notice says so — never «Booked in».
+    $druckdienst = get_option(PrintService::OPTION, []);
+    update_option(PrintService::OPTION, [], false);
+    $gerendert = null;
+    set_transient(StockPage::NOTICE . get_current_user_id(), ['type' => 'success', 'text' => 'Labels.'], 60);
+    $privat(new StockPage(new StockService()), 'printReceivedLabels', [$r['kaufU']], false);
+    $gesagt = $hinweis();
+    $pruefe($gerendert === null && str_contains($gesagt, 'Kein Etikett gedruckt') && ! str_contains($gesagt, 'Eingebucht, aber'),
+        'Stefan 22.12.: bulk «Etiketten drucken …» without a print service prints nothing and says so (' . $gesagt . ')');
+    update_option(PrintService::OPTION, $druckdienst, false);
+
+    // «Wareneingang rückgängig …» on «Eingebucht»: only the ticked order item; its order's other one stays booked.
+    $_POST = ['purchases' => [$r['kaufT']], 'order_of' => [$r['kaufT'] => $r['o9'], $r['kaufU'] => $r['o9']], 'stage' => InboundStage::Booked->value];
+    $zurueck = $privat(new StockPage(new StockService()), 'unbookOrders');
+    $nach9   = new InboundService();
+    $pruefe(in_array($r['kaufT'], $zurueck['done'], true) && ! in_array($r['kaufU'], $zurueck['done'], true) && $nach9->lotsOf($r['kaufU']) !== [],
+        'Stefan 22.12.: bulk «Wareneingang rückgängig …» on «Eingebucht» takes back only the ticked order item, the other stays booked');
+    $_POST = [];
+}
 
 update_option('taxmod_import_targets', ['order_fields' => ['received_at' => 0]]);
 

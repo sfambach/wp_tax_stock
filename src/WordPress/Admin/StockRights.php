@@ -55,7 +55,7 @@ final class StockRights
         self::CANCEL => ['storno', 'verbrauchstorno', 'inventurstorno', 'reservierungstorno', 'reservierungensammelstorno'],
         Rights::CONFIGURE => ['inventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'artloeschen', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
         Rights::WRITE_DATA => ['lager', 'extras', 'verschieben', 'sammelverschieben', 'sammelvarianten', 'neuevariante', 'variantegruppe', 'varianteloesen', 'sammelvariantenloesen', 'sammelgruppe', 'sammelgruppeaufloesen', 'gruppeaufloesen', 'uebernehmen', 'kopieren', 'materialloeschen', 'materialstilllegen', 'materialaktivieren', 'sammelstilllegen', 'sammelaktivieren', 'materialanlegen', 'bilduebernehmen', 'quellen', 'kopiezuweisen'],
-        self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'bestellungprivat', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen'],
+        self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'bestellungprivat', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen', 'eingangetiketten'],
     ];
 
     /** The right of each page of the stock interface; its menu entry and its navigation item both read it from here. */

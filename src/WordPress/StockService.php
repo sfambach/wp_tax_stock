@@ -895,7 +895,7 @@ final class StockService
      * row shows pieces ({@see SourcePack::drawn()}); this reads the typed numbers back as the purchase counts them. A row left as
      * drawn is no correction — the receipt converts it by its pack and marks the lot (D-1646, D-1611). Any other number is pieces:
      * booked, it replaces the pack; saved without booking (also the row's own save as it is typed), it is written as packs where it
-     * is whole packs and left for the booking where not — written as pieces, the next drawing would multiply them again.
+     * is whole packs and refused where not — written as pieces, the next drawing would multiply them again.
      *
      * @param array<int, string> $typed   purchase → the quantity typed in its row
      * @param array<int, int>    $things  purchase → the material chosen in its row; missing or 0 for none
@@ -933,10 +933,11 @@ final class StockService
                 continue;
             }
 
+            // Freigabe-Lauf 22.12. (Slot 4): «4» at «1 × 3 Stück» fell back to 3 on save while the page said «gespeichert» — a
+            // number that is no whole packs cannot be kept as the purchase counts, so the save says so instead of dropping it.
             $packs = (float) $number / $pack->factor;
             if (abs($packs - round($packs)) > 0.0000001 || round($packs) < 1) {
-                unset($typed[$purchase]);
-                continue;
+                throw StockError::notWholePacks(trim($text), $pack->factor);
             }
 
             $typed[$purchase] = (string) (int) round($packs);

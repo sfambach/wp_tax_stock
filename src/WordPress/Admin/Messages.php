@@ -80,6 +80,8 @@ final class Messages
             'thing_without_group'       => __('A new material needs a material group in the tree.', 'taxmod-stock'),
             /* translators: %s: record id of the purchase */
             'not_in_order'              => sprintf(__('Order item #%s does not belong to this order.', 'taxmod-stock'), $error->detail),
+            /* translators: 1: pieces typed, 2: pieces in one pack */
+            'not_whole_packs'           => vsprintf(__('Not saved: %1$s pcs are no whole packs of %2$s. «Put away» books %1$s pcs.', 'taxmod-stock'), array_pad(explode('|', $error->detail, 2), 2, '')),
             /* translators: %s: what was typed */
             'not_a_quantity'            => sprintf(__('«%s» is not a valid quantity.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */

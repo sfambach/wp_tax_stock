@@ -606,6 +606,38 @@ final class PurchasingTest extends TestCase
         self::assertSame([], (new Purchasing($s, '2026-12-18'))->earlierNumbers('Mouser', [4100], 0, $orders, $purchases));
     }
 
+    /** P6 (E46): an order of the mail import names the shop as «Plattform» and its own seller wording as «Händler». */
+    #[Test]
+    public function an_imported_order_that_names_the_supplier_only_as_platform_lends_its_article_number(): void
+    {
+        $raw = self::structure()->toArray();
+        $raw['fields']['order_platform'] = 990;
+        $s = Structure::fromArray($raw);
+        [$label, $status, $merchant, $lines, $model, $number] = [$s->field('label'), $s->field('order_status'), $s->field('order_merchant'), $s->field('order_lines'), $s->field('purchase_model'), $s->field('purchase_number')];
+
+        $orders = new Table([
+            self::DRAFT => [$label => ['Reichelt · Kiselev'], $status => ['209'], $merchant => ['Reichelt'], $lines => ['80']],
+            // From the mail: «Händler» the shop's wording, «Plattform» the firm's id (D-1487) — the newer one by reference …
+            70 => [$label => ['Reichelt I-222222'], $status => ['210'], $merchant => ['reichelt elektronik'], 990 => ['45968'], $lines => ['81']],
+            // … the older one still as text.
+            65 => [$label => ['Reichelt I-111111'], $status => ['210'], $merchant => ['reichelt elektronik'], 990 => ['Reichelt'], $lines => ['82']],
+            // Another shop with a firm id that only begins like Reichelt's must not lend its number.
+            75 => [$label => ['Conrad'], $status => ['210'], $merchant => ['Conrad'], 990 => ['459681'], $lines => ['83']],
+        ]);
+        $purchases = new Table([
+            80 => [$label => ['100nF X7R'], $model => ['4300']],
+            81 => [$label => ['Vielschicht-Keramikkondensator 100N'], $model => ['4300'], $number => ['X7R-5 100N']],
+            82 => [$label => ['Elko 10µ'], $model => ['4400'], $number => ['RAD 10/50']],
+            83 => [$label => ['Elko 10µ'], $model => ['4400'], $number => ['445886']],
+        ]);
+        $p = new Purchasing($s, '2026-12-22');
+
+        self::assertSame([4300 => 'X7R-5 100N'], $p->earlierNumbers('Reichelt', [4300], self::DRAFT, $orders, $purchases, 45968), 'by the firm id in «Plattform»');
+        self::assertSame([4400 => 'RAD 10/50'], $p->earlierNumbers('Reichelt', [4400], self::DRAFT, $orders, $purchases), '«Plattform» as text');
+        self::assertSame([4300 => 'X7R-5 100N'], $p->earlierNumbers('', [4300], self::DRAFT, $orders, $purchases, 45968), 'the firm alone');
+        self::assertSame([], $p->earlierNumbers('Mouser', [4300, 4400], self::DRAFT, $orders, $purchases, 4711), 'another supplier');
+    }
+
     private function orders(): Table
     {
         $s = self::structure();

@@ -855,17 +855,17 @@ final class StockService
 
         [$firm, $number] = $this->sourceKeyOf($purchase, $order);
 
-        // Review 10.12. (H1): a count read from the purchase's words is an offer — a booking converts by it only where the
-        // receipt row sent its tick; a page drawn (no booking) shows what the ticked row would do.
-        $text = $this->textPacksAccepted === null || isset($this->textPacksAccepted[$purchase]) ? $this->purchaseText($purchase) : '';
+        // Stefan 22.12. (replaces the tick of review 10.12., H1): the purchase's words count, unless they show it holds pieces already.
+        $text   = $this->purchaseText($purchase);
+        $bought = (float) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_quantity')) ?? 0);
 
         if ($thing === null || $thing <= 0) {
-            return SourcePack::find([], $firm, $number)->orFromText($text);
+            return SourcePack::find([], $firm, $number)->orFromText($text, 1, $bought);
         }
 
         $unit = ($this->boughtUnits([$thing])[$thing] ?? null)?->content ?? 1;
 
-        return SourcePack::find($this->sourcesOf($this->lagerRecordOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit);
+        return SourcePack::find($this->sourcesOf($this->lagerRecordOf($thing)), $firm, $number)->inWholes($unit)->orFromText($text, $unit, $bought);
     }
 
     /**
@@ -880,21 +880,69 @@ final class StockService
             return SourcePack::fromDemand();
         }
 
+        if (isset($this->typedOverPack[$purchase])) {
+            return SourcePack::typedPieces();
+        }
+
         return $this->sourcePack($purchase, $order, $thing);
     }
 
-    /** @var array<int, true>|null purchases whose pack from the article text the receipt row ticked; null while only drawing */
-    private ?array $textPacksAccepted = null;
+    /** @var array<int, true> purchases whose row was typed with pieces other than the ones it showed: no pack this request */
+    private array $typedOverPack = [];
 
     /**
-     * Review 10.12. (H1, «10 Stück» already counted in pieces booked as 100): a booking names the purchases whose
-     * «aus Artikeltext» pack was ticked in their row — every other is neither converted nor price-checked by its words.
+     * Stefan 22.12. («schöner wäre, wenn die richtige Menge da erscheinen würde», the tick of review 10.12. H1 goes): the receipt
+     * row shows pieces ({@see SourcePack::drawn()}); this reads the typed numbers back as the purchase counts them. A row left as
+     * drawn is no correction — the receipt converts it by its pack and marks the lot (D-1646, D-1611). Any other number is pieces:
+     * booked, it replaces the pack; saved without booking (also the row's own save as it is typed), it is written as packs where it
+     * is whole packs and left for the booking where not — written as pieces, the next drawing would multiply them again.
      *
-     * @param list<int> $purchases
+     * @param array<int, string> $typed   purchase → the quantity typed in its row
+     * @param array<int, int>    $things  purchase → the material chosen in its row; missing or 0 for none
+     * @return array<int, string> purchase → the quantity as the booking or the save reads it
      */
-    public function acceptTextPacks(array $purchases): void
+    public function typedPieces(array $typed, array $things, bool $booking): array
     {
-        $this->textPacksAccepted = array_fill_keys(array_filter(array_map('intval', $purchases)), true);
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+        $orderOf   = [];
+
+        foreach ($this->table('order')->ids() as $order) {
+            foreach ($this->table('order')->all($order, $s->field('order_lines')) as $line) {
+                $orderOf[(int) $line] = $order;
+            }
+        }
+
+        foreach ($typed as $purchase => $text) {
+            $thing  = (int) ($things[$purchase] ?? 0) ?: (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+            $pack   = $this->receiptPack($purchase, $orderOf[$purchase] ?? 0, $thing > 0 ? $thing : null);
+            $bought = (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0);
+            $number = DecimalText::typed(trim($text));
+
+            if (! $pack->converts() || $number === null) {
+                continue;
+            }
+
+            if ($pack->isDrawn($text, $bought)) {
+                unset($typed[$purchase]);
+                continue;
+            }
+
+            if ($booking) {
+                $this->typedOverPack[$purchase] = true;
+                continue;
+            }
+
+            $packs = (float) $number / $pack->factor;
+            if (abs($packs - round($packs)) > 0.0000001 || round($packs) < 1) {
+                unset($typed[$purchase]);
+                continue;
+            }
+
+            $typed[$purchase] = (string) (int) round($packs);
+        }
+
+        return $typed;
     }
 
     /** Stefan 10.12.: the words a purchase was bought under — its name and description — where a pack content may stand. */

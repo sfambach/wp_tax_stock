@@ -1017,7 +1017,7 @@ final class InboundPage
             }
         }
 
-        $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))));
+        $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))), true);
 
         return function (int $purchase) use ($lotsOf, $labels): array {
             $cells = $this->whereItWent($purchase);

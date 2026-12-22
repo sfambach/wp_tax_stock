@@ -377,8 +377,13 @@ delete_option(StockService::PRICE_WARN_PERCENT);
 $pruefe((new StockService())->priceWarnPercent() === 50, 'D-1375: 50 % unless changed');
 // His choice 2026-12-03: both bookings of a purchase wait for «Preis stimmt» when its price is warned of.
 $lager = $quelle('WordPress/Admin/StockPage.php');
-$pruefe(substr_count($lager, '$this->requirePriceConfirmed(') === 2 && str_contains($lager, "'price_ok['") && str_contains($quelle('WordPress/Admin/Messages.php'), "'price_unconfirmed'"),
+// Stefan 22.12. (error log of a bulk action): «Put away ticked» leaves a warned row out and names it, the rest goes in; one row alone
+// and a put-away with nothing else ticked are still refused.
+$pruefe(substr_count($lager, '$this->requirePriceConfirmed(') === 1 && str_contains($lager, '$this->priceLeftOut = $this->unconfirmedPrices(array_keys($choices));')
+    && str_contains($lager, 'throw StockError::priceUnconfirmed($this->priceLeftOut);') && str_contains($lager, "'price_ok['") && str_contains($quelle('WordPress/Admin/Messages.php'), "'price_unconfirmed'"),
     'D-1375: «Einbuchen» and «Einlagern» refuse a warned price until «Preis stimmt» is ticked');
+$pruefe(str_contains($lager, 'Notice::report(') && str_contains($quelle('WordPress/Admin/Notice.php'), 'ListPage::reportDialog('),
+    'Stefan 22.12.: rows «Put away ticked» left behind are shown in the error log with link and reason');
 $pruefe((new InboundService())->priceWarnings(array_values(array_map('intval', (new StockService())->table('purchase')->ids()))) === [], 'D-1375: without unit prices nothing warns, and nothing breaks');
 
 // His word 2026-11-05: no rows to open any more — a click on an order opens its own view with its purchases.

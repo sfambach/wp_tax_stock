@@ -1128,6 +1128,50 @@ if ($eineFirma > 0) {
     (new StockService())->unsourcePosition($getippt, $nachT1);
 }
 
+// F59 rest (coordinator 22.12.): «Angehakte einlagern …» with a ticked order item without a material books the others and names the
+// one left out; with only such items ticked it is refused, naming them — the real handler, its redirect caught.
+if ($kind !== 'composition') {
+    $f59 = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'pm', 'node' => (string) $r['pur'], 'values' => [(string) $r['label'] => '__F59 mit', (string) $r['k_mod'] => (string) $bc, (string) $r['k_anz'] => '1']],
+        ['op' => 'create_record', 'ref' => 'pn', 'node' => (string) $r['pur'], 'values' => [(string) $r['label'] => '__F59 ohne', (string) $r['k_anz'] => '1']],
+        ['op' => 'create_record', 'ref' => 'po', 'node' => (string) $r['ord'], 'values' => [(string) $r['label'] => '__F59', (string) $r['o_pos'] => ['values' => ['@pm', '@pn']]]],
+    ]]);
+    [$f59m, $f59n, $f59o] = [(int) ($f59['refs']['pm'] ?? 0), (int) ($f59['refs']['pn'] ?? 0), (int) ($f59['refs']['po'] ?? 0)];
+    update_option(StockService::RECEIPT_INBOUND, $r['platz'], false);
+    $sammel = static function (array $ticked) use ($f59m, $f59n, $f59o, $bc): array {
+        delete_transient(StockPage::NOTICE . get_current_user_id());
+        $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'wareneingang', 'multi' => '1', 'stage' => 'arrived',
+            'purchases' => array_map('strval', $ticked), 'order_of' => [$f59m => (string) $f59o, $f59n => (string) $f59o],
+            'thing' => [$f59m => (string) $bc, $f59n => ''], 'model' => [$f59m => (string) $bc, $f59n => ''], 'quantity' => [$f59m => '1', $f59n => '1']];
+        $weg = static function (string $to): never {
+            throw new RuntimeException('F59 redirect ' . $to);
+        };
+        add_filter('wp_redirect', $weg, 1);
+
+        try {
+            (new StockPage())->handle();
+        } catch (RuntimeException $redirect) {
+            if (! str_starts_with($redirect->getMessage(), 'F59 redirect ')) {
+                throw $redirect;
+            }
+        }
+
+        remove_filter('wp_redirect', $weg, 1);
+        $_POST = $_REQUEST = [];
+        $said = get_transient(StockPage::NOTICE . get_current_user_id());
+
+        return is_array($said) ? $said : ['type' => '', 'text' => ''];
+    };
+    $nur = $sammel([$f59n]);
+    $pruefe($f59o > 0 && $nur['type'] === 'error' && str_contains((string) $nur['text'], '#' . $f59n) && (new StockService())->receivedAmong([$f59m, $f59n]) === [],
+        'F59: only an order item without a material ticked — refused, naming it, nothing booked (' . $nur['text'] . ')');
+    $beide   = $sammel([$f59m, $f59n]);
+    $gebucht = (new StockService())->receivedAmong([$f59m, $f59n]);
+    $pruefe($beide['type'] === 'warning' && str_contains((string) $beide['text'], 'Ohne Material ausgelassen: #' . $f59n) && isset($gebucht[$f59m]) && ! isset($gebucht[$f59n]),
+        'F59: both ticked — the one with a material is put away, the other left out and named (' . $beide['text'] . ')');
+    delete_option(StockService::RECEIPT_INBOUND);
+}
+
 // D-1317: on an order's event, a material without a picture takes its purchase's picture, as a reference, once.
 $picSetup = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_record', 'ref' => 'pk', 'node' => (string) $r['pur'], 'values' => [(string) $r['k_mod'] => (string) $bc, (string) $r['bilder'] => ['values' => ['media:424242']]]],

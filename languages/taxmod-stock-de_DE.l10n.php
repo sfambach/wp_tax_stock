@@ -1027,6 +1027,7 @@ return [
         'Order item: %1$s, together %2$s. The head lot holds the number of sets, value 0; each row becomes a sub-lot «from set», each piece with total price ÷ number of pieces.'=> 'Bestellposition: %1$s, zusammen %2$s. Der Kopf-Posten hält die Anzahl Sets mit Wert 0; jede Zeile wird ein Unter-Posten «aus Set», jedes Stück mit Gesamtpreis ÷ Stückzahl.',
         'Number of sets'                                                                 => 'Anzahl Sets',
         '%1$s pieces — the set content wants %2$s'                                       => '%1$s Stück – laut Set-Inhalt %2$s',
+        '%1$s pieces — the order item counts %2$s pieces; check the number of sets and the rows before putting away' => '%1$s Stück – die Bestellposition zählt %2$s Stück; Anzahl Sets und Zeilen vor dem Einlagern prüfen',
         '%s pieces'                                                                      => '%s Stück',
         'Remove row'                                                                     => 'Zeile entfernen',
         'Add row'                                                                        => 'Zeile hinzufügen',

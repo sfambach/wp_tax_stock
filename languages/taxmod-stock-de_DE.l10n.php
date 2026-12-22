@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Stock: consistency check at night' => 'Lager: Konsistenzprüfung nachts',
+        'Stock: consistency check after an update' => 'Lager: Konsistenzprüfung nach Update',
         'Stock assigned to sale #%s' => 'Bestand dem Verkauf #%s zugewiesen',
         'Lot #%s is no recording of a sale that still stands.' => 'Posten #%s ist keine Nacherfassung eines noch bestehenden Verkaufs.',
         'Lot #%s cannot stand in for the recording: another material, a recording itself, or too little left.' => 'Posten #%s kann die Nacherfassung nicht ersetzen: anderes Material, selbst eine Nacherfassung oder zu wenig übrig.',

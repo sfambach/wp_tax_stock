@@ -56,6 +56,25 @@ try {
     $neu = 0;
 }
 $pruefe($neu > 0 && (new StockService())->lagerRecordOf($neu) !== null, 'in the composed group a material is created without a typed name (with its stock view)');
+// 1.0.1 list (22.12., #141531): a copy whose naming-rule field changes after copying keeps the original's stored «Bezeichnung»?
+$stored = static function (int $thing) use ($r): string {
+    global $wpdb;
+
+    return (string) $wpdb->get_var($wpdb->prepare('SELECT value_text FROM ' . \Taxmod\WordPress\Persistence\Schema::table('relation_records')
+        . ' WHERE node_record_id = %d AND relation_id = %d AND archived_at IS NULL ORDER BY id DESC LIMIT 1', $thing, (int) $r['label']));
+};
+$wertFeld = (int) ($g['wert'] ?? 0);
+$apply([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => '5 V']]]);
+$pruefe($stored($neu) === '5 V', 'F37: the naming rule writes the stored «Bezeichnung» of the original (' . $stored($neu) . ')');
+$kopie = $neu > 0 ? (new StockService())->copyThing($neu) : 0;
+$pruefe($kopie > 0 && $stored($kopie) === '5 V', 'copy: the copy starts with the original\'s name (' . $stored($kopie) . ')');
+$apply([['op' => 'set_values', 'record' => (string) $kopie, 'values' => [(string) $wertFeld => '3 V']]]);
+$pruefe($stored($kopie) === '3 V', '1.0.1 list: the copy\'s stored «Bezeichnung» follows its naming-rule field changed after copying (' . $stored($kopie) . ')');
+$daten = wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $kopie, 'values' => [(string) $wertFeld => '3,3 V']]]]);
+$pruefe(! is_wp_error($daten) && $stored($kopie) === '3,3 V', '1.0.1 list: the same through taxmod/write-data, as MCP and the modules write (' . $stored($kopie) . ')');
+$eins = $apply([['op' => 'duplicate_record', 'ref' => 'k', 'record' => (string) $neu], ['op' => 'set_values', 'record' => '@k', 'values' => [(string) $wertFeld => '12 V']]]);
+$pruefe($stored((int) ($eins['refs']['k'] ?? 0)) === '12 V', '1.0.1 list: duplicate and change in one act name the copy anew (' . $stored((int) ($eins['refs']['k'] ?? 0)) . ')');
+
 $ohne = '';
 try {
     (new StockService())->createThing('', (int) $r['teile']);

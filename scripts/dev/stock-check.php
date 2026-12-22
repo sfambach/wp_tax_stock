@@ -233,22 +233,32 @@ try {
     $pruefe($e->reason === 'not_a_quantity' && (new StockService())->table('purchase')->first($r['kaufD'], $r['k_anz']) === '4', 'a quantity below 1 is refused, nothing written');
 }
 
-// Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0»): a similar material copied for an order item and assigned to it.
+// Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0»): a similar material copied for order items and assigned to them.
 $kopierer = new StockService();
-$kopie    = $kopierer->copyThingForPurchase((int) $r['t1'], (int) $r['kaufD'], (int) $r['best2'], 'Buzzer 3 V');
-$kopierer->assignPurchases((int) $r['best2'], [(int) $r['kaufD'] => $kopie]);
+$model    = static fn (StockService $s, string $kauf): string => (string) $s->table('purchase')->first((int) $r[$kauf], $s->structure()->field('purchase_model'));
+$modellC  = $model($kopierer, 'kaufC');
+$einzeln  = $kopierer->copyForPurchases((int) $r['t1'], [(int) $r['kaufD'] => (int) $r['best2']], 'Buzzer 3 V');
+$kopie    = (int) ($einzeln['copies'][(int) $r['kaufD']] ?? 0);
 $danach   = new StockService();
-$pruefe($kopie > 0 && $kopie !== (int) $r['t1'] && (int) $danach->table('purchase')->first((int) $r['kaufD'], $danach->structure()->field('purchase_model')) === $kopie,
-    'Stefan 22.12.: the copy is a new material and the order item points at it');
+$pruefe($kopie > 0 && $kopie !== (int) $r['t1'] && (int) $model($danach, 'kaufD') === $kopie, 'Stefan 22.12.: the copy is a new material and the order item points at it');
 $pruefe(($danach->recordLabels([$kopie])[$kopie] ?? '') === 'Buzzer 3 V' && $danach->lagerRecordOf($kopie) !== null, 'Stefan 22.12.: the copy carries the typed name and a Lager record of its own');
 $quellen = $danach->sourcesOfThings([$kopie])[$kopie] ?? [];
 $nummer  = $danach->structure()->hasField('purchase_number') ? trim((string) $danach->table('purchase')->first((int) $r['kaufD'], $danach->structure()->field('purchase_number'))) : '';
 $pruefe(! $danach->structure()->hasField('lager_sources') || $nummer === '' || in_array($nummer, array_map(static fn ($q): string => $q->number, $quellen), true),
     'Stefan 22.12.: the copy\'s source is the order item\'s number');
-
-// Way back as the notice says: «Reset» in the row, then the copy deleted — the receipt below sees the row as before.
-(new StockService())->assignPurchases($r['best2'], [(int) $r['kaufD'] => 0]);
-(new StockService())->deleteThing($kopie);
+$zurueck = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => (int) ($einzeln['answer']['act'] ?? 0)]]]);
+$pruefe(! is_wp_error($zurueck) && $model(new StockService(), 'kaufD') === '',
+    'Stefan 22.12.: undo_act of the copy gives the order item back without a material' . (is_wp_error($zurueck) ? ' — ' . $zurueck->get_error_message() : ''));
+// Prüftor 22.12.: two ticked order items are one act — two copies, both assigned; one undo_act takes both away again.
+$zwei  = (new StockService())->copyForPurchases((int) $r['t1'], [(int) $r['kaufC'] => (int) $r['best2'], (int) $r['kaufD'] => (int) $r['best2']]);
+$beide = $zwei['copies'];
+$mitte = new StockService();
+$pruefe(count(array_unique(array_filter($beide))) === 2 && (int) ($zwei['answer']['act'] ?? 0) > 0 && (int) $model($mitte, 'kaufC') === ($beide[(int) $r['kaufC']] ?? -1) && (int) $model($mitte, 'kaufD') === ($beide[(int) $r['kaufD']] ?? -1),
+    'Prüftor 22.12.: two ticked order items get two copies in one act, each assigned');
+$zurueck = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => (int) ($zwei['answer']['act'] ?? 0)]]]);
+$weg     = new StockService();
+$pruefe(! is_wp_error($zurueck) && array_filter($weg->recordLabels(array_values($beide))) === [] && $model($weg, 'kaufC') === $modellC && $model($weg, 'kaufD') === '',
+    'Prüftor 22.12.: one undo_act takes both copies away and gives both order items their material back' . (is_wp_error($zurueck) ? ' — ' . $zurueck->get_error_message() : ''));
 
 // D-1264: the purchases carry pictures; the receipt hands them to materials without one.
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['kaufD'], 'values' => [(string) $r['bilder'] => ['values' => ['media:4711']]]],

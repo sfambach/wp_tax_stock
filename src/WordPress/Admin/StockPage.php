@@ -8616,27 +8616,24 @@ final class StockPage
             throw StockError::nothingToBook();
         }
 
-        $name   = count($ticked) === 1 ? sanitize_text_field(wp_unslash((string) ($_POST['copyname'] ?? ''))) : '';
-        $orders = array_map('absint', (array) ($_POST['order_of'] ?? []));
-        $single = absint($_POST['order'] ?? 0);
-        $made   = [];
+        $name    = count($ticked) === 1 ? sanitize_text_field(wp_unslash((string) ($_POST['copyname'] ?? ''))) : '';
+        $orders  = array_map('absint', (array) ($_POST['order_of'] ?? []));
+        $single  = absint($_POST['order'] ?? 0);
+        $orderOf = [];
 
         foreach ($ticked as $purchase) {
-            $order = $multi ? (int) ($orders[$purchase] ?? 0) : $single;
-            $made[$order][$purchase] = $this->stock->copyThingForPurchase($from, $purchase, $order, $name);
+            $orderOf[$purchase] = $multi ? (int) ($orders[$purchase] ?? 0) : $single;
         }
+
+        // Prüftor 22.12.: the copies and their assignments are one act; the other rows' choices follow as «Zuordnen» saves them.
+        $made = $this->stock->copyForPurchases($from, $orderOf, $name);
 
         if (! $multi) {
-            return $this->stock->assignPurchases($single, ($made[$single] ?? []) + $this->assignedThings(), $this->assignedPlaces(), array_diff_key($this->newThings(), array_flip($ticked)), $this->receiptQuantities(false));
+            $rest = array_flip($ticked);
+            $this->stock->assignPurchases($single, array_diff_key($this->assignedThings(), $rest), $this->assignedPlaces(), array_diff_key($this->newThings(), $rest), $this->receiptQuantities(false));
         }
 
-        $answer = [];
-
-        foreach ($made as $order => $copies) {
-            $answer = $this->stock->assignPurchases((int) $order, $copies);
-        }
-
-        return $answer;
+        return $made['answer'];
     }
 
     /**

@@ -2520,6 +2520,29 @@ $rein   = $ziel > 0 ? (new StockService())->storeTested([$amTest[1] ?? 0], '2026
 $s      = new StockService();
 $pruefe($ziel > 0 && is_array($rein) && $s->ledger()->restAt($amTest[1] ?? 0, $ziel) > 0.0 && $s->ledger()->restAt($amTest[1] ?? 0, $weT) === 0.0 && $s->lotsToStore() === [],
     'D-1503: «Einlagern» books the tested lot by an Umbuchung to where its material is stored');
+// RW1 (D-1611, Stefan 22.12.): «Einlagern nach Test» goes back as a Storno, per row and ticked — the lot back at its test place,
+// under «Getestet – einlagern» again; the overview «Eingelagert» shows what may go back.
+$stored = $s->lotsPutAway(366);
+$back   = isset($stored[$amTest[1] ?? 0]) ? (new StockService())->unstoreTested([$amTest[1] ?? 0], '2026-11-21 10:00:00', 'Prüfer') : [];
+$s      = new StockService();
+$again  = null;
+
+try {
+    $s->unstoreTested([$amTest[1] ?? 0], '2026-11-21 10:01:00', 'Prüfer');
+} catch (TaxmodStock\Core\StockError $e) {
+    $again = $e;
+}
+
+$pruefe(isset($stored[$amTest[1] ?? 0]) && ! isset($stored[$amTest[0] ?? 0]) && is_array($back) && $s->ledger()->restAt($amTest[1] ?? 0, $weT) > 0.0 && $s->ledger()->restAt($amTest[1] ?? 0, $ziel) === 0.0
+    && in_array($amTest[1] ?? 0, $s->lotsToStore(), true) && ! isset($s->lotsPutAway(366)[$amTest[1] ?? 0]) && $again !== null,
+    'RW1: «Einlagern stornieren» books the lot back to its test place by a Storno; it stands under «Getestet – einlagern» again, once only');
+$heute  = current_time('Y-m-d');
+(new StockService())->storeTested([$amTest[1] ?? 0], $heute, 'Einlagern nach Test');
+$_GET   = ['page' => InboundPage::PAGE, 'tab' => 'test'];
+$tab3   = (new InboundPage())->render();
+$pruefe(str_contains($tab3, 'Eingelagert') && str_contains($tab3, 'value="unstore"') && str_contains($tab3, 'taxmod-stock-inbound-stored'),
+    'RW1: the test tab lists what was put away lately with «Einlagern stornieren» at the row and as bulk action');
+(new StockService())->unstoreTested([$amTest[1] ?? 0], $heute . ' 10:00:00', 'Prüfer');
 
 // D-1541: test rules — what needs a test is said by rules (a node; it holds for everything below), the modeller's one rule book
 // decides; none holds → «kein Test». Without the node or without a rule D-1259's group property decides (the transition the

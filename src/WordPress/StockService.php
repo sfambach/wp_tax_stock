@@ -11252,6 +11252,54 @@ final class StockService
     }
 
     /**
+     * RW1 (D-1611): the lots put away after their test in the last `$days` days, still where «Einlagern» put them — the
+     * overview of the way back beside «Getestet – einlagern».
+     *
+     * @return array<int, array{row: \TaxmodStock\Core\TransferRow, deal: int, date: string}> lot → its Storno row and Vorgang
+     */
+    public function lotsPutAway(int $days = 28): array
+    {
+        if (! (new TestQueue($this->structure()))->isConfigured()) {
+            return [];
+        }
+
+        $since = gmdate('Y-m-d', (int) strtotime(current_time('Y-m-d') . ' -' . max(1, $days) . ' days'));
+
+        return (new Storno($this->structureWithKinds()))->putAwayRows($since, $this->table('transaction'), $this->table('line'), $this->ledger(), $this->placeFunctions());
+    }
+
+    /**
+     * RW1 (D-1611, Stefan 22.12.): «Einlagern nach Test» taken back as a Storno, lot by lot — each lot goes back to the test
+     * place it came from and stands in «Getestet – einlagern» again; the other lots of the same Vorgang stay where they went.
+     *
+     * @param list<int> $lots
+     * @return array<string, mixed>
+     */
+    public function unstoreTested(array $lots, string $now, string $who): array
+    {
+        $lots = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $open = $this->lotsPutAway(366);
+        $rows = [];
+
+        foreach ($lots as $lot) {
+            if (! isset($open[$lot])) {
+                throw StockError::nothingToBook();
+            }
+
+            $rows[] = $open[$lot]['row'];
+        }
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        /* translators: %s: who took the put-away back, and when */
+        $title = sprintf(__('Cancellation: Put away after test (%s)', 'taxmod-stock'), $who);
+
+        return $this->modelWrite(($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
+    }
+
+    /**
      * D-1611: the lots with a test result that did not pass — «Defekt», «Teilweise OK», «Wartung nötig» — still lying on a
      * test place or at «Klärung»: the overview of «Zurück in Test» beside «Getestet – einlagern».
      *

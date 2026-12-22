@@ -19,6 +19,8 @@ $GLOBALS['options']   = ['taxmod_schema_version' => '60'];
 $GLOBALS['admin']     = true;
 
 function add_action(string $hook, callable $callback, int $priority = 10, int $args = 1): bool { $GLOBALS['hooks'][$hook][] = $callback; return true; }
+function add_filter(string $hook, callable $callback, int $priority = 10, int $args = 1): bool { $GLOBALS['filters'][$hook][] = $callback; return true; }
+function __(string $text, string $domain = 'default'): string { return $text; }
 function is_admin(): bool { return $GLOBALS['admin']; }
 function wp_doing_cron(): bool { return false; }
 function wp_next_scheduled(string $hook): int|false { return $GLOBALS['scheduled'][$hook][0] ?? false; }

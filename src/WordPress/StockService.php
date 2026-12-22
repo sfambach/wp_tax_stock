@@ -587,7 +587,7 @@ final class StockService
      */
     private function labelTable(array $records, array $fields): Table
     {
-        if (get_option(self::KEPT_NAMES, '1') === '0' || version_compare((string) \Taxmod\WordPress\Plugin::VERSION, '0.2.444', '<')
+        if (get_option(self::KEPT_NAMES, '1') === '0' || version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::KEPT_NAMES_MODELLER, '<')
             || ! method_exists(ModelDoor::shared(), 'firstValuesOf')) {
             return $this->modelRecords($records) ?? new Table([]);
         }

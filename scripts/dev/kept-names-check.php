@@ -36,7 +36,7 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
     $bad += $ok ? 0 : 1;
 };
 
-if (! method_exists(ModelDoor::class, 'firstValuesOf') || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.444', '<')) {
+if (! method_exists(ModelDoor::class, 'firstValuesOf') || version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::KEPT_NAMES_MODELLER, '<')) {
     // Until the modeller of the load-time bundle is released the full read stays, which every other check covers.
     echo "  SKIP this modeller keeps no first values (needs 0.2.444): the names are read in full as before\n";
     exit(0);

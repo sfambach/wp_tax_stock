@@ -174,6 +174,8 @@ final class Plugin
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
+    /** Load time 22.12.: from this modeller on the material names come from ModelDoor::firstValuesOf (kept); before, the full read stays. */
+    public const KEPT_NAMES_MODELLER = '0.2.444';
 
     public static function boot(): void
     {

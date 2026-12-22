@@ -252,9 +252,9 @@ $typed  = $dienst->typedPieces([$tk['T-BUZ'] => '10', $tk['T-USB'] => '10', $tk[
 $pruefe($typed === [$tk['T-BUZ'] => '10', $tk['T-XH'] => '2'], 'Stefan 22.12.: the drawn 10 of T-USB is no correction, the 2 over 100 drawn is pieces (' . json_encode($typed) . ')');
 $dienst->bookReceipt((int) $text['oText'], array_fill_keys(array_values($tk), ReceiptChoice::keep()), $heute, 'Wareneingang ' . $heute, $typed);
 $stueck = static fn (int $k): float => array_sum(array_map($menge, array_keys($posten($k))));
-$pruefe($stueck($tk['T-BUZ']) === 10.0 && $anzahl($tk['T-BUZ']) === '10' && abs($preis($tk['T-BUZ']) - 5.0) < 1e-9, 'Stefan 22.12.: the buzzer goes in as 10, not 100, at 5 each');
+$pruefe($stueck($tk['T-BUZ']) === 10.0 && $anzahl($tk['T-BUZ']) === '10' && abs($preis($tk['T-BUZ']) - 5.0) < 1e-9, 'Stefan 22.12.: the buzzer goes in as 10, not 100, at 5 each (' . $stueck($tk['T-BUZ']) . ' · ' . $anzahl($tk['T-BUZ']) . ' · ' . $preis($tk['T-BUZ']) . ' · ' . json_encode($posten($tk['T-BUZ'])) . ')');
 $pruefe($stueck($tk['T-USB']) === 10.0 && $anzahl($tk['T-USB']) === '10' && abs($preis($tk['T-USB']) - 0.5) < 1e-9
-    && array_values($posten($tk['T-USB'])) === [SourcePack::note(1, 10)], 'Stefan 22.12.: the USB pack left as drawn goes in as 10 at 0.5, the lot marked 1 × 10');
+    && array_values($posten($tk['T-USB'])) === [SourcePack::note(1, 10)], 'Stefan 22.12.: the USB pack left as drawn goes in as 10 at 0.5, the lot marked 1 × 10 (' . $stueck($tk['T-USB']) . ' · ' . $anzahl($tk['T-USB']) . ' · ' . $preis($tk['T-USB']) . ' · ' . json_encode($posten($tk['T-USB']), JSON_UNESCAPED_UNICODE) . ')');
 $pruefe($stueck($tk['T-XH']) === 2.0 && array_values($posten($tk['T-XH'])) === [''], 'Stefan 22.12.: 2 typed over 100 drawn go in as 2 pieces, no pack, no mark');
 
 echo $fehler === 0 ? "source-pack-check: green\n" : "source-pack-check: {$fehler} red\n";

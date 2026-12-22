@@ -2719,7 +2719,8 @@ foreach (['eins' => 'E31-ABC 123', 'zwei' => 'E31-DUP-7', 'drei' => 'E31-DUP-7']
     wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $e31[$wort], 'values' => [(string) $e31Feld => $nummer]]]]);
 }
 $e31Dienst = new StockService();
-(new ReflectionProperty(StockService::class, 'partNumberFields'))->setValue($e31Dienst, [$e31Feld]);
+// The part number fields are memoised by data element since #618 (elementFieldsOf); the run's own field stands in for them.
+(new ReflectionProperty(StockService::class, 'elementFields'))->setValue($e31Dienst, ['part_number' => [$e31Feld]]);
 $e31Suche  = static fn (string $nummer): ?int => (new ReflectionMethod(StockService::class, 'thingByMakerNumber'))->invoke($e31Dienst, $nummer);
 $pruefe($e31Feld > 0 && $e31Suche('E31-ABC 123') === $e31['eins'], 'E31: a maker number one material carries finds that material');
 $pruefe($e31Suche('E31-DUP-7') === null, 'E31: a maker number two materials carry finds none — no silent choice');

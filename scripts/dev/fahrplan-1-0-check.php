@@ -57,12 +57,7 @@ try {
 }
 $pruefe($neu > 0 && (new StockService())->lagerRecordOf($neu) !== null, 'in the composed group a material is created without a typed name (with its stock view)');
 // 1.0.1 list (22.12., #141531): a copy whose naming-rule field changes after copying keeps the original's stored «Bezeichnung»?
-$stored = static function (int $thing) use ($r): string {
-    global $wpdb;
-
-    return (string) $wpdb->get_var($wpdb->prepare('SELECT value_text FROM ' . \Taxmod\WordPress\Persistence\Schema::table('relation_records')
-        . ' WHERE node_record_id = %d AND relation_id = %d AND archived_at IS NULL ORDER BY id DESC LIMIT 1', $thing, (int) $r['label']));
-};
+$stored = static fn (int $thing): string => (string) (\Taxmod\WordPress\ModelDoor::shared()->storedValuesOf([$thing])[$thing][(int) $r['label']][0] ?? '');
 $wertFeld = (int) ($g['wert'] ?? 0);
 $apply([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => '5 V']]]);
 $pruefe($stored($neu) === '5 V', 'F37: the naming rule writes the stored «Bezeichnung» of the original (' . $stored($neu) . ')');

@@ -21,6 +21,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\StockService;
+use Taxmod\WordPress\ModelDoor;
 
 wp_set_current_user(1);
 
@@ -30,12 +31,22 @@ $check = static function (bool $ok, string $what) use (&$bad): void {
     $bad += $ok ? 0 : 1;
 };
 
-$projects = (new StockService())->projects();
+$stock = new StockService();
 
-if ($projects === []) {
-    echo "place-name-check: skipped, no project to choose\n";
+if (! $stock->structure()->hasNode('project')) {
+    echo "place-name-check: skipped, no project node in the stock structure\n";
     exit(0);
 }
+
+// A fresh test site has no project; one made here dies with the no-write bracket.
+if ($stock->projects() === []) {
+    ModelDoor::shared()->write([
+        ['op' => 'create_record', 'ref' => 'p', 'node' => (string) $stock->structure()->node('project')],
+        ['op' => 'set_values', 'record' => '@p', 'values' => [(string) $stock->structure()->field('label') => '__Place name project']],
+    ]);
+}
+
+$check((new StockService())->projects() !== [], 'there is a project to choose');
 
 $html = (string) (new ReflectionMethod(StockPage::class, 'newPlaceDialog'))->invoke(new StockPage(), 0, 'lagerstruktur');
 

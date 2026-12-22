@@ -1092,8 +1092,8 @@ $pruefe($alsVerweis['platform'] === '__Ali', 'D-1487: the order names the firm b
 $pruefe($verweis->platformValue('__ALI') === (string) $r['ali'] && $verweis->platformValue('__nobody') === null, 'D-1487: «Als bestellt» writes the firm\'s id, and nothing for a name no firm has');
 
 // Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): a similar material copied and assigned in the row.
-$pruefe(preg_match('/value="kopiezuweisen-\\d+" disabled data-taxmod-needs="copyfrom\\[\\d+\\]"/', $assignForm . $receiptForm) === 1 && str_contains($assignForm . $receiptForm, 'name="copyname['),
-    'Stefan 22.12.: each receipt row offers «Copy similar material», grey until a material is chosen');
+$pruefe(str_contains($receiptForm, 'value="ask:taxmod-stock-copy-assign-') && preg_match('/value="kopiezuweisen" form="[^"]+" disabled data-taxmod-needs="copyfrom"/', $receiptForm) === 1
+    && substr_count($receiptForm, 'name="copyname"') === 1, 'Stefan 22.12.: «Copy similar material …» is one choice of the receipt\'s bulk bar, grey until a material is chosen');
 
 update_option('taxmod_import_targets', ['order_fields' => ['received_at' => 0]]);
 

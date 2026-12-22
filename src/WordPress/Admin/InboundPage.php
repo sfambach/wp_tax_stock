@@ -52,6 +52,8 @@ final class InboundPage
     private const BULK_FORM   = 'taxmod-stock-inbound-bulk';
     /** D-1503: the list of tested lots on «Wareneingang › Test» has its own ticks. */
     private const STORE_FORM  = 'taxmod-stock-inbound-store';
+    /** RW1 (D-1611): the ticks of «Eingelagert», the lots whose put-away can be cancelled. */
+    private const STORED_FORM = 'taxmod-stock-inbound-stored';
     /** D-1611: the ticks of «Mit Befund», the lots whose failed result can go back to test. */
     private const FINDING_FORM = 'taxmod-stock-inbound-finding';
 
@@ -177,6 +179,8 @@ final class InboundPage
                 // D-1503: tested lots from «Wareneingang › Test» to where their material is stored.
                 'store'   => $this->applied($this->inbound->stock()->storeTested(array_values($ids), $today, __('Put away after test', 'taxmod-stock'))),
                 // D-1611 (Stefan 08.12.): the way back of a result — untested again, its move to «Klärung» cancelled (Storno).
+                // RW1 (D-1611, Stefan 22.12.): the way back of «Einlagern» — a Storno, the lot back at its test place.
+                'unstore' => $this->applied($this->inbound->stock()->unstoreTested(array_values($ids), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name)),
                 'retest'  => $this->applied($this->inbound->stock()->reopenTests(array_values($ids), current_time('Y-m-d H:i:s'), wp_get_current_user()->display_name)),
                 TestResult::Ok->value     => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Ok, $today)),
                 TestResult::Defect->value => $this->applied($this->inbound->recordTests(array_values($ids), TestResult::Defect, $today)),
@@ -268,7 +272,7 @@ final class InboundPage
         if ($tab === self::TEST) {
             $toTest = $this->inbound->lotsToTest();
 
-            return self::processBar($counts, count($toTest), $tab, $total) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->findingList();
+            return self::processBar($counts, count($toTest), $tab, $total) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->storedList() . $this->findingList();
         }
 
         $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
@@ -542,9 +546,60 @@ final class InboundPage
         );
 
         return Screen::title(__('Tested – put away', 'taxmod-stock'))
-            . '<p>' . esc_html__('Tested and still at the test place in goods in. «Put away» transfers to the material\'s storage place (otherwise that of its product group). Back: cancel the transfer «Put away after test» at the material under Stock › Transactions; the lot is then back here. Defective and Partly OK go to clarification right away with the result.', 'taxmod-stock') . '</p>'
+            . '<p>' . esc_html__('Tested and still at the test place in goods in. «Put away» transfers to the material\'s storage place (otherwise that of its product group). Back: «Cancel put-away» under «Already put away» below; the lot is then back here. Defective and Partly OK go to clarification right away with the result.', 'taxmod-stock') . '</p>'
             . $bar
             . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Lies at', 'taxmod-stock'), '12em'], [__('Target', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
+    }
+
+    /**
+     * RW1 (D-1611, Stefan 22.12. «Ja, vor 1.0 bauen»): what «Einlagern» put away in the last 28 days and still lies there —
+     * the way back of that step per row and ticked, a Storno of the Umbuchung lot by lot.
+     */
+    private function storedList(): string
+    {
+        $stock = $this->inbound->stock();
+        $lots  = $stock->lotsPutAway();
+
+        if ($lots === []) {
+            return '';
+        }
+
+        $ledger = $stock->ledger();
+        $things = $stock->things();
+        $places = $stock->places();
+        $rows   = '';
+
+        foreach ($lots as $lot => $put) {
+            $thing = $ledger->thingOf($lot);
+            $rows .= ListPage::row(self::STORED_FORM, (string) $lot, [
+                '<strong>' . ($thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), $things->word($thing))) . '</strong>',
+                esc_html(ListPage::date($put['date']) ?: $put['date']),
+                $this->placesCell($lot, $places),
+                esc_html(ListPage::number((float) $put['row']->quantity)),
+            ], $this->rowAct($lot, 'unstore', 'undo', __('Cancel put-away', 'taxmod-stock')), '');
+        }
+
+        $bar = Bar::bulk(self::STORED_FORM, self::ACTION, ['unstore' => __('Cancel put-away', 'taxmod-stock')], sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', count($lots), 'taxmod-stock'), count($lots)));
+        $bar = str_replace(
+            ['name="action" id="' . self::STORED_FORM . '-action"', '</form>'],
+            ['name="bulk" id="' . self::STORED_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
+            $bar
+        );
+
+        return Screen::title(__('Already put away', 'taxmod-stock'))
+            . '<p>' . esc_html__('Put away after the test in the last 28 days and still there. «Cancel put-away» books a Storno of the transfer: the lot goes back to its test place and stands under «Tested – put away» again.', 'taxmod-stock') . '</p>'
+            . $bar
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Put away on', 'taxmod-stock'), '8em'], [__('Lies at', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em']], $rows);
+    }
+
+    /** RW1: one act of one lot, an icon square with its word as tooltip, as {@see retestButton()}. */
+    private function rowAct(int $lot, string $op, string $icon, string $word): string
+    {
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="op" value="' . esc_attr($op) . '">'
+            . '<input type="hidden" name="selected[]" value="' . esc_attr((string) $lot) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::iconButton($icon, $word) . '</form> ';
     }
 
     /**

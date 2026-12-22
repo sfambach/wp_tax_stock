@@ -341,6 +341,74 @@ final class Storno
         return array_filter($out);
     }
 
+    /**
+     * RW1 (D-1611, Stefan 22.12. «Ja, vor 1.0 bauen»): per lot the newest Umbuchung «Einlagern nach Test» — from a test place
+     * in goods in to a place that is neither a test place nor «Klärung» — that no Storno took back and whose goods still lie
+     * where it put them, as the Storno row of just that lot. Only moves of the Vorgänge on or after `$since` (YYYY-MM-DD).
+     * A lot that moved on since gets none: its later move is booked, its way back is that move's Storno first.
+     *
+     * @return array<int, array{row: TransferRow, deal: int, date: string}> lot → its Storno row and the Vorgang it cancels
+     */
+    public function putAwayRows(string $since, Table $transactions, Table $lines, Ledger $ledger, PlaceFunctions $functions): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('line_reverses') || ! $s->hasValue('kind_transfer')) {
+            return [];
+        }
+
+        $inbound = array_flip(array_intersect($functions->with(PlaceFunctions::TEST), $functions->with(PlaceFunctions::INBOUND)));
+
+        if ($inbound === []) {
+            return [];
+        }
+
+        $paired = $this->pairedLines($lines);
+        $deals  = $transactions->ids();
+        $seen   = [];
+        $out    = [];
+
+        rsort($deals);
+
+        foreach ($deals as $deal) {
+            if ((int) $transactions->first($deal, $s->field('transaction_kind')) !== $s->value('kind_transfer')) {
+                continue;
+            }
+
+            $date = substr((string) $transactions->first($deal, $s->field('transaction_date')), 0, 10);
+            $mine = array_map('intval', $transactions->all($deal, $s->field('transaction_lines')));
+
+            if ($date < $since || count($mine) % 2 !== 0) {
+                continue;
+            }
+
+            foreach (array_chunk($mine, 2) as [$from, $into]) {
+                $lot = (int) $lines->first($from, $s->field('line_lot'));
+
+                if ($lot === 0 || isset($seen[$lot]) || isset($paired[$from]) || isset($paired[$into]) || $lot !== (int) $lines->first($into, $s->field('line_lot'))) {
+                    continue;
+                }
+
+                $test   = $this->placeOf($from, $lot, $lines, $ledger);
+                $stored = $this->placeOf($into, $lot, $lines, $ledger);
+                $amount = (float) $lines->first($into, $s->field('line_quantity'));
+
+                if (! isset($inbound[$test]) || $functions->is($stored, PlaceFunctions::TEST) || $functions->is($stored, PlaceFunctions::CLARIFY) || $amount <= 0.0) {
+                    continue;
+                }
+
+                // The newest such move of the lot decides, also when it can no longer go back.
+                $seen[$lot] = true;
+
+                if (($ledger->placesOf($lot)[$stored] ?? 0.0) + 0.0000001 >= $amount) {
+                    $out[$lot] = ['row' => new TransferRow($lot, $stored, $test, (string) $lines->first($into, $s->field('line_quantity')), $into, $from), 'deal' => (int) $deal, 'date' => $date];
+                }
+            }
+        }
+
+        return $out;
+    }
+
     private function placeOf(int $line, int $lot, Table $lines, Ledger $ledger): int
     {
         $place = (int) $lines->first($line, $this->structure->field('line_location'));

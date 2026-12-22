@@ -212,6 +212,7 @@ final class Consistency
         $lotsOf      = [];
 
         $count       = $this->s->value('kind_count');
+        $fromSet     = $this->s->hasField('lot_from_set');
 
         foreach ($this->transactions->ids() as $deal) {
             $kind = $this->kindOf($deal);
@@ -226,6 +227,12 @@ final class Consistency
                 $purchase = $lot > 0 && $this->lots->has($lot) ? $this->purchaseOf($lot) : 0;
 
                 if (isset($cancelled[$line]) || $purchase <= 0) {
+                    continue;
+                }
+
+                // 23.12. (Ablauf-Test WE S08, «überbucht» 11 → 12): a set comes in as its head lot — the sets — and sub-lots «aus Set»
+                // that only take it apart (D-1681). Counting both read one set of 55 pieces as 56 received; the head alone is what came.
+                if ($fromSet && (int) ($this->lots->first($lot, $this->s->field('lot_from_set')) ?? 0) > 0) {
                     continue;
                 }
 

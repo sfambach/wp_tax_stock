@@ -151,6 +151,27 @@ final class ConsistencyTest extends TestCase
         self::assertSame([], $this->withPurchases($lots, $deals, $lines, [500 => $this->purchase('10')])['overbooked']);
     }
 
+    /** 23.12. (Ablauf-Test WE S08): a set of 55 pieces came in as its head (1 set) and 11 sub-lots «aus Set» — not 56 received. */
+    #[Test]
+    public function the_sub_lots_of_a_set_do_not_count_again(): void
+    {
+        $s     = Fixture::with(['fields' => ['lot_from_set' => 303]]);
+        $lots  = new Table([50 => $this->lot(7, 60, 500), 51 => $this->lot(8, 60, 500) + [303 => ['50']], 52 => $this->lot(9, 60, 500) + [303 => ['50']]]);
+        $deals = [1 => $this->deal(201, '2026-11-01', [10, 11, 12])];
+        $lines = [10 => $this->line(50, '1'), 11 => $this->line(51, '30'), 12 => $this->line(52, '25')];
+
+        $found = (new Consistency($s, $lots, new Table($lines), new Table($deals), new Table([500 => $this->purchase('55')]), new Table([])))->findings('2026-11-02');
+        self::assertSame([], $found['overbooked'], '1 set bought as 55 pieces');
+
+        $found = (new Consistency($s, $lots, new Table($lines), new Table($deals), new Table([500 => $this->purchase('1')]), new Table([])))->findings('2026-11-02');
+        self::assertSame([], $found['overbooked'], '1 set bought as 1 set');
+
+        $lines[13] = $this->line(50, '1');
+        $deals[2]  = $this->deal(201, '2026-11-02', [13]);
+        $found     = (new Consistency($s, $lots, new Table($lines), new Table($deals), new Table([500 => $this->purchase('1')]), new Table([])))->findings('2026-11-02');
+        self::assertSame(2.0, $found['overbooked'][0]['received'] ?? null, 'a second set head is still over');
+    }
+
     #[Test]
     public function a_cancelled_receipt_does_not_count_as_intake(): void
     {

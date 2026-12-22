@@ -155,6 +155,8 @@ $wert = static fn (int $lot): float => (float) str_replace(',', '.', (string) pr
 $pruefe($kopf > 0 && abs($wert($kopf)) < 1e-9 && abs($wert((int) $s->ledger()->lotsOf($sorten[0])[0]) - 15.0 / 55.0) < 1e-4,
     'D-1681: the head lot is worth 0, each piece 15 € ÷ 55 (head ' . ($kopf > 0 ? $wert($kopf) : '—') . ')');
 $pruefe($privat($page, 'setDraft', $purchase) === null, 'the kept form is gone once the set is put away');
+$ueber = array_filter((new StockService())->consistency('2000-01-01')['overbooked'], static fn (array $f): bool => (int) $f['purchase'] === (int) $purchase);
+$pruefe($ueber === [], 'Ablauf-Test 23.12. (S08 «überbucht» +1): one set of 55 pieces — head and eleven sub-lots — is not overbooked (' . count($ueber) . ')');
 
 // The next set of the same material opens with its eleven kinds prefilled, room for three more, and the pieces it wants.
 // Bought as «55 Stück» (the pieces, as Amazon sells it): the form makes it one set of 55 pieces.

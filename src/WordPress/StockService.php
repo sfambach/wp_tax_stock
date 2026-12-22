@@ -10509,7 +10509,8 @@ final class StockService
 
     /**
      * The fields of the Feldkatalog element named by `$role`, wherever a group carries one (like «Teilenummer», D-1695); none
-     * without the role.
+     * without the role. Load time 22.12.: the modeller's door lists them in one query; the field list ability also counted the values
+     * of every field in the model (one GROUP BY over all values, ~135 ms on a live copy, on every Fertigung page via the cut losses).
      *
      * @return list<int>
      */
@@ -10519,10 +10520,9 @@ final class StockService
             return $this->elementFields[$role];
         }
 
-        $s      = $this->structure();
-        $answer = $s->hasNode($role) ? ModelGateway::ask('fields', ['target' => $s->node($role), 'limit' => 1000]) : [];
+        $s = $this->structure();
 
-        return $this->elementFields[$role] = is_array($answer) ? array_values(array_map(static fn (array $row): int => (int) $row[0], array_filter((array) ($answer['rows'] ?? []), 'is_array'))) : [];
+        return $this->elementFields[$role] = $s->hasNode($role) ? ModelDoor::shared()->fieldsPointingAt($s->node($role)) : [];
     }
 
     /**

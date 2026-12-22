@@ -836,6 +836,22 @@ final class StockPage
      * D-997: the things the stock knows as one list; a group chosen adds the columns of its technical data, and a
      * row's details are its lots.
      */
+    /**
+     * Load time 22.12.: the list «← Zur Liste» comes back to, written only when it changed or half its day is gone — before, every
+     * view of the material list wrote two options (value and timeout), 2 × 15 ms on Slot 4 and more live.
+     */
+    private static function keepLastList(string $url): void
+    {
+        $key     = self::LAST_LIST . get_current_user_id();
+        $expires = (int) get_option('_transient_timeout_' . $key, 0);
+
+        if (get_transient($key) === $url && $expires - time() > DAY_IN_SECONDS / 2) {
+            return;
+        }
+
+        set_transient($key, $url, DAY_IN_SECONDS);
+    }
+
     private function materialList(StockList $list, bool $branch = false, int $chosen = 0): string
     {
         $tab    = $branch ? 'gruppenbestand' : 'material';
@@ -957,7 +973,7 @@ final class StockPage
 
         // «← Zur Liste» in the material view comes back to exactly this list (design 7.3) — kept before a single hit opens, so
         // «back» shows this list with its one row, not the one before.
-        set_transient(self::LAST_LIST . get_current_user_id(), $url(['paged' => absint($_GET['paged'] ?? 0) > 1 ? (string) absint($_GET['paged']) : '']), DAY_IN_SECONDS);
+        self::keepLastList($url(['paged' => absint($_GET['paged'] ?? 0) > 1 ? (string) absint($_GET['paged']) : '']));
 
         // D-1329, changed by D-1468: a search with exactly one hit opens that material only where it is chosen — in the
         // Grundeinstellungen, or by the person, whose choice wins. Otherwise the list stays with its one row. A search begun on

@@ -560,6 +560,9 @@ final class StockPage
                     array_intersect_key($this->newThings(), array_flip($only)),
                     array_intersect_key($this->receiptQuantities(false), array_flip($only))
                 )) : $this->stock->assignPurchases(absint($_POST['order'] ?? 0), $this->assignedThings(), $this->assignedPlaces(), $this->newThings(), $this->receiptQuantities(false)),
+                // Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0»): a similar material copied and assigned to each ticked row at once,
+                // the other choices saved as «Zuordnen» does; one copy then opens in its row's material dialog to change what differs.
+                'kopiezuweisen' => $this->copyAndAssign($arrivedPick, $multi),
                 'materialwechsel' => $this->stock->changeLotMaterial([absint($_POST['lot'] ?? 0)], absint($_POST['material'] ?? 0)),
                 // A ticked row is a lot («Bestand») or «lot:place:thing» («Platzbestand»); the lot is the first part either way.
                 'sammelmaterialwechsel' => $this->stock->changeLotMaterial(
@@ -654,6 +657,7 @@ final class StockPage
                 'seteinlagern' => __('Set put away: the head lot with value 0, per row a sub-lot «from set» with the price per piece. Back: «Undo» at the order item or «Change set» at the set.', 'taxmod-stock'),
                 'setaendern'   => __('Set back in goods in: change the content and put away again; the price per piece is recalculated.', 'taxmod-stock'),
                 'zuordnen'  => __('Assignment saved: material and storage place stay, nothing booked in yet.', 'taxmod-stock'),
+                'kopiezuweisen' => __('Copied and assigned: the new material carries the data of the chosen one and the order item\'s source; change what differs in the dialog. Back: «Reset» in the row, then delete the copy.', 'taxmod-stock'),
                 /* translators: %d: number of purchases */
                 'sammelnichteinlagern' => sprintf(_n('%d order item closed without stock, the reason is at the order item.', '%d order items closed without stock, the reason is at each order item.', count($result), 'taxmod-stock'), count($result)),
                 'wareneingangzurueck' => $this->unbookedText($undone),
@@ -709,7 +713,7 @@ final class StockPage
                 (new self(new StockService()))->printReceivedLabels(array_keys($this->receiptChoices()));
             }
 
-            $open = $kind === 'zuordnen' ? (int) array_key_first(array_filter(array_map('absint', (array) ($_POST['newgroup'] ?? [])))) : 0;
+            $open = $kind === 'zuordnen' ? (int) array_key_first(array_filter(array_map('absint', (array) ($_POST['newgroup'] ?? [])))) : ($kind === 'kopiezuweisen' && count($arrivedPick) === 1 ? $arrivedPick[0] : 0);
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'kopieren'     => ['material', ['thing' => $copy, 'view' => 'bearbeiten']],
@@ -758,7 +762,7 @@ final class StockPage
                 $jump = '#taxmod-stock-purchase-' . $refused[1][0];
             }
             $back = match ($kind) {
-                'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                'positioneinlagern', 'eingangumbuchen', 'wareneingang', 'zuordnen', 'kopiezuweisen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'platzart'          => ['platzarten', []],
                 'artkopieren', 'artloeschen' => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'materialloeschen'  => ['material', ['thing' => $thing, 'view' => 'daten']],
@@ -5437,6 +5441,11 @@ final class StockPage
         }
 
         if (! $unbookOnly) {
+            // Stefan 22.12. (card «Kopieren jetzt, KI nach 1.0»): a similar material copied for the ticked order items.
+            if (current_user_can(StockRights::ofKind('kopiezuweisen'))) {
+                $asks['taxmod-stock-copy-assign-' . $formId] = [__('Copy similar material …', 'taxmod-stock'), $this->copyThingAsk($formId), true];
+            }
+
             $asks[$place] = [__('Storage place for all …', 'taxmod-stock'), '<div class="alignleft actions">'
                 . ListPage::fillAction($place, __('Storage place for all ticked', 'taxmod-stock'), $body, 'location', 'fill_location', __('Apply', 'taxmod-stock')) . '</div>'];
 
@@ -8567,6 +8576,64 @@ final class StockPage
         // chosen, its reason as tooltip. Design-Nachtcheck 21.12.: through the modeller's dialogAction(needs:), not rewritten HTML.
         return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW'),
             needs: 'newgroup[' . $purchase . ']', needsTitle: __('Choose a group first.', 'taxmod-stock')) . ' ';
+    }
+
+    /**
+     * Stefan 22.12.2026 (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): «Kopieren» of a similar material from the
+     * receipt — the one chosen here as the model, for each ticked order item; created and assigned without leaving the goods
+     * receipt. A choice of the one bulk bar, drawn once a page (receipt ceilings D-1447). Grey until a material is chosen.
+     */
+    private function copyThingAsk(string $formId): string
+    {
+        $address = static fn (string $action): string => add_query_arg(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)], admin_url('admin-post.php'));
+        $field   = self::actForm([
+            ['label' => __('Similar material', 'taxmod-stock'),
+                'control' => \Taxmod\WordPress\Admin\RecordPick::remote('copyfrom', null, '', [
+                    'search' => __('Find material …', 'taxmod-stock'),
+                    'tree'   => __('Choose in the tree', 'taxmod-stock'),
+                    'clear'  => __('Reset', 'taxmod-stock'),
+                ], false, '', $formId, [], ['search' => $address(self::THING_SEARCH), 'branch' => $address(self::THING_BRANCH), 'title' => __('Choose the material to copy', 'taxmod-stock')]),
+                'hint' => __('Each ticked order item gets its own copy with all data and the stock view of this material, but no stock; its source is the order item\'s shop and number.', 'taxmod-stock')],
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'copyname', '', ['size' => 40, 'form' => $formId]),
+                'hint' => __('Only with one ticked order item; empty, each copy is named like its order item. Where the group composes the designation, it is composed from the fields.', 'taxmod-stock')],
+        ]);
+
+        return '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-copy-assign-' . $formId, __('Copy similar material …', 'taxmod-stock'), __('Copy similar material and assign to ticked', 'taxmod-stock'), $field, 'booking', 'kopiezuweisen', __('Copy and assign', 'taxmod-stock'), $formId,
+            needs: 'copyfrom', needsTitle: __('Choose a material first.', 'taxmod-stock')) . '</div>';
+    }
+
+    /**
+     * The copies made and assigned to the ticked rows; on one order's page the other rows' choices saved as with «Zuordnen».
+     *
+     * @param list<int> $ticked
+     * @return array<string, mixed>
+     */
+    private function copyAndAssign(array $ticked, bool $multi): array
+    {
+        $from = absint($_POST['copyfrom'] ?? 0);
+
+        if ($ticked === [] || $from < 1) {
+            throw StockError::nothingToBook();
+        }
+
+        $name    = count($ticked) === 1 ? sanitize_text_field(wp_unslash((string) ($_POST['copyname'] ?? ''))) : '';
+        $orders  = array_map('absint', (array) ($_POST['order_of'] ?? []));
+        $single  = absint($_POST['order'] ?? 0);
+        $orderOf = [];
+
+        foreach ($ticked as $purchase) {
+            $orderOf[$purchase] = $multi ? (int) ($orders[$purchase] ?? 0) : $single;
+        }
+
+        // Prüftor 22.12.: the copies and their assignments are one act; the other rows' choices follow as «Zuordnen» saves them.
+        $made = $this->stock->copyForPurchases($from, $orderOf, $name);
+
+        if (! $multi) {
+            $rest = array_flip($ticked);
+            $this->stock->assignPurchases($single, array_diff_key($this->assignedThings(), $rest), $this->assignedPlaces(), array_diff_key($this->newThings(), $rest), $this->receiptQuantities(false));
+        }
+
+        return $made['answer'];
     }
 
     /**

@@ -895,7 +895,7 @@ final class StockService
      * row shows pieces ({@see SourcePack::drawn()}); this reads the typed numbers back as the purchase counts them. A row left as
      * drawn is no correction — the receipt converts it by its pack and marks the lot (D-1646, D-1611). Any other number is pieces:
      * booked, it replaces the pack; saved without booking (also the row's own save as it is typed), it is written as packs where it
-     * is whole packs and left for the booking where not — written as pieces, the next drawing would multiply them again.
+     * is whole packs and refused where not — written as pieces, the next drawing would multiply them again.
      *
      * @param array<int, string> $typed   purchase → the quantity typed in its row
      * @param array<int, int>    $things  purchase → the material chosen in its row; missing or 0 for none
@@ -933,10 +933,11 @@ final class StockService
                 continue;
             }
 
+            // Freigabe-Lauf 22.12. (Slot 4): «4» at «1 × 3 Stück» fell back to 3 on save while the page said «gespeichert» — a
+            // number that is no whole packs cannot be kept as the purchase counts, so the save says so instead of dropping it.
             $packs = (float) $number / $pack->factor;
             if (abs($packs - round($packs)) > 0.0000001 || round($packs) < 1) {
-                unset($typed[$purchase]);
-                continue;
+                throw StockError::notWholePacks(trim($text), $pack->factor);
             }
 
             $typed[$purchase] = (string) (int) round($packs);
@@ -5633,6 +5634,56 @@ final class StockService
         $answer = $this->modelWrite((new MaterialCopy($s))->copy($thing, $lager, $this->table('lager'), $this->sourcesOf($lager), $label));
 
         return (int) ($answer['refs']['kopie'] ?? 0);
+    }
+
+    /**
+     * Stefan 22.12.2026 (card «Kopieren jetzt, KI nach 1.0», buzzer 5 V bought as 3 V): «Kopieren» of a similar material from the
+     * goods receipt — for each order item its own copy as {@see self::copyThing()} makes it, named as typed (or as the order item),
+     * with the item's shop and number as source instead of the original's numberless ones, and the item pointing at it. Prüftor
+     * 22.12.: all copies and their assignments in ONE write (one act, one undo); the original read once before the loop.
+     *
+     * @param array<int, int> $orderOf purchase → its order
+     * @return array{answer: array<string, mixed>, copies: array<int, int>} the modeller's answer and purchase → its copy
+     */
+    public function copyForPurchases(int $thing, array $orderOf, string $name = ''): array
+    {
+        if ($orderOf === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings([$thing]);
+
+        $s         = $this->structure();
+        $lager     = $this->lagerRecordOf($thing);
+        $sources   = $this->sourcesOf($lager);
+        $node      = (int) ($this->nodesOf([$thing])[$thing] ?? 0);
+        // F37: where the group composes the «Bezeichnung», the model writes it; a typed one is not written.
+        $composed  = $this->labelComposedAt($node);
+        $purchases = $this->table('purchase');
+        $orders    = $this->table('order');
+        $copy      = new MaterialCopy($s);
+        $changes   = [];
+        $refs      = [];
+
+        foreach ($orderOf as $purchase => $order) {
+            if (! in_array((int) $purchase, array_map('intval', $orders->all((int) $order, $s->field('order_lines'))), true)) {
+                throw StockError::notInOrder((int) $purchase);
+            }
+
+            $label = trim($name) !== '' ? trim($name) : trim((string) ($purchases->first((int) $purchase, $s->field('label')) ?? ''));
+            [$firm, $number] = $this->sourceKeyOf((int) $purchase, (int) $order);
+            $ref   = 'kopie' . (int) $purchase;
+            $refs[(int) $purchase] = $ref;
+            $changes = [...$changes,
+                ...$copy->copy($thing, $lager, $this->table('lager'), $sources, $composed || $label === '' ? null : $label, $firm === null && $number === '' ? null : [new SourceRow(null, $firm, $number)], $ref),
+                ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_model') => '@' . $ref]],
+            ];
+        }
+
+        $answer = $this->modelWrite($changes);
+        $made   = array_map(static fn (string $ref): int => (int) (((array) ($answer['refs'] ?? []))[$ref] ?? 0), $refs);
+
+        return ['answer' => $answer, 'copies' => array_filter($made) === $made ? $made : throw StockError::nothingToBook()];
     }
 
     /**

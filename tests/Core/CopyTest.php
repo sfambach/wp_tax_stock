@@ -109,6 +109,26 @@ final class CopyTest extends TestCase
     }
 
     #[Test]
+    public function a_copy_for_an_order_item_takes_the_items_source_with_its_number(): void
+    {
+        // Stefan 22.12. (copy while assigning): the copy's source is the order item's shop and number, not the original's.
+        $s     = Fixture::structure();
+        $lager = new Table([30 => [$s->field('lager_thing') => ['7'], $s->field('lager_single') => ['0']]]);
+        $own   = [new SourceRow(null, 12, 'B-3V')];
+
+        $changes = (new MaterialCopy($s))->copy(7, 30, $lager, [new SourceRow(40, 11, 'RS-123', '10')], 'Buzzer 3 V', $own);
+        self::assertSame(['new0' => [
+            (string) $s->field('source_firm')    => '12',
+            (string) $s->field('source_number')  => 'B-3V',
+            (string) $s->field('source_content') => '',
+        ]], $changes[3]['values'][(string) $s->field('lager_sources')]);
+
+        // Without a Lager record of the original the copy's own one still carries the source.
+        $bare = (new MaterialCopy($s))->copy(7, null, new Table([]), [], null, $own);
+        self::assertSame('B-3V', $bare[2]['values'][(string) $s->field('lager_sources')]['new0'][(string) $s->field('source_number')]);
+    }
+
+    #[Test]
     public function a_material_without_lager_view_or_own_label_is_duplicated_with_an_empty_lager_view(): void
     {
         // F27 (Abnahme 18.12.): the copy must be a material the stock knows, else the material list never finds it.

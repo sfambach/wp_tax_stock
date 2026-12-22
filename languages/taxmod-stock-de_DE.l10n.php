@@ -1376,6 +1376,7 @@ return [
         '%1$s × %2$d pcs per pack (from item text)'                                     => '%1$s × %2$d Stück je Packung (aus Artikeltext)',
         '%1$s × %2$d pcs per pack (source)'                                             => '%1$s × %2$d Stück je Packung (Bezugsquelle)',
         'Already counted in pieces (item text)'                                         => 'Schon in Stück gezählt (laut Artikeltext)',
+        'Not saved: %1$s pcs are no whole packs of %2$s. «Put away» books %1$s pcs.'      => 'Nicht gespeichert: %1$s Stück sind keine ganzen Packungen zu %2$s. «Einlagern» bucht %1$s Stück.',
         '— choose —'                                                                 => '— wählen —',
         '— field —'                                                                  => '— Feld —',
         '— New demand —'                                                             => '— Neuer Bedarf —',

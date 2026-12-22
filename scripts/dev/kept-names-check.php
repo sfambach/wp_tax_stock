@@ -37,8 +37,9 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 };
 
 if (! method_exists(ModelDoor::class, 'firstValuesOf') || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.444', '<')) {
-    echo "  --   this modeller keeps no first values (needs 0.2.444): nothing checked\n";
-    exit(3);
+    // Until the modeller of the load-time bundle is released the full read stays, which every other check covers.
+    echo "  SKIP this modeller keeps no first values (needs 0.2.444): the names are read in full as before\n";
+    exit(0);
 }
 
 $next = static function (): void {

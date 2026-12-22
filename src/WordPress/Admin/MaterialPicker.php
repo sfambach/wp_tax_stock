@@ -56,7 +56,7 @@ final class MaterialPicker
      * D-1582: `within` (the project of an order) also offers that project's boxes. `ok`: the word of a confirming button in the
      * dialog (a use that books); without it a chosen stock is taken at once. `label`, `title`: the button's and the dialog's words.
      *
-     * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, ok?: string, label?: string, title?: string} $args
+     * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, for?: int, ok?: string, label?: string, title?: string} $args
      */
     public static function picker(array $args): string
     {
@@ -71,7 +71,8 @@ final class MaterialPicker
         $term      = sanitize_text_field((string) ($args['term'] ?? ''));
         $chips     = is_array($args['chips'] ?? null) ? array_values(array_filter(array_map(static fn (mixed $chip): string => sanitize_text_field((string) $chip), $args['chips']) /* mixed: a caller's list, made strings here */, static fn (string $chip): bool => $chip !== ''))
             : \TaxmodStock\WordPress\StockService::searchChips()->of($term);
-        $where     = ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0)];
+        // E45: `for` names the order that asks — its own reservations count as free for it.
+        $where     = ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0), 'for' => absint($args['for'] ?? 0)];
         $address   = static fn (string $action, array $more): string => add_query_arg(array_filter(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)] + $more), admin_url('admin-post.php'));
 
         return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-key="' . esc_attr($key) . '">'
@@ -137,7 +138,7 @@ final class MaterialPicker
         }
 
         $stock  = new \TaxmodStock\WordPress\StockService();
-        $free   = $stock->freeStockByPlace([$thing], absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0))[$thing] ?? [];
+        $free   = $stock->freeStockByPlace([$thing], absint($_GET['except'] ?? 0), absint($_GET['within'] ?? 0), absint($_GET['for'] ?? 0))[$thing] ?? [];
         $places = $stock->places();
         arsort($free);
         // D-1398: pieces of a strip counted in pins — per place the strips the cut opens; a place they do not fit says so.

@@ -8648,10 +8648,13 @@ final class StockService
      *
      * D-1582: with `$within` (the project of an order) its boxes count too, with what no order was given there.
      *
+     * E45 (e2e): with `$for` (the order that asks) what its own reservations name is free for it — a cut piece reserved for
+     * the order and sent back to its place by a Storno can come into the box again by «Bestand hinzufügen».
+     *
      * @param list<int> $things
      * @return array<int, array<int, float>> thing → place → pieces, only more than nothing
      */
-    public function freeStockByPlace(array $things, int $except = 0, int $within = 0): array
+    public function freeStockByPlace(array $things, int $except = 0, int $within = 0, int $for = 0): array
     {
         $wanted   = array_flip($things);
         // D-1528 (W6): what lies on a Warenausgang place is provided for a sale, not free to pick.
@@ -8662,6 +8665,11 @@ final class StockService
         // reserved piece vanished from every place (live: 13 DIN sockets shown as missing, 100 of 200 resistors shown).
         $named    = $this->reservations()->boundLots();
         $out      = [];
+
+        // E45: the asking order's own reservations hold nothing back from it.
+        foreach ($for > 0 ? $this->reservations()->boundLotsOf($for) : [] as $lot => $quantity) {
+            $named[$lot] = max(0.0, ($named[$lot] ?? 0.0) - $quantity);
+        }
 
         foreach ($ledger->stockByPlace() as $lot => $at) {
             $thing = $ledger->thingOf($lot);

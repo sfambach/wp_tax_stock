@@ -35,7 +35,7 @@ final class Notice
 
     /**
      * Stefan 22.12.2026 «popup mit fehlerprotokoll bei massenaktion»: the rows a bulk action left behind, kept beside the notice and
-     * shown once as the modeller's error log that stays open until he closes it. Without the modeller's log the rows join the notice.
+     * shown once as the modeller's error log that stays open until he closes it (Modeller 1.0.1-beta1).
      *
      * @param list<array{label: string, url: string, reason: string}> $rows
      */
@@ -64,11 +64,6 @@ final class Notice
 
         delete_transient($key . self::REPORT . get_current_user_id());
         $rows = array_values(array_map(static fn (array $row): array => ['label' => (string) ($row['label'] ?? ''), 'url' => (string) ($row['url'] ?? ''), 'reason' => (string) ($row['reason'] ?? '')], array_filter($report['rows'], 'is_array')));
-
-        // A modeller from before the error log: the rows are said in a notice of their own, never silent.
-        if (! method_exists(\Taxmod\WordPress\Admin\ListPage::class, 'reportDialog')) {
-            return self::box('error', (string) $report['summary'] . ' ' . implode(' · ', array_map(static fn (array $row): string => $row['label'] . ': ' . $row['reason'], $rows)));
-        }
 
         return \Taxmod\WordPress\Admin\ListPage::reportDialog((string) $report['title'], (string) $report['summary'], $rows);
     }

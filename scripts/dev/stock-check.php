@@ -1203,6 +1203,60 @@ if ($kind !== 'composition') {
     $gebucht = (new StockService())->receivedAmong([$f59m, $f59n]);
     $pruefe($beide['type'] === 'warning' && str_contains((string) $beide['text'], 'Ohne Material ausgelassen: #' . $f59n) && isset($gebucht[$f59m]) && ! isset($gebucht[$f59n]),
         'F59: both ticked — the one with a material is put away, the other left out and named (' . $beide['text'] . ')');
+
+    // Prüftor 22.12. (Lager #678, Stefan «popup mit fehlerprotokoll»): a ticked row whose price waits for «Preis stimmt» is left out like
+    // F59 and named in the notice and the error log, the rest goes in; that row ticked alone is refused, nothing booked.
+    $sp       = (new StockService())->structure();
+    $datum    = static fn (string $day): array => $sp->hasField('order_date') ? [(string) $sp->field('order_date') => $day] : [];
+    $preis    = static fn (string $euro): array => [(string) $r['k_preis'] => ['neu' => ['4234' => $euro]]];
+    $pp       = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'pa', 'node' => (string) $r['pur'], 'values' => [(string) $r['label'] => '__Preis alt', (string) $r['k_mod'] => (string) $bc, (string) $r['k_anz'] => '1'] + $preis('1')],
+        ['op' => 'create_record', 'ref' => 'oa', 'node' => (string) $r['ord'], 'values' => [(string) $r['label'] => '__Preis alt', (string) $r['o_pos'] => ['values' => ['@pa']]] + $datum('2026-12-01')],
+        ['op' => 'create_record', 'ref' => 'pw', 'node' => (string) $r['pur'], 'values' => [(string) $r['label'] => '__Preis gewarnt', (string) $r['k_mod'] => (string) $bc, (string) $r['k_anz'] => '1'] + $preis('100000')],
+        ['op' => 'create_record', 'ref' => 'pf', 'node' => (string) $r['pur'], 'values' => [(string) $r['label'] => '__Preis frei', (string) $r['k_mod'] => (string) $bc, (string) $r['k_anz'] => '1']],
+        ['op' => 'create_record', 'ref' => 'ow', 'node' => (string) $r['ord'], 'values' => [(string) $r['label'] => '__Preis neu', (string) $r['o_pos'] => ['values' => ['@pw', '@pf']]] + $datum('2026-12-20')],
+    ]]);
+    [$pw, $pf, $ow] = [(int) ($pp['refs']['pw'] ?? 0), (int) ($pp['refs']['pf'] ?? 0), (int) ($pp['refs']['ow'] ?? 0)];
+    update_option(StockService::RECEIPT_INBOUND, $r['platz'], false);
+    $preisSammel = static function (array $ticked) use ($pw, $pf, $ow, $bc): array {
+        delete_transient(StockPage::NOTICE . get_current_user_id());
+        delete_transient(StockPage::NOTICE . 'report_' . get_current_user_id());
+        $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'wareneingang', 'multi' => '1', 'stage' => 'arrived',
+            'purchases' => array_map('strval', $ticked), 'order_of' => [$pw => (string) $ow, $pf => (string) $ow],
+            'thing' => [$pw => (string) $bc, $pf => (string) $bc], 'model' => [$pw => (string) $bc, $pf => (string) $bc], 'quantity' => [$pw => '1', $pf => '1']];
+        $weg = static function (string $to): never {
+            throw new RuntimeException('price redirect ' . $to);
+        };
+        add_filter('wp_redirect', $weg, 1);
+
+        try {
+            (new StockPage())->handle();
+        } catch (RuntimeException $redirect) {
+            if (! str_starts_with($redirect->getMessage(), 'price redirect ')) {
+                throw $redirect;
+            }
+        }
+
+        remove_filter('wp_redirect', $weg, 1);
+        $_POST = $_REQUEST = [];
+        $said   = get_transient(StockPage::NOTICE . get_current_user_id());
+        $report = get_transient(StockPage::NOTICE . 'report_' . get_current_user_id());
+
+        return [is_array($said) ? $said : ['type' => '', 'text' => ''], is_array($report) ? $report : ['rows' => []]];
+    };
+    $gewarnt = array_keys((new \TaxmodStock\WordPress\InboundService())->priceWarnings([$pw, $pf]));
+    $pruefe($gewarnt === [$pw], 'price check: only the order item far above the last price is warned of (' . implode(', ', $gewarnt) . ')');
+    [$allein, $alleinLog] = $preisSammel([$pw]);
+    $pruefe($ow > 0 && $allein['type'] === 'error' && str_contains((string) $allein['text'], '#' . $pw) && (new StockService())->receivedAmong([$pw, $pf]) === []
+        && array_column((array) $alleinLog['rows'], 'label') !== [] && str_contains((string) ((array) $alleinLog['rows'])[0]['label'], '#' . $pw),
+        'price check: the warned order item ticked alone — refused, nothing booked, named in the error log (' . $allein['text'] . ')');
+    [$zwei, $zweiLog] = $preisSammel([$pw, $pf]);
+    $drin = (new StockService())->receivedAmong([$pw, $pf]);
+    $zeilen = (array) $zweiLog['rows'];
+    $pruefe($zwei['type'] === 'warning' && str_contains((string) $zwei['text'], 'Wegen Preisprüfung ausgelassen: #' . $pw) && isset($drin[$pf]) && ! isset($drin[$pw])
+        && count($zeilen) === 1 && str_contains((string) $zeilen[0]['label'], '#' . $pw) && str_contains((string) $zeilen[0]['url'], '#taxmod-stock-purchase-' . $pw)
+        && str_contains((string) ($zweiLog['summary'] ?? ''), '1 von 2'),
+        'price check: both ticked — the other is put away, the warned one left out, named in the notice and the error log (' . $zwei['text'] . ' | ' . (string) ($zweiLog['summary'] ?? '') . ')');
     delete_option(StockService::RECEIPT_INBOUND);
 }
 

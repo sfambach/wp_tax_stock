@@ -66,8 +66,8 @@ $check('plugins_loaded without the modeller', static function (): void {
 // raised gate can never leave the notice naming an older version (Fertigung said 0.2.261 while it asked 0.2.320).
 $minimum = null;
 $check('one constant MIN_MODELLER names the oldest modeller', static function () use ($root, &$minimum): void {
-    $hits = array_filter(explode("\n", (string) shell_exec('grep -rhoE "const MIN_MODELLER *= *\'[0-9.]+\'" ' . escapeshellarg($root . '/src'))));
-    if (count($hits) !== 1 || ! preg_match("/'([0-9.]+)'/", reset($hits), $m)) {
+    $hits = array_filter(explode("\n", (string) shell_exec('grep -rhoE "const MIN_MODELLER *= *\'[0-9A-Za-z.-]+\'" ' . escapeshellarg($root . '/src'))));
+    if (count($hits) !== 1 || ! preg_match("/'([0-9A-Za-z.-]+)'/", reset($hits), $m)) {
         throw new RuntimeException(count($hits) . ' declarations of MIN_MODELLER');
     }
     $minimum = $m[1];

@@ -504,6 +504,12 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1082: goods reserved already may not go into a reserved area. */
+    /** Stefan 22.12.: a bulk Umbuchung on «Eingebucht» never moves a lot out of a project box or a reservation unasked. */
+    public static function lotInReservedArea(int $lot): self
+    {
+        return new self('lot_in_reserved_area', (string) $lot);
+    }
+
     public static function alreadyReserved(int $lot): self
     {
         return new self('already_reserved', (string) $lot);

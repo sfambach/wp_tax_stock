@@ -71,16 +71,24 @@ $eins = $apply([['op' => 'duplicate_record', 'ref' => 'k', 'record' => (string) 
 $pruefe($stored((int) ($eins['refs']['k'] ?? 0)) === '12 V', '1.0.1 list: duplicate and change in one act name the copy anew (' . $stored((int) ($eins['refs']['k'] ?? 0)) . ')');
 
 // #141531 as it was written (act #889815): a new target record, the duplicate and its values pointing at that new record, one act.
-$b = (array) ($apply([
+$laut = static function (array $changes): array {
+    $a = wp_get_ability('taxmod/apply')->execute(['changes' => $changes]);
+    if (is_wp_error($a)) {
+        echo '  note ' . $a->get_error_message() . "\n";
+        return [];
+    }
+    return (array) $a;
+};
+$b = (array) ($laut([
     ['op' => 'create_node', 'ref' => 'bf', 'name' => '__F37 Bauformen', 'parent' => 402],
     $field('bauform', '@g', '__F37 Bauform', '@bf', 'aggregation', '0..1'),
     ['op' => 'set_list', 'node' => '@g', 'field' => (string) $r['label'], 'attribute' => 'summary_fields', 'members' => [(string) $wertFeld, '@bauform']],
     ['op' => 'create_record', 'ref' => 'alt', 'node' => '@bf', 'values' => [(string) $r['label'] => 'TQFP-32']],
 ])['refs'] ?? []);
 $bauform = (int) ($b['bauform'] ?? 0);
-$apply([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => 'ATmega8A', (string) $bauform => (string) (int) ($b['alt'] ?? 0)]]]);
+$laut([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => 'ATmega8A', (string) $bauform => (string) (int) ($b['alt'] ?? 0)]]]);
 $vorlage = $stored($neu);
-$neuBf   = $apply([
+$neuBf   = $laut([
     ['op' => 'create_record', 'ref' => 'nbf', 'node' => (string) (int) ($b['bf'] ?? 0), 'values' => [(string) $r['label'] => 'TQFP-100']],
     ['op' => 'duplicate_record', 'ref' => 'k2', 'record' => (string) $neu],
     ['op' => 'set_values', 'record' => '@k2', 'values' => [(string) $wertFeld => 'ATmega2560', (string) $bauform => '@nbf']],
@@ -88,7 +96,7 @@ $neuBf   = $apply([
 $k2 = (int) ($neuBf['refs']['k2'] ?? 0);
 $pruefe(str_contains($vorlage, 'TQFP-32') && $k2 > 0 && $stored($k2) !== $vorlage && str_contains($stored($k2), 'TQFP-100'),
     '1.0.1 list (#141531): a new target record, duplicate and values pointing at it in one act name the copy anew (template «' . $vorlage . '», copy «' . $stored($k2) . '»)');
-$k3 = (int) (($apply([
+$k3 = (int) (($laut([
     ['op' => 'duplicate_record', 'ref' => 'k3', 'record' => (string) $neu],
     ['op' => 'set_values', 'record' => '@k3', 'values' => [(string) $wertFeld => 'ATmega2560', (string) $bauform => (string) (int) ($b['alt'] ?? 0)]],
 ])['refs']['k3'] ?? 0));

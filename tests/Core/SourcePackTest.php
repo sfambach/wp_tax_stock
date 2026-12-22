@@ -140,4 +140,15 @@ final class SourcePackTest extends TestCase
         self::assertFalse($pack->isDrawn('', 2.0));
         self::assertSame(3.0, SourcePack::none()->drawn(3.0), 'nothing to convert: the field shows what the purchase holds');
     }
+
+    #[Test]
+    public function a_purchase_marked_in_pieces_shows_what_it_holds(): void
+    {
+        // Schlusslauf 1.0 (3a): a save of 5 at «1 × 3 Stück» writes 5 pieces and the mark; the row shows 5 again.
+        self::assertTrue(SourcePack::markedInPieces("Taster 6x6 1 × 3 Stück\n" . SourcePack::PIECES_MARK));
+        self::assertFalse(SourcePack::markedInPieces('Taster 6x6 1 × 3 Stück'));
+        self::assertSame(5.0, SourcePack::inPieces()->drawn(5.0));
+        self::assertTrue(SourcePack::inPieces()->isDrawn('5', 5.0));
+        self::assertNull(SourcePack::countInText(SourcePack::PIECES_MARK), 'the mark names no pack');
+    }
 }

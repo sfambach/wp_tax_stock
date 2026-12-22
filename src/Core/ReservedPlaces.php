@@ -107,6 +107,22 @@ final class ReservedPlaces
     }
 
     /**
+     * Stefan 22.12. (bulk «Umbuchen nach …» on «Eingebucht»): no lot lying in a reserved area (project box, «Produktion», sale box)
+     * and none a reservation names — moved out, it would end that reservation unasked (D-1582). The first such lot is refused.
+     *
+     * @param list<array{0: int, 1: int}> $lotsAt lot and the place it lies at
+     * @param array<int, true>            $bound  lots a reservation names
+     */
+    public function checkBulkTransfer(array $lotsAt, array $bound): void
+    {
+        foreach ($lotsAt as [$lot, $from]) {
+            if (isset($bound[$lot]) || $this->reservingPlaceOf($from) !== null) {
+                throw StockError::lotInReservedArea($lot);
+            }
+        }
+    }
+
+    /**
      * An Umbuchung into a reserved area takes no lot a reservation names. Goods of another area go straight in unless the
      * setting locks it ({@see self::__construct()}); within one area, and out of it, goods move freely.
      */

@@ -46,7 +46,8 @@ $mehr    = wp_get_ability('taxmod/apply')->execute(['changes' => [
     $field('q_inhalt', '@qn', 'Packungsinhalt', $decimal, 'composition', '0..1'),
     $field('m_quellen', $r['mat'], 'Bezugsquellen', '@qn', 'composition', '0..*'),
     $field('k_artnr', $r['pur'], 'Artikelnummer', $text, 'composition', '0..1'),
-    $field('l_bem', $r['lot'], 'Bemerkung', $text, 'composition', '0..1'),
+    // Schlusslauf 1.0 (3a): «Beschreibung» stands on lots and purchases alike, as live (one field above both).
+    $field('l_bem', $r['stock'], 'Bemerkung', $text, 'composition', '0..1'),
     // Stefan 16.12.: the latest price at the source (price each, from which quantity, of which day).
     $field('q_preis', '@qn', 'Preis je Stück', $money, 'composition', '0..1'),
     $field('q_ab', '@qn', 'Ab Menge', $int, 'composition', '0..1'),
@@ -264,22 +265,52 @@ $pruefe($stueck($tk['T-USB']) === 10.0 && $anzahl($tk['T-USB']) === '10' && abs(
 $pruefe($stueck($tk['T-XH']) === 2.0 && array_values($posten($tk['T-XH'])) === [''], 'Stefan 22.12.: 2 typed over 100 drawn go in as 2 pieces, no pack, no mark');
 
 
-// 7. Freigabe-Lauf 22.12. (Slot 4): at «1 × 3 Stück» a save of 4 or 5 fell back to 3 while the page said «gespeichert». A save keeps
-// whole packs (6 → 2 packs) and refuses other pieces aloud; «Einlagern» books them as typed.
+// 7. Schlusslauf 1.0 (3a): at «1 × 3 Stück» a save of 5 jumped back to 3 and «Einlagern» booked 3. Now: save, read anew, book —
+// 5 stays 5 (pieces, the purchase marked), 6 is saved as 2 packs and goes in as 6.
 $drei = $antwort($schreibe([
-    ...$bestellung('oDrei', ['kDrei' => [(string) $r['label'] => 'Taster 6x6 1 × 3 Stück', (string) $m['k_artnr'] => 'T-DREI'] + $kauf('T-DREI', '1')]),
+    ...$bestellung('oDrei', [
+        'kFuenf' => [(string) $r['label'] => 'Taster 6x6 1 × 3 Stück', (string) $m['k_artnr'] => 'T-FUENF'] + $kauf('T-FUENF', '1'),
+        'kSechs' => [(string) $r['label'] => 'Taster 6x6 1 × 3 Stück', (string) $m['k_artnr'] => 'T-SECHS'] + $kauf('T-SECHS', '1'),
+    ]),
 ]), 'data');
-$kDrei = (int) ((new StockService())->table('order')->all((int) $drei['oDrei'], $r['o_pos'])[0] ?? 0);
-$grund = '';
-try {
-    (new StockService())->typedPieces([$kDrei => '4'], [], false);
-} catch (TaxmodStock\Core\StockError $e) {
-    $grund = $e->reason . ':' . $e->detail;
+$dk = [];
+foreach ((new StockService())->table('order')->all((int) $drei['oDrei'], $r['o_pos']) as $p) {
+    $dk[(string) (new StockService())->table('purchase')->first((int) $p, $m['k_artnr'])] = (int) $p;
 }
-$pruefe($grund === 'not_whole_packs:4|3', 'Freigabe-Lauf 22.12.: 4 pieces at a pack of 3 are refused on save, not dropped (' . $grund . ')');
-$pruefe((new StockService())->typedPieces([$kDrei => '6'], [], false) === [$kDrei => '2'], 'Freigabe-Lauf 22.12.: 6 pieces are saved as 2 packs of 3');
-(new StockService())->assignPurchases((int) $drei['oDrei'], [], [], [], (new StockService())->typedPieces([$kDrei => '6'], [], false));
-$pruefe($anzahl($kDrei) === '2', 'Freigabe-Lauf 22.12.: after the save the purchase holds 2 packs, drawn as 6 (' . $anzahl($kDrei) . ')');
+$antwort($schreibe(array_map(static fn (int $k): array => ['op' => 'set_values', 'record' => (string) $k, 'values' => [(string) $r['k_preis'] => ['neu' => ['4234' => '3']]]],
+    array_values($dk))), 'prices');
+$fuenf = $dk['T-FUENF'] ?? 0;
+$sechs = $dk['T-SECHS'] ?? 0;
+$pruefe((new StockService())->receiptPack($fuenf, (int) $drei['oDrei'], $m['res'])->drawn(1.0) === 3.0, 'Schlusslauf 1.0: «1 × 3 Stück» held as 1 is drawn as 3');
+
+// The save, as «💾» sends it: the row's numbers read back, then written.
+$speichern = static function (array $typed) use ($drei): void {
+    $dienst = new StockService();
+    $dienst->assignPurchases((int) $drei['oDrei'], [], [], [], $dienst->typedPieces($typed, [], false));
+};
+$speichern([$fuenf => '5', $sechs => '6']);
+
+// Read anew, as the page after the save.
+$neu      = new StockService();
+$packF    = $neu->receiptPack($fuenf, (int) $drei['oDrei'], $m['res']);
+$packS    = $neu->receiptPack($sechs, (int) $drei['oDrei'], $m['res']);
+$bemerkung = (string) ($neu->table('purchase')->first($fuenf, $m['l_bem']) ?? '');
+$pruefe($anzahl($fuenf) === '5' && $packF->drawn(5.0) === 5.0 && $packF->missing === SourcePack::IN_PIECES && SourcePack::markedInPieces($bemerkung),
+    'Schlusslauf 1.0: 5 saved at a pack of 3 stays 5 after reading anew, the purchase marked (' . $anzahl($fuenf) . ' · ' . $packF->missing . ' · ' . json_encode($bemerkung, JSON_UNESCAPED_UNICODE) . ')');
+$pruefe($anzahl($sechs) === '2' && $packS->drawn(2.0) === 6.0, 'Schlusslauf 1.0: 6 saved at a pack of 3 is 2 packs, drawn as 6 (' . $anzahl($sechs) . ')');
+$speichern([$fuenf => '5', $sechs => '6']);
+$pruefe($anzahl($fuenf) === '5' && $anzahl($sechs) === '2' && substr_count((string) ((new StockService())->table('purchase')->first($fuenf, $m['l_bem']) ?? ''), SourcePack::PIECES_MARK) === 1,
+    'Schlusslauf 1.0: a second save of the shown numbers changes nothing, the mark stands once');
+
+// «Einlagern» with the numbers the row shows after the save.
+$buchen = new StockService();
+$buchen->bookReceipt((int) $drei['oDrei'], array_fill_keys([$fuenf, $sechs], ReceiptChoice::keep()), $heute, 'Wareneingang ' . $heute,
+    $buchen->typedPieces([$fuenf => '5', $sechs => '6'], [], true));
+$stueckD = static fn (int $k): float => array_sum(array_map($menge, array_keys($posten($k))));
+$pruefe($stueckD($fuenf) === 5.0 && $anzahl($fuenf) === '5' && abs($preis($fuenf) - 0.6) < 1e-9,
+    'Schlusslauf 1.0: the 5 go in as 5 at 0.60 each (' . $stueckD($fuenf) . ' · ' . $anzahl($fuenf) . ' · ' . $preis($fuenf) . ')');
+$pruefe($stueckD($sechs) === 6.0 && $anzahl($sechs) === '6' && array_values($posten($sechs)) === [SourcePack::note(2, 3)],
+    'Schlusslauf 1.0: the 6 go in as 6, the lot marked 2 × 3 (' . $stueckD($sechs) . ' · ' . json_encode($posten($sechs), JSON_UNESCAPED_UNICODE) . ')');
 
 echo $fehler === 0 ? "source-pack-check: green\n" : "source-pack-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

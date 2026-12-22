@@ -219,6 +219,22 @@ final class SourcePack
         return $number !== null && abs((float) $number - $this->drawn($bought)) < 0.0000001;
     }
 
+    /**
+     * Schlusslauf 1.0 (3a): the mark a receipt save leaves in the purchase's «Beschreibung» when it wrote pieces that are no whole
+     * packs — from then on the purchase counts pieces and no pack converts it again. A mark, not a sentence (AR-2), like {@see self::note()}.
+     */
+    public const PIECES_MARK = 'D-1646: Stück';
+
+    public static function markedInPieces(string $text): bool
+    {
+        return str_contains($text, self::PIECES_MARK);
+    }
+
+    public static function inPieces(): self
+    {
+        return new self(1, self::IN_PIECES);
+    }
+
     /** Stefan 22.12.: pieces typed over the shown ones replace the pack — the row's number is what goes in. */
     public static function typedPieces(): self
     {

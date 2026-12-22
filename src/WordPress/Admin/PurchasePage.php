@@ -307,8 +307,35 @@ final class PurchasePage
             'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
             'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
             'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
+            'bar'       => Bar::buttons([[$this->bookInGoodsIn($purchase)]]),
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];
+    }
+
+    /**
+     * Stefan 22.12. «bestell einzelposition detail kein button für einbuchen»: the way to book an order item in is the goods-in
+     * row of its order, so the item's page jumps there (`#taxmod-stock-purchase-<id>`, the row's own id) — no second booking
+     * path. Grey with the reason once its goods are booked (a lot a Storno took back does not count, W1-01).
+     */
+    private function bookInGoodsIn(int $purchase): string
+    {
+        $label = __('Book in at goods in', 'taxmod-stock');
+
+        if ($this->inbound->lotsOf($purchase) !== []) {
+            return ListPage::button($label, '', false, attributes: ['type' => 'button', 'disabled' => 'disabled', 'title' => __('Already booked in.', 'taxmod-stock')], icon: 'download');
+        }
+
+        $order = $this->inbound->orderOfPurchase()[$purchase] ?? null;
+
+        if ($order === null) {
+            return ListPage::button($label, '', false, attributes: ['type' => 'button', 'disabled' => 'disabled', 'title' => __('This order item belongs to no order yet.', 'taxmod-stock')], icon: 'download');
+        }
+
+        // The tab the order stands in now (InboundPage::orderUrl keeps an asked tab only while the order is in it).
+        $url = InboundPage::orderUrl($order, 'now');
+        $url = str_contains($url, 'tab=now') ? InboundPage::orderUrl($order, '') : $url;
+
+        return ListPage::button($label, $url . '#taxmod-stock-purchase-' . $purchase, false, icon: 'download');
     }
 
     /**

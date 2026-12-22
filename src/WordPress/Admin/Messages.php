@@ -80,8 +80,6 @@ final class Messages
             'thing_without_group'       => __('A new material needs a material group in the tree.', 'taxmod-stock'),
             /* translators: %s: record id of the purchase */
             'not_in_order'              => sprintf(__('Order item #%s does not belong to this order.', 'taxmod-stock'), $error->detail),
-            /* translators: 1: pieces typed, 2: pieces in one pack */
-            'not_whole_packs'           => vsprintf(__('Not saved: %1$s pcs are no whole packs of %2$s. «Put away» books %1$s pcs.', 'taxmod-stock'), array_pad(explode('|', $error->detail, 2), 2, '')),
             /* translators: %s: what was typed */
             'not_a_quantity'            => sprintf(__('«%s» is not a valid quantity.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
@@ -158,6 +156,8 @@ final class Messages
             /* translators: %s: record id of the Vorgang */
             'not_cancellable'           => sprintf(__('Transaction #%s cannot be cancelled here.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
+            /* translators: %s: record id of the lot */
+            'lot_in_reserved_area'      => sprintf(__('Lot #%s lies in a project box or is reserved: not transferred with the others. Transfer it at the lot; nothing was booked.', 'taxmod-stock'), $error->detail),
             'already_reserved'          => sprintf(__('Lot #%s is already reserved and may not go into an area reserved for production.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the place */
             'not_same_level'            => sprintf(__('Storage place #%s is on another level: ordering only works between siblings. To move, drag onto the row itself.', 'taxmod-stock'), $error->detail),

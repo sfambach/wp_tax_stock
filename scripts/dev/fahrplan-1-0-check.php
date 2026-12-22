@@ -56,6 +56,52 @@ try {
     $neu = 0;
 }
 $pruefe($neu > 0 && (new StockService())->lagerRecordOf($neu) !== null, 'in the composed group a material is created without a typed name (with its stock view)');
+// 1.0.1 list (22.12., #141531): a copy whose naming-rule field changes after copying keeps the original's stored «Bezeichnung»?
+$stored = static fn (int $thing): string => (string) (\Taxmod\WordPress\ModelDoor::shared()->storedValuesOf([$thing])[$thing][(int) $r['label']][0] ?? '');
+$wertFeld = (int) ($g['wert'] ?? 0);
+$apply([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => '5 V']]]);
+$pruefe($stored($neu) === '5 V', 'F37: the naming rule writes the stored «Bezeichnung» of the original (' . $stored($neu) . ')');
+$kopie = $neu > 0 ? (new StockService())->copyThing($neu) : 0;
+$pruefe($kopie > 0 && $stored($kopie) === '5 V', 'copy: the copy starts with the original\'s name (' . $stored($kopie) . ')');
+$apply([['op' => 'set_values', 'record' => (string) $kopie, 'values' => [(string) $wertFeld => '3 V']]]);
+$pruefe($stored($kopie) === '3 V', '1.0.1 list: the copy\'s stored «Bezeichnung» follows its naming-rule field changed after copying (' . $stored($kopie) . ')');
+$daten = wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $kopie, 'values' => [(string) $wertFeld => '3,3 V']]]]);
+$pruefe(! is_wp_error($daten) && $stored($kopie) === '3,3 V', '1.0.1 list: the same through taxmod/write-data, as MCP and the modules write (' . $stored($kopie) . ')');
+$eins = $apply([['op' => 'duplicate_record', 'ref' => 'k', 'record' => (string) $neu], ['op' => 'set_values', 'record' => '@k', 'values' => [(string) $wertFeld => '12 V']]]);
+$pruefe($stored((int) ($eins['refs']['k'] ?? 0)) === '12 V', '1.0.1 list: duplicate and change in one act name the copy anew (' . $stored((int) ($eins['refs']['k'] ?? 0)) . ')');
+
+// #141531 as it was written (act #889815): a new target record, the duplicate and its values pointing at that new record, one act.
+$laut = static function (array $changes): array {
+    $a = wp_get_ability('taxmod/apply')->execute(['changes' => $changes]);
+    if (is_wp_error($a)) {
+        echo '  note ' . $a->get_error_message() . "\n";
+        return [];
+    }
+    return (array) $a;
+};
+$b = (array) ($laut([
+    ['op' => 'create_node', 'ref' => 'bf', 'name' => '__F37 Bauformen', 'parent' => 402],
+    $field('bauform', (string) $gruppe, '__F37 Bauform', '@bf', 'aggregation', '0..1'),
+    ['op' => 'set_list', 'node' => (string) $gruppe, 'field' => (string) $r['label'], 'attribute' => 'summary_fields', 'members' => [(string) $wertFeld, '@bauform']],
+    ['op' => 'create_record', 'ref' => 'alt', 'node' => '@bf', 'values' => [(string) $r['label'] => 'TQFP-32']],
+])['refs'] ?? []);
+$bauform = (int) ($b['bauform'] ?? 0);
+$laut([['op' => 'set_values', 'record' => (string) $neu, 'values' => [(string) $wertFeld => 'ATmega8A', (string) $bauform => (string) (int) ($b['alt'] ?? 0)]]]);
+$vorlage = $stored($neu);
+$neuBf   = $laut([
+    ['op' => 'create_record', 'ref' => 'nbf', 'node' => (string) (int) ($b['bf'] ?? 0), 'values' => [(string) $r['label'] => 'TQFP-100']],
+    ['op' => 'duplicate_record', 'ref' => 'k2', 'record' => (string) $neu],
+    ['op' => 'set_values', 'record' => '@k2', 'values' => [(string) $wertFeld => 'ATmega2560', (string) $bauform => '@nbf']],
+]);
+$k2 = (int) ($neuBf['refs']['k2'] ?? 0);
+$pruefe(str_contains($vorlage, 'TQFP-32') && $k2 > 0 && $stored($k2) !== $vorlage && str_contains($stored($k2), 'TQFP-100'),
+    '1.0.1 list (#141531): a new target record, duplicate and values pointing at it in one act name the copy anew (template «' . $vorlage . '», copy «' . $stored($k2) . '»)');
+$k3 = (int) (($laut([
+    ['op' => 'duplicate_record', 'ref' => 'k3', 'record' => (string) $neu],
+    ['op' => 'set_values', 'record' => '@k3', 'values' => [(string) $wertFeld => 'ATmega2560', (string) $bauform => (string) (int) ($b['alt'] ?? 0)]],
+])['refs']['k3'] ?? 0));
+$pruefe($k3 > 0 && str_contains($stored($k3), 'ATmega2560'), '1.0.1 list: the same without a new target record (copy «' . $stored($k3) . '»)');
+
 $ohne = '';
 try {
     (new StockService())->createThing('', (int) $r['teile']);

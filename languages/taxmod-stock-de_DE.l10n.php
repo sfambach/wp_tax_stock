@@ -889,6 +889,8 @@ return [
         'Put away as set'                                                                => 'Als Set einlagern',
         'Put away as set: %s'                                                            => 'Als Set einlagern: %s',
         'Put away set'                                                                   => 'Set einlagern',
+        'Not put away while without a material: %s.' => 'Ohne Material nicht eingelagert: %s.',
+        'Left out without a material: %s — choose one in the row, then put away.' => 'Ohne Material ausgelassen: %s – Material in der Zeile wählen, dann einlagern.',
         'Put away ticked'                                                                => 'Angehakte einlagern',
         'Put away ticked …'                                                            => 'Angehakte einlagern …',
         'Put away, but not reserved (%s). The goods are free in stock; reserve them in staging if needed.' => 'Eingelagert, aber nicht reserviert (%s). Die Ware ist frei im Bestand; bei Bedarf in der Bereitstellung reservieren.',

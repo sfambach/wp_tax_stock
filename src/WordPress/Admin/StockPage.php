@@ -196,6 +196,9 @@ final class StockPage
      */
     private ?array $opened = null;
 
+    /** @var list<int> F59: the ticked order items «Put away ticked» left out for want of a material. */
+    private array $leftOut = [];
+
     /** The page title above an opened record: «Material», or «Warehouse» for a place, a place type or a stock query. */
     private string $openedScreen = '';
 
@@ -694,6 +697,12 @@ final class StockPage
             if ($missed !== []) {
                 /* translators: %s: Bezug ids with the reason */
                 Notice::remember('warning', sprintf(__('Put away, but not reserved (%s). The goods are free in stock; reserve them in staging if needed.', 'taxmod-stock'), implode('; ', $missed)));
+            }
+
+            // F59 (Earth 22.12.): ticked order items without a material are left out of «Put away ticked» — said, never silent.
+            if ($kind === 'wareneingang' && $this->leftOut !== []) {
+                /* translators: %s: order item ids */
+                Notice::append('warning', sprintf(__('Left out without a material: %s — choose one in the row, then put away.', 'taxmod-stock'), '#' . implode(', #', $this->leftOut)));
             }
 
             // F33, Stefan 17.12. «ein Häkchen setzen, Etikett drucken»: ticked, the new lots' labels go to the print service as the print button would.
@@ -5401,9 +5410,17 @@ final class StockPage
      * D-1403: the one bar of a receipt — the bulk choice (place for all, the acts on ticked purchases, taking the receipt back),
      * then saving, booking and the order's own acts, all in one row. The bar stands before the form; its buttons join the form
      * through `form=`, its dialogs' fields too.
+     *
+     * @param array<int, string> $without open rows without a material, by label ({@see self::withoutMaterial()})
      */
-    private function receiptBar(int $order, int $count, string $formId, bool $assign, bool $canClose, bool $canUnbook, string $back, bool $unbookOnly = false, string $search = '', string $pages = ''): string
+    private function receiptBar(int $order, int $count, string $formId, bool $assign, bool $canClose, bool $canUnbook, string $back, bool $unbookOnly = false, string $search = '', string $pages = '', array $without = []): string
     {
+        // F59 (Earth 22.12.): the rows still without a material are named in the dialog — ticked, they are left out.
+        $skip = $without === [] ? '' : '<p class="description">' . esc_html(sprintf(
+            /* translators: %s: order items as «#id name» */
+            __('Not put away while without a material: %s.', 'taxmod-stock'),
+            implode(', ', array_map(static fn (int $id, string $label): string => '#' . $id . ' ' . $label, array_keys($without), $without))
+        )) . '</p>';
         $place = 'taxmod-stock-place-all-' . $order;
         $body  = self::actForm([['label' => __('Storage place', 'taxmod-stock'), 'control' => $this->stock->placeChooser('fill_location'),
             'hint' => __('Sets the storage place at all ticked order items; it is saved with «Book goods in» or «Save assignment».', 'taxmod-stock')]]);
@@ -5416,9 +5433,9 @@ final class StockPage
             // D-1440: on «Angekommen» the purchases of all orders; one without a place goes to «Lagerort Wareneingang».
             $asks['taxmod-stock-book-' . $order] = $order > 0
                 ? $ask('taxmod-stock-book-' . $order, __('Book goods in …', 'taxmod-stock'), __('Book in ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>' . $this->printTick($formId), 'wareneingang', __('Book in', 'taxmod-stock'))
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>' . $skip . $this->printTick($formId), 'wareneingang', __('Book in', 'taxmod-stock'))
                 : $ask('taxmod-stock-book-' . $order, __('Put away ticked …', 'taxmod-stock'), __('Put away ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $this->printTick($formId), 'wareneingang', __('Put away', 'taxmod-stock'));
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $skip . $this->printTick($formId), 'wareneingang', __('Put away', 'taxmod-stock'));
         }
 
         if (! $unbookOnly) {
@@ -5595,7 +5612,7 @@ final class StockPage
         // D-1403, his words 2026-11-16 «wir haben bulk funktionen und du machst zwei buttons dahin», «alles in eine zeile»: every
         // act on ticked purchases is a choice of the bulk bar, and saving, booking and the order's own acts stand beside it.
         $formId = self::receiptFormId($order);
-        $html   = $this->receiptBar($order, count($plan), $formId, $assign, $look['closing'] && $open > 0, ! $assign && $booked > 0, $back)
+        $html   = $this->receiptBar($order, count($plan), $formId, $assign, $look['closing'] && $open > 0, ! $assign && $booked > 0, $back, without: $this->withoutMaterial($plan, $look))
             . $this->receiptFormStart($formId, $first, $assign)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
@@ -5651,7 +5668,7 @@ final class StockPage
         // picture is a column of its own in front, the material's (booking gave it the purchase's where it had none, D-1264).
         $look['leading']      = $look['booked_stage'] && ListPage::showsImages() ? $this->leadingPictures($all, $look['thumbs']) : null;
         $html   = ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
-                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages))
+                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages, $this->withoutMaterial($all, $look)))
             . $this->receiptFormStart($formId, 'wareneingang', false)
             . '<input type="hidden" name="multi" value="1">'
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
@@ -7840,6 +7857,19 @@ final class StockPage
      */
     private function bookReceiptConfirmed(bool $multi, string $today): array
     {
+        $this->leftOut = $this->tickedWithoutThing();
+
+        // F59: the rest is booked, the ones left out are named afterwards; with nothing else ticked the refusal names them.
+        if ($this->leftOut !== []) {
+            $rest = array_values(array_diff(array_map('absint', (array) ($_POST['purchases'] ?? [])), $this->leftOut));
+
+            if ($rest === []) {
+                throw StockError::purchaseWithoutThing((int) $this->leftOut[0]);
+            }
+
+            $_POST['purchases'] = array_map('strval', $rest);
+        }
+
         $this->requirePriceConfirmed(array_keys($this->receiptChoices()));
 
         return $multi ? $this->receiptPerOrder(array_keys($this->receiptChoices()), fn (int $order, array $only): array => $this->stock->bookReceipt(
@@ -7855,6 +7885,40 @@ final class StockPage
             $this->title(__('Goods in', 'taxmod-stock'), $today),
             $this->receiptQuantities()
         );
+    }
+
+    /**
+     * F59: the open rows of a receipt without a material, by their label — {@see self::receiptBar()} names them in its dialog.
+     *
+     * @param array<int, array{model: ?int, lock: ?string}> $plan
+     * @param array<string, mixed>                         $look {@see receiptLookups()}
+     * @return array<int, string>
+     */
+    private function withoutMaterial(array $plan, array $look): array
+    {
+        $out = [];
+
+        foreach ($plan as $purchase => $row) {
+            if ($row['lock'] === null && $row['model'] === null) {
+                $out[(int) $purchase] = (string) ($look['labels'][$purchase] ?? '');
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * F59: the ticked order items with neither a material in their row nor «Neues Material» — «Put away ticked» leaves them out.
+     *
+     * @return list<int>
+     */
+    private function tickedWithoutThing(): array
+    {
+        $things = (array) ($_POST['thing'] ?? []);
+        $new    = $this->newThings();
+
+        return array_values(array_filter(array_unique(array_map('absint', (array) ($_POST['purchases'] ?? []))),
+            static fn (int $purchase): bool => $purchase > 0 && absint($things[$purchase] ?? 0) === 0 && ! isset($new[$purchase])));
     }
 
     /** D-1440: «Einlagern» of one row — its material, quantity and place, without a place «Lagerort Wareneingang». */

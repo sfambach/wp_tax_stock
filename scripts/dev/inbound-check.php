@@ -902,8 +902,9 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // *Stefan 20.12. (Tablet, «nur einen Button»): das Material-Feld der Zeile trägt «+»/«anlegen» mit der Maske «Neues Material» (Worte, Knopf, Maske), 5858 Bytes gemessen (ohne Modeller #876, der die Maske als data-browse-mask anhängt, ≈ +45); die Decke steigt auf 5950.*
 // *Earth-e2e 20.12. (WE 85063): «Neues Material» der Zeile fragt die Bezeichnung (Feld, Wort der Wahl als mask-name, Ähnliche am Feld), 6187 Bytes gemessen; die Decke steigt auf 6200.*
 // *Earth-e2e 20.12.: «Anlegen» der Zeilen-Maske grau bis zur Gruppe (disabled, data-taxmod-needs, Tooltip), ≈ +110 Bytes; die Decke steigt auf 6320.*
-// F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing, 6362 measured.
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6380];
+// F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing (6362 measured), and
+// «Angehakte einlagern …» names it as not put away (6381 measured).
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6420];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 
@@ -1059,6 +1060,20 @@ if ($kind === 'aggregation') {
     wp_parse_str((string) wp_parse_url($zurueck, PHP_URL_QUERY), $_GET);
     $seite = $zurueck === '' ? '' : (str_contains($zurueck, 'page=' . InboundPage::PAGE) ? (new InboundPage())->render() : (string) (new StockPage())->render());
     $pruefe(str_contains($seite, 'notice-error') && str_contains($seite, '#' . $f59k), 'F59: the page it comes back to shows that notice (' . ($zurueck === '' ? 'no redirect' : (string) wp_parse_url($zurueck, PHP_URL_QUERY)) . ')');
+
+    // F59 rest (coordinator 22.12.): «Angehakte einlagern …» with a ticked row without a material — the dialog names the row, the
+    // booking takes the others and says which it left out; with only such rows ticked the refusal names them.
+    $mit = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'f59m', 'node' => (string) $r['pur']],
+        ['op' => 'set_values', 'record' => '@f59m', 'values' => [(string) $r['label'] => '__Kauf mit Material', (string) $r['k_mod'] => (string) $r['kabel']]],
+        ['op' => 'set_values', 'record' => (string) $f59o, 'values' => [(string) $r['o_pos'] => ['values' => [(string) $f59k, '@f59m']]]],
+    ]]);
+    $f59m = (int) ($mit['refs']['f59m'] ?? 0);
+    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
+    $angekommen59 = (new InboundPage())->render();
+    $pruefe($f59m > 0 && str_contains($angekommen59, 'Ohne Material nicht eingelagert: #' . $f59k . ' __Kauf ohne Material'),
+        'F59: «Angehakte einlagern …» names the row still without a material as not put away');
+    // The booking itself (the rest put away, the left-out named) runs in stock-check, whose fields book for real.
     delete_option(StockService::RECEIPT_INBOUND);
 }
 

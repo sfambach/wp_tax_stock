@@ -80,6 +80,7 @@ return [
         '%d booked'                                                                      => '%d gebucht',
         '%d contact'                                                                     => '%d Kontakt' . "\0" . '%d Kontakte',
         '%d container'                                                                   => '%d Gebinde' . "\0" . '%d Gebinde',
+        '%d kind in the set'                                                             => '%d Sorte im Set' . "\0" . '%d Sorten im Set',
         '%d earlier order item'                                                          => '%d frühere Bestellposition' . "\0" . '%d frühere Bestellpositionen',
         '%d entry'                                                                       => '%d Eintrag' . "\0" . '%d Einträge',
         '%d finding'                                                                     => '%d Befund' . "\0" . '%d Befunde',

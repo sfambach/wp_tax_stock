@@ -89,3 +89,4 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 .taxmod-stock-receipt-acts .taxmod-row-actions{flex-wrap:nowrap}
 /* Stefan 22.12.: the set form names a sum of pieces that differs from what the set content wants. */
 .taxmod-stock-set-pieces.taxmod-stock-set-differs{color:var(--taxmod-red);font-weight:600}
+.taxmod-stock-set-parts summary{cursor:pointer}.taxmod-stock-set-parts ul{margin:.25em 0 0 1.2em;list-style:disc}

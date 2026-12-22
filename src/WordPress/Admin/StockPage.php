@@ -6621,6 +6621,64 @@ final class StockPage
      * D-1224, his word 2026-11-07: «wo sind denn die massen aktionen und das drucken» — the ticked lots of «Platzbestand»
      * reach «Etiketten drucken …» (their materials' labels) and «Umbuchen nach …» (each lot whole), in the shared bulk bar.
      */
+    /**
+     * Plan 1.1 P1: the place's rows with each set part that lies under the same place right after its set head — and which
+     * row is whose part. A part whose head lies elsewhere stays an ordinary row («aus Set» on its lot says where it came from).
+     *
+     * @param list<array{0: int, 1: int, 2: float}> $rows [place, lot, quantity]
+     * @return array{0: list<array{0: int, 1: int, 2: float}>, 1: array<int, int>}
+     */
+    private function setPartsFolded(array $rows): array
+    {
+        $here   = array_flip(array_column($rows, 1));
+        $partOf = [];
+
+        foreach (array_unique(array_column($rows, 1)) as $lot) {
+            $head = $this->stock->setHeadOf((int) $lot);
+
+            if ($head > 0 && isset($here[$head])) {
+                $partOf[(int) $lot] = $head;
+            }
+        }
+
+        if ($partOf === []) {
+            return [$rows, []];
+        }
+
+        $parts = [];
+        $out   = [];
+
+        foreach ($rows as $row) {
+            isset($partOf[$row[1]]) ? $parts[$partOf[$row[1]]][] = $row : null;
+        }
+
+        foreach ($rows as $row) {
+            if (isset($partOf[$row[1]])) {
+                continue;
+            }
+
+            $out[] = $row;
+            array_push($out, ...($parts[$row[1]] ?? []));
+            unset($parts[$row[1]]);
+        }
+
+        return [$out, $partOf];
+    }
+
+    /** Plan 1.1 P1: the head's «n Sorten im Set» opens and closes its folded parts. */
+    private static function setFoldAssets(): void
+    {
+        if (wp_script_is('taxmod-stock-set-fold')) {
+            return;
+        }
+
+        wp_register_script('taxmod-stock-set-fold', false, [], (string) TAXMOD_STOCK_VERSION, true);
+        wp_enqueue_script('taxmod-stock-set-fold');
+        wp_add_inline_script('taxmod-stock-set-fold', '(function(){document.addEventListener("click",function(e){var b=e.target.closest("[data-taxmod-stock-set-fold]");if(!b){return;}'
+            . 'var open=b.getAttribute("aria-expanded")!=="true";b.setAttribute("aria-expanded",open?"true":"false");'
+            . 'document.querySelectorAll("tr[data-taxmod-stock-set-of=\""+b.dataset.taxmodStockSetFold+"\"]").forEach(function(r){r.hidden=!open;});});})();');
+    }
+
     private function placeLotsBar(int $place, int $count, string $beside = ''): string
     {
         $text = sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', $count, 'taxmod-stock'), $count);
@@ -7126,10 +7184,14 @@ final class StockPage
             }
         }
 
+        // Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen … Unterpositionen eingeklappt»): a set's parts lying here follow their head, folded.
+        [$rows, $partOf] = $this->setPartsFolded($rows);
         $count = count($rows);
         $paged = absint($_GET['paged'] ?? 1);
         $rows  = ListView::page($rows, $paged, self::PER_PAGE);
         $charges = $this->charges(array_values(array_unique(array_column($rows, 1))));
+        $partsOf = array_count_values($partOf);
+        $partsOf === [] || self::setFoldAssets();
 
         $rowThings = array_map(static fn (int $lot): int => (int) $lots->first($lot, $s->field('lot_thing')), array_column($rows, 1));
         $this->prefetchRowFacts($rowThings);
@@ -7141,12 +7203,18 @@ final class StockPage
         foreach ($rows as [$where, $lot, $quantity]) {
             $thing = (int) $lots->first($lot, $s->field('lot_thing'));
             $inner = $where === $place ? '' : implode(' › ', array_slice(explode(' › ', $tree->pathOf($where)), $depth));
-            $body .= '<tr draggable="true" data-taxmod-stock-lot="' . esc_attr(implode(':', [$lot, $where, $this->plain($quantity), $thing])) . '" data-taxmod-stock-unit="' . esc_attr($rowUnits[$thing] ?? '') . '" class="taxmod-grab">'
+            $head  = $partOf[$lot] ?? 0;
+            $fold  = isset($partsOf[$lot]) ? ' ' . ListPage::button(
+                sprintf(/* translators: %d: kinds of material in the set */ _n('%d kind in the set', '%d kinds in the set', $partsOf[$lot], 'taxmod-stock'), $partsOf[$lot]),
+                attributes: ['type' => 'button', 'aria-expanded' => 'false', 'data-taxmod-stock-set-fold' => (string) $lot]
+            ) : '';
+            $body .= '<tr draggable="true" data-taxmod-stock-lot="' . esc_attr(implode(':', [$lot, $where, $this->plain($quantity), $thing])) . '" data-taxmod-stock-unit="' . esc_attr($rowUnits[$thing] ?? '') . '" class="taxmod-grab' . ($head > 0 ? ' taxmod-list-more taxmod-stock-set-part' : '') . '"'
+                . ($head > 0 ? ' data-taxmod-stock-set-of="' . esc_attr((string) $head) . '" hidden' : '') . '>'
                 . '<th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $where . ':' . $thing, ['form' => self::PLACE_FORM, 'label' => __('Select', 'taxmod-stock')]) . '</th>'
                 // His question 2026-11-08: «müsste dann nicht eigentlich der Bestand angezeigt werden, anstatt das Material?» —
                 // the row is a lot, so the lot stands first and leads to its own line in the material's Bestand.
                 . '<td>' . \Taxmod\WordPress\Admin\Link::to($this->lotUrl($thing, $lot), '#' . $lot) . '</td>'
-                . '<td>' . \Taxmod\WordPress\Admin\Link::to($this->lotUrl($thing, $lot), $things[$thing] ?? '#' . $thing) . '</td>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to($this->lotUrl($thing, $lot), $things[$thing] ?? '#' . $thing) . $fold . '</td>'
                 . '<td>' . esc_html($inner) . $this->reservedMark($where, $flags) . '</td>'
                 . '<td>' . esc_html(ListPage::number($quantity)) . '</td>'
                 . '<td>' . ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) . '</td>'

@@ -123,6 +123,9 @@ final class Bookings
 
             // D-1178: «Der Wareneingang bucht ganze Leisten» — packs bought, pieces in stock, the price per piece.
             $pack = isset($counted[$purchase]) ? null : $packs[(int) $thing] ?? null;
+            // Etappe 1.2 Weg A: where «Wert je Stück» is calculated, a plain receipt writes no «Wert eingegeben» — the value comes from
+            // the purchase, so a later price change there still counts. Only a price of its own (per piece of a pack) is written.
+            $written = $s->hasField('lot_value_entered') ? null : $price;
 
             if ($pack !== null && ctype_digit($thing)) {
                 $quantity = QuantityParts::text((float) $quantity * $pack->content);
@@ -130,11 +133,12 @@ final class Bookings
                 $amount   = $part === null ? null : ($part[(string) $s->field('money_amount')] ?? null);
 
                 if ($part !== null && is_numeric($amount)) {
-                    $price = ['neu' => [(string) $s->field('money_amount') => self::signed((float) $amount / $pack->content)] + $part];
+                    $price   = ['neu' => [(string) $s->field('money_amount') => self::signed((float) $amount / $pack->content)] + $part];
+                    $written = $price;
                 }
             }
 
-            $lot = $this->lot($name, $thing, (string) $purchase, $price, $counted[$purchase] ?? '', $choice->location);
+            $lot = $this->lot($name, $thing, (string) $purchase, $written, $counted[$purchase] ?? '', $choice->location);
 
             $this->line($name, $lot, $quantity, null, $this->homeOf($lot));
         }

@@ -224,5 +224,38 @@ $elPreis = array_values(array_filter((new StockService())->storedPrices([$m['res
 $pruefe(isset($pje['pje']) && $kEl > 0 && abs((float) ($elPreis['price'] ?? 0) - 1.25) < 1e-9,
     'Earth-e2e 16.12.: a price part of the data element «Preis je Stück» is found by the receipt and stored at the source (' . json_encode($elPreis) . ')');
 
+
+// 6. Stefan 22.12. (Bestellung 3078635632417970, «10 mal 10, das wären 100, aber das ist einmal 10»): the row shows pieces, no tick.
+// A purchase whose words say «1 × 10 Stück» and that holds 10 is pieces already; a row left as drawn books by the pack; a number
+// typed over the drawn pieces is pieces, even when it equals the packs the purchase held.
+$text = $antwort($schreibe([
+    ...$bestellung('oText', [
+        'kBuzzer' => [(string) $r['label'] => '10PCS Active Buzzer 1 × 10 Stück', (string) $m['k_artnr'] => 'T-BUZ'] + $kauf('T-BUZ', '10'),
+        'kUsb'    => [(string) $r['label'] => '10Pcs Mini USB Type B', (string) $m['k_artnr'] => 'T-USB'] + $kauf('T-USB', '1'),
+        'kTyped'  => [(string) $r['label'] => '50PCS/Lot XH2.54 Right Angle', (string) $m['k_artnr'] => 'T-XH'] + $kauf('T-XH', '2'),
+    ]),
+]), 'data');
+$tk = [];
+foreach ((new StockService())->table('order')->all((int) $text['oText'], $r['o_pos']) as $p) {
+    $tk[(string) (new StockService())->table('purchase')->first((int) $p, $m['k_artnr'])] = (int) $p;
+}
+$antwort($schreibe(array_map(static fn (int $k): array => ['op' => 'set_values', 'record' => (string) $k, 'values' => [(string) $r['k_preis'] => ['neu' => ['4234' => '5']]]],
+    array_values($tk))), 'prices');
+$labelOf = static fn (int $k): string => (string) (new StockService())->table('purchase')->first($k, $r['label']);
+$pruefe(count($tk) === 3 && str_contains($labelOf($tk['T-BUZ'] ?? 0), '1 × 10'), 'Stefan 22.12.: three purchases named by their words (' . json_encode($tk) . ')');
+$buzzer = (new StockService())->receiptPack($tk['T-BUZ'], (int) $text['oText'], $m['res']);
+$pruefe(! $buzzer->converts() && $buzzer->missing === SourcePack::IN_PIECES, 'Stefan 22.12.: «1 × 10 Stück» held as 10 is pieces already (' . $buzzer->missing . ')');
+$usb = (new StockService())->receiptPack($tk['T-USB'], (int) $text['oText'], $m['res']);
+$pruefe($usb->converts() && $usb->drawn(1.0) === 10.0, 'Stefan 22.12.: «10Pcs» held as 1 is drawn as 10 pieces');
+$dienst = new StockService();
+$typed  = $dienst->typedPieces([$tk['T-BUZ'] => '10', $tk['T-USB'] => '10', $tk['T-XH'] => '2'], [], true);
+$pruefe($typed === [$tk['T-BUZ'] => '10', $tk['T-XH'] => '2'], 'Stefan 22.12.: the drawn 10 of T-USB is no correction, the 2 over 100 drawn is pieces (' . json_encode($typed) . ')');
+$dienst->bookReceipt((int) $text['oText'], array_fill_keys(array_values($tk), ReceiptChoice::keep()), $heute, 'Wareneingang ' . $heute, $typed);
+$stueck = static fn (int $k): float => array_sum(array_map($menge, array_keys($posten($k))));
+$pruefe($stueck($tk['T-BUZ']) === 10.0 && $anzahl($tk['T-BUZ']) === '10' && abs($preis($tk['T-BUZ']) - 5.0) < 1e-9, 'Stefan 22.12.: the buzzer goes in as 10, not 100, at 5 each');
+$pruefe($stueck($tk['T-USB']) === 10.0 && $anzahl($tk['T-USB']) === '10' && abs($preis($tk['T-USB']) - 0.5) < 1e-9
+    && array_values($posten($tk['T-USB'])) === [SourcePack::note(1, 10)], 'Stefan 22.12.: the USB pack left as drawn goes in as 10 at 0.5, the lot marked 1 × 10');
+$pruefe($stueck($tk['T-XH']) === 2.0 && array_values($posten($tk['T-XH'])) === [''], 'Stefan 22.12.: 2 typed over 100 drawn go in as 2 pieces, no pack, no mark');
+
 echo $fehler === 0 ? "source-pack-check: green\n" : "source-pack-check: {$fehler} red\n";
 exit($fehler === 0 ? 0 : 1);

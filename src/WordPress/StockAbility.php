@@ -24,7 +24,7 @@ final class StockAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Read the stock', 'taxmod-stock'),
-            'description'         => __('What lies in stock: with place, the lots at that storage place and every place inside it (below false: only the place itself); with materials, only these material records. Each lot row gives lot, material, place path and quantity; materials gives the total quantity and lot count per material over all rows; both lists are paged by the same limit and offset, total_lots and total_materials count them all. Without place and materials: the whole stock. limit 1–1000 (default 100), offset.', 'taxmod-stock'),
+            'description'         => __('What lies in stock: with place, the lots at that storage place and every place inside it (below false: only the place itself); with materials, only these material records. Each lot row gives lot, material, place path and quantity; materials gives the total quantity and lot count per material over all rows; both lists are paged by the same limit and offset, total_lots and total_materials count them all. Each row carries link, its stock page (a lot scrolled to its row). Without place and materials: the whole stock. limit 1–1000 (default 100), offset.', 'taxmod-stock'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -54,7 +54,7 @@ final class StockAbility
         try {
             $stock = new StockService();
 
-            return StockAnswer::of(
+            return self::withLinks(StockAnswer::of(
                 $stock->ledger(),
                 $stock->locationTree(),
                 $stock->things(),
@@ -63,9 +63,27 @@ final class StockAbility
                 $materials,
                 (int) ($input['limit'] ?? StockAnswer::DEFAULT_LIMIT),
                 max(0, (int) ($input['offset'] ?? 0)),
-            );
+            ));
         } catch (\InvalidArgumentException | \RuntimeException $e) {
             return new \WP_Error('taxmod_stock_refused', $e->getMessage());
         }
+    }
+
+    /**
+     * Each lot and material row with the stock page it opens on, so an agent can hand the owner the link without a second call.
+     *
+     * @param array<string, mixed> $answer {@see StockAnswer::of()}
+     * @return array<string, mixed>
+     */
+    private static function withLinks(array $answer): array
+    {
+        foreach (['lots', 'materials'] as $list) {
+            foreach ($answer[$list] ?? [] as $i => $row) {
+                $url = \TaxmodStock\WordPress\Admin\StockPage::thingUrl((int) $row['material'], 'bestand');
+                $answer[$list][$i]['link'] = $list === 'lots' ? add_query_arg('leere', '1', $url) . '#taxmod-stock-lot-' . (int) $row['lot'] : $url;
+            }
+        }
+
+        return $answer;
     }
 }

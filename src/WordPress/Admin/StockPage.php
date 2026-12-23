@@ -6396,6 +6396,8 @@ final class StockPage
             'takable'   => $assign ? $this->takablePictures(array_keys($plan), $plan) : [],
             // D-1440: where «Einlagern» of a row without a place puts it.
             'arrival'   => $this->stock->receiptInbound(),
+            // N25 (2.0, assumption): a board line without material proposes the bare board of the revision it names.
+            'boards'    => $this->stock->boardProposals(array_intersect_key($this->stock->labels('purchase'), array_filter($plan, static fn (array $row): bool => $row['model'] === null && $row['lock'] === null))),
         ];
     }
 
@@ -6493,7 +6495,7 @@ final class StockPage
                 // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
                 '',
                 'thing[' . $purchase . ']'
-            ) . '</td>'
+            ) . $this->boardHint($look['boards'][$purchase] ?? []) . '</td>'
             // His wish 2026-11-05: «Menge 1, geliefert wurden 40» — the quantity is corrected here, not in the purchase.
             // Stefan 22.12. «schöner wäre, wenn die richtige Menge da erscheinen würde»: the field shows the pieces that go in, the
             // line below what they are counted from; no tick. A number typed over it is pieces ({@see StockService::typedPieces()}).
@@ -6504,6 +6506,24 @@ final class StockPage
             . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
                 . (isset($look['takable'][$purchase]) ? ListPage::iconButton('format-image', __('Take over image', 'taxmod-stock'), name: 'booking', value: 'bilduebernehmen-' . $purchase) : '')) . '</tr>';
+    }
+
+    /**
+     * N25 (2.0, assumption): the bare boards a board line's name points to, each linked — a proposal under the chooser, never set
+     * by itself; with several revisions all of them.
+     *
+     * @param list<array{thing: int, revision: int, label: string}> $boards
+     */
+    private function boardHint(array $boards): string
+    {
+        if ($boards === []) {
+            return '';
+        }
+
+        $links = array_map(static fn (array $b): string => \Taxmod\WordPress\Admin\Link::to(self::thingUrl($b['thing'], 'daten'), '#' . $b['thing'] . ' · ' . $b['label']), $boards);
+
+        /* translators: %s: the proposed bare board materials, linked */
+        return '<br><span class="description">' . sprintf(esc_html__('Proposal (board revision): %s', 'taxmod-stock'), implode(', ', $links)) . '</span>';
     }
 
     /**

@@ -7331,6 +7331,42 @@ final class StockService
         return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), [$field => true]);
     }
 
+    /** N25: Fertigung's answer to «which bare boards does this order line name» — `['title' => line]`. */
+    public const BOARDS_NAMED = 'taxmod_mf_boards_named';
+
+    /**
+     * N25 (2.0, assumption; Koordinator 23.12.): for order lines of a board («Leiterplatte <gerber name>», JLCPCB), the bare
+     * board materials of the revisions they name, as Fertigung finds them — every fitting revision, none when no board fits.
+     * Only a proposal: nothing is set, the person assigns. One ask per distinct title.
+     *
+     * @param array<int, string> $titles purchase → its line text
+     * @return array<int, list<array{thing: int, revision: int, label: string}>> purchase → proposals
+     */
+    public function boardProposals(array $titles): array
+    {
+        $asked = [];
+        $out   = [];
+
+        foreach ($titles as $purchase => $title) {
+            $title = trim($title);
+
+            if (! str_starts_with($title, 'Leiterplatte ')) {
+                continue;
+            }
+
+            if (! array_key_exists($title, $asked)) {
+                $answer        = apply_filters(self::BOARDS_NAMED, null, ['title' => $title]);
+                $asked[$title] = is_array($answer) ? array_values(array_filter($answer, static fn (mixed $b): bool => is_array($b) && (int) ($b['thing'] ?? 0) > 0)) : [];
+            }
+
+            if ($asked[$title] !== []) {
+                $out[$purchase] = array_map(static fn (array $b): array => ['thing' => (int) $b['thing'], 'revision' => (int) ($b['revision'] ?? 0), 'label' => (string) ($b['label'] ?? '')], $asked[$title]);
+            }
+        }
+
+        return $out;
+    }
+
     /**
      * Stage 1.6 «Material vorschlagen» (KI-Konzept, step 2; provisional): for an order item without material, the materials it may
      * be — first without AI (earlier order items of the same title that have a material, then the modeller's similarity rule),
@@ -7358,6 +7394,13 @@ final class StockService
 
             if ($other !== $purchase && $thing > 0 && ! isset($out[$thing]) && \TaxmodStock\Core\Tidy::key((string) ($purchases->first($other, $s->field('label')) ?? '')) === $key) {
                 $out[$thing] = ['record' => $thing, 'title' => $words->word($thing), 'reason' => 'same_title'];
+            }
+        }
+
+        // N25 (2.0, assumption): a board line names its revision — its bare board first, beside the same title's earlier ones.
+        foreach ($this->boardProposals([$purchase => $text])[$purchase] ?? [] as $board) {
+            if (! isset($out[$board['thing']])) {
+                $out[$board['thing']] = ['record' => $board['thing'], 'title' => $words->word($board['thing']), 'reason' => 'board_revision'];
             }
         }
 

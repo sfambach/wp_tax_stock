@@ -7972,6 +7972,41 @@ final class StockService
         return $out;
     }
 
+    /** Stage 1.4: the manufacturing module answers a kit material's content from its revision. */
+    public const KIT_FILTER = 'taxmod_stock_kit';
+
+    /**
+     * Stage 1.4, Frage 5 (Stefan 23.12. «ja denke schon … beim drehgeber haben wir den drehgeber und den knopf im set das ist
+     * wichtig»): every kit looks alike — a bought set or kit with its «Set-Inhalt», a kit packed in the manufacturing with the
+     * content of its revision (L4). Null for a material that is none of them.
+     *
+     * @return array{source: 'set'|'revision', revision: int, content: array<int, float>}|null
+     */
+    public function kitOf(int $thing): ?array
+    {
+        $set = $this->setContentOf($thing);
+
+        if ($set !== []) {
+            return ['source' => 'set', 'revision' => 0, 'content' => $set];
+        }
+
+        $answer = apply_filters(self::KIT_FILTER, null, $thing);
+
+        if (! is_array($answer) || ! is_array($answer['content'] ?? null)) {
+            return null;
+        }
+
+        $content = [];
+
+        foreach ($answer['content'] as $part => $quantity) {
+            if ((int) $part > 0 && is_numeric($quantity)) {
+                $content[(int) $part] = (float) $quantity;
+            }
+        }
+
+        return ['source' => 'revision', 'revision' => (int) ($answer['revision'] ?? 0), 'content' => $content];
+    }
+
     /** D-1381: the set lot a lot came from, 0 for none — read from the lot's own row, so a material's scoped view has it. */
     public function setHeadOf(int $lot): int
     {

@@ -2048,7 +2048,10 @@ final class StockPage
         $head = [
             'record' => $thing,
             'line'   => esc_html(sprintf(/* translators: %d: record id of the thing */ __('No. %d', 'taxmod-stock'), $thing)) . ' · ' . $this->pathLinks($node),
-            'text'   => (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
+            // Stage 1.4 (Stefan 23.12.): a kit says so at its head, whatever way it came in.
+            'text'   => (($kit = $this->stock->kitOf($thing)) === null ? '' : '<p><span class="taxmod-reserved-badge">' . esc_html__('Kit', 'taxmod-stock') . '</span> '
+                    . esc_html(sprintf(/* translators: %d: parts */ _n('%d kind of part, see «Kit content» under Stock', '%d kinds of parts, see «Kit content» under Stock', count($kit['content']), 'taxmod-stock'), count($kit['content']))) . '</p>')
+                . (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
                 . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
         ];
 
@@ -2880,7 +2883,9 @@ final class StockPage
      */
     private function setSection(int $thing, array $lots): string
     {
-        $wanted   = $this->stock->setContentOf($thing);
+        // Stage 1.4: a kit of the manufacturing shows its revision's content as the target, like a set its «Set-Inhalt».
+        $kit      = $this->stock->kitOf($thing);
+        $wanted   = $kit['content'] ?? [];
         $holdings = $this->stock->setHoldings($lots);
         $mine     = array_keys($holdings);
 
@@ -2917,8 +2922,8 @@ final class StockPage
 
             $title = $head > 0
                 /* translators: %s: the set lot's code (P-123) */
-                ? sprintf(__('Content of set lot %s', 'taxmod-stock'), LabelKind::Lot->code($head))
-                : __('Set content (target)', 'taxmod-stock');
+                ? sprintf(__('Content of kit lot %s', 'taxmod-stock'), LabelKind::Lot->code($head))
+                : (($kit['source'] ?? '') === 'revision' ? __('Kit content (target, from the revision\'s parts list)', 'taxmod-stock') : __('Kit content (target)', 'taxmod-stock'));
             $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . Bar::list('') . \Taxmod\WordPress\Admin\Table::list([
                 [__('Material', 'taxmod-stock'), ''], [__('Lot and place', 'taxmod-stock'), ''], [__('Actual', 'taxmod-stock'), '6em'], [__('Expected', 'taxmod-stock'), '6em'], [__('Status', 'taxmod-stock'), '8em'],
             ], $rows) . '</section>';

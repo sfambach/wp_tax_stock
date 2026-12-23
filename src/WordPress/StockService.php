@@ -13614,6 +13614,23 @@ final class StockService
     }
 
     /**
+     * Plan 1.1 P2 (Aktionen-Matrix Nr. 7): «Als bestellt markieren» for the ticked drafts of «Bestellen», without an order
+     * number (it can be typed on the order later) — one act; «Zurück in Entwurf» under «Bestellt» is the way back.
+     *
+     * @param list<int> $drafts
+     */
+    public function markOrderedMany(array $drafts): array
+    {
+        $orders = $this->table('order');
+
+        return $this->ordersAtOnce($drafts, function (int $draft, Table $table) use ($orders): array {
+            $merchant = $this->structure()->hasField('order_merchant') ? (string) $orders->first($draft, $this->structure()->field('order_merchant')) : '';
+
+            return $this->purchasing()->markOrdered($draft, '', $table, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null);
+        });
+    }
+
+    /**
      * @param array<int|string, mixed> $head `$_POST['kopf']`
      * @return array<string, mixed>
      */

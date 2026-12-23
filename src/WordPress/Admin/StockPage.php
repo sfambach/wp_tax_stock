@@ -12,6 +12,7 @@ use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\StockQuery;
+use TaxmodStock\Core\SetFold;
 use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\Bar;
@@ -7188,7 +7189,9 @@ final class StockPage
         [$rows, $partOf] = $this->setPartsFolded($rows);
         $count = count($rows);
         $paged = absint($_GET['paged'] ?? 1);
-        $rows  = ListView::page($rows, $paged, self::PER_PAGE);
+        // Earth 23.12. (set on page 3 of 132 lots): pages count the visible rows; a set's folded parts stay on its head's page.
+        $blocks = SetFold::blocks($rows, $partOf);
+        $rows   = array_merge([], ...ListView::page($blocks, $paged, self::PER_PAGE));
         $charges = $this->charges(array_values(array_unique(array_column($rows, 1))));
         $partsOf = array_count_values($partOf);
         $partsOf === [] || self::setFoldAssets();
@@ -7236,7 +7239,7 @@ final class StockPage
             // count stands in the list's bar like everywhere, and the bar stands also when nothing lies here.
             . $this->placeLotsBar($place, $count, ListPage::button(__('To the layout view', 'taxmod-stock'), $structure) . ' ' . $this->inventoryOpenButton($place, 'lagerorte') . $this->inventoryOpenLink())
             . \Taxmod\WordPress\Admin\Table::list([[__('Lot', 'taxmod-stock'), '6em'], [__('Material', 'taxmod-stock'), ''], [__('Sub-place', 'taxmod-stock'), '12em'], [__('Quantity', 'taxmod-stock'), '6em'], [__('Booking date', 'taxmod-stock'), '8em']], $body === '' ? $this->noItems(5) : $body)
-            . ListPage::pagination($count, $paged, self::PER_PAGE, static fn (array $args): string => add_query_arg($args + ['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))));
+            . ListPage::pagination(count($blocks), $paged, self::PER_PAGE, static fn (array $args): string => add_query_arg($args + ['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))));
     }
 
     /**

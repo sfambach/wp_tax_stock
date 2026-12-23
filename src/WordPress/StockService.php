@@ -2593,6 +2593,10 @@ final class StockService
         $found = (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
             $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
         $found['overbooked'] = $this->withoutPacksInPieces($found['overbooked']);
+        // Stage 1.2 step 1: the stored place stock against the book — a finding, never corrected silently.
+        if ($this->structure()->hasNode('place_stock') && $this->structure()->hasField('place_stock_lot')) {
+            $found['place_stock'] = $this->placeStockDifferences();
+        }
 
         return $found;
     }
@@ -2780,6 +2784,20 @@ final class StockService
 
         if ($places === [] || isset($this->tables[$s->node('lot')], $this->tables[$s->node('line')]) || ! $s->hasField('line_location')) {
             return $this->ledger();
+        }
+
+        // Stage 1.2 step 1: with the switch on «read», the lots at these places and their quantities come from the stored rows.
+        if (self::placeStockKept($s) && get_option(self::PLACE_STOCK_OPTION, 'on') === 'read') {
+            $rows = $this->referringTo($places, 'place_stock_location', 'place_stock');
+
+            if ($rows !== null) {
+                $stored = \TaxmodStock\Core\PlaceStock::stored($s, $this->recordsOf('place_stock', $rows));
+                $lots   = array_values(array_unique(array_column($stored, 'lot')));
+                // A lot lying here and elsewhere: all its places, so its rest is whole.
+                $all    = $this->storedPlaceStock($lots);
+
+                return Ledger::fromStored($s, $this->recordsOf('lot', $lots), $all);
+            }
         }
 
         $lines = $this->referringTo($places, 'line_location', 'line');
@@ -14274,7 +14292,143 @@ final class StockService
      */
     private function modelWrite(array $changes): array
     {
-        return $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+        $result = $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+
+        // Stage 1.2 step 1: the stored place stock follows every booking, in the same act (D-1419) — only the booking writes it.
+        $this->followPlaceStock($changes, $result);
+
+        return $result;
+    }
+
+    /**
+     * Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored rows of the lots a write touched, made what the book says.
+     * Nothing without the node «Platzbestand» (before its data act) or with the switch off.
+     *
+     * @param list<array<string, mixed>> $changes
+     * @param array<mixed>               $result the write's answer, whose `refs` name the records it created
+     */
+    private function followPlaceStock(array $changes, array $result): void
+    {
+        $s = $this->structure();
+
+        if (! self::placeStockKept($s)) {
+            return;
+        }
+
+        $refs = (array) ($result['refs'] ?? []);
+        $lots = [];
+
+        foreach (\TaxmodStock\Core\PlaceStock::touchedLots($s, $changes) as $lot) {
+            $id = is_int($lot) ? $lot : (int) ($refs[$lot] ?? 0);
+
+            if ($id > 0) {
+                $lots[$id] = $id;
+            }
+        }
+
+        if ($lots === []) {
+            return;
+        }
+
+        $writes = (new self())->placeStockWrites(array_values($lots));
+
+        if ($writes !== []) {
+            $this->modelAsk(fn (): array => ModelDoor::shared()->write($writes));
+        }
+    }
+
+    /** Stage 1.2 step 1: whether the stored place stock is kept — the node is there and the switch is not off. */
+    public static function placeStockKept(\TaxmodStock\Core\Structure $s): bool
+    {
+        return $s->hasNode('place_stock') && $s->hasField('place_stock_lot') && $s->hasField('place_stock_quantity')
+            && get_option(self::PLACE_STOCK_OPTION, 'on') !== 'off';
+    }
+
+    /** Stage 1.2 step 1: «off» stops writing the stored place stock (way back without a release); «read» lets pages read it. */
+    public const PLACE_STOCK_OPTION = 'taxmod_stock_place_stock';
+
+    /**
+     * The writes that make the stored rows of these lots what the book says (empty: they agree), read fresh.
+     *
+     * @param list<int> $lots
+     * @return list<array<string, mixed>>
+     */
+    public function placeStockWrites(array $lots): array
+    {
+        $s = $this->structure();
+
+        return \TaxmodStock\Core\PlaceStock::changes($s, \TaxmodStock\Core\PlaceStock::differences(
+            \TaxmodStock\Core\PlaceStock::computed($this->ledgerOf($lots), $lots),
+            $this->storedPlaceStock($lots)
+        ));
+    }
+
+    /**
+     * The stored rows of these lots — along the reference «Posten», else the node read whole and filtered.
+     *
+     * @param list<int>|null $lots null: every row
+     * @return array<string, array{row: int, lot: int, place: int, thing: int, quantity: float}>
+     */
+    public function storedPlaceStock(?array $lots = null): array
+    {
+        $s    = $this->structure();
+        $rows = $lots === null ? null : $this->referringTo($lots, 'place_stock_lot', 'place_stock');
+        $all  = \TaxmodStock\Core\PlaceStock::stored($s, $rows === null ? $this->table('place_stock') : $this->recordsOf('place_stock', $rows));
+
+        if ($lots === null || $rows !== null) {
+            return $all;
+        }
+
+        $wanted = array_flip($lots);
+
+        return array_filter($all, static fn (array $row): bool => isset($wanted[$row['lot']]));
+    }
+
+    /**
+     * Stage 1.2 step 1: stored against computed for the whole book — the nightly comparison and the migration's dry run.
+     *
+     * @return list<array{kind: string, lot: int, place: int, thing: int, row: int, stored: float, computed: float}>
+     */
+    public function placeStockDifferences(): array
+    {
+        if (! $this->structure()->hasNode('place_stock')) {
+            return [];
+        }
+
+        $ledger = $this->ledger();
+
+        return \TaxmodStock\Core\PlaceStock::differences(
+            \TaxmodStock\Core\PlaceStock::computed($ledger, $this->table('lot')->ids()),
+            $this->storedPlaceStock()
+        );
+    }
+
+    /**
+     * Stage 1.2 step 1, the migration: every row the book says, written in acts of at most `$chunk` writes. Dry run: only the counts.
+     *
+     * @return array{dry_run: bool, missing: int, extra: int, quantity: int, written: int}
+     */
+    public function buildPlaceStock(bool $dryRun, int $chunk = 400): array
+    {
+        $s     = $this->structure();
+        $diffs = $this->placeStockDifferences();
+        $count = ['missing' => 0, 'extra' => 0, 'quantity' => 0];
+
+        foreach ($diffs as $d) {
+            $count[$d['kind']]++;
+        }
+
+        $written = 0;
+
+        if (! $dryRun && $diffs !== []) {
+            foreach (array_chunk($diffs, max(1, $chunk)) as $part) {
+                $changes = \TaxmodStock\Core\PlaceStock::changes($s, $part);
+                $this->modelWhole(fn (): array => $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes)));
+                $written += count($part);
+            }
+        }
+
+        return ['dry_run' => $dryRun] + $count + ['written' => $written];
     }
 
     /**

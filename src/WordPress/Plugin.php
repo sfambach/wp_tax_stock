@@ -277,6 +277,7 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new PlaceStockAbility())->register());
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.

@@ -8313,12 +8313,14 @@ final class StockService
             throw StockError::noSubject();
         }
 
-        if (! $this->table('location')->has($place)) {
+        // Stage 1.4 «Bauen ohne Projektgebinde» (Variante A, Stefan 20.12.): place 0 = no box — the order takes only from its own
+        // reservation where the reserved goods lie, and what comes back goes to the lot's home.
+        if ($place !== 0 && ! $this->table('location')->has($place)) {
             throw StockError::notALocation($place);
         }
 
         // D-1721 (e2e Earth 06.12.): a sales box is no box to build from.
-        if ($this->reservedPlaces()->isForSale($place)) {
+        if ($place !== 0 && $this->reservedPlaces()->isForSale($place)) {
             throw StockError::reservedForSale($place);
         }
 
@@ -8337,7 +8339,8 @@ final class StockService
 
         // e2e 11.12. (after E2): a reservation names no place, and a lot's free part may now be picked into the box while the
         // reserved pieces stay where they lie — so only what the lot's places outside the box cannot hold is kept in the box.
-        $inside = array_flip($this->locationTree()->withAllBelow($place));
+        $box    = $place === 0 ? [] : $this->locationTree()->withAllBelow($place);
+        $inside = array_flip($box);
 
         foreach ($list->boundLots() as $lot => $quantity) {
             $outside      = array_sum(array_diff_key($this->ledger()->placesOf((int) $lot), $inside));
@@ -8346,7 +8349,7 @@ final class StockService
 
         // E4 (e2e 11.12.): places of another reserved area (a project's box beside this one) are the last a reserved lot is taken from.
         $areas  = $this->reservedPlaces();
-        $own    = $areas->reservingPlaceOf($place);
+        $own    = $place === 0 ? null : $areas->reservingPlaceOf($place);
         $fenced = [];
 
         foreach ($reserved as $positions) {
@@ -8361,7 +8364,7 @@ final class StockService
             }
         }
 
-        return BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, $this->takenFor($reference), $reserved, $others, $fenced);
+        return BuildPlan::rows($this->ledger(), $place, $box, $lines, $this->takenFor($reference), $reserved, $others, $fenced);
     }
 
     /**

@@ -144,6 +144,14 @@ final class StockService
     public const PRICE_WARN_PERCENT = 'taxmod_stock_price_warn_percent';
     /** Stefan 16.12. (Karte «Jetzt bauen»): the firms a new demand is asked at from the start. */
     public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
+    /** N14 (2.0): the shipping of each default shop as he enters it — firm → cost, free from a goods value (Settings › Purchasing). */
+    public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
+    /** N5 (2.0): the days within which every place with stock is counted once (rolling stocktaking). */
+    public const COUNT_CYCLE_DAYS = 'taxmod_stock_count_cycle_days';
+    /** N5b: the places with stock at the last look and the places seen booked empty since (place → day), bookkeeping only. */
+    public const ZERO_WATCH = 'taxmod_stock_zero_watch';
+    /** Stage 1.3, Frage 3: the shipping per shop name the offer comparison weighs (`apply_filters(…, [])`, shop modules may answer). */
+    public const SHOP_SHIPPING_FILTER = 'taxmod_stock_shop_shipping';
     /** Stefan 2026-11-22: whether goods may not go straight from one reserved area (a project box) into another; default no. */
     public const AREA_LOCK = 'taxmod_stock_area_lock';
 
@@ -2593,6 +2601,10 @@ final class StockService
         $found = (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
             $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
         $found['overbooked'] = $this->withoutPacksInPieces($found['overbooked']);
+        // Stage 1.2 step 1: the stored place stock against the book — a finding, never corrected silently.
+        if ($this->structure()->hasNode('place_stock') && $this->structure()->hasField('place_stock_lot')) {
+            $found['place_stock'] = $this->placeStockDifferences();
+        }
 
         return $found;
     }
@@ -2767,6 +2779,134 @@ final class StockService
         return $records === [] ? [] : $this->modelReferrers($records, $s->field($field));
     }
 
+    /** Stage 1.2 step 3: «0» counts only what lies here (way back without a release). */
+    public const AVAILABLE_ORDERED_OPTION = 'taxmod_stock_available_ordered';
+
+    /**
+     * Stage 1.2 step 3 (question 4, provisional after the recommendation): available = free + ordered − reserved, without a
+     * virtual place. $free is stock − reserved − blocked; what is ordered counts unless the option is «0».
+     */
+    public function availableOf(float $free, float $ordered): float
+    {
+        return $free + ((string) get_option(self::AVAILABLE_ORDERED_OPTION, '1') === '0' ? 0.0 : $ordered);
+    }
+
+    /**
+     * Stage 1.1 «Kachel Bestellt am Material»: what of this material is ordered and not received yet — purchases of an order that
+     * is ordered, shipped or delivered, without a lot. Read along the references (purchase, lot, order), not the whole books.
+     */
+    public function orderedOf(int $thing): float
+    {
+        $s = $this->structure();
+
+        if ($thing <= 0 || ! $s->hasField('purchase_model') || ! $s->hasField('order_lines')) {
+            return 0.0;
+        }
+
+        $purchases = $this->referringTo([$thing], 'purchase_model', 'purchase')
+            ?? array_values(array_filter($this->table('purchase')->ids(), fn (int $id): bool => (int) $this->table('purchase')->first($id, $s->field('purchase_model')) === $thing));
+
+        if ($purchases === []) {
+            return 0.0;
+        }
+
+        $lots     = $this->referringTo($purchases, 'lot_purchase', 'lot');
+        $lotTable = $lots === null ? $this->table('lot') : $this->recordsOf('lot', $lots);
+        $received = [];
+
+        foreach ($lotTable->ids() as $lot) {
+            $received[(int) $lotTable->first($lot, $s->field('lot_purchase'))] = true;
+        }
+
+        $orderIds = $this->referringTo($purchases, 'order_lines', 'order');
+        $orders   = $orderIds === null ? $this->table('order') : $this->recordsOf('order', $orderIds);
+        $rows     = $this->recordsOf('purchase', $purchases);
+        $mine     = array_flip($purchases);
+        $p        = $this->purchasing();
+        $sum      = 0.0;
+
+        foreach ($orders->ids() as $order) {
+            if (! $p->isOrdered($order, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $purchase = (int) $purchase;
+
+                if (isset($mine[$purchase]) && ! isset($received[$purchase])) {
+                    $sum += max(0.0, (float) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 0));
+                }
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * Stage 1.3 «Wo verwendet» (Stefan 22.12., 74ACT00: «wofür habe ich den?»): the parts lists that name this material — each
+     * position with its revision, board and project, read along the references (position → revision → board → project).
+     *
+     * @return list<array{project: int, board: int, revision: int, position: int, count: float}>
+     */
+    public function whereUsed(int $thing): array
+    {
+        $s = $this->structure();
+
+        foreach (['bom_position', 'board_revision', 'board', 'project'] as $node) {
+            if (! $s->hasNode($node)) {
+                return [];
+            }
+        }
+
+        foreach (\TaxmodStock\Core\ProjectBill::KEYS as $key) {
+            if (! $s->hasField($key)) {
+                return [];
+            }
+        }
+
+        $up = function (array $ids, string $field, string $node): array {
+            $found = $this->referringTo($ids, $field, $node);
+
+            if ($found !== null) {
+                return $found;
+            }
+
+            $table = $this->table($node);
+
+            return array_values(array_filter($table->ids(), fn (int $id): bool => array_intersect(array_map('intval', $table->all($id, $this->structure()->field($field))), $ids) !== []));
+        };
+
+        $positions = $thing > 0 ? $up([$thing], 'position_part', 'bom_position') : [];
+
+        if ($positions === []) {
+            return [];
+        }
+
+        $revisions = $up($positions, 'revision_positions', 'board_revision');
+        $boards    = $revisions === [] ? [] : $up($revisions, 'board_revisions', 'board');
+        $projects  = $boards === [] ? [] : $up($boards, 'project_boards', 'project');
+        $children  = function (array $ids, string $node, string $field): array {
+            $table = $this->recordsOf($node, $ids);
+            $out   = [];
+
+            foreach ($table->ids() as $id) {
+                $out[$id] = array_map('intval', $table->all($id, $this->structure()->field($field)));
+            }
+
+            return $out;
+        };
+        $rows   = $this->recordsOf('bom_position', $positions);
+        $counts = [];
+
+        foreach ($positions as $position) {
+            $count              = $rows->first($position, $s->field('position_count'));
+            $counts[$position] = is_numeric($count) ? (float) $count : 0.0;
+        }
+
+        return \TaxmodStock\Core\WhereUsed::rows($positions, $children($revisions, 'board_revision', 'revision_positions'), $children($boards, 'board', 'board_revisions'),
+            $children($projects, 'project', 'project_boards'), $counts);
+    }
+
     /**
      * D-1644 S3: the ledger of the lots that lie or lay on these places — booked there by a line, or at home there — read along
      * the references. Profiled 03.12. on an order page: the boxes of its orders built the whole book (≈ 58 000 rows). The whole
@@ -2780,6 +2920,20 @@ final class StockService
 
         if ($places === [] || isset($this->tables[$s->node('lot')], $this->tables[$s->node('line')]) || ! $s->hasField('line_location')) {
             return $this->ledger();
+        }
+
+        // Stage 1.2 step 1: with the switch on «read», the lots at these places and their quantities come from the stored rows.
+        if (self::placeStockKept($s) && get_option(self::PLACE_STOCK_OPTION, 'on') === 'read') {
+            $rows = $this->referringTo($places, 'place_stock_location', 'place_stock');
+
+            if ($rows !== null) {
+                $stored = \TaxmodStock\Core\PlaceStock::stored($s, $this->recordsOf('place_stock', $rows));
+                $lots   = array_values(array_unique(array_column($stored, 'lot')));
+                // A lot lying here and elsewhere: all its places, so its rest is whole.
+                $all    = $this->storedPlaceStock($lots);
+
+                return Ledger::fromStored($s, $this->recordsOf('lot', $lots), $all);
+            }
         }
 
         $lines = $this->referringTo($places, 'line_location', 'line');
@@ -3709,6 +3863,106 @@ final class StockService
     }
 
     /**
+     * Etappe 1.2 Weg A, data step: the set lots get the values D-1381 meant — head 0, each piece the purchase's total over all pieces
+     * of the set — in «Wert eingegeben», as one act (undo_act takes it back). dry_run writes nothing and lists what would change.
+     * Found 22.12.: the purchase's price of «1 St» (one set) reached every piece. Mind the order: it only shows in «Wert je Stück»
+     * once the model reads «Wert eingegeben» first (Weg A step 1, Stefan's card).
+     *
+     * @return array{fits: bool, written: bool, changes: list<array{lot: int, head: int, role: string, old: ?float, new: float}>, act?: mixed}
+     */
+    public function repairSetValues(bool $dryRun = true): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lot_from_set') || ! $s->hasField('lot_value_entered')) {
+            throw StockError::fromModel('The model names no «aus Set» or no «Wert eingegeben» on the lot.');
+        }
+
+        $lots      = $this->table('lot');
+        $lines     = $this->table('line');
+        $purchases = $this->table('purchase');
+        $entered   = $s->lotValueInput();
+        $parts     = [];
+        $heads     = [];
+
+        foreach ($lots->ids() as $lot) {
+            $head = (int) ($lots->first($lot, $s->field('lot_from_set')) ?? 0);
+
+            if ($head > 0 && $head !== $lot) {
+                $parts[$lot] = ['head' => $head, 'pieces' => 0.0, 'entered' => null];
+                $heads[$head] = ['purchase' => (int) ($lots->first($head, $s->field('lot_purchase')) ?? 0), 'entered' => null];
+            }
+        }
+
+        $first = [];
+
+        foreach ($lines->ids() as $line) {
+            $lot = (int) $lines->first($line, $s->field('line_lot'));
+
+            if (isset($parts[$lot]) && (! isset($first[$lot]) || $line < $first[$lot])) {
+                $first[$lot]           = $line;
+                $parts[$lot]['pieces'] = max(0.0, (float) $lines->first($line, $s->field('line_quantity')));
+            }
+        }
+
+        $moneyIds = [];
+
+        foreach (array_keys($parts + $heads) as $lot) {
+            $moneyIds[$lot] = (int) ($lots->first($lot, $entered) ?? 0);
+        }
+
+        $totals = [];
+        $price  = [];
+
+        foreach ($heads as $row) {
+            $part = $purchases->first($row['purchase'], $s->field('purchase_landed_price')) ?? $purchases->first($row['purchase'], $s->field('purchase_unit_price'));
+            $price[$row['purchase']] = (int) ($part ?? 0);
+        }
+
+        $money = $this->moneyParts(array_values(array_filter([...$moneyIds, ...$price])));
+        $read  = static function (int $part) use ($money, $s): ?float {
+            $amount = $part > 0 ? $money->first($part, $s->field('money_amount')) : null;
+
+            return is_numeric($amount) ? (float) $amount : null;
+        };
+
+        foreach ($heads as $head => $row) {
+            $heads[$head]['entered'] = $read($moneyIds[$head] ?? 0);
+            $amount                  = $read($price[$row['purchase']] ?? 0);
+            $count                   = (float) ($purchases->first($row['purchase'], $s->field('purchase_quantity')) ?? 0);
+
+            if ($amount !== null) {
+                $totals[$row['purchase']] = $amount * ($count > 0 ? $count : 1.0);
+            }
+        }
+
+        foreach ($parts as $lot => $row) {
+            $parts[$lot]['entered'] = $read($moneyIds[$lot] ?? 0);
+        }
+
+        $changes = \TaxmodStock\Core\SetValueRepair::changes($heads, $parts, $totals);
+
+        if ($dryRun || $changes === []) {
+            return ['fits' => true, 'written' => false, 'changes' => $changes];
+        }
+
+        $write = [];
+
+        foreach ($changes as $change) {
+            $text = rtrim(rtrim(number_format($change['new'], 6, '.', ''), '0'), '.');
+            $held = ($moneyIds[$change['lot']] ?? 0) > 0;
+            $unit = $held ? null : (string) ($money->first($price[$heads[$change['head']]['purchase']] ?? 0, $s->field('money_unit')) ?? '');
+            $part = [(string) $s->field('money_amount') => $text === '' ? '0' : $text] + ($unit === null || $unit === '' ? [] : [(string) $s->field('money_unit') => $unit]);
+
+            $write[] = ['op' => 'set_values', 'record' => (string) $change['lot'], 'values' => [(string) $entered => [$held ? '0' : 'neu' => $part]]];
+        }
+
+        $answer = $this->modelWrite($write);
+
+        return ['fits' => true, 'written' => true, 'changes' => $changes, 'act' => $answer['act'] ?? null];
+    }
+
+    /**
      * D-1649, his word 2026-12-02 «Icon mit Dollar- oder Eurozeichen … errechnet einen Mittelwert»: a lot without a value per
      * piece gets one, as a new money part of the field the count writes; one write, taken back by Undo (D-1410).
      *
@@ -3732,6 +3986,168 @@ final class StockService
         $part = [(string) $s->field('money_amount') => \TaxmodStock\Core\Quantity::amount($value['amount'])] + ($unit === null ? [] : [(string) $s->field('money_unit') => $unit]);
 
         return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->lotValueInput() => ['neu' => $part]]]]);
+    }
+
+    /**
+     * Stage 1.2 «Inventurseite: Platz wählen, Soll sehen, Ist eintragen»: what lies at one place, per lot — the Soll of the count.
+     *
+     * @return list<array{lot: int, thing: int, name: string, quantity: float}>
+     */
+    public function placeCountSheet(int $place): array
+    {
+        $ledger = $this->ledgerAt([$place]);
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $out    = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $places) {
+            if (isset($places[$place])) {
+                $out[] = ['lot' => (int) $lot, 'thing' => (int) $ledger->thingOf($lot), 'name' => (string) ($lots->first($lot, $s->field('label')) ?? '#' . $lot), 'quantity' => (float) $places[$place]];
+            }
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$a['name'], $a['lot']] <=> [$b['name'], $b['lot']]);
+
+        return $out;
+    }
+
+    /**
+     * Stage 1.2: the count of one place booked — per lot whose Ist differs from its Soll one correction row (Ist − Soll), all in
+     * one Vorgang; a lot left empty stays as it is. Nothing differs: refused (nothing_to_book), nothing is booked.
+     *
+     * @param array<int, string> $counted lot → Ist
+     * @return array<string, mixed>
+     */
+    public function bookPlaceCount(int $place, array $counted, string $today, string $who): array
+    {
+        $soll = array_column($this->placeCountSheet($place), 'quantity', 'lot');
+        $rows = [];
+
+        foreach ($counted as $lot => $ist) {
+            $ist = \Taxmod\Core\Renderer\DecimalText::typed((string) $ist) ?? '';
+
+            if ($ist === '' || ! isset($soll[(int) $lot])) {
+                continue;
+            }
+
+            if (! is_numeric($ist) || (float) $ist < 0.0) {
+                throw new \InvalidArgumentException('lot ' . (int) $lot . ': the counted quantity is no number of 0 or more.');
+            }
+
+            $delta = (float) $ist - $soll[(int) $lot];
+
+            if (abs($delta) > 0.0000001) {
+                $rows[] = ['lot' => (int) $lot, 'place' => $place, 'quantity' => \TaxmodStock\Core\QuantityParts::text($delta)];
+            }
+        }
+
+        // N5 (2.0): a count is a count even without differences — the place's day is set, so rolling stocktaking moves on.
+        $stamp = $this->countedOnWrite($place, $today);
+
+        if ($rows === []) {
+            if ($stamp === []) {
+                throw StockError::nothingToBook();
+            }
+
+            return $this->modelWrite($stamp);
+        }
+
+        $name = (string) ($this->table('location')->first($place, $this->structure()->field('label')) ?? '#' . $place);
+
+        /* translators: 1: the place counted, 2: who counted */
+        $answer = $this->bookCorrection($rows, sprintf(__('Stocktaking %1$s (%2$s)', 'taxmod-stock'), $name, $who), $today);
+
+        if ($stamp !== []) {
+            $this->modelWrite($stamp);
+        }
+
+        return $answer;
+    }
+
+    /** N5: the write that sets «Zuletzt gezählt» of a place; none while the model lacks the field. */
+    private function countedOnWrite(int $place, string $today): array
+    {
+        $s = $this->structure();
+
+        return $s->hasField('location_counted_on') && $place > 0
+            ? [['op' => 'set_values', 'record' => (string) $place, 'values' => [(string) $s->field('location_counted_on') => substr($today, 0, 10)]]]
+            : [];
+    }
+
+    /** N5: the days of the rolling stocktaking's cycle (option, default a year). */
+    public function countCycleDays(): int
+    {
+        $days = absint(get_option(self::COUNT_CYCLE_DAYS, \TaxmodStock\Core\RollingCount::DAYS_DEFAULT));
+
+        return $days > 0 ? $days : \TaxmodStock\Core\RollingCount::DAYS_DEFAULT;
+    }
+
+    /**
+     * N5 (2.0, Idealbild): the places due for counting — each place with stock of its own (not counting what lies below it), never
+     * counted first, then the oldest count. Empty while the model lacks «Zuletzt gezählt» (model act pending). One ledger read.
+     *
+     * @return list<array{place: int, counted: ?string}>
+     */
+    public function placesDue(string $today, int $limit = 20): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('location_counted_on')) {
+            return [];
+        }
+
+        $ledger  = $this->ledger();
+        $places  = $this->table('location');
+        $counted = [];
+        $all     = [];
+
+        foreach ($places->ids() as $place) {
+            $day         = trim((string) ($places->first($place, $s->field('location_counted_on')) ?? ''));
+            $all[$place] = $day === '' ? null : $day;
+
+            if (array_filter(\TaxmodStock\Core\ProjectBill::present($ledger, [$place]), static fn (float $pieces): bool => $pieces > 0) !== []) {
+                $counted[$place] = $all[$place];
+            }
+        }
+
+        $this->watchEmptied(array_keys($counted), $all, $today);
+
+        return array_map(static fn (int $place): array => ['place' => $place, 'counted' => $counted[$place]],
+            array_slice(\TaxmodStock\Core\RollingCount::due($counted, $today, $this->countCycleDays()), 0, $limit));
+    }
+
+    /**
+     * N5b: the places booked empty since they were last seen with stock and not counted since, place → day. Filled by
+     * {@see placesDue()}, which compares with the last look; empty while the model lacks «Zuletzt gezählt».
+     *
+     * @return array<int, string>
+     */
+    public function placesEmptied(): array
+    {
+        return $this->emptied;
+    }
+
+    /** @var array<int, string> */
+    private array $emptied = [];
+
+    /**
+     * @param list<int>           $stocked places with stock now
+     * @param array<int, ?string> $counted every place → its last count
+     */
+    private function watchEmptied(array $stocked, array $counted, string $today): void
+    {
+        $raw     = get_option(self::ZERO_WATCH, []);
+        $raw     = is_array($raw) ? $raw : [];
+        $before  = array_map('intval', (array) ($raw['stocked'] ?? $stocked));
+        $pending = array_map('strval', (array) ($raw['emptied'] ?? []));
+
+        $this->emptied = \TaxmodStock\Core\RollingCount::emptied($before, $stocked, $pending, $counted, $today);
+        sort($stocked);
+        $next = ['stocked' => $stocked, 'emptied' => $this->emptied];
+
+        if ($next !== $raw) {
+            update_option(self::ZERO_WATCH, $next, false);
+        }
     }
 
     /**
@@ -3797,7 +4213,7 @@ final class StockService
         // Stefan 10.12. «wenn … das WE gebucht wird, kann doch auch die Bezugsquelle … übernommen werden»: in the same act each
         // material received keeps the order's firm and the purchase's number as its «Bezugsquelle»; the price is read from the
         // purchase anyway (D-1314).
-        return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
+        $booked = $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
             $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
             $fresh  = new self();
             $fresh->sourcesFromReceipt($order, array_keys($choices));
@@ -3805,6 +4221,15 @@ final class StockService
 
             return $missed === [] ? $result : $result + ['unreserved' => $missed];
         });
+
+        // Stage 1.7: parts ordered for a Bezug have come in — Home Assistant hears it when that event is ticked.
+        if ($wanted !== []) {
+            do_action(Notify\HomeAssistant::ACTION, 'wanted_arrived', __('Missing parts arrived', 'taxmod-stock'),
+                sprintf(/* translators: 1: order items, 2: Bezüge */ __('%1$d ordered item(s) for %2$d purpose(s) booked in.', 'taxmod-stock'), count($wanted), count(array_unique($wanted))),
+                Admin\InboundPage::orderUrl($order, ''));
+        }
+
+        return $booked;
     }
 
     /**
@@ -4889,7 +5314,8 @@ final class StockService
                 'node'         => $s->node('location'),
                 'parent_field' => $s->field('location_parent'),
                 'label_field'  => $this->placeWords(),
-                'exclude'      => $exclude,
+                // F42 rest: a place laid still is chosen no more, unless it is the one chosen already.
+                'exclude'      => array_values(array_unique([...$exclude, ...array_diff(array_keys($this->retiredPlaces()), [$chosen])])),
                 'preselected'  => $chosen,
                 'form'         => $form,
                 // D-1360: the material's Standard-Lagerorte on top as «Bevorzugt» (modeller 0.2.95; an older one ignores it).
@@ -5590,6 +6016,63 @@ final class StockService
         return $answer;
     }
 
+    /**
+     * F42 rest (2.0): the places laid still — kept for the bookings that name them, left out of the choosers and the stock
+     * tree. The same field «Archiviert» as a material's (D-1611, it lies at the model's base node); one read for all places.
+     *
+     * @return array<int, true> place → laid still
+     */
+    public function retiredPlaces(): array
+    {
+        if ($this->retiredPlaces !== null) {
+            return $this->retiredPlaces;
+        }
+
+        if (! $this->structure()->hasField('retired')) {
+            return $this->retiredPlaces = [];
+        }
+
+        $words = $this->fieldWords($this->table('location')->ids(), ['retired'])['retired'] ?? [];
+
+        return $this->retiredPlaces = array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    private ?array $retiredPlaces = null;
+
+    /** F42 rest: why a place cannot be laid still — empty when it can: the model has the field and nothing lies there or below. */
+    public function placeRetireRefused(int $place): string
+    {
+        return match (true) {
+            ! $this->structure()->hasField('retired')            => __('the model has no field «Retired»', 'taxmod-stock'),
+            $this->placeDeletion($place, true)['lots'] !== []    => __('goods lie there or below', 'taxmod-stock'),
+            default                                              => '',
+        };
+    }
+
+    /**
+     * F42 rest: lays a place still with every place below it, or brings them back, in one act (its change number takes it back).
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function retirePlace(int $place, bool $retire): array
+    {
+        if (! $this->table('location')->has($place)) {
+            throw StockError::notALocation($place);
+        }
+
+        $refused = $retire ? $this->placeRetireRefused($place) : '';
+
+        if ($refused !== '') {
+            throw StockError::cannotRetire('#' . $place . ': ' . $refused);
+        }
+
+        $relation            = (string) $this->structure()->field('retired');
+        $answer              = $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => $retire ? '1' : '0']], $this->locationTree()->withAllBelow($place)));
+        $this->retiredPlaces = null;
+
+        return $answer;
+    }
+
     /** F42: why a place type cannot go — empty when it can: no place may use it, and nothing else point at it. */
     public function placeTypeDeletionRefused(int $type): string
     {
@@ -5982,7 +6465,7 @@ final class StockService
         $outbound = array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
         $reserved = $this->reservedPlaces();
 
-        return BlockedStock::byThing($byPlace, $this->blockedLots(array_map('intval', $lots)), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
+        return BlockedStock::byThing($byPlace, array_values(array_unique([...$this->blockedLots(array_map('intval', $lots)), ...array_keys($this->blockReasons(array_map('intval', $lots)))])), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
     }
 
     /**
@@ -6072,7 +6555,7 @@ final class StockService
             $lots[$lot] = min(max($inBox[$lot] ?? 0.0, $named[$lot] ?? 0.0), $ledger->restOf($lot));
         }
 
-        $blocked = array_flip($this->blockedLots(array_keys($lots)));
+        $blocked = array_flip($this->blockedLots(array_keys($lots))) + $this->blockReasons(array_keys($lots));
         $defect  = $s->hasField('lot_condition') && $s->hasValue('test_defect') && $lots !== [] ? $this->recordsOf('lot', array_keys($lots)) : null;
         $out     = [];
         $free    = [];
@@ -6229,6 +6712,58 @@ final class StockService
     public function reserve(int $subject, string $deadline, int $thing, string $quantity, ?int $lot, string $today, string $title): array
     {
         return $this->reserveRows($subject, $deadline, [new ReservationRow($thing, $quantity, $lot)], $today, $title);
+    }
+
+    /**
+     * B8 (2.0, provisional): a box reserved for a Bezug — everything that lies in it and in the places inside it, each lot where
+     * it lies, as one reservation of the subject (one act). Lots already bound to a reservation stay as they are; what comes into
+     * the box later is not reserved by this. Refused when nothing free lies there.
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function reserveBox(int $box, int $subject, string $deadline, string $today, string $title): array
+    {
+        $rows = $this->boxReservationRows($box);
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->reserveRows($subject, $deadline, $rows, $today, $title);
+    }
+
+    /**
+     * B8: what {@see reserveBox()} would reserve — per lot and place inside the box, the free rest; lots bound already and places
+     * reserved as a whole are left out.
+     *
+     * @return list<ReservationRow>
+     */
+    public function boxReservationRows(int $box): array
+    {
+        $inside = array_flip($this->locationTree()->withAllBelow($box));
+        $bound  = $this->boundLots();
+        $ledger = $this->ledger();
+        $areas  = $this->reservedPlaces();
+        $rows   = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $at) {
+            $thing = $ledger->thingOf($lot);
+
+            if ($thing === null || isset($bound[$lot])) {
+                continue;
+            }
+
+            foreach (array_intersect_key($at, $inside) as $place => $quantity) {
+                // A place reserved as a whole (production, a project's or the sales box, D-1082/D-1720) keeps its own Bezug.
+                if ($areas->reservingPlaceOf((int) $place) !== null) {
+                    continue;
+                }
+
+                $rows[] = new ReservationRow($thing, DecimalText::stored($quantity), $lot, null, (int) $place);
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -7013,6 +7548,108 @@ final class StockService
         return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), [$field => true]);
     }
 
+    /** N25: Fertigung's answer to «which bare boards does this order line name» — `['title' => line]`. */
+    public const BOARDS_NAMED = 'taxmod_mf_boards_named';
+
+    /**
+     * N25 (2.0, assumption; Koordinator 23.12.): for order lines of a board («Leiterplatte <gerber name>», JLCPCB), the bare
+     * board materials of the revisions they name, as Fertigung finds them — every fitting revision, none when no board fits.
+     * Only a proposal: nothing is set, the person assigns. One ask per distinct title.
+     *
+     * @param array<int, string> $titles purchase → its line text
+     * @return array<int, list<array{thing: int, revision: int, label: string}>> purchase → proposals
+     */
+    public function boardProposals(array $titles): array
+    {
+        $asked = [];
+        $out   = [];
+
+        foreach ($titles as $purchase => $title) {
+            $title = trim($title);
+
+            if (! str_starts_with($title, 'Leiterplatte ')) {
+                continue;
+            }
+
+            if (! array_key_exists($title, $asked)) {
+                $answer        = apply_filters(self::BOARDS_NAMED, null, ['title' => $title]);
+                $asked[$title] = is_array($answer) ? array_values(array_filter($answer, static fn (mixed $b): bool => is_array($b) && (int) ($b['thing'] ?? 0) > 0)) : [];
+            }
+
+            if ($asked[$title] !== []) {
+                $out[$purchase] = array_map(static fn (array $b): array => ['thing' => (int) $b['thing'], 'revision' => (int) ($b['revision'] ?? 0), 'label' => (string) ($b['label'] ?? '')], $asked[$title]);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stage 1.6 «Material vorschlagen» (KI-Konzept, step 2; provisional): for an order item without material, the materials it may
+     * be — first without AI (earlier order items of the same title that have a material, then the modeller's similarity rule),
+     * then, when the AI is on, its verdict: the same material, a similar one to copy with other values, or none. Nothing is
+     * written; assigning stays the person's act in «Zuordnen».
+     *
+     * @return array{purchase: int, text: string, candidates: list<array{record: int, title: string, reason: string}>, ai: array<string, mixed>|null, ai_note: string}
+     */
+    public function suggestMaterial(int $purchase): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+
+        if (! $purchases->has($purchase)) {
+            throw StockError::noPurchase($purchase);
+        }
+
+        $text  = trim((string) ($purchases->first($purchase, $s->field('label')) ?? ''));
+        $key   = \TaxmodStock\Core\Tidy::key($text);
+        $out   = [];
+        $words = $this->things();
+
+        foreach ($key === '' ? [] : $purchases->ids() as $other) {
+            $thing = (int) ($purchases->first($other, $s->field('purchase_model')) ?? 0);
+
+            if ($other !== $purchase && $thing > 0 && ! isset($out[$thing]) && \TaxmodStock\Core\Tidy::key((string) ($purchases->first($other, $s->field('label')) ?? '')) === $key) {
+                $out[$thing] = ['record' => $thing, 'title' => $words->word($thing), 'reason' => 'same_title'];
+            }
+        }
+
+        // N25 (2.0, assumption): a board line names its revision — its bare board first, beside the same title's earlier ones.
+        foreach ($this->boardProposals([$purchase => $text])[$purchase] ?? [] as $board) {
+            if (! isset($out[$board['thing']])) {
+                $out[$board['thing']] = ['record' => $board['thing'], 'title' => $words->word($board['thing']), 'reason' => 'board_revision'];
+            }
+        }
+
+        foreach ($text === '' ? [] : $this->similarRecords('material', mb_substr($text, 0, 200), '', 5) as $hit) {
+            if ($hit['record'] > 0 && ! isset($out[$hit['record']])) {
+                $out[$hit['record']] = ['record' => $hit['record'], 'title' => $hit['title'], 'reason' => $hit['reason']];
+            }
+        }
+
+        $candidates = array_values(array_slice($out, 0, 6, true));
+        $ai         = null;
+        $note       = '';
+
+        if ($text !== '' && \TaxmodStock\WordPress\Ai\Assistant::ready()) {
+            $answer = \TaxmodStock\WordPress\Ai\Assistant::ask('suggest-material',
+                'You compare an electronics shop order line with candidate materials of a parts stock. Decide: "same" (one candidate is exactly the bought part), "similar" (one candidate is the same kind of part but some values differ, e.g. voltage or size: name each differing value) or "none". Answer in German for the notes.',
+                (string) wp_json_encode(['bought' => $text, 'candidates' => array_map(static fn (array $c): array => ['id' => $c['record'], 'name' => $c['title']], $candidates)], JSON_UNESCAPED_UNICODE),
+                ['type' => 'object', 'additionalProperties' => false, 'required' => ['case', 'candidate', 'differences', 'note'], 'properties' => [
+                    'case'        => ['type' => 'string', 'enum' => ['same', 'similar', 'none']],
+                    'candidate'   => ['type' => 'integer', 'description' => 'id of the chosen candidate, 0 for none'],
+                    'differences' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false, 'required' => ['field', 'candidate_value', 'bought_value'], 'properties' => [
+                        'field' => ['type' => 'string'], 'candidate_value' => ['type' => 'string'], 'bought_value' => ['type' => 'string'],
+                    ]]],
+                    'note'        => ['type' => 'string'],
+                ]]);
+            $ai   = is_array($answer) ? $answer : null;
+            $note = $answer instanceof \WP_Error ? $answer->get_error_message() : '';
+        }
+
+        return ['purchase' => $purchase, 'text' => $text, 'candidates' => $candidates, 'ai' => $ai, 'ai_note' => $note];
+    }
+
     /**
      * D-1695: the materials or contacts that look like the one about to be made — the modeller's one rule (taxmod/similar-records),
      * the stock only naming its fields: a material by its name and every field pointing at the data element «Teilenummer», a
@@ -7210,6 +7847,286 @@ final class StockService
         asort($names, SORT_NATURAL | SORT_FLAG_CASE);
 
         return $names;
+    }
+
+    /**
+     * B18 (2.0, provisional): the materials the manufacturer no longer makes, each with its successor (0: none named). One read of
+     * the Lager records; empty while the model has no «Abgekündigt».
+     *
+     * @return array<int, int> material → successor material
+     */
+    public function discontinued(): array
+    {
+        if ($this->discontinued !== null) {
+            return $this->discontinued;
+        }
+
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_discontinued')) {
+            return $this->discontinued = [];
+        }
+
+        $lager = $this->table('lager');
+        $out   = [];
+
+        foreach ($lager->ids() as $record) {
+            $flag  = strtolower(trim((string) ($lager->first($record, $s->field('lager_discontinued')) ?? '')));
+            $thing = (int) ($lager->first($record, $s->field('lager_thing')) ?? 0);
+
+            if ($thing > 0 && in_array($flag, ['1', 'ja', 'yes', 'true'], true)) {
+                $out[$thing] = $s->hasField('lager_successor') ? (int) ($lager->first($record, $s->field('lager_successor')) ?? 0) : 0;
+            }
+        }
+
+        return $this->discontinued = $out;
+    }
+
+    /** @var array<int, int>|null */
+    private ?array $discontinued = null;
+
+    /**
+     * N1 (2.0, provisional): per material the terms of the source that counts for reordering ({@see ReorderPoint::terms()}) —
+     * lead time in days and minimum order quantity; empty while the model has neither field. One read of the sources.
+     *
+     * @param list<int> $things
+     * @return array<int, array{lead: int, moq: float}>
+     */
+    public function reorderTerms(array $things): array
+    {
+        $s = $this->structure();
+
+        if ($things === [] || ! $s->hasNode('source') || ! $s->hasField('lager_sources') || (! $s->hasField('source_lead_days') && ! $s->hasField('source_min_quantity'))) {
+            return [];
+        }
+
+        $parts  = $this->table('source');
+        $lager  = $this->table('lager');
+        $number = static fn (int $part, string $key): float => $s->hasField($key) && is_numeric($parts->first($part, $s->field($key))) ? (float) $parts->first($part, $s->field($key)) : 0.0;
+        $out    = [];
+
+        foreach ($things as $thing) {
+            $record = $this->things()->lagerOf($thing);
+            $terms  = [];
+
+            foreach ($record === null ? [] : $lager->all($record, $s->field('lager_sources')) as $part) {
+                $terms[] = ['lead' => (int) $number((int) $part, 'source_lead_days'), 'moq' => $number((int) $part, 'source_min_quantity')];
+            }
+
+            if ($terms !== []) {
+                $out[$thing] = \TaxmodStock\Core\ReorderPoint::terms($terms);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N3 (2.0): what these lots went into and what they contain ({@see \TaxmodStock\Core\Trace}) — the bookings naming a
+     * reference, one pass (CD-7).
+     *
+     * @param list<int> $lots
+     * @return array{used: array<int, list<array{reference: int, kind: string, date: string, quantity: float}>>, contains: array<int, list<array{lot: int, thing: int, quantity: float, reference: int}>>}
+     */
+    public function traceOfLots(array $lots): array
+    {
+        $s = $this->structure();
+
+        if ($lots === [] || ! $s->hasField('transaction_reference')) {
+            return ['used' => [], 'contains' => []];
+        }
+
+        $kinds = [];
+
+        foreach (['receipt', 'build', 'consumption', 'sale', 'loss', 'scrap'] as $kind) {
+            if ($s->hasValue('kind_' . $kind)) {
+                $kinds[(int) $s->value('kind_' . $kind)] = $kind;
+            }
+        }
+
+        $ledger = $this->ledger();
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $found  = [];
+
+        foreach ($deals->ids() as $deal) {
+            $kind      = $kinds[(int) $deals->first($deal, $s->field('transaction_kind'))] ?? null;
+            $reference = (int) $deals->first($deal, $s->field('transaction_reference'));
+
+            if ($kind === null || $reference <= 0) {
+                continue;
+            }
+
+            $date = substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10);
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot = (int) $lines->first((int) $line, $s->field('line_lot'));
+
+                if ($lot > 0) {
+                    $found[] = ['kind' => $kind, 'reference' => $reference, 'date' => $date, 'lot' => $lot, 'thing' => (int) ($ledger->thingOf($lot) ?? 0), 'quantity' => (float) $lines->first((int) $line, $s->field('line_quantity'))];
+                }
+            }
+        }
+
+        return \TaxmodStock\Core\Trace::of($found, array_map('intval', $lots));
+    }
+
+    /**
+     * N11 (2.0, provisional): the document journal beside the quantity journal — every transaction of a month as one line: its
+     * date, kind, reference, how many lines and the pieces in and out. Read from the same transactions, nothing stored.
+     *
+     * @return list<array{deal: int, date: string, kind: int, reference: int, lines: int, in: float, out: float}> newest first
+     */
+    public function documentJournal(string $month): array
+    {
+        $s     = $this->structure();
+        $deals = $this->table('transaction');
+        $lines = $this->table('line');
+        $refs  = $s->hasField('transaction_reference');
+        $out   = [];
+
+        foreach ($deals->ids() as $deal) {
+            $date = (string) $deals->first($deal, $s->field('transaction_date'));
+
+            if (substr($date, 0, 7) !== $month) {
+                continue;
+            }
+
+            $in = $taken = 0.0;
+            $ids = $deals->all($deal, $s->field('transaction_lines'));
+
+            foreach ($ids as $line) {
+                $quantity = (float) $lines->first((int) $line, $s->field('line_quantity'));
+                $quantity >= 0.0 ? $in += $quantity : $taken -= $quantity;
+            }
+
+            $out[] = ['deal' => (int) $deal, 'date' => $date, 'kind' => (int) $deals->first($deal, $s->field('transaction_kind')),
+                'reference' => $refs ? (int) $deals->first($deal, $s->field('transaction_reference')) : 0, 'lines' => count($ids), 'in' => $in, 'out' => $taken];
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$b['date'], $b['deal']] <=> [$a['date'], $a['deal']]);
+
+        return $out;
+    }
+
+    /**
+     * N8 (2.0): the month report — the stock's value now, the month's losses and the slow movers. One pass over the bookings
+     * (CD-7), the prices of the lots concerned in one read.
+     *
+     * @return array{value: float, unpriced: int, losses: array{rows: list<array{thing: int, pieces: float, value: float, unpriced: int}>, total: float}, slow: list<array{thing: int, pieces: float, value: float, last: string}>}
+     */
+    public function monthReport(string $month, string $today, int $slowDays = 365): array
+    {
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $kinds  = [];
+
+        foreach (['loss', 'scrap', 'consumption', 'sale', 'build'] as $kind) {
+            if ($s->hasValue('kind_' . $kind)) {
+                $kinds[(int) $s->value('kind_' . $kind)] = $kind;
+            }
+        }
+
+        $deals   = $this->table('transaction');
+        $lines   = $this->table('line');
+        $found   = [];
+        $lastOut = [];
+
+        foreach ($deals->ids() as $deal) {
+            $kind = $kinds[(int) $deals->first($deal, $s->field('transaction_kind'))] ?? null;
+
+            if ($kind === null) {
+                continue;
+            }
+
+            $date = substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10);
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot      = (int) $lines->first((int) $line, $s->field('line_lot'));
+                $thing    = $ledger->thingOf($lot);
+                $quantity = (float) $lines->first((int) $line, $s->field('line_quantity'));
+
+                if ($thing === null) {
+                    continue;
+                }
+
+                if ($quantity < 0.0 && $date > ($lastOut[$thing] ?? '')) {
+                    $lastOut[$thing] = $date;
+                }
+
+                if (in_array($kind, ['loss', 'scrap'], true) && substr($date, 0, 7) === $month) {
+                    $found[] = ['date' => $date, 'kind' => $kind, 'thing' => $thing, 'lot' => $lot, 'quantity' => $quantity];
+                }
+            }
+        }
+
+        $rests = [];
+
+        foreach ($ledger->things() as $thing) {
+            foreach ($ledger->lotsOf($thing) as $lot) {
+                $rest = $ledger->restOf($lot);
+
+                if ($rest > 0.0) {
+                    $rests[$lot] = [$thing, $rest];
+                }
+            }
+        }
+
+        $prices   = (new InboundService($this))->lotPrices(array_values(array_unique([...array_keys($rests), ...array_column($found, 'lot')])));
+        $stock    = [];
+        $unpriced = 0;
+
+        foreach ($rests as $lot => [$thing, $rest]) {
+            $stock[$thing] ??= ['pieces' => 0.0, 'value' => 0.0];
+            $stock[$thing]['pieces'] += $rest;
+            $stock[$thing]['value']  += $rest * ($prices[$lot] ?? 0.0);
+            $unpriced                += isset($prices[$lot]) ? 0 : 1;
+        }
+
+        return [
+            'value'    => array_sum(array_column($stock, 'value')),
+            'unpriced' => $unpriced,
+            'losses'   => \TaxmodStock\Core\MonthReport::losses($found, $prices, $month),
+            'slow'     => \TaxmodStock\Core\MonthReport::slowMovers($stock, $lastOut, $today, $slowDays),
+        ];
+    }
+
+    /**
+     * N1 (2.0, provisional): what each material was used per day over the last `$days` days — the Verbrauch bookings, one pass over
+     * the book (CD-7). A Storno of a consumption books the pieces back and so lowers it again.
+     *
+     * @return array<int, float> material → pieces per day
+     */
+    public function usedPerDay(string $today, int $days = 365): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasValue('kind_consumption')) {
+            return [];
+        }
+
+        $since  = (new \DateTimeImmutable(substr($today, 0, 10)))->modify('-' . max(1, $days) . ' days')->format('Y-m-d');
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $used   = [];
+
+        foreach ($deals->ids() as $deal) {
+            if ((int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_consumption')
+                || substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10) < $since) {
+                continue;
+            }
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $thing = $ledger->thingOf((int) $lines->first((int) $line, $s->field('line_lot')));
+
+                if ($thing !== null) {
+                    $used[$thing] = ($used[$thing] ?? 0.0) - (float) $lines->first((int) $line, $s->field('line_quantity'));
+                }
+            }
+        }
+
+        return array_map(static fn (float $pieces): float => max(0.0, $pieces) / max(1, $days), $used);
     }
 
     /**
@@ -7661,6 +8578,41 @@ final class StockService
         }
 
         return $out;
+    }
+
+    /** Stage 1.4: the manufacturing module answers a kit material's content from its revision. */
+    public const KIT_FILTER = 'taxmod_stock_kit';
+
+    /**
+     * Stage 1.4, Frage 5 (Stefan 23.12. «ja denke schon … beim drehgeber haben wir den drehgeber und den knopf im set das ist
+     * wichtig»): every kit looks alike — a bought set or kit with its «Set-Inhalt», a kit packed in the manufacturing with the
+     * content of its revision (L4). Null for a material that is none of them.
+     *
+     * @return array{source: 'set'|'revision', revision: int, content: array<int, float>}|null
+     */
+    public function kitOf(int $thing): ?array
+    {
+        $set = $this->setContentOf($thing);
+
+        if ($set !== []) {
+            return ['source' => 'set', 'revision' => 0, 'content' => $set];
+        }
+
+        $answer = apply_filters(self::KIT_FILTER, null, $thing);
+
+        if (! is_array($answer) || ! is_array($answer['content'] ?? null)) {
+            return null;
+        }
+
+        $content = [];
+
+        foreach ($answer['content'] as $part => $quantity) {
+            if ((int) $part > 0 && is_numeric($quantity)) {
+                $content[(int) $part] = (float) $quantity;
+            }
+        }
+
+        return ['source' => 'revision', 'revision' => (int) ($answer['revision'] ?? 0), 'content' => $content];
     }
 
     /** D-1381: the set lot a lot came from, 0 for none — read from the lot's own row, so a material's scoped view has it. */
@@ -8169,12 +9121,14 @@ final class StockService
             throw StockError::noSubject();
         }
 
-        if (! $this->table('location')->has($place)) {
+        // Stage 1.4 «Bauen ohne Projektgebinde» (Variante A, Stefan 20.12.): place 0 = no box — the order takes only from its own
+        // reservation where the reserved goods lie, and what comes back goes to the lot's home.
+        if ($place !== 0 && ! $this->table('location')->has($place)) {
             throw StockError::notALocation($place);
         }
 
         // D-1721 (e2e Earth 06.12.): a sales box is no box to build from.
-        if ($this->reservedPlaces()->isForSale($place)) {
+        if ($place !== 0 && $this->reservedPlaces()->isForSale($place)) {
             throw StockError::reservedForSale($place);
         }
 
@@ -8193,7 +9147,8 @@ final class StockService
 
         // e2e 11.12. (after E2): a reservation names no place, and a lot's free part may now be picked into the box while the
         // reserved pieces stay where they lie — so only what the lot's places outside the box cannot hold is kept in the box.
-        $inside = array_flip($this->locationTree()->withAllBelow($place));
+        $box    = $place === 0 ? [] : $this->locationTree()->withAllBelow($place);
+        $inside = array_flip($box);
 
         foreach ($list->boundLots() as $lot => $quantity) {
             $outside      = array_sum(array_diff_key($this->ledger()->placesOf((int) $lot), $inside));
@@ -8202,7 +9157,7 @@ final class StockService
 
         // E4 (e2e 11.12.): places of another reserved area (a project's box beside this one) are the last a reserved lot is taken from.
         $areas  = $this->reservedPlaces();
-        $own    = $areas->reservingPlaceOf($place);
+        $own    = $place === 0 ? null : $areas->reservingPlaceOf($place);
         $fenced = [];
 
         foreach ($reserved as $positions) {
@@ -8217,7 +9172,7 @@ final class StockService
             }
         }
 
-        return BuildPlan::rows($this->ledger(), $place, $this->locationTree()->withAllBelow($place), $lines, $this->takenFor($reference), $reserved, $others, $fenced);
+        return BuildPlan::rows($this->ledger(), $place, $box, $lines, $this->takenFor($reference), $reserved, $others, $fenced);
     }
 
     /**
@@ -8800,6 +9755,157 @@ final class StockService
         return $out;
     }
 
+    /** Plan 1.3: a material's value per piece over the lots it has, weighted by what lies there; null without a value. */
+    public function valuePerPieceOf(int $thing): ?float
+    {
+        $ledger = $this->ledger();
+        $lots   = $ledger->lotsOf($thing);
+        $values = $this->valuesPerPiece($lots);
+        $sum    = 0.0;
+        $pieces = 0.0;
+
+        foreach ($values as $lot => $value) {
+            $rest    = max(0.0, array_sum($ledger->placesOf($lot)));
+            $sum    += $value['amount'] * max($rest, 1e-9);
+            $pieces += max($rest, 1e-9);
+        }
+
+        return $pieces > 0.0 ? $sum / $pieces : null;
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste, Stefan 23.12.): the value per piece of many materials at once — as {@see self::valuePerPieceOf()},
+     * the lots of all of them read in one run (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, float> thing → value per piece; a material without a value is absent
+     */
+    public function valuePerPieceByThing(array $things): array
+    {
+        $ledger = $this->ledger();
+        $lotsOf = [];
+
+        foreach ($things as $thing) {
+            $lotsOf[$thing] = $ledger->lotsOf($thing);
+        }
+
+        $values = $this->valuesPerPiece(array_merge([], ...array_values($lotsOf)));
+        $out    = [];
+
+        foreach ($lotsOf as $thing => $lots) {
+            $sum    = 0.0;
+            $pieces = 0.0;
+
+            foreach ($lots as $lot) {
+                if (isset($values[$lot])) {
+                    $rest    = max(max(0.0, array_sum($ledger->placesOf($lot))), 1e-9);
+                    $sum    += $values[$lot]['amount'] * $rest;
+                    $pieces += $rest;
+                }
+            }
+
+            if ($pieces > 0.0) {
+                $out[$thing] = $sum / $pieces;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste): what of each material is ordered and not received yet — {@see self::orderedOf()} for all of
+     * them in one run: the purchases, their lots and the orders read once.
+     *
+     * @return array<int, float> thing → pieces ordered
+     */
+    public function orderedByThing(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('purchase_model') || ! $s->hasField('order_lines')) {
+            return [];
+        }
+
+        $purchases = $this->table('purchase');
+        $lots      = $this->table('lot');
+        $orders    = $this->table('order');
+        $received  = [];
+
+        foreach ($lots->ids() as $lot) {
+            $received[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
+        }
+
+        $p   = $this->purchasing();
+        $out = [];
+
+        foreach ($orders->ids() as $order) {
+            if (! $p->isOrdered($order, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $purchase = (int) $purchase;
+                $thing    = (int) $purchases->first($purchase, $s->field('purchase_model'));
+
+                if ($thing > 0 && ! isset($received[$purchase])) {
+                    $out[$thing] = ($out[$thing] ?? 0.0) + max(0.0, (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0));
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste): the parts of a group's naming rule in their order, and what each material shows in them — the
+     * list puts them beside the name as columns of their own. Empty where the modeller cannot tell (before its naming parts)
+     * or the group names none.
+     *
+     * @param list<int> $things
+     * @return array{parts: array<int, string>, values: array<int, array<int, string>>} relation → field name; thing → relation → shown value
+     */
+    public function namePartsOf(int $group, array $things): array
+    {
+        $door = ModelDoor::shared();
+
+        if ($group <= 0 || ! method_exists($door, 'nameParts')) {
+            return ['parts' => [], 'values' => []];
+        }
+
+        $fields = $this->fieldsOf($group);
+        $parts  = [];
+
+        foreach ($door->nameParts($group) as $relation) {
+            // The rule may name the category's own name (its own field id stands for it) — that is no value to compare.
+            if (isset($fields[$relation])) {
+                $parts[$relation] = $fields[$relation]['name'];
+            }
+        }
+
+        return ['parts' => $parts, 'values' => $parts === [] || $things === [] ? [] : $door->firstValuesOf($things, array_keys($parts))];
+    }
+
+    /**
+     * Plan 1.3 «Ähnliche Teile, wenn teuer oder nicht lieferbar» (provisional): the other materials of the same group with
+     * free stock, most first — what may stand in for a part the shops do not have or sell dear. Read only.
+     *
+     * @return array<int, float> thing → free pieces, at most `$max`
+     */
+    public function alternativesInStock(int $thing, int $max = 5): array
+    {
+        $node = $thing > 0 ? (int) ($this->modelNodesOf([$thing])[$thing] ?? 0) : 0;
+
+        if ($node === 0) {
+            return [];
+        }
+
+        $free = $this->thingsInStock($node);
+        unset($free[$thing]);
+        arsort($free);
+
+        return array_slice($free, 0, $max, true);
+    }
+
     /**
      * D-1539 (CD-7): {@see self::thingsInStock()} for several nodes at once — node → thing → free pieces below it, from one read of
      * the book, so the production asks once for all catalogue nodes of its missing materials, not once per node.
@@ -9279,9 +10385,42 @@ final class StockService
         }
 
         $ledger = $this->ledger();
-        $inBox  = array_flip($this->locationTree()->withAllBelow($box));
-        $from   = $this->pickedFrom($reference);
-        $rows   = [];
+        $rows   = $this->returnRows($box, $reference, $ledger);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+    }
+
+    /**
+     * What {@see self::bookReturn()} would book, read only — for the window that shows each part with its target before the bulk
+     * «Empty the container» books (stage 1.2, coordinator 22.12.: «ein Fenster je Teil zeigt den Zielort»).
+     *
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>
+     */
+    public function returnPlan(int $box, int $reference): array
+    {
+        if (! $this->table('location')->has($box)) {
+            throw StockError::notALocation($box);
+        }
+
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $places = $this->table('location');
+        $name   = static fn (Table $t, int $id): string => (string) ($t->first($id, $s->field('label')) ?? '#' . $id);
+        $out    = [];
+
+        foreach ($this->returnRows($box, $reference, $this->ledger()) as $row) {
+            $out[] = ['lot' => $row->lot, 'name' => $name($lots, $row->lot), 'quantity' => (float) $row->quantity, 'from' => $name($places, $row->from), 'to' => $name($places, $row->to)];
+        }
+
+        return $out;
+    }
+
+    /** @return list<TransferRow> each lot in the box (and the places in it) back where the pick took it from, else its home */
+    private function returnRows(int $box, int $reference, Ledger $ledger): array
+    {
+        $inBox = array_flip($this->locationTree()->withAllBelow($box));
+        $from  = $this->pickedFrom($reference);
+        $rows  = [];
 
         foreach ($ledger->stockByPlace() as $lot => $at) {
             foreach (array_intersect_key($at, $inBox) as $place => $quantity) {
@@ -9293,7 +10432,7 @@ final class StockService
             }
         }
 
-        return $this->dealOf($this->modelWrite(($this->bookings($today))->transfer($rows, $title, $ledger, '', $this->reservedPlaces(), [], $reference, $this->reservations())));
+        return $rows;
     }
 
     /**
@@ -10456,6 +11595,48 @@ final class StockService
     }
 
     /**
+     * Plan 1.2 «Vereinzeln» (provisional; Idealbild «Sortimentskasten auflösen»): `$sets` of a set or kit lot at one place
+     * are taken apart into their content (D-1381 «Set-Inhalt», or the revision of a kit) — one Vorgang, the parts as new lots
+     * at the same place with the source's Bestellposition as Herkunft. The value of a set is split evenly over its pieces
+     * (D-1381 «Gesamt ÷ Teile»).
+     *
+     * @return int the Vorgang
+     */
+    public function separateLot(int $lot, int $place, int $sets, string $today, string $title = ''): int
+    {
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $source = $ledger->thingOf($lot) ?? throw StockError::cutNoLot($lot);
+        $kit    = $this->kitOf($source);
+
+        if ($sets < 1 || $kit === null || $kit['content'] === []) {
+            throw StockError::nothingToBook();
+        }
+
+        if ((float) ($ledger->placesOf($lot)[$place] ?? 0.0) + 1e-9 < $sets) {
+            throw StockError::cutTooShort($lot, $sets);
+        }
+
+        $things   = $this->things();
+        $perSet   = $this->valuesPerPiece([$lot])[$lot] ?? null;
+        $pieces   = array_sum($kit['content']);
+        $perPiece = $perSet === null || $pieces <= 0.0 ? null : ['amount' => $perSet['amount'] / $pieces, 'unit' => $perSet['unit']];
+        $purchase = $s->hasField('lot_purchase') ? (int) ($this->table('lot')->first($lot, $s->field('lot_purchase')) ?? 0) : 0;
+        $name     = $things->word($source);
+        $parts    = [];
+
+        foreach ($kit['content'] as $thing => $quantity) {
+            $parts[] = ['thing' => $thing, 'quantity' => $quantity * $sets, 'name' => $things->word($thing), 'value' => self::scaled($perPiece, 1.0)];
+        }
+
+        /* translators: 1: sets, 2: the set material, 3: the lot */
+        $note  = sprintf(__('Separated: %1$d × «%2$s» from lot #%3$d.', 'taxmod-stock'), $sets, $name, $lot);
+        $title = trim($title) !== '' ? trim($title) : sprintf(/* translators: %s: the set material */ __('Separation %s', 'taxmod-stock'), $name);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->separate($lot, $place, (float) $sets, $purchase > 0 ? $purchase : null, $parts, $source, $title, $note)));
+    }
+
+    /**
      * D-1597: the lots a Vorgang brought in (its lines with a positive quantity) — after «Zerlegen» the pieces and the rest.
      *
      * @return list<int>
@@ -10983,10 +12164,17 @@ final class StockService
      * D-1262, D-1010: a sale taken back — every Vorgang «Verkauf» naming it and not yet cancelled, in one Storno act. The
      * Vorgang is found through its Bezug, never kept at the sale. A backfill stays: it is where the piece came from.
      *
+     * Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.): with `$into` the goods come back onto that place (a
+     * place «Zu klären» to check the return) instead of where they were taken; then put away or booked out as usual.
+     *
      * @return int the number of Vorgänge cancelled; 0 when none was open
      */
-    public function cancelSale(int $sale, string $now, string $who): int
+    public function cancelSale(int $sale, string $now, string $who, int $into = 0): int
     {
+        if ($into > 0 && ! $this->table('location')->has($into)) {
+            throw StockError::notALocation($into);
+        }
+
         $s = $this->structure();
 
         if (! $s->hasValue('kind_sale') || ! $s->hasField('transaction_reference')) {
@@ -11018,6 +12206,10 @@ final class StockService
             return 0;
         }
 
+        if ($into > 0) {
+            $rows = array_map(static fn (array $row): array => ['place' => $into] + $row, $rows);
+        }
+
         /* translators: %s: record id of the sale taken back */
         $title   = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
         // One Bookings for the whole act: its refs count on, so the Vorgänge of this write never share one.
@@ -11029,6 +12221,12 @@ final class StockService
         $this->modelWrite($quota === [] ? $changes : [...$changes, ...$book->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
+    }
+
+    /** Stage 1.5: where a return is checked — the first place with the function «Zu klären»; 0 when there is none. */
+    public function returnCheckPlace(): int
+    {
+        return (int) ($this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::CLARIFY)[0] ?? 0);
     }
 
     /**
@@ -11813,11 +13011,85 @@ final class StockService
     /** D-1342: refuses an act on a blocked lot — moving, using, selling, reserving — naming it. */
     private function guardUnblocked(array $lots): void
     {
-        $blocked = $this->blockedLots(array_values(array_unique(array_map('intval', $lots))));
+        $lots    = array_values(array_unique(array_map('intval', $lots)));
+        $reasons = $this->blockReasons($lots);
+
+        if ($reasons !== []) {
+            throw StockError::lotBlockedFor((int) array_key_first($reasons), (string) reset($reasons));
+        }
+
+        $blocked = $this->blockedLots($lots);
 
         if ($blocked !== []) {
             throw StockError::lotBlocked($blocked[0]);
         }
+    }
+
+    /**
+     * Stage 1.2 «Sperren mit Grund» (provisional until the fields are in the model): why a lot is blocked — its own reason, else
+     * the reason of a place it lies at. A lot without either is not named.
+     *
+     * @param list<int> $lots
+     * @return array<int, string> lot → reason
+     */
+    public function blockReasons(array $lots): array
+    {
+        $s = $this->structure();
+
+        if ($lots === [] || (! $s->hasField('lot_block_reason') && ! $s->hasField('location_block_reason'))) {
+            return [];
+        }
+
+        $own    = $s->hasField('lot_block_reason') ? $this->recordsOf('lot', $lots) : null;
+        $ledger = $this->ledger();
+        $places = [];
+
+        foreach ($lots as $lot) {
+            $places += array_fill_keys(array_keys($ledger->placesOf($lot)), true);
+        }
+
+        $placeTable = $s->hasField('location_block_reason') && $places !== [] ? $this->recordsOf('location', array_keys($places)) : null;
+        $out        = [];
+
+        foreach ($lots as $lot) {
+            $reason = trim((string) ($own?->first($lot, $s->field('lot_block_reason')) ?? ''));
+
+            foreach ($reason === '' && $placeTable !== null ? array_keys($ledger->placesOf($lot)) : [] as $place) {
+                $reason = trim((string) ($placeTable->first((int) $place, $s->field('location_block_reason')) ?? ''));
+
+                if ($reason !== '') {
+                    break;
+                }
+            }
+
+            if ($reason !== '') {
+                $out[$lot] = $reason;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stage 1.2: blocks a lot or a place with a reason, or releases it with an empty reason — one act, its undo the way back.
+     *
+     * @return array<string, mixed>
+     */
+    public function setBlock(string $kind, int $record, string $reason): array
+    {
+        $s     = $this->structure();
+        $role  = $kind === 'location' ? 'location_block_reason' : 'lot_block_reason';
+        $table = $kind === 'location' ? 'location' : 'lot';
+
+        if (! $s->hasField($role)) {
+            throw StockError::notConfigured($role);
+        }
+
+        if (! $this->table($table)->has($record)) {
+            throw $kind === 'location' ? StockError::notALocation($record) : StockError::noLot($record);
+        }
+
+        return $this->write([['op' => 'set_values', 'record' => (string) $record, 'values' => [(string) $s->field($role) => trim($reason) === '' ? [] : [trim($reason)]]]]);
     }
 
     /**
@@ -12251,6 +13523,100 @@ final class StockService
         return $this->modelWrite(($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
+    /**
+     * Stage 1.2 «ein Storno-Baustein für alle Buchungsarten»: one way back for every Vorgang — the kind decides which Storno
+     * runs (Umbuchung/Umlagerung, Reservierung, Inventur, Verbrauch with its sub-kinds, loss, scrap and build). A sale goes
+     * back only with its sale, a receipt only by «Wareneingang rückgängig» — both refused here with their way. The Storno
+     * itself stays the counter-booking with line_reverses (D-1036).
+     *
+     * @return array{kind: string, way: string} without $book; with it plus storno (the Storno's id)
+     */
+    public function cancelDeal(int $deal, ?int $line, string $now, string $who, bool $book = true): array
+    {
+        $s    = $this->structureWithKinds();
+        $kind = (int) $this->table('transaction')->first($deal, $s->field('transaction_kind'));
+        $is   = static fn (string $value): bool => $s->hasValue($value) && $kind === $s->value($value);
+        $way  = match (true) {
+            $kind <= 0                                                 => throw StockError::notCancellable($deal),
+            $is('kind_sale'), $is('kind_receipt')                      => throw StockError::notCancellable($deal),
+            $is('kind_transfer'), $is('kind_relocation')               => 'transfer',
+            $is('kind_reservation')                                    => 'reservation',
+            $is('kind_count')                                          => 'count',
+            $s->isConsumption($kind), $is('kind_loss'), $is('kind_scrap'), $is('kind_build') => 'consumption',
+            default                                                    => throw StockError::notCancellable($deal),
+        };
+
+        if (! $book) {
+            return ['kind' => $way, 'way' => $way, 'forecast' => $this->cancelForecast($deal)];
+        }
+
+        $answer = match ($way) {
+            'transfer'    => $this->cancelTransfer($deal, $now, $who),
+            'reservation' => $this->cancelReservation($deal, $line, $now, $who),
+            'count'       => $this->cancelCount($deal, $line, $now, $who),
+            default       => $this->cancelConsumption($deal, $now, $who),
+        };
+
+        return ['kind' => $way, 'way' => $way, 'storno' => $this->dealOf($answer)];
+    }
+
+    /**
+     * Plan 1.2 «Prognose-Knopf» (provisional): what taking back a Vorgang would do before it is done — per material the change
+     * of stock, and where that leaves less than is reserved, the reservations and sales of that material it would hit («löst
+     * 2 Reservierungen, trifft Verkauf V-88»). Read only; an Umbuchung changes no total and so hits nothing here.
+     *
+     * @return array{changes: array<int, float>, short: array<int, float>, hits: list<array{thing: int, reservation: int, label: string, subject: int, quantity: float}>}
+     */
+    public function cancelForecast(int $deal): array
+    {
+        $s      = $this->structureWithKinds();
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $change = [];
+
+        if ($s->hasValue('kind_reservation') && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_reservation')) {
+            return ['changes' => [], 'short' => [], 'hits' => []];
+        }
+
+        foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+            $thing = $ledger->thingOf((int) $lines->first($line, $s->field('line_lot')));
+
+            if ($thing !== null) {
+                $change[$thing] = ($change[$thing] ?? 0.0) - (float) $lines->first($line, $s->field('line_quantity'));
+            }
+        }
+
+        $change   = array_filter($change, static fn (float $q): bool => abs($q) > 0.0000001);
+        $reserved = null;
+        $short    = [];
+        $hits     = [];
+        $heads    = null;
+
+        foreach ($change as $thing => $delta) {
+            if ($delta >= 0.0) {
+                continue;
+            }
+
+            // Read only when a Storno takes stock away — a consumption's Storno, the common case, gives back and asks nothing.
+            $reserved ??= $this->reservedByThing();
+            $free       = $ledger->stockOf($thing) - ($reserved[$thing] ?? 0.0);
+
+            if ($free + $delta >= -0.0000001) {
+                continue;
+            }
+
+            $short[$thing] = -($free + $delta);
+            $heads       ??= $this->reservations()->all();
+
+            foreach ($this->reservations()->ofThing($thing) as $reservation => $quantity) {
+                $hits[] = ['thing' => $thing, 'reservation' => $reservation, 'label' => (string) ($heads[$reservation]['label'] ?? ''), 'subject' => (int) ($heads[$reservation]['subject'] ?? 0), 'quantity' => $quantity];
+            }
+        }
+
+        return ['changes' => $change, 'short' => $short, 'hits' => $hits];
+    }
+
     /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */
     public function cancelTransferDeal(int $deal, string $now, string $who): int
     {
@@ -12655,6 +14021,52 @@ final class StockService
 
             return ['applied' => $applied];
         });
+    }
+
+    /**
+     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop without a cost is left out.
+     *
+     * @return array<int, array{cost: float, free_from: ?float}>
+     */
+    public function shopShipping(): array
+    {
+        $kept = get_option(self::SHOP_SHIPPING, []);
+        $out  = [];
+
+        foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
+            if (is_array($rule) && is_numeric($rule['cost'] ?? null) && (int) $firm > 0) {
+                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N14: the entered shipping by the shop's name, as the offer comparison counts shops; what he entered wins over what a shop
+     * module answers.
+     *
+     * @param mixed $given what shop modules answered; `mixed`: filter input
+     * @return array<string, array{cost: float, free_from: ?float}>
+     */
+    public function shippingByName(mixed $given): array
+    {
+        $given = is_array($given) ? $given : [];
+        $rules = $this->shopShipping();
+
+        if ($rules === []) {
+            return $given;
+        }
+
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+        foreach ($rules as $firm => $rule) {
+            if (isset($names[$firm])) {
+                $given[(string) $names[$firm]] = $rule;
+            }
+        }
+
+        return $given;
     }
 
     /**
@@ -13281,7 +14693,8 @@ final class StockService
 
         $fields  = $this->partNumberFields();
         $record  = $fields === [] ? null : $this->modelRecords($things);
-        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'));
+        // P6: also the orders that name the supplier only as «Plattform» (the mail import's), by his firm's id.
+        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'), $firm > 0 ? $firm : ($this->firmOfOrder($order) ?? 0));
         // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
         $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
         $out     = [];
@@ -13611,6 +15024,23 @@ final class StockService
         $discarded = array_filter($changes, static fn (array $change): bool => ($change['record'] ?? '') === (string) $order && isset($change['values'][$status]));
 
         return ['discarded' => $discarded !== []] + $this->modelWrite($changes);
+    }
+
+    /**
+     * Plan 1.1 P2 (Aktionen-Matrix Nr. 7): «Als bestellt markieren» for the ticked drafts of «Bestellen», without an order
+     * number (it can be typed on the order later) — one act; «Zurück in Entwurf» under «Bestellt» is the way back.
+     *
+     * @param list<int> $drafts
+     */
+    public function markOrderedMany(array $drafts): array
+    {
+        $orders = $this->table('order');
+
+        return $this->ordersAtOnce($drafts, function (int $draft, Table $table) use ($orders): array {
+            $merchant = $this->structure()->hasField('order_merchant') ? (string) $orders->first($draft, $this->structure()->field('order_merchant')) : '';
+
+            return $this->purchasing()->markOrdered($draft, '', $table, $this->linkTemplates($merchant)['order'] !== '' ? $this->platformValue($merchant) : null);
+        });
     }
 
     /**
@@ -14197,7 +15627,232 @@ final class StockService
      */
     private function modelWrite(array $changes): array
     {
-        return $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+        $result = $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+
+        // Stage 1.2 step 1: the stored place stock follows every booking, in the same act (D-1419) — only the booking writes it.
+        $this->followPlaceStock($changes, $result);
+
+        return $result;
+    }
+
+    /**
+     * Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored rows of the lots a write touched, made what the book says.
+     * Nothing without the node «Platzbestand» (before its data act) or with the switch off.
+     *
+     * @param list<array<string, mixed>> $changes
+     * @param array<mixed>               $result the write's answer, whose `refs` name the records it created
+     */
+    private function followPlaceStock(array $changes, array $result): void
+    {
+        $s = $this->structure();
+
+        if (! self::placeStockKept($s)) {
+            return;
+        }
+
+        $refs = (array) ($result['refs'] ?? []);
+        $lots = [];
+
+        foreach (\TaxmodStock\Core\PlaceStock::touchedLots($s, $changes) as $lot) {
+            $id = is_int($lot) ? $lot : (int) ($refs[$lot] ?? 0);
+
+            if ($id > 0) {
+                $lots[$id] = $id;
+            }
+        }
+
+        if ($lots === []) {
+            return;
+        }
+
+        $writes = (new self())->placeStockWrites(array_values($lots));
+
+        if ($writes !== []) {
+            $this->modelAsk(fn (): array => ModelDoor::shared()->write($writes));
+        }
+    }
+
+    /** Stage 1.2 step 1: whether the stored place stock is kept — the node is there and the switch is not off. */
+    public static function placeStockKept(\TaxmodStock\Core\Structure $s): bool
+    {
+        return $s->hasNode('place_stock') && $s->hasField('place_stock_lot') && $s->hasField('place_stock_quantity')
+            && get_option(self::PLACE_STOCK_OPTION, 'on') !== 'off';
+    }
+
+    /** Stage 1.2 step 1: «off» stops writing the stored place stock (way back without a release); «read» lets pages read it. */
+    public const PLACE_STOCK_OPTION = 'taxmod_stock_place_stock';
+
+    /**
+     * The writes that make the stored rows of these lots what the book says (empty: they agree), read fresh.
+     *
+     * @param list<int> $lots
+     * @return list<array<string, mixed>>
+     */
+    public function placeStockWrites(array $lots): array
+    {
+        $s = $this->structure();
+
+        $ledger = $this->ledgerOf($lots);
+
+        return \TaxmodStock\Core\PlaceStock::changes($s, \TaxmodStock\Core\PlaceStock::differences(
+            \TaxmodStock\Core\PlaceStock::computed($ledger, $lots, $this->placedReservations($ledger)),
+            $this->storedPlaceStock($lots)
+        ));
+    }
+
+    /**
+     * The stored rows of these lots — along the reference «Posten», else the node read whole and filtered.
+     *
+     * @param list<int>|null $lots null: every row
+     * @return array<string, array{row: int, lot: int, place: int, thing: int, quantity: float}>
+     */
+    public function storedPlaceStock(?array $lots = null): array
+    {
+        $s    = $this->structure();
+        $rows = $lots === null ? null : $this->referringTo($lots, 'place_stock_lot', 'place_stock');
+        $all  = \TaxmodStock\Core\PlaceStock::stored($s, $rows === null ? $this->table('place_stock') : $this->recordsOf('place_stock', $rows));
+
+        if ($lots === null || $rows !== null) {
+            return $all;
+        }
+
+        $wanted = array_flip($lots);
+
+        return array_filter($all, static fn (array $row): bool => isset($wanted[$row['lot']]));
+    }
+
+    /**
+     * Stage 1.2 step 1: stored against computed for the whole book — the nightly comparison and the migration's dry run.
+     *
+     * @return list<array{kind: string, lot: int, place: int, thing: int, row: int, stored: float, computed: float}>
+     */
+    public function placeStockDifferences(): array
+    {
+        if (! $this->structure()->hasNode('place_stock')) {
+            return [];
+        }
+
+        $ledger = $this->ledger();
+
+        return \TaxmodStock\Core\PlaceStock::differences(
+            \TaxmodStock\Core\PlaceStock::computed($ledger, $this->table('lot')->ids(), $this->placedReservations($ledger)),
+            $this->storedPlaceStock()
+        );
+    }
+
+    /**
+     * Stage 1.2 step 2, the move of the old reservations (Stefan 23.12.: «eigene Karte mit Probelauf»): every open position without
+     * lot or place gets lot and place — its own lot where it names one, else the material's lots oldest first; per lot the places
+     * outside reserved places first (INF-158), only what is not reserved there yet. Dry run: the proposal only. Written: per
+     * position one act — the old position taken back (Storno), the same Bezug and deadline reserved at the rows proposed.
+     *
+     * @return array{dry_run: bool, positions: list<array{line: int, deal: int, subject: int, thing: int, quantity: float, rows: list<array{lot: int, place: int, quantity: float}>, left: float, refused: string}>, moved: int}
+     */
+    public function moveReservationsToPlaces(bool $dryRun, string $now = '', string $who = ''): array
+    {
+        $ledger   = $this->ledger();
+        $res      = $this->reservations();
+        $at       = $res->atPlaces($ledger);
+        $heads    = $res->all();
+        $reserved = $this->reservedPlaces();
+        $taken    = [];
+        $out      = [];
+
+        foreach ($at['placed'] as $r) {
+            $taken[$r['lot']][$r['place']] = ($taken[$r['lot']][$r['place']] ?? 0.0) + $r['quantity'];
+        }
+
+        foreach ($at['unplaced'] as $u) {
+            $left = $u['quantity'];
+            $rows = [];
+
+            foreach ($u['lot'] !== null ? [$u['lot']] : $ledger->lotsOf($u['thing']) as $lot) {
+                $places = $ledger->placesOf($lot);
+                // INF-158: outside reserved places first, then the rest; each in the book's order.
+                uksort($places, static fn (int $a, int $b): int => (int) $reserved->isFlagged($a) <=> (int) $reserved->isFlagged($b));
+
+                foreach ($places as $place => $there) {
+                    $free = (float) $there - ($taken[$lot][$place] ?? 0.0);
+                    $part = min($left, $free);
+
+                    if ($part <= 0.0000001) {
+                        continue;
+                    }
+
+                    $rows[]                  = ['lot' => (int) $lot, 'place' => (int) $place, 'quantity' => $part];
+                    $taken[$lot][$place]     = ($taken[$lot][$place] ?? 0.0) + $part;
+                    $left                   -= $part;
+
+                    if ($left <= 0.0000001) {
+                        break 2;
+                    }
+                }
+            }
+
+            $out[] = $u + ['rows' => $rows, 'left' => max(0.0, $left), 'refused' => ''];
+        }
+
+        $moved = 0;
+
+        foreach ($dryRun ? [] : $out as $i => $p) {
+            if ($p['rows'] === []) {
+                continue;
+            }
+
+            try {
+                $this->modelWhole(function () use ($p, $heads, $now, $who): void {
+                    (new self())->cancelReservation($p['deal'], $p['line'], $now, $who);
+                    (new self())->reserveRows($p['subject'], (string) ($heads[$p['deal']]['deadline'] ?? ''), array_map(
+                        static fn (array $row): ReservationRow => new ReservationRow($p['thing'], \TaxmodStock\Core\QuantityParts::text($row['quantity']), $row['lot'], null, $row['place']),
+                        $p['rows']
+                    ), $now, (string) ($heads[$p['deal']]['label'] ?? ''));
+                });
+                $moved++;
+            } catch (StockError $e) {
+                $out[$i]['refused'] = $e->reason . ': ' . $e->detail;
+            }
+        }
+
+        return ['dry_run' => $dryRun, 'positions' => $out, 'moved' => $moved];
+    }
+
+    /**
+     * Stage 1.2 step 2 (Stefan 23.12. «Ja, am Platzbestand»): the reservations standing at a lot and place, once the row carries
+     * a Bezug; none before its field is there.
+     *
+     * @return list<array{lot: int, place: int, subject: int, quantity: float}>
+     */
+    private function placedReservations(Ledger $ledger): array
+    {
+        return $this->structure()->hasField('place_stock_reference') ? $this->reservations()->atPlaces($ledger)['placed'] : [];
+    }
+
+    /**
+     * Stage 1.2 step 1, the migration: every row the book says, written in acts of at most `$chunk` writes. Dry run: only the counts.
+     *
+     * @return array{dry_run: bool, missing: int, extra: int, quantity: int, written: int}
+     */
+    public function buildPlaceStock(bool $dryRun, int $chunk = 400): array
+    {
+        $s     = $this->structure();
+        $diffs = $this->placeStockDifferences();
+        $count = ['missing' => 0, 'extra' => 0, 'quantity' => 0];
+
+        foreach ($diffs as $d) {
+            $count[$d['kind']]++;
+        }
+
+        $written = 0;
+
+        if (! $dryRun && $diffs !== []) {
+            foreach (array_chunk($diffs, max(1, $chunk)) as $part) {
+                $changes = \TaxmodStock\Core\PlaceStock::changes($s, $part);
+                $this->modelWhole(fn (): array => $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes)));
+                $written += count($part);
+            }
+        }
+
+        return ['dry_run' => $dryRun] + $count + ['written' => $written];
     }
 
     /**

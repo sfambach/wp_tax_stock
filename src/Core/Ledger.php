@@ -92,6 +92,28 @@ final class Ledger
     }
 
     /**
+     * Stage 1.2 step 1: the book of these lots as the stored place stock says it — no line read. Used where the switch says
+     * «read»; the rows are what the bookings said when they were written ({@see PlaceStock}), compared every night.
+     *
+     * @param iterable<array{lot: int, place: int, quantity: float}> $rows
+     */
+    public static function fromStored(Structure $structure, Table $lots, iterable $rows): self
+    {
+        $ledger = new self($structure, $lots, new Table([]));
+
+        foreach ($rows as $row) {
+            if (! isset($ledger->rest[$row['lot']])) {
+                continue;
+            }
+
+            $ledger->at[$row['lot']][$row['place']] = ($ledger->at[$row['lot']][$row['place']] ?? 0.0) + $row['quantity'];
+            $ledger->rest[$row['lot']] += $row['quantity'];
+        }
+
+        return $ledger;
+    }
+
+    /**
      * The lines of the Vorgänge of kind «Reservierung» (D-1083), which move no stock.
      *
      * @return array<int, true>

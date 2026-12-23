@@ -6,6 +6,10 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'never' => 'nie',
+        'Due for counting' => 'Zählung fällig',
+        'Places with stock not counted within %d days, never counted first. A count without differences counts too.' => 'Plätze mit Bestand, die seit %d Tagen nicht gezählt wurden, nie gezählte zuerst. Eine Zählung ohne Abweichung zählt auch.',
+        'Last counted' => 'Zuletzt gezählt',
         'Proposal (board revision): %s' => 'Vorschlag (Platinen-Revision): %s',
         'Shipping and «free from» make the comparison weigh each shop with its shipping; empty: not weighed.' => 'Versand und «frei ab» lassen den Vergleich jeden Shop mit seinem Versand rechnen; leer: ohne Versand.',
         'Shipping €' => 'Versand €',

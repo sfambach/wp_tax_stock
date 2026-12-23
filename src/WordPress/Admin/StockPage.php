@@ -5353,7 +5353,7 @@ final class StockPage
             . '</form>';
 
         if ($place <= 0) {
-            return \Taxmod\WordPress\Admin\Screen::title(__('Count a place', 'taxmod-stock')) . $pick;
+            return \Taxmod\WordPress\Admin\Screen::title(__('Count a place', 'taxmod-stock')) . $pick . $this->placesDueList();
         }
 
         $rows = '';
@@ -5372,6 +5372,33 @@ final class StockPage
             . '<p>' . esc_html__('Empty: the lot stays as it is. A different number books the difference as a correction.', 'taxmod-stock') . '</p>' . $table . '</form>';
 
         return \Taxmod\WordPress\Admin\Screen::title(__('Count a place', 'taxmod-stock')) . $pick . ($form === '' ? $table : $form);
+    }
+
+    /**
+     * N5 (2.0, Idealbild): rolling stocktaking — the places due, never counted first; each opens its count sheet. Nothing while
+     * the model lacks «Zuletzt gezählt».
+     */
+    private function placesDueList(): string
+    {
+        $due = $this->stock->placesDue(current_time('Y-m-d'));
+
+        if ($due === []) {
+            return '';
+        }
+
+        $names = $this->stock->labels('location');
+        $rows  = '';
+
+        foreach ($due as $row) {
+            $url   = add_query_arg(['page' => self::PAGE, 'tab' => 'inventur', 'platz' => $row['place']], admin_url('admin.php'));
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . \Taxmod\WordPress\Admin\Link::to($url, (string) ($names[$row['place']] ?? '#' . $row['place'])) . '</td>'
+                . '<td>' . ($row['counted'] === null ? esc_html__('never', 'taxmod-stock') : ListPage::dateCell(substr($row['counted'], 0, 10))) . '</td><td></td></tr>';
+        }
+
+        /* translators: %d: days of the cycle */
+        return \Taxmod\WordPress\Admin\Screen::title(__('Due for counting', 'taxmod-stock'))
+            . '<p>' . esc_html(sprintf(__('Places with stock not counted within %d days, never counted first. A count without differences counts too.', 'taxmod-stock'), $this->stock->countCycleDays())) . '</p>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), ''], [__('Last counted', 'taxmod-stock'), '10em']], $rows);
     }
 
     private function inventoryForm(): string

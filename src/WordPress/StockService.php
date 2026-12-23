@@ -146,6 +146,8 @@ final class StockService
     public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
     /** N14 (2.0): the shipping of each default shop as he enters it — firm → cost, free from a goods value (Settings › Purchasing). */
     public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
+    /** N5 (2.0): the days within which every place with stock is counted once (rolling stocktaking). */
+    public const COUNT_CYCLE_DAYS = 'taxmod_stock_count_cycle_days';
     /** Stage 1.3, Frage 3: the shipping per shop name the offer comparison weighs (`apply_filters(…, [])`, shop modules may answer). */
     public const SHOP_SHIPPING_FILTER = 'taxmod_stock_shop_shipping';
     /** Stefan 2026-11-22: whether goods may not go straight from one reserved area (a project box) into another; default no. */
@@ -4037,14 +4039,76 @@ final class StockService
             }
         }
 
+        // N5 (2.0): a count is a count even without differences — the place's day is set, so rolling stocktaking moves on.
+        $stamp = $this->countedOnWrite($place, $today);
+
         if ($rows === []) {
-            throw StockError::nothingToBook();
+            if ($stamp === []) {
+                throw StockError::nothingToBook();
+            }
+
+            return $this->modelWrite($stamp);
         }
 
         $name = (string) ($this->table('location')->first($place, $this->structure()->field('label')) ?? '#' . $place);
 
         /* translators: 1: the place counted, 2: who counted */
-        return $this->bookCorrection($rows, sprintf(__('Stocktaking %1$s (%2$s)', 'taxmod-stock'), $name, $who), $today);
+        $answer = $this->bookCorrection($rows, sprintf(__('Stocktaking %1$s (%2$s)', 'taxmod-stock'), $name, $who), $today);
+
+        if ($stamp !== []) {
+            $this->modelWrite($stamp);
+        }
+
+        return $answer;
+    }
+
+    /** N5: the write that sets «Zuletzt gezählt» of a place; none while the model lacks the field. */
+    private function countedOnWrite(int $place, string $today): array
+    {
+        $s = $this->structure();
+
+        return $s->hasField('location_counted_on') && $place > 0
+            ? [['op' => 'set_values', 'record' => (string) $place, 'values' => [(string) $s->field('location_counted_on') => substr($today, 0, 10)]]]
+            : [];
+    }
+
+    /** N5: the days of the rolling stocktaking's cycle (option, default a year). */
+    public function countCycleDays(): int
+    {
+        $days = absint(get_option(self::COUNT_CYCLE_DAYS, \TaxmodStock\Core\RollingCount::DAYS_DEFAULT));
+
+        return $days > 0 ? $days : \TaxmodStock\Core\RollingCount::DAYS_DEFAULT;
+    }
+
+    /**
+     * N5 (2.0, Idealbild): the places due for counting — each place with stock of its own (not counting what lies below it), never
+     * counted first, then the oldest count. Empty while the model lacks «Zuletzt gezählt» (model act pending). One ledger read.
+     *
+     * @return list<array{place: int, counted: ?string}>
+     */
+    public function placesDue(string $today, int $limit = 20): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('location_counted_on')) {
+            return [];
+        }
+
+        $ledger  = $this->ledger();
+        $places  = $this->table('location');
+        $counted = [];
+
+        foreach ($places->ids() as $place) {
+            if (array_filter(\TaxmodStock\Core\ProjectBill::present($ledger, [$place]), static fn (float $pieces): bool => $pieces > 0) === []) {
+                continue;
+            }
+
+            $day             = trim((string) ($places->first($place, $s->field('location_counted_on')) ?? ''));
+            $counted[$place] = $day === '' ? null : $day;
+        }
+
+        return array_map(static fn (int $place): array => ['place' => $place, 'counted' => $counted[$place]],
+            array_slice(\TaxmodStock\Core\RollingCount::due($counted, $today, $this->countCycleDays()), 0, $limit));
     }
 
     /**

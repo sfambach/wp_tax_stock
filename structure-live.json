@@ -208,7 +208,8 @@
         "lager_unit_factor": 149000112120,
         "lager_batch_required": 149000112122,
         "lager_serial_required": 149000112123,
-        "lot_serial": 149000112124
+        "lot_serial": 149000112124,
+        "purchase_complaint": 149000112137
     },
     "values": {
         "kind_receipt": 149000110122,

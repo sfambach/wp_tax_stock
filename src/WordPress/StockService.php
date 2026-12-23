@@ -7922,6 +7922,88 @@ final class StockService
     }
 
     /**
+     * N8 (2.0): the month report — the stock's value now, the month's losses and the slow movers. One pass over the bookings
+     * (CD-7), the prices of the lots concerned in one read.
+     *
+     * @return array{value: float, unpriced: int, losses: array{rows: list<array{thing: int, pieces: float, value: float, unpriced: int}>, total: float}, slow: list<array{thing: int, pieces: float, value: float, last: string}>}
+     */
+    public function monthReport(string $month, string $today, int $slowDays = 365): array
+    {
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $kinds  = [];
+
+        foreach (['loss', 'scrap', 'consumption', 'sale', 'build'] as $kind) {
+            if ($s->hasValue('kind_' . $kind)) {
+                $kinds[(int) $s->value('kind_' . $kind)] = $kind;
+            }
+        }
+
+        $deals   = $this->table('transaction');
+        $lines   = $this->table('line');
+        $found   = [];
+        $lastOut = [];
+
+        foreach ($deals->ids() as $deal) {
+            $kind = $kinds[(int) $deals->first($deal, $s->field('transaction_kind'))] ?? null;
+
+            if ($kind === null) {
+                continue;
+            }
+
+            $date = substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10);
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot      = (int) $lines->first((int) $line, $s->field('line_lot'));
+                $thing    = $ledger->thingOf($lot);
+                $quantity = (float) $lines->first((int) $line, $s->field('line_quantity'));
+
+                if ($thing === null) {
+                    continue;
+                }
+
+                if ($quantity < 0.0 && $date > ($lastOut[$thing] ?? '')) {
+                    $lastOut[$thing] = $date;
+                }
+
+                if (in_array($kind, ['loss', 'scrap'], true) && substr($date, 0, 7) === $month) {
+                    $found[] = ['date' => $date, 'kind' => $kind, 'thing' => $thing, 'lot' => $lot, 'quantity' => $quantity];
+                }
+            }
+        }
+
+        $rests = [];
+
+        foreach ($ledger->things() as $thing) {
+            foreach ($ledger->lotsOf($thing) as $lot) {
+                $rest = $ledger->restOf($lot);
+
+                if ($rest > 0.0) {
+                    $rests[$lot] = [$thing, $rest];
+                }
+            }
+        }
+
+        $prices   = (new InboundService($this))->lotPrices(array_values(array_unique([...array_keys($rests), ...array_column($found, 'lot')])));
+        $stock    = [];
+        $unpriced = 0;
+
+        foreach ($rests as $lot => [$thing, $rest]) {
+            $stock[$thing] ??= ['pieces' => 0.0, 'value' => 0.0];
+            $stock[$thing]['pieces'] += $rest;
+            $stock[$thing]['value']  += $rest * ($prices[$lot] ?? 0.0);
+            $unpriced                += isset($prices[$lot]) ? 0 : 1;
+        }
+
+        return [
+            'value'    => array_sum(array_column($stock, 'value')),
+            'unpriced' => $unpriced,
+            'losses'   => \TaxmodStock\Core\MonthReport::losses($found, $prices, $month),
+            'slow'     => \TaxmodStock\Core\MonthReport::slowMovers($stock, $lastOut, $today, $slowDays),
+        ];
+    }
+
+    /**
      * N1 (2.0, provisional): what each material was used per day over the last `$days` days — the Verbrauch bookings, one pass over
      * the book (CD-7). A Storno of a consumption books the pieces back and so lowers it again.
      *

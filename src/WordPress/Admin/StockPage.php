@@ -164,7 +164,7 @@ final class StockPage
     private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
-    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
+    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
 
     /** Stefan 20.12.: the prefix the «Extras» controls post under. */
@@ -276,6 +276,7 @@ final class StockPage
                 'material'  => $thing > 0 ? $this->openThing($thing) : $this->materialList($list),
                 'gruppenbestand' => $this->groupStock($list),
                 'abfrage'   => $this->stockQuery(),
+                'bericht'   => $this->monthReport(),
                 'inventur'  => $this->placeCountForm(absint($_GET['platz'] ?? 0)) . $this->inventoryForm(),
                 'verbrauch' => $this->consumptionForm($thing, absint($_GET['lot'] ?? 0), absint($_GET['place'] ?? 0)),
                 'lagerorte' => $this->locationSplit(false),
@@ -4143,6 +4144,60 @@ final class StockPage
      * D-1083, the tab «Reservierungen»: every open reservation of a subject with its positions, and the one reservation of
      * each reserved place (D-1082), whose positions are computed from what lies there and can only be read.
      */
+    /**
+     * N8 (2.0, Idealbild «Monatsbericht»): the stock's value now, the losses of a month and the slow movers — each list with the
+     * modeller's «Als CSV exportieren» in its columns menu, which is the export for the tax adviser.
+     */
+    private function monthReport(): string
+    {
+        $today  = current_time('Y-m-d');
+        $months = [];
+
+        for ($i = 0; $i < 13; $i++) {
+            $month          = (new \DateTimeImmutable(substr($today, 0, 7) . '-01'))->modify('-' . $i . ' months')->format('Y-m');
+            $months[$month] = $month;
+        }
+
+        $month  = sanitize_text_field(wp_unslash((string) ($_GET['monat'] ?? '')));
+        $month  = isset($months[$month]) ? $month : (string) array_key_first($months);
+        $report = $this->stock->monthReport($month, $today);
+        $things = $this->stock->things()->all();
+        $name   = fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing);
+        $form   = '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="bericht">'
+            . '<label>' . esc_html__('Month', 'taxmod-stock') . ' ' . SelectMarkup::of('monat', $months, $month, false) . '</label> '
+            . ListPage::button(__('Show', 'taxmod-stock')) . '</form>';
+
+        $losses = '';
+
+        foreach ($report['losses']['rows'] as $row) {
+            $losses .= '<tr><th scope="row" class="check-column"></th><td>' . $name($row['thing']) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['pieces'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::money($row['value'])) . ($row['unpriced'] > 0 ? ' <span class="taxmod-warning">' . esc_html__('price missing', 'taxmod-stock') . '</span>' : '') . '</td></tr>';
+        }
+
+        $slow = '';
+
+        foreach (array_slice($report['slow'], 0, 200) as $row) {
+            $slow .= '<tr><th scope="row" class="check-column"></th><td>' . $name($row['thing']) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['pieces'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::money($row['value'])) . '</td><td>' . esc_html($row['last'] === '' ? __('never', 'taxmod-stock') : ListPage::date($row['last'])) . '</td></tr>';
+        }
+
+        $none = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('None.', 'taxmod-stock') . '</td></tr>';
+
+        return Bar::buttons([$form])
+            . '<ul>'
+            . '<li>' . esc_html(sprintf(/* translators: %s: amount */ __('Stock value now: %s', 'taxmod-stock'), ListPage::money($report['value'])))
+            . ($report['unpriced'] > 0 ? ' <span class="taxmod-warning">' . esc_html(sprintf(/* translators: %d: lots */ _n('%d lot without price', '%d lots without price', $report['unpriced'], 'taxmod-stock'), $report['unpriced'])) . '</span>' : '') . '</li>'
+            /* translators: 1: month, 2: amount */
+            . '<li>' . esc_html(sprintf(__('Losses and scrap in %1$s: %2$s', 'taxmod-stock'), $month, ListPage::money($report['losses']['total']))) . '</li>'
+            /* translators: 1: materials, 2: amount */
+            . '<li>' . esc_html(sprintf(__('Slow movers (nothing taken out for a year): %1$d, worth %2$s', 'taxmod-stock'), count($report['slow']), ListPage::money(array_sum(array_column($report['slow'], 'value'))))) . '</li></ul>'
+            . '<section class="taxmod-record-section"><h3>' . esc_html(sprintf(/* translators: %s: month */ __('Losses and scrap in %s', 'taxmod-stock'), $month)) . '</h3>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em']], $losses === '' ? $none : $losses) . '</section>'
+            . '<section class="taxmod-record-section"><h3>' . esc_html__('Slow movers', 'taxmod-stock') . '</h3>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em'], [__('Last taken out', 'taxmod-stock'), '9em']], $slow === '' ? $none : $slow) . '</section>';
+    }
+
     private function reservationList(): string
     {
         $s = $this->stock->structure();

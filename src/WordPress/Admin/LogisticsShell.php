@@ -78,6 +78,8 @@ final class LogisticsShell
                 $item('group-stock', __('Group stock', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
                 // Stefan 19.12.2026: stock questions — a group, conditions on its fields, stock, parts lists and orders.
                 $item('stock-query', __('Stock query', 'taxmod-stock'), Pages::STOCK, 'abfrage'),
+                // N8 (2.0): stock value, losses of a month, slow movers.
+                $item('month-report', __('Month report', 'taxmod-stock'), Pages::STOCK, 'bericht'),
                 $item('use', __('Consumption', 'taxmod-stock'), Pages::STOCK, 'verbrauch'),
                 $item('reservations', __('Reservations', 'taxmod-stock'), Pages::STOCK, 'reservierungen'),
                 $item('places', __('Place stock', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),

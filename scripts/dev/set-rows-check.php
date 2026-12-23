@@ -167,6 +167,38 @@ $pruefe($kopf > 0 && abs($wert($kopf)) < 1e-9 && abs($wert((int) $s->ledger()->l
     'D-1681: the head lot is worth 0, each piece 15 € ÷ 55 (head ' . ($kopf > 0 ? $wert($kopf) : '—') . ')');
 $pruefe($privat($page, 'setDraft', $purchase) === null, 'the kept form is gone once the set is put away');
 
+// Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen»): on «Eingebucht» the eleven kinds fold under the set's line, one place and one day for the set.
+$went = (array) $privat(new \TaxmodStock\WordPress\Admin\InboundPage(), 'whereItWent', $purchase);
+$pruefe(str_contains((string) ($went['material'] ?? ''), 'taxmod-stock-set-parts') && substr_count((string) $went['material'], '<li>') === 11
+    && substr_count((string) ($went['place'] ?? ''), '<br>') === 0 && substr_count((string) ($went['date'] ?? ''), '<br>') === 0,
+    'Plan 1.1 P1: «Eingebucht» folds the 11 kinds under the set, one place and one day in the row (' . substr_count((string) ($went['material'] ?? ''), '<li>') . ' folded)');
+// In the place's stock the parts follow the head, hidden, and «11 Sorten im Set» on the head opens them.
+$ansicht = new StockPage();
+$privat($ansicht, 'placeStock', (int) $r['platz'], $s->locationTree());
+$platz   = (string) ((new ReflectionProperty($ansicht, 'opened'))->getValue($ansicht)['details'] ?? '');
+$pruefe(substr_count($platz, 'taxmod-stock-set-part"') === 11 && str_contains($platz, 'data-taxmod-stock-set-fold="' . $kopf . '"'),
+    'Plan 1.1 P1: the place lists the 11 parts folded under the set head (' . substr_count($platz, 'taxmod-stock-set-part"') . ')');
+
+// Earth 23.12. (the set lay on page 3 of a place of 132 lots): 49 lots before the set — the 50th row of page 1 is the set's head,
+// and its eleven folded parts stay on that page with it (50 rows a page before: the parts fell onto page 2, out of reach).
+$antwort(wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['platz'], 'values' => [(string) $r['lo_vater'] => (string) $r['lager']]]]]), 'platz unter lager');
+\TaxmodStock\WordPress\Plugin::booking(static fn () => (new StockService())->bookInventory(
+    array_map(static fn (int $i): \TaxmodStock\Core\InventoryRow => new \TaxmodStock\Core\InventoryRow(null, new \TaxmodStock\Core\NewThing($r['teile'], '__Füller ' . $i), '__Füller ' . $i, '1', null, ''), range(1, 49)),
+    '2026-12-23',
+    'Inventur'
+));
+$seite = static function (int $paged) use ($privat, $r): string {
+    $_GET['paged'] = (string) $paged;
+    $view = new StockPage();
+    $privat($view, 'placeStock', (int) $r['lager'], (new StockService())->locationTree());
+    unset($_GET['paged']);
+
+    return (string) ((new ReflectionProperty($view, 'opened'))->getValue($view)['details'] ?? '');
+};
+$eins = $seite(1);
+$pruefe(substr_count($eins, 'data-taxmod-stock-lot="') === 61 && str_contains($eins, 'data-taxmod-stock-set-fold="' . $kopf . '"') && substr_count($eins, 'taxmod-stock-set-part"') === 11,
+    'Earth 23.12.: a page never ends between a set head and its parts (page 1: ' . substr_count($eins, 'data-taxmod-stock-lot="') . ' rows, ' . substr_count($eins, 'taxmod-stock-set-part"') . ' parts)');
+
 // The next set of the same material opens with its eleven kinds prefilled, room for three more, and the pieces it wants.
 // Bought as «55 Stück» (the pieces, as Amazon sells it): the form makes it one set of 55 pieces.
 $zweite    = $bestellung('Set-Bestellung 2', '55');

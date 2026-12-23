@@ -4,6 +4,7 @@ namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
+use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Draw\SelectMarkup;
@@ -283,9 +284,16 @@ final class SettingsPage
         $hint  = __('Every new demand has these shops as columns right away; «Query all shops» queries them together. A demand can deselect a shop again with ✕.', 'taxmod-stock');
         $rows  = [];
 
+        $shipping = $stock->shopShipping();
+        // N14 (2.0): each default shop's shipping beside it, so «Gesamtkosten je Shop» (#714) weighs it.
+        $money    = static fn (?float $value): string => $value === null ? '' : DecimalText::stored($value);
+
         foreach ($shops as $i => $firm) {
-            $rows[] = ['label' => $i === 0 ? __('Default shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint : '',
-                'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm) . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
+            $rows[] = ['label' => $i === 0 ? __('Default shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint . ' ' . __('Shipping and «free from» make the comparison weigh each shop with its shipping; empty: not weighed.', 'taxmod-stock') : '',
+                'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm)
+                    . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][cost]', $money($shipping[$firm]['cost'] ?? null), ['size' => 6, 'placeholder' => __('Shipping €', 'taxmod-stock'), 'title' => __('Shipping in euro', 'taxmod-stock')])
+                    . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][free_from]', $money($shipping[$firm]['free_from'] ?? null), ['size' => 6, 'placeholder' => __('free from €', 'taxmod-stock'), 'title' => __('Free shipping from this goods value in euro', 'taxmod-stock')])
+                    . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
         }
 
         $rows[] = ['label' => $shops === [] ? __('Default shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
@@ -336,6 +344,20 @@ final class SettingsPage
 
             $known = array_replace([], ...array_values((new StockService())->firms() ?: [[]]));
             update_option(StockService::STANDARD_SHOPS, array_values(array_unique(array_filter(array_map('absint', $firms), static fn (int $firm): bool => isset($known[$firm])))), false);
+            // N14: the shipping typed beside each shop, by the shop's firm; a removed or unknown shop loses it.
+            $typed    = is_array($post['taxmod_stock_shop_shipping'] ?? null) ? $post['taxmod_stock_shop_shipping'] : [];
+            $shipping = [];
+
+            foreach ($firms as $i => $firm) {
+                $cost = DecimalText::typed(trim((string) ($typed[$i]['cost'] ?? '')));
+                $free = DecimalText::typed(trim((string) ($typed[$i]['free_from'] ?? '')));
+
+                if (isset($known[absint($firm)]) && $cost !== null && (float) $cost >= 0) {
+                    $shipping[absint($firm)] = ['cost' => (float) $cost, 'free_from' => $free === null ? null : (float) $free];
+                }
+            }
+
+            update_option(StockService::SHOP_SHIPPING, $shipping, false);
         }
 
         if (! empty($post['taxmod_stock_tests_sent'])) {

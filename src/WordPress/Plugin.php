@@ -128,6 +128,8 @@ final class Plugin
 
     /** D-1301: «Box leer räumen» — back to where it came from. */
     public const BOOK_RETURN = 'taxmod_stock_book_return';
+    /** Stage 1.2: what BOOK_RETURN would move, read only — each lot with its quantity, where it lies and where it goes. */
+    public const RETURN_PLAN = 'taxmod_stock_return_plan';
 
     /** D-1302: scrap from a build, as «Defekt/Ausschuss». */
     public const BOOK_SCRAP = 'taxmod_stock_book_scrap';
@@ -187,7 +189,7 @@ final class Plugin
     public const JOURNAL_SKIP_FILTER = 'taxmod_settings_journal_skip';
 
     /** @var list<string> */
-    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
+    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, NightOffers::LAST, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
 
     public static function boot(): void
     {
@@ -275,10 +277,14 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new PlaceStockAbility())->register());
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
+        Notify\HomeAssistant::boot();
+        NightOffers::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new SetValueRepairAbility())->register());
         // Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a link to an order in «Wareneingang» (material page,
         // Bestellposition) may name a demand or a supplier's draft — nothing to receive there; it opens in «Einkauf» instead.
         add_action('admin_init', static function (): void {
@@ -422,6 +428,12 @@ final class Plugin
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
+        // N14 (2.0): the shipping he entered per default shop joins what shop modules answer; his numbers win.
+        add_filter(StockService::SHOP_SHIPPING_FILTER, static fn (mixed $given): array => (new StockService())->shippingByName($given), 20);
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
         add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
@@ -462,6 +474,7 @@ final class Plugin
         add_filter(self::RESERVATIONS_OF, [self::class, 'reservationsOf'], 10, 2);
         add_filter(self::RELEASE, self::booked([self::class, 'release']), 10, 2);
         add_filter(self::BOOK_RETURN, self::booked([self::class, 'bookReturn']), 10, 2);
+        add_filter(self::RETURN_PLAN, [self::class, 'returnPlan'], 10, 2);
         add_filter(self::BOOK_SCRAP, self::booked([self::class, 'bookScrap']), 10, 2);
         add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
         add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
@@ -744,7 +757,7 @@ final class Plugin
 
     /**
      * D-1146 for wp_tax_manufacturing (D-1142): `apply_filters('taxmod_stock_book_build', null, $args)` books what a build
-     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box), lines (thing →
+     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box; 0 = no box, stage 1.4: only the order's own reservation, where it lies), lines (thing →
      * pieces, more than 0 taken, less than 0 given back), title, date (Y-m-d), optionally position (D-1652: the parts-list
      * position a refill is for, written on each line). Answers the Vorgang's id or a WP_Error.
      *
@@ -1063,6 +1076,33 @@ final class Plugin
     }
 
     /**
+     * Stage 1.2: `apply_filters('taxmod_stock_return_plan', null, ['box' => place, 'reference' => order])` → what
+     * {@see self::bookReturn()} would move, nothing booked: list of lot, name, quantity, from, to.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>|\WP_Error
+     */
+    public static function returnPlan(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new StockService())->returnPlan(absint($args['box'] ?? 0), absint($args['reference'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
      * D-1528: `apply_filters('taxmod_stock_cancel_pick', null, ['box' => place, 'reference' => subject, 'title' => …, 'date' =>
      * Y-m-d])` → the Vorgang's id: what the subject's picks brought into the box and still lies there goes back.
      *
@@ -1144,12 +1184,21 @@ final class Plugin
         }
 
         $key = match (sanitize_key((string) (is_array($args) ? ($args['function'] ?? '') : ''))) {
-            'outbound' => PlaceFunctions::OUTBOUND,
-            'inbound'  => PlaceFunctions::INBOUND,
-            default    => null,
+            'outbound'  => PlaceFunctions::OUTBOUND,
+            'inbound'   => PlaceFunctions::INBOUND,
+            'workplace' => PlaceFunctions::WORKPLACE,
+            default     => null,
         };
 
         try {
+            // N10: the workplaces themselves, not the drawers inside them.
+            if ($key === PlaceFunctions::WORKPLACE) {
+                $places = self::reading()->placesFor($key);
+                $tree   = self::reading()->locationTree();
+
+                return array_values(array_filter($places, static fn (int $place): bool => ! in_array($tree->parentOf($place), $places, true)));
+            }
+
             return $key === null ? [] : self::reading()->placesFor($key);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));

@@ -12,6 +12,7 @@ use TaxmodStock\Core\TestTime;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\TestSettings;
 use TaxmodStock\WordPress\Admin\Acts;
+use TaxmodStock\WordPress\Admin\Notice;
 use TaxmodStock\WordPress\Admin\CockpitPage;
 use TaxmodStock\WordPress\Admin\ChoiceListsPage;
 use TaxmodStock\WordPress\Admin\ContactsPage;
@@ -2036,12 +2037,62 @@ final class Plugin
         try {
             self::locked($work);
         } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
+            $said = self::busyText($e);
+
             if ($answers) {
-                throw $e;
+                throw new \RuntimeException($said, 409, $e);
             }
 
-            Acts::deny($e->getMessage(), 409);
+            // B10 (Stefan 23.12.: concurrent bookings in 3.0): back to the page, drawn anew with the place stock as it stands now.
+            $back = wp_get_referer();
+
+            if ($back !== false && $back !== '') {
+                Notice::remember('warning', $said);
+                wp_safe_redirect($back);
+                exit;
+            }
+
+            Acts::deny($said, 409);
         }
+    }
+
+    /** B10: who is booking right now, kept while the stock's lock is held — for the refusal of the one waiting. */
+    private const RUNNING = 'taxmod_stock_running_booking';
+
+    /**
+     * B10 (2.0; concurrent bookings themselves come with 3.0, Stefan 23.12.): a booking that waited in vain says which booking
+     * is running — kind, by whom, since when — and that the page shows the place stock as it stands now. A refusal that is no
+     * busy lock (A22, a changed record) keeps its own words.
+     */
+    public static function busyText(\Taxmod\Core\Exception\ConcurrentChange $e): string
+    {
+        $running = get_transient(self::RUNNING);
+
+        if (! is_array($running) || ! str_contains($e->getMessage(), 'still being written')) {
+            return $e->getMessage();
+        }
+
+        return sprintf(
+            /* translators: 1: booking kind, 2: user, 3: time */
+            __('Nothing booked: another booking is running («%1$s» by %2$s since %3$s). The page shows the place stock as it stands now — check it, then book again.', 'taxmod-stock'),
+            (string) ($running['kind'] ?? '?'),
+            (string) ($running['user'] ?? '?'),
+            (string) ($running['since'] ?? '?')
+        );
+    }
+
+    /** B10: what this request books, as its form names it. */
+    private static function runningKind(): string
+    {
+        foreach (['booking', 'act', 'op', 'bulk', 'action'] as $key) {
+            $kind = sanitize_key((string) ($_POST[$key] ?? ''));
+
+            if ($kind !== '') {
+                return $kind;
+            }
+        }
+
+        return wp_doing_ajax() ? 'ajax' : (defined('REST_REQUEST') && REST_REQUEST ? 'mcp' : 'booking');
     }
 
     /** How deep this request is inside the stock's lock: a booking inside a booking does not wait for itself. */
@@ -2089,7 +2140,7 @@ final class Plugin
         try {
             return self::locked($whole);
         } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
-            return new \WP_Error('taxmod_stock_busy', $e->getMessage(), ['status' => 409]);
+            return new \WP_Error('taxmod_stock_busy', self::busyText($e), ['status' => 409]);
         }
     }
 
@@ -2141,7 +2192,16 @@ final class Plugin
         try {
             // D-1692 (booking ≤ 500 ms): what a booking reads of the model before and after its write is asked once — measured
             // 03.12. on Earth, one «Umbuchen» read single nodes 349 times outside any memory. Any write still makes it forget.
-            return \Taxmod\WordPress\ModelDoor::serially('stock', static fn (): mixed => \Taxmod\WordPress\ModelDoor::remembering($work));
+            return \Taxmod\WordPress\ModelDoor::serially('stock', static function () use ($work): mixed {
+                // B10: named while it runs, for a booking that has to wait for it.
+                set_transient(self::RUNNING, ['kind' => self::runningKind(), 'user' => wp_get_current_user()->display_name ?: '#' . get_current_user_id(), 'since' => wp_date('H:i:s')], 2 * MINUTE_IN_SECONDS);
+
+                try {
+                    return \Taxmod\WordPress\ModelDoor::remembering($work);
+                } finally {
+                    delete_transient(self::RUNNING);
+                }
+            });
         } finally {
             --self::$lockDepth;
         }

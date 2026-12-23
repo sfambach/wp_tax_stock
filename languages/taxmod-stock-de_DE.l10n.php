@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Nothing booked: another booking is running («%1$s» by %2$s since %3$s). The page shows the place stock as it stands now — check it, then book again.' => 'Nichts gebucht: eine andere Buchung läuft gerade («%1$s» von %2$s seit %3$s). Die Seite zeigt den Platzbestand, wie er jetzt steht — bitte prüfen, dann erneut buchen.',
         'Batch %s' => 'Charge %s',
         'Batch %1$s, expires %2$s' => 'Charge %1$s, verfällt %2$s',
         'Batch number' => 'Chargennummer',

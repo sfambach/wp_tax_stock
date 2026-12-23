@@ -1020,7 +1020,8 @@ final class PurchasePage
                 $sum   = $matrix['sums'][$shop] ?? ['total' => 0.0, 'count' => 0];
                 $head .= '<td><span class="taxmod-row-actions">' . $this->columnActions($order, (int) ($matrix['firm'][$shop] ?? 0), $shop) . '</span></td>';
                 // Review 10.12. (M6): the page weighs the picks again as they change ({@see self::pickAssets()}).
-                $foot .= '<td class="taxmod-stock-shop-sum" data-shop="' . esc_attr($shop) . '"><strong>' . esc_html(ListPage::money($sum['total'])) . '</strong> · <span>' . esc_html((string) $sum['count']) . '</span> ' . esc_html__('Pos.', 'taxmod-stock') . '</td>';
+                $foot .= '<td class="taxmod-stock-shop-sum" data-shop="' . esc_attr($shop) . '"><strong>' . esc_html(ListPage::money($sum['total'])) . '</strong> · <span>' . esc_html((string) $sum['count']) . '</span> ' . esc_html__('Pos.', 'taxmod-stock')
+                    . (isset($sum['shipping']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: %s: amount */ __('+ shipping %s', 'taxmod-stock'), ListPage::money((float) $sum['shipping']))) . '</span>' : '') . '</td>';
             }
 
             $rows = $head . '<td></td><td></td></tr>' . $rows . $foot . '<td></td><td></td></tr>';
@@ -1733,7 +1734,9 @@ final class PurchasePage
         // Review 10.12. (M1): the pick and the sums weigh the asked shops only — a cheaper offer of a shop without a column
         // must not leave the row at «nicht jetzt».
         $lines  = array_map(static fn (array $line): array => ['offers' => array_values(array_filter($line['offers'], static fn (array $offer): bool => $keep((string) ($offer['merchant'] ?? ''))))] + $line, $this->stock->demandCartOffers($demand));
-        $matrix = \TaxmodStock\Core\OfferMatrix::build($lines);
+        // Stage 1.3, Frage 3 (provisional «Gesamtkosten je Shop»): a shop module may tell its shipping — name → cost, free from.
+        $shipping = array_filter((array) apply_filters('taxmod_stock_shop_shipping', []), static fn (mixed $rule): bool => is_array($rule) && is_numeric($rule['cost'] ?? null));
+        $matrix   = \TaxmodStock\Core\OfferMatrix::build($lines, $shipping);
         $matrix['shops'] = array_values(array_map(static fn (array $f): string => $f[1], $byName));
         $matrix['pick']  = array_filter($matrix['pick'], $keep);
         $matrix['sums']  = array_filter($matrix['sums'], $keep, ARRAY_FILTER_USE_KEY);

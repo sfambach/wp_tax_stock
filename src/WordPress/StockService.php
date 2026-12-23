@@ -9927,6 +9927,61 @@ final class StockService
     }
 
     /**
+     * Stage 2.0 items 75/77 (provisional): «Neues Material aus Teilenummer oder Link» — the shops are asked for the number
+     * (`taxmod_supplier_offers`), the matching offer gives the designation where none was typed, the maker number goes to
+     * «Alternative Bezeichnungen» and the shop with its number and price becomes the first source of supply. Without an
+     * answer the material is made as typed and the number stands as its source number alone.
+     *
+     * @return array{thing: int, offer: ?array<string, mixed>, number: string}
+     */
+    public function createThingFromPart(string $name, int $group, string $typed): array
+    {
+        $number = \TaxmodStock\Core\PartNumber::of($typed);
+
+        if ($number === '') {
+            return ['thing' => $this->createThing($name, $group), 'offer' => null, 'number' => ''];
+        }
+
+        $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
+        $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+        $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
+        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
+        $text   = static fn (string $key): string => $offer === null ? '' : trim((string) ($offer[$key] ?? ''));
+        $typedName = trim($name) !== '' && ! $same($name) && trim($name) !== trim($typed);
+        $name   = $typedName ? $name : ($text('description') !== '' ? $text('description') : trim($text('maker') . ' ' . $text('maker_number')));
+        $thing  = $this->createThing($name !== '' ? $name : $number, $group);
+        $s      = $this->structure();
+        $alias  = $text('maker_number') !== '' ? $text('maker_number') : $number;
+
+        $changes = $s->hasField('thing_aliases') && $alias !== ''
+            ? [['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('thing_aliases') => ['values' => [$alias]]]]]
+            : [];
+
+        if ($s->hasNode('source') && $s->hasField('lager_sources')) {
+            $firms = array_replace([], ...array_values($this->firms()));
+            $firm  = array_search(mb_strtolower($text('merchant')), array_map('mb_strtolower', $firms), true);
+            $line  = [(string) $s->field('source_number') => $offer !== null && $text('number') !== '' ? $text('number') : $number];
+
+            if ($firm !== false && $s->hasField('source_firm')) {
+                $line[(string) $s->field('source_firm')] = (string) $firm;
+            }
+
+            $changes = [...$changes, ...(new LagerChanges($s))->sourceLines($thing, $this->lagerRecordOf($thing), ['new0' => $line], [])];
+        }
+
+        // The material stands already; what the shop gave follows in one act — refused, the material stays as typed.
+        try {
+            if ($changes !== []) {
+                $this->modelWrite($changes);
+            }
+        } catch (StockError) {
+            return ['thing' => $thing, 'offer' => null, 'number' => $number];
+        }
+
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number];
+    }
+
+    /**
      * F37: whether this group composes the «Bezeichnung» of its materials from the group and their features (D-888), as the
      * modeller's door says (field «composed», modeller 0.2.415 = MIN_MODELLER).
      */

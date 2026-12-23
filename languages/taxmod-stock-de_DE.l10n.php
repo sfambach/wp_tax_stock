@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Part number or shop link' => 'Teilenummer oder Shop-Link',
+        'Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.' => 'Optional: Die Shops werden danach gefragt. Das gefundene Angebot liefert Herstellernummer, erste Bezugsquelle und die Bezeichnung, wenn als Bezeichnung die Nummer selbst steht.',
         'Complain' => 'Reklamieren',
         'Complaint open' => 'Reklamation offen',
         'Complaint' => 'Reklamation',

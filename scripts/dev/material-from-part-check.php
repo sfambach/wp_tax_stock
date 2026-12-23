@@ -1,0 +1,68 @@
+<?php declare(strict_types=1);
+
+/**
+ * 2.0 items 75/77 (provisional): «Neues Material» with a part number or shop link asks the shops; the found offer gives the
+ * designation (where the number was typed as one), the maker number as alternative designation and the first source of
+ * supply. Without an answer the material is made as typed. A fake shop answers here. Writes nothing that stays (lib/no-write.php).
+ *
+ *     php scripts/dev/material-from-part-check.php [path/to/wordpress]
+ */
+
+$root = $argv[1] ?? getenv('WP_ROOT') ?: '';
+
+if ($root === '' || ! is_readable($root . '/wp-load.php')) {
+    fwrite(STDERR, "Pass the WordPress folder as the first argument or WP_ROOT.\n");
+    exit(2);
+}
+
+define('WP_USE_THEMES', false);
+require $root . '/wp-load.php';
+
+$modeller = getenv('TAXMOD_ROOT') ?: WP_PLUGIN_DIR . '/wp-taxonomy-modeler';
+require $modeller . '/scripts/dev/lib/no-write.php';
+
+use TaxmodStock\WordPress\StockService;
+
+wp_set_current_user(1);
+$bad   = 0;
+$check = static function (bool $ok, string $what, string $detail = '') use (&$bad): void {
+    echo ($ok ? '  OK   ' : '  FAIL ') . $what . ($ok || $detail === '' ? '' : " — $detail") . "\n";
+    $bad += $ok ? 0 : 1;
+};
+
+$stock = new StockService();
+$s     = $stock->structure();
+$group = (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+$firms = array_replace([], ...array_values($stock->firms()));
+$firm  = (string) (reset($firms) ?: 'Probe shop');
+
+add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
+    if ($term === 'SN74HCT125N') {
+        $answer['list'][] = ['merchant' => $firm, 'number' => '595-SN74HCT125N', 'maker' => 'Texas Instruments', 'maker_number' => 'SN74HCT125N', 'description' => '__mfp Buffer 4x DIP-14', 'price' => '0.52', 'currency' => 'EUR'];
+    }
+
+    return $answer;
+}, 10, 2);
+
+$made = $stock->createThingFromPart('SN74HCT125N', $group, 'https://www.mouser.de/ProductDetail/Texas-Instruments/SN74HCT125N?qs=x');
+$thing = $made['thing'];
+$stock = new StockService();
+$check($thing > 0 && $made['number'] === 'SN74HCT125N', 'the link names the part and the material is made');
+$check((string) ($stock->recordsOf('lager', [$thing])->first($thing, $s->field('label')) ?? '') === '__mfp Buffer 4x DIP-14' || $stock->labelComposedAt($group), 'the offer gives the designation where the number was typed as one');
+
+if ($s->hasField('thing_aliases')) {
+    $aliases = array_map('strval', $stock->recordsOf('lager', [$thing])->all($thing, $s->field('thing_aliases')));
+    $check(in_array('SN74HCT125N', $aliases, true), 'the maker number is an alternative designation', wp_json_encode($aliases));
+}
+
+if ($s->hasNode('source') && $s->hasField('lager_sources')) {
+    $rows = $stock->sourcesOf($stock->lagerRecordOf($thing));
+    $check(count($rows) === 1 && $rows[0]->number === '595-SN74HCT125N', 'the shop and its number become the first source of supply', wp_json_encode($rows));
+}
+
+$plain = $stock->createThingFromPart('__mfp Own name', $group, 'XYZ-404');
+$stock = new StockService();
+$check((string) ($stock->recordsOf('lager', [$plain['thing']])->first($plain['thing'], $s->field('label')) ?? '') === '__mfp Own name' && $plain['offer'] === null, 'without an answer the material is made as typed');
+
+echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
+exit($bad === 0 ? 0 : 1);

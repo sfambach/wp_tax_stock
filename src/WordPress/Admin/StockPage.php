@@ -495,7 +495,10 @@ final class StockPage
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
                 'gruppeanlegen' => $copy = $this->stock->createGroup(absint($_POST['group'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? '')))),
                 // F26 (Stefan 17.12. 22:31): a new material straight from a material list, not only by copying one.
-                'materialanlegen' => $copy = $this->stock->createThing(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0)),
+                // Stage 2.0 items 75/77 (provisional): with a part number or shop link the shops fill designation, maker number and source.
+                'materialanlegen' => $copy = trim((string) ($_POST['part'] ?? '')) === ''
+                    ? $this->stock->createThing(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0))
+                    : $this->stock->createThingFromPart(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0), esc_url_raw(wp_unslash((string) $_POST['part'])) ?: sanitize_text_field(wp_unslash((string) $_POST['part'])))['thing'],
                 'sammelumbuchen' => $this->stock->moveThings(
                     array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))),
                     absint($_POST['location'] ?? 0),
@@ -3671,6 +3674,9 @@ final class StockPage
             ['label' => __('Group', 'taxmod-stock'), 'control' => $chooser],
             ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', '', ['required' => true, 'size' => 40, 'id' => 'taxmod-stock-new-name']) . SimilarHint::element('material', 'name'),
                 'hint' => __('Created at once; its fields are filled in the material view that opens.', 'taxmod-stock')],
+            // Stage 2.0 items 75/77 (provisional): the shops fill what they know.
+            ['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'part', '', ['size' => 40]),
+                'hint' => __('Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.', 'taxmod-stock')],
         ]) . self::labelRuleNote($group > 0 && $this->stock->labelComposedAt($group));
 
         return $this->formStart('materialanlegen') . ListPage::dialogAction('taxmod-stock-new-material', __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'),

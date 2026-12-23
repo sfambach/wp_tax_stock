@@ -293,6 +293,8 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new PlaceStockAbility())->register());
+        // Plan 2.0 72/B4: the AI queue's door for the service on Earth.
+        add_action('wp_abilities_api_init', static fn () => (new Ai\QueueAbility())->register());
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
         Notify\HomeAssistant::boot();

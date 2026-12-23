@@ -90,6 +90,14 @@ final class SettingsTab
             . $field(__('Key', 'taxmod-stock'), ListPage::field(InputKind::Secret, 'taxmod_stock_ai_key', '', ['autocomplete' => 'off', 'placeholder' => \TaxmodStock\WordPress\Ai\Assistant::hasKey() ? __('stored — enter a new one to replace it', 'taxmod-stock') : '']))
             . '<p><label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_ai_forget', '1') . ' ' . esc_html__('Forget the stored key', 'taxmod-stock') . '</label></p>'
             . $field(__('Model', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[model]', $ai['model']))
+            // Plan 2.0 72/B4: the queue for a service on Earth — only a fallback unless chosen alone.
+            . '<fieldset><legend><strong>' . esc_html__('Way of asking', 'taxmod-stock') . '</strong></legend>'
+            . ListPage::field(InputKind::Choice, 'taxmod_stock_ai[route]', $ai['route'], ['lines' => true, 'choices' => [
+                'api'      => __('API only', 'taxmod-stock'),
+                'fallback' => __('API; when it is off or fails, the queue for the service on Earth', 'taxmod-stock'),
+                'queue'    => __('Only the queue for the service on Earth', 'taxmod-stock'),
+            ]]) . '</fieldset>'
+            . ($ai['route'] === 'api' ? '' : '<p class="description">' . esc_html(vsprintf(/* translators: 1: open questions, 2: claimed ones */ __('Queue: %1$d waiting, %2$d being answered. Setup of the Earth service: docs/ai-queue-earth.md in the stock plugin.', 'taxmod-stock'), array_values(array_slice(\TaxmodStock\WordPress\Ai\Assistant::queueCounts(), 0, 2)))) . '</p>')
             . $field(__('Monthly limit (€)', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[limit]', ListPage::number($ai['limit']), ['size' => 6]))
             . $field(__('Price per million tokens in / out (€)', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[price_in]', ListPage::number($ai['price_in']), ['size' => 6])
                 . ' / ' . ListPage::field(InputKind::Line, 'taxmod_stock_ai[price_out]', ListPage::number($ai['price_out']), ['size' => 6]));

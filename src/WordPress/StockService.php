@@ -8184,7 +8184,7 @@ final class StockService
         $ai         = null;
         $note       = '';
 
-        if ($text !== '' && \TaxmodStock\WordPress\Ai\Assistant::ready()) {
+        if ($text !== '' && \TaxmodStock\WordPress\Ai\Assistant::usable()) {
             $answer = \TaxmodStock\WordPress\Ai\Assistant::ask('suggest-material',
                 'You compare an electronics shop order line with candidate materials of a parts stock. Decide: "same" (one candidate is exactly the bought part), "similar" (one candidate is the same kind of part but some values differ, e.g. voltage or size: name each differing value) or "none". Answer in German for the notes.',
                 (string) wp_json_encode(['bought' => $text, 'candidates' => array_map(static fn (array $c): array => ['id' => $c['record'], 'name' => $c['title']], $candidates)], JSON_UNESCAPED_UNICODE),

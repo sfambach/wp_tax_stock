@@ -6505,6 +6505,55 @@ final class StockService
         return $answer;
     }
 
+    /**
+     * F42 rest (2.0 item 35): the place types laid still — places of that type keep it, a new or changed place can choose it no
+     * more. The same field «Archiviert» as a place's; one read for all types.
+     *
+     * @return array<int, true> place type → laid still
+     */
+    public function retiredPlaceTypes(): array
+    {
+        if ($this->retiredPlaceTypes !== null) {
+            return $this->retiredPlaceTypes;
+        }
+
+        if (! $this->structure()->hasField('retired') || ! $this->structure()->hasNode('location_type')) {
+            return $this->retiredPlaceTypes = [];
+        }
+
+        $words = $this->fieldWords(array_keys($this->placeTypes()->names()), ['retired'])['retired'] ?? [];
+
+        return $this->retiredPlaceTypes = array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    private ?array $retiredPlaceTypes = null;
+
+    /**
+     * F42 rest (2.0 item 35): lays a place type still, or brings it back, in one act (its change number takes it back). An unused
+     * type is deleted instead (F42, Stefan 18.12.), so only a type in use is laid still.
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function retirePlaceType(int $type, bool $retire): array
+    {
+        if (! $this->placeTypes()->has($type)) {
+            throw StockError::notALocation($type);
+        }
+
+        if (! $this->structure()->hasField('retired')) {
+            throw StockError::cannotRetire('#' . $type . ': ' . __('the model has no field «Retired»', 'taxmod-stock'));
+        }
+
+        if ($retire && $this->placeTypeDeletionRefused($type) === '') {
+            throw StockError::cannotRetire('#' . $type . ': ' . __('no place uses it — delete it instead', 'taxmod-stock'));
+        }
+
+        $answer                  = $this->modelWrite([['op' => 'set_values', 'record' => (string) $type, 'values' => [(string) $this->structure()->field('retired') => $retire ? '1' : '0']]]);
+        $this->retiredPlaceTypes = null;
+
+        return $answer;
+    }
+
     /** F42: why a place type cannot go — empty when it can: no place may use it, and nothing else point at it. */
     public function placeTypeDeletionRefused(int $type): string
     {

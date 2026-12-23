@@ -2264,6 +2264,25 @@ final class StockPage
 
         $rows   = [];
         $firmOf = [];
+        // Stage 1.3 «Wofür bestellt» am Material: each order item names its Bezug (production order, project, sale), linked home.
+        $p      = $this->stock->purchasing();
+        $refs   = array_filter(array_combine($about, array_map(static fn (int $id): int => $p->referenceOf($id, $purchases), $about)));
+        $refIds = array_values(array_unique($refs));
+        $labels = $refIds === [] ? [] : $this->stock->recordLabels($refIds);
+        $nodes  = $refIds === [] ? [] : $this->stock->nodesOf($refIds);
+        $forOf  = static function (int $id) use ($refs, $labels, $nodes): string {
+            if (! isset($refs[$id])) {
+                return '';
+            }
+
+            $reference = $refs[$id];
+            $node      = (int) ($nodes[$reference] ?? 0);
+            $home      = (string) apply_filters('taxmod_record_home', null, $reference, $node, $node);
+            $name      = (string) ($labels[$reference] ?? '#' . $reference);
+
+            return '<br><span class="description">' . esc_html__('for', 'taxmod-stock') . ' '
+                . ($home === '' ? esc_html($name) : \Taxmod\WordPress\Admin\Link::to(LogisticsShell::withOrigin($home, __('Stock', 'taxmod-stock')), $name)) . '</span>';
+        };
 
         foreach ($about as $id) {
             $order    = $orderOf[$id] ?? null;
@@ -2295,7 +2314,8 @@ final class StockPage
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each,
                 'firm' => $order === null ? null : ($firmOf[$order] ??= $this->stock->firmOfOrder($order))];
             $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
-                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>'),
+                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>')
+                . $forOf($id),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
                 . ($shop === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop)),
                 esc_html($merchant === '' ? '—' : $merchant),

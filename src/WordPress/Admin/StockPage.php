@@ -972,6 +972,11 @@ final class StockPage
         // D-1174: on «Gruppenbestand» the group holds the groups below it; their technical data differ, so no such columns.
         $within    = $branch && $group > 0 ? GroupStock::branch($this->stock->groupParents(), $group) : [];
         $technical = $group > 0 && ! $branch ? $this->technicalColumns($group) : [];
+        // Plan 2.0 (Stefan 23.12.: «diese Felder, die zur Bildung der Beschreibung dienen … in eigenen Spalten»): with a group
+        // chosen, the parts of its naming rule stand as columns of their own, in the rule's order, so the main values line up
+        // and compare; the composed name then repeats them and starts hidden. The values are read below, once the rows are.
+        $parts     = $group > 0 && ! $branch ? $this->stock->namePartsOf($group, [])['parts'] : [];
+        $technical = array_diff_key($technical, $parts);
         $data      = $technical !== [] ? $this->stock->tableOf($group) : null;
         // D-1204: a picture per row, unless the Configuration has pictures in lists off.
         $images    = ListPage::showsImages();
@@ -980,8 +985,20 @@ final class StockPage
         // «Spalten» it can be kept. The flag exists from Modeller 0.2.226 on.
         $narrow    = property_exists(ListColumn::class, 'secondary') ? ['secondary' => true] : [];
         $columns   = [...($images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['width' => '56px', 'filterable' => false] + $narrow)] : []),
-            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('name', __('Material', 'taxmod-stock'), fixed: true),
-            new ListColumn('group', __('Group', 'taxmod-stock'))];
+            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === [])];
+
+        foreach ($parts as $relation => $name) {
+            $columns[] = new ListColumn('p' . $relation, $name);
+        }
+
+        // Plan 2.0: the mixed list shows what every material has — Bauform, free/reserved/ordered, place, value per piece;
+        // the group and the minimum stand under «Spalten».
+        $forms     = $parts === [] && $s->hasField('thing_form');
+        $columns[] = new ListColumn('group', __('Group', 'taxmod-stock'), false);
+
+        if ($forms) {
+            $columns[] = new ListColumn('form', __('Package', 'taxmod-stock'));
+        }
         // D-1030: where it lies, by path and project — so a search for a project finds the parts in its box.
         // Live-Check 7: name, group and place share what the fixed columns leave — a share of their own overran 706 px.
         $columns[] = new ListColumn('places', __('Storage place', 'taxmod-stock'));
@@ -992,9 +1009,14 @@ final class StockPage
             $columns[] = new ListColumn('f' . $relation, $name, $position++ < 4);
         }
 
-        $columns[] = new ListColumn('stock', __('Stock', 'taxmod-stock'), width: '5.5em', number: true);
+        // Plan 2.0: «Bestand» is free plus reserved — under «Spalten»; «Frei» takes its red mark below the minimum.
+        $columns[] = new ListColumn('stock', __('Stock', 'taxmod-stock'), false, width: '5.5em', number: true);
+        $columns[] = new ListColumn('free', __('Free', 'taxmod-stock'), width: '5em', number: true);
+        $columns[] = new ListColumn('reserved', __('Reserved', 'taxmod-stock'), width: '5.5em', number: true);
+        $columns[] = new ListColumn('ordered', __('Ordered', 'taxmod-stock'), width: '5.5em', number: true);
+        $columns[] = new ListColumn('value', __('Value per piece', 'taxmod-stock'), width: '6em', number: true);
         // The head breaks «Mindest-bestand» at its syllables (modeller list style).
-        $columns[] = new ListColumn('min', __('Minimum stock', 'taxmod-stock'), width: '6.5em', number: true);
+        $columns[] = new ListColumn('min', __('Minimum stock', 'taxmod-stock'), false, width: '6.5em', number: true);
         $listId    = ($branch ? 'stock-groupstock' : 'stock-material') . ($group > 0 ? '-' . $group : '');
         $view      = ListPage::view($listId, $columns, 'name');
         $groups    = [];
@@ -1013,6 +1035,20 @@ final class StockPage
         // F42 step 2: retired materials stand only under the filter «Retired», and only they.
         $retired = $waits ? [] : $this->stock->retiredThings();
         $asksRetired = $list->filter === StockList::RETIRED;
+
+        // Plan 2.0: the naming parts, the Bauform, what is reserved and ordered and the value per piece — each read once for
+        // the whole list (CD-7), only when rows are drawn.
+        $members  = $waits ? [] : array_values(array_filter(array_keys($all), static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
+        $partOf   = $parts === [] || $members === [] ? [] : $this->stock->namePartsOf($group, $members)['values'];
+        $formOf   = $forms && $members !== [] ? \Taxmod\WordPress\ModelDoor::shared()->firstValuesOf($members, [$s->field('thing_form')]) : [];
+        $reserved = $waits ? [] : $this->stock->reservedByThing();
+        $ordered  = $waits ? [] : $this->stock->orderedByThing();
+        $values   = $members === [] ? [] : $this->stock->valuePerPieceByThing($members);
+        $numeric  = [];
+
+        foreach (array_keys($parts) as $relation) {
+            $numeric[$relation] = \TaxmodStock\Core\KeyValue::numeric(array_map(static fn (array $one): string => (string) ($one[$relation] ?? ''), $partOf));
+        }
 
         foreach ($waits ? [] : array_keys($all) as $id) {
             if (isset($retired[$id]) !== $asksRetired) {
@@ -1037,6 +1073,24 @@ final class StockPage
             // His word 2026-11-05: «bei mehreren positionen den platz in der zusammenfassung weg lassen».
             $at     = count(array_unique(array_column($this->heldAt($id, $ledger), 1))) > 1 ? [] : $this->placesOf($id, $ledger);
             $cells  = ['nr' => (string) $id, 'name' => $name, 'group' => $node === null ? '' : $groups[$node], 'places' => implode('; ', $at)];
+            $order  = [];
+
+            foreach (array_keys($parts) as $relation) {
+                $cells['p' . $relation] = (string) ($partOf[$id][$relation] ?? '');
+                $size                   = $numeric[$relation] ? \TaxmodStock\Core\KeyValue::size($cells['p' . $relation]) : null;
+                // B13: by size where the column holds numbers, a value without one after them.
+                $order['p' . $relation] = $numeric[$relation] ? ($size ?? PHP_FLOAT_MAX) : mb_strtolower($cells['p' . $relation]);
+            }
+
+            if ($forms) {
+                $cells['form'] = (string) ($formOf[$id][$s->field('thing_form')] ?? '');
+            }
+
+            $held     = (float) ($reserved[$id] ?? 0.0);
+            $value    = $values[$id] ?? null;
+            $cells   += ['free' => ListPage::number(max(0.0, $stock - $held)), 'reserved' => ListPage::number($held), 'ordered' => ListPage::number((float) ($ordered[$id] ?? 0.0)),
+                'value' => $value === null ? '' : DecimalText::shown(DecimalText::padded(DecimalText::stored($value, 4), 2), \Taxmod\WordPress\Plugin::siteDecimalSeparator())];
+            $order   += ['free' => max(0.0, $stock - $held), 'reserved' => $held, 'ordered' => (float) ($ordered[$id] ?? 0.0), 'value' => $value ?? -1.0];
 
             foreach (array_keys($technical) as $relation) {
                 $cells['f' . $relation] = implode(', ', (array) $data?->all($id, $relation));
@@ -1046,7 +1100,7 @@ final class StockPage
                 // Optional fields (Structure::OPTIONAL_FIELDS): a model without a base unit has none to group by.
                 'unit' => $record === null || ! $s->hasField('lager_unit') ? '' : $lager->first($record, $s->field('lager_unit')) . '/' . ($s->hasField('lager_prefix') ? $lager->first($record, $s->field('lager_prefix')) : ''),
                 'cells' => $cells + ['stock' => ListPage::number($stock) . (isset($packs[$id]) ? ' ' . $this->inPacks($packs[$id], $stock) : ''), 'min' => $min === null ? '' : (string) $min],
-                'sort'  => ['nr' => $id, 'stock' => $stock, 'min' => $min === null ? -1.0 : (float) $min,
+                'sort'  => $order + ['nr' => $id, 'stock' => $stock, 'min' => $min === null ? -1.0 : (float) $min,
                     'name' => mb_strtolower((string) preg_replace('/^#\d+( · )?/u', '', $name))]];
         }
 
@@ -1116,19 +1170,31 @@ final class StockPage
         // D-1794 (D-1611 «Zeile»): a material in a variant group carries the way back in its row; one read for the page.
         $inGroup    = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA) ? $this->stock->liveGroups(array_column($page, 'groupId')) : [];
 
+        // Plan 2.0: with the name hidden, the first naming part carries the link to the material — and, where a material has no
+        // naming values (a name only typed), its name, so no row stands without one.
+        $keys      = array_map(static fn (ListColumn $column): string => $column->key, $visible);
+        $carrier   = in_array('name', $keys, true) ? '' : (string) (array_values(array_filter($keys, static fn (string $key): bool => str_starts_with($key, 'p')))[0] ?? '');
+
         foreach ($page as $row) {
             $id    = $row['id'];
             $link  = esc_url($this->thingUrl($id, 'daten'));
             $cells = [];
+            $typed = $carrier !== '' && array_filter(array_keys($parts), static fn (int $relation): bool => ($row['cells']['p' . $relation] ?? '') !== '') === [];
 
             foreach ($visible as $column) {
                 $text    = $row['cells'][$column->key] ?? '';
-                $cells[] = match ($column->key) {
+                $cells[] = match (true) {
+                    $column->key === $carrier && $typed => '<strong><a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr((string) $row['name']) . '">' . esc_html((string) $row['name'] === '' ? '—' : (string) $row['name']) . '</a></strong>',
+                    $column->key === $carrier => '<a href="' . $link . '">' . self::keyValueCell($text) . '</a>',
+                    str_starts_with($column->key, 'p') => self::keyValueCell($text),
+                    default => null,
+                } ?? match ($column->key) {
                     // Nacht-Review 12.12. (Bild-Link ohne Tooltip): the picture's link says where it leads.
                     'image' => ($thumbs[$id] ?? '') === '' ? '' : '<a href="' . $link . '" title="' . esc_attr((string) $row['name']) . '" aria-label="' . esc_attr((string) $row['name']) . '">' . $thumbs[$id] . '</a>',
                     'nr'    => '<a id="taxmod-stock-row-' . esc_attr((string) $id) . '" href="' . $link . '">' . esc_html($text) . '</a>',
-                    'name'  => '<strong><a href="' . $link . '">' . esc_html($text === '' ? '—' : $text) . '</a></strong>',
-                    'stock' => '<span' . ($row['low'] ? ' class="taxmod-error taxmod-semibold"' : '') . '>' . esc_html($text) . '</span>',
+                    // Plan 2.0 (Stefan 23.12.: «der bricht ja um in den ersten Feld»): the name keeps one line, the whole of it on pointing.
+                    'name'  => '<strong><a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr($text) . '">' . esc_html($text === '' ? '—' : $text) . '</a></strong>',
+                    'stock', 'free' => '<span' . ($row['low'] ? ' class="taxmod-error taxmod-semibold"' : '') . '>' . esc_html($text) . '</span>',
                     // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe».
                     'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php')), $text) : esc_html($text === '' ? '—' : $text),
                     'places' => ($row['placeIds'] ?? []) === [] ? esc_html($text === '' ? '—' : $text) : implode('; ', array_map(
@@ -1165,6 +1231,22 @@ final class StockPage
         // Live-Check 7: all four are squares now, 10.5em holds them.
         return $html . \Taxmod\WordPress\Admin\Table::list(ListPage::heads($view, $url), $body, ListPage::filterRow(self::FILTER_FORM, $view), ! $waits && ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)
             . ListPage::pagination(count($units), $paged, self::PER_PAGE, $url);
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste): a key value with its number and unit apart, so the numbers of a column stand right under each
+     * other and the units after them; a text stays as it is.
+     */
+    private static function keyValueCell(string $text): string
+    {
+        $parts = \TaxmodStock\Core\KeyValue::split($text);
+
+        if ($text === '') {
+            return '—';
+        }
+
+        return $parts === null ? '<span class="taxmod-nowrap">' . esc_html($text) . '</span>' : '<span class="taxmod-key-value"><span class="taxmod-key-number">' . esc_html($parts['number'])
+            . '</span> <span class="taxmod-key-unit">' . esc_html($parts['unit']) . '</span></span>';
     }
 
     /**

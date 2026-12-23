@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Free' => 'Frei',
         'Order via API at %1$s not possible: %2$s' => 'Bestellen per API bei %1$s nicht möglich: %2$s',
         'Really order at %1$s now? %2$d positions, %3$d pieces, to: %4$s. %5$s' => 'Jetzt wirklich bei %1$s bestellen? %2$d Positionen, %3$d Stück, an: %4$s. %5$s',
         'It is paid at once.' => 'Es wird sofort bezahlt.',

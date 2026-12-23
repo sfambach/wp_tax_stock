@@ -9234,6 +9234,118 @@ final class StockService
     }
 
     /**
+     * Plan 2.0 (Material-Liste, Stefan 23.12.): the value per piece of many materials at once — as {@see self::valuePerPieceOf()},
+     * the lots of all of them read in one run (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, float> thing → value per piece; a material without a value is absent
+     */
+    public function valuePerPieceByThing(array $things): array
+    {
+        $ledger = $this->ledger();
+        $lotsOf = [];
+
+        foreach ($things as $thing) {
+            $lotsOf[$thing] = $ledger->lotsOf($thing);
+        }
+
+        $values = $this->valuesPerPiece(array_merge([], ...array_values($lotsOf)));
+        $out    = [];
+
+        foreach ($lotsOf as $thing => $lots) {
+            $sum    = 0.0;
+            $pieces = 0.0;
+
+            foreach ($lots as $lot) {
+                if (isset($values[$lot])) {
+                    $rest    = max(max(0.0, array_sum($ledger->placesOf($lot))), 1e-9);
+                    $sum    += $values[$lot]['amount'] * $rest;
+                    $pieces += $rest;
+                }
+            }
+
+            if ($pieces > 0.0) {
+                $out[$thing] = $sum / $pieces;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste): what of each material is ordered and not received yet — {@see self::orderedOf()} for all of
+     * them in one run: the purchases, their lots and the orders read once.
+     *
+     * @return array<int, float> thing → pieces ordered
+     */
+    public function orderedByThing(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('purchase_model') || ! $s->hasField('order_lines')) {
+            return [];
+        }
+
+        $purchases = $this->table('purchase');
+        $lots      = $this->table('lot');
+        $orders    = $this->table('order');
+        $received  = [];
+
+        foreach ($lots->ids() as $lot) {
+            $received[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
+        }
+
+        $p   = $this->purchasing();
+        $out = [];
+
+        foreach ($orders->ids() as $order) {
+            if (! $p->isOrdered($order, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $purchase = (int) $purchase;
+                $thing    = (int) $purchases->first($purchase, $s->field('purchase_model'));
+
+                if ($thing > 0 && ! isset($received[$purchase])) {
+                    $out[$thing] = ($out[$thing] ?? 0.0) + max(0.0, (float) ($purchases->first($purchase, $s->field('purchase_quantity')) ?? 0));
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Plan 2.0 (Material-Liste): the parts of a group's naming rule in their order, and what each material shows in them — the
+     * list puts them beside the name as columns of their own. Empty where the modeller cannot tell (before its naming parts)
+     * or the group names none.
+     *
+     * @param list<int> $things
+     * @return array{parts: array<int, string>, values: array<int, array<int, string>>} relation → field name; thing → relation → shown value
+     */
+    public function namePartsOf(int $group, array $things): array
+    {
+        $door = ModelDoor::shared();
+
+        if ($group <= 0 || ! method_exists($door, 'nameParts')) {
+            return ['parts' => [], 'values' => []];
+        }
+
+        $fields = $this->fieldsOf($group);
+        $parts  = [];
+
+        foreach ($door->nameParts($group) as $relation) {
+            // The rule may name the category's own name (its own field id stands for it) — that is no value to compare.
+            if (isset($fields[$relation])) {
+                $parts[$relation] = $fields[$relation]['name'];
+            }
+        }
+
+        return ['parts' => $parts, 'values' => $parts === [] || $things === [] ? [] : $door->firstValuesOf($things, array_keys($parts))];
+    }
+
+    /**
      * Plan 1.3 «Ähnliche Teile, wenn teuer oder nicht lieferbar» (provisional): the other materials of the same group with
      * free stock, most first — what may stand in for a part the shops do not have or sell dear. Read only.
      *

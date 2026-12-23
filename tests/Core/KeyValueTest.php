@@ -1,0 +1,30 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodStock\Tests\Core;
+
+use PHPUnit\Framework\TestCase;
+use TaxmodStock\Core\KeyValue;
+
+final class KeyValueTest extends TestCase
+{
+    public function testPrefixesOrderBySize(): void
+    {
+        self::assertLessThan(KeyValue::size('4,7 µF'), KeyValue::size('100 nF'));
+        self::assertLessThan(KeyValue::size('1 kΩ'), KeyValue::size('1 Ω'));
+        self::assertEqualsWithDelta(0.005, KeyValue::size('5 mm'), 1e-12);
+        self::assertEqualsWithDelta(5.0, KeyValue::size('5 m'), 1e-12);
+        self::assertEqualsWithDelta(10000.0, KeyValue::size('10 k'), 1e-9);
+    }
+
+    public function testTextHasNoSize(): void
+    {
+        self::assertNull(KeyValue::size('THT'));
+        self::assertSame(['number' => '16', 'unit' => 'V'], KeyValue::split('16 V'));
+    }
+
+    public function testColumnIsNumericWhenMostValuesAre(): void
+    {
+        self::assertTrue(KeyValue::numeric(['100 nF', '1 µF', '', 'n. a.']));
+        self::assertFalse(KeyValue::numeric(['THT', 'SMD 0805', '']));
+    }
+}

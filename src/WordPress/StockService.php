@@ -2771,6 +2771,18 @@ final class StockService
         return $records === [] ? [] : $this->modelReferrers($records, $s->field($field));
     }
 
+    /** Stage 1.2 step 3: «0» counts only what lies here (way back without a release). */
+    public const AVAILABLE_ORDERED_OPTION = 'taxmod_stock_available_ordered';
+
+    /**
+     * Stage 1.2 step 3 (question 4, provisional after the recommendation): available = free + ordered − reserved, without a
+     * virtual place. $free is stock − reserved − blocked; what is ordered counts unless the option is «0».
+     */
+    public function availableOf(float $free, float $ordered): float
+    {
+        return $free + ((string) get_option(self::AVAILABLE_ORDERED_OPTION, '1') === '0' ? 0.0 : $ordered);
+    }
+
     /**
      * Stage 1.1 «Kachel Bestellt am Material»: what of this material is ordered and not received yet — purchases of an order that
      * is ordered, shipped or delivered, without a lot. Read along the references (purchase, lot, order), not the whole books.

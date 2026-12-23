@@ -107,6 +107,12 @@ $nach  = (new StockService())->reservations()->atPlaces((new StockService())->le
 $pruefe($umzug['moved'] >= 1 && array_filter($nach['unplaced'], static fn (array $u): bool => $u['thing'] === $neu) === [], 'moved: no reservation of the material without lot and place any more (' . $umzug['moved'] . ' moved)');
 $pruefe((new StockService())->placeStockDifferences() === [], 'after the move stored = bookings');
 
+// Step 3 (question 4, provisional): available = free + ordered; option «0» counts only what lies here.
+$pruefe(abs((new StockService())->availableOf(3.0, 2.0) - 5.0) < 1e-9, 'step 3: available = free 3 + ordered 2');
+update_option(StockService::AVAILABLE_ORDERED_OPTION, '0');
+$pruefe(abs((new StockService())->availableOf(3.0, 2.0) - 3.0) < 1e-9, 'step 3: option «0» → only the free 3');
+delete_option(StockService::AVAILABLE_ORDERED_OPTION);
+
 // «off»: the bookings write no rows (way back without a release).
 update_option(StockService::PLACE_STOCK_OPTION, 'off');
 (new StockService())->bookInventory([new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)], '2026-12-23', 'Inventur');

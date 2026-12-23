@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'No other lot of this material has a value; type the value per piece.' => 'Kein anderer Posten dieses Materials hat einen Wert; Wert je Stück eintragen.',
+        'Enter value' => 'Wert eintragen',
         'Takes the ticked booked order items of this order out of stock again (none ticked: all of the order); an order item whose lot is already transferred or consumed stays and is named.' => 'Nimmt die angehakten eingebuchten Bestellpositionen dieser Bestellung wieder aus dem Bestand (keine angehakt: alle der Bestellung); eine Bestellposition, deren Posten schon umgebucht oder verbraucht ist, bleibt und wird genannt.',
         'Takes exactly the ticked booked order items out of stock again; the other order items of their orders stay booked. An order item whose lot is already transferred or consumed stays and is named.' => 'Nimmt genau die angehakten eingebuchten Bestellpositionen wieder aus dem Bestand; die anderen Positionen ihrer Bestellungen bleiben eingebucht. Eine Bestellposition, deren Posten schon umgebucht oder verbraucht ist, bleibt und wird genannt.',
         'Transfer the ticked order items\' lots' => 'Posten der angehakten Bestellpositionen umbuchen',

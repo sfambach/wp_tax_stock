@@ -314,9 +314,17 @@ final class StockPage
         $kind  = sanitize_key((string) ($_POST['booking'] ?? ''));
 
         // Stefan 22.12.: the set form keeps what was typed and opens again — «Speichern», a row more, a row less; nothing is booked.
-        if (preg_match('/^set(entwurf|zeile|zeileweg-(\d+))$/', $kind, $draftAct) === 1) {
+        if (preg_match('/^set(entwurfweg|entwurf|zeile|zeileweg-(\d+))$/', $kind, $draftAct) === 1) {
             if (! current_user_can(StockRights::ofKind('seteinlagern'))) {
                 Acts::deny(__('No permission.', 'taxmod-stock'));
+            }
+
+            // Stage 1.1 P1: the way back from «Speichern» — the kept form is dropped, the form opens as it would the first time.
+            if ($draftAct[1] === 'entwurfweg') {
+                delete_transient(self::SET_DRAFT . absint($_POST['purchase'] ?? 0));
+                Notice::remember('success', __('Saved set form discarded.', 'taxmod-stock'));
+                wp_safe_redirect(self::setUrl(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), sanitize_key((string) ($_POST['back'] ?? ''))));
+                exit;
             }
 
             $this->keepSetDraft(absint($_POST['purchase'] ?? 0), $draftAct[1] === 'zeile', isset($draftAct[2]) ? (int) $draftAct[2] : null);
@@ -4809,6 +4817,11 @@ final class StockPage
             [ListPage::button(__('Add row', 'taxmod-stock'), '', false, 'booking', 'setzeile', '', [], 'plus-alt2')],
             [ListPage::button(__('Cancel', 'taxmod-stock'), $cancel)],
         ]);
+        // Stage 1.1 P1: a kept form says since when it is kept, and can be discarded.
+        $kept    = $draft === null ? '' : '<div class="notice notice-info inline"><p>' . esc_html($draft['saved'] > 0
+                ? sprintf(/* translators: %s: date and time the set form was saved */ __('Saved set form from %s — nothing is put away yet.', 'taxmod-stock'), wp_date((string) get_option('date_format') . ' ' . (string) get_option('time_format'), $draft['saved']))
+                : __('Saved set form — nothing is put away yet.', 'taxmod-stock'))
+            . ' ' . ListPage::button(__('Discard saved form', 'taxmod-stock'), '', false, 'booking', 'setentwurfweg', '', [], 'undo') . '</p></div>';
         $intro   = '<p>' . esc_html(sprintf(
             /* translators: 1: the purchase's count, 2: the purchase's total price */
             __('Order item: %1$s, together %2$s. The head lot holds the number of sets, value 0; each row becomes a sub-lot «from set», each piece with total price ÷ number of pieces.', 'taxmod-stock'),
@@ -4860,7 +4873,7 @@ final class StockPage
             sprintf(/* translators: %s: the purchase */ __('Put away as set: %s', 'taxmod-stock'), $labels[$purchase] ?? '#' . $purchase),
             '',
             $bar,
-            $intro . $fields . $content,
+            $kept . $intro . $fields . $content,
             []
         ) . '</form>';
     }
@@ -4891,7 +4904,7 @@ final class StockPage
     /**
      * The kept set form of a purchase, or null.
      *
-     * @return array{head: int, head_new: array{name: string, group: int}, location: int, write_wanted: bool, sets: string, rows: list<array{thing: int, quantity: string, name: string, group: int}>}|null
+     * @return array{head: int, head_new: array{name: string, group: int}, location: int, write_wanted: bool, sets: string, saved: int, rows: list<array{thing: int, quantity: string, name: string, group: int}>}|null
      */
     private static function setDraft(int $purchase): ?array
     {
@@ -4907,6 +4920,7 @@ final class StockPage
             'location'     => (int) ($kept['location'] ?? 0),
             'write_wanted' => (bool) ($kept['write_wanted'] ?? false),
             'sets'         => (string) ($kept['sets'] ?? ''),
+            'saved'        => (int) ($kept['saved'] ?? 0),
             'rows'         => array_values(array_map(static fn (mixed $row): array => [
                 'thing'    => (int) ($row['thing'] ?? 0),
                 'quantity' => (string) ($row['quantity'] ?? ''),
@@ -4950,6 +4964,7 @@ final class StockPage
             'location'     => absint($_POST['location'] ?? 0),
             'write_wanted' => ($_POST['write_wanted'] ?? '') === '1',
             'sets'         => sanitize_text_field(wp_unslash((string) ($_POST['sets'] ?? ''))),
+            'saved'        => time(),
             'rows'         => $rows,
         ], self::SET_DRAFT_DAYS * DAY_IN_SECONDS);
     }
@@ -5038,6 +5053,7 @@ final class StockPage
             'head'         => 0,
             'location'     => 0,
             'write_wanted' => true,
+            'saved'        => time(),
             'rows'         => array_map(static fn (array $row): array => ['thing' => (int) $row['thing'], 'quantity' => ListPage::number((float) $row['quantity']), 'name' => '', 'group' => 0], (array) $reopened['rows']),
         ], self::SET_DRAFT_DAYS * DAY_IN_SECONDS);
 

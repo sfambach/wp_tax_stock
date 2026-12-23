@@ -141,6 +141,15 @@ try {
     $pruefe($e->reason === 'nothing_to_book', 'place count: nothing differs → nothing booked (' . $e->reason . ')');
 }
 
+// Stage 1.5 «Rücknahme»: a sale taken back comes onto the place to check, not where it was taken.
+$vorher = (new StockService())->ledger()->restAt($lotB, (int) $r['platz']);
+$quelle = array_key_first(array_filter((new StockService())->ledger()->placesOf($lotB), static fn (float $q, int $p): bool => $q >= 1.0 && $p !== (int) $r['platz'], ARRAY_FILTER_USE_BOTH));
+update_option(StockService::OPTION, array_replace_recursive((array) get_option(StockService::OPTION, []), ['nodes' => ['sale' => $r['teile']]]));
+(new StockService())->bookSale((int) $r['t2'], [$lotB => '1'], '2026-12-23', '__Verkauf Rücknahme');
+$zurueck = (new StockService())->cancelSale((int) $r['t2'], '2026-12-23 12:00:00', 'check', (int) $r['platz']);
+$pruefe($zurueck === 1 && abs((new StockService())->ledger()->restAt($lotB, (int) $r['platz']) - $vorher - 1.0) < 1e-9,
+    'return: the sale (from place ' . $quelle . ') comes back onto «Platz» to be checked');
+
 // «off»: the bookings write no rows (way back without a release).
 update_option(StockService::PLACE_STOCK_OPTION, 'off');
 (new StockService())->bookInventory([new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)], '2026-12-23', 'Inventur');

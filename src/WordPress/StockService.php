@@ -11328,10 +11328,17 @@ final class StockService
      * D-1262, D-1010: a sale taken back — every Vorgang «Verkauf» naming it and not yet cancelled, in one Storno act. The
      * Vorgang is found through its Bezug, never kept at the sale. A backfill stays: it is where the piece came from.
      *
+     * Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.): with `$into` the goods come back onto that place (a
+     * place «Zu klären» to check the return) instead of where they were taken; then put away or booked out as usual.
+     *
      * @return int the number of Vorgänge cancelled; 0 when none was open
      */
-    public function cancelSale(int $sale, string $now, string $who): int
+    public function cancelSale(int $sale, string $now, string $who, int $into = 0): int
     {
+        if ($into > 0 && ! $this->table('location')->has($into)) {
+            throw StockError::notALocation($into);
+        }
+
         $s = $this->structure();
 
         if (! $s->hasValue('kind_sale') || ! $s->hasField('transaction_reference')) {
@@ -11363,6 +11370,10 @@ final class StockService
             return 0;
         }
 
+        if ($into > 0) {
+            $rows = array_map(static fn (array $row): array => ['place' => $into] + $row, $rows);
+        }
+
         /* translators: %s: record id of the sale taken back */
         $title   = sprintf(__('Cancellation sale #%s', 'taxmod-stock'), $sale);
         // One Bookings for the whole act: its refs count on, so the Vorgänge of this write never share one.
@@ -11374,6 +11385,12 @@ final class StockService
         $this->modelWrite($quota === [] ? $changes : [...$changes, ...$book->restoreQuota($quota, $sale, $title, $who . ', ' . $now)]);
 
         return $count;
+    }
+
+    /** Stage 1.5: where a return is checked — the first place with the function «Zu klären»; 0 when there is none. */
+    public function returnCheckPlace(): int
+    {
+        return (int) ($this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::CLARIFY)[0] ?? 0);
     }
 
     /**

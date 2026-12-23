@@ -1042,6 +1042,7 @@ return [
         'Build the stored place stock' => 'Platzbestand aus den Buchungen aufbauen',
         'Move reservations to their place stock' => 'Reservierungen an ihren Platzbestand umziehen',
         'Cancel a Vorgang' => 'Vorgang stornieren',
+        'Take a sale back to check' => 'Verkauf zur Prüfung zurücknehmen',
         'Stocktaking %1$s (%2$s)' => 'Inventur %1$s (%2$s)',
         'Count this place' => 'Diesen Platz zählen',
         'Count a place' => 'Platz zählen',

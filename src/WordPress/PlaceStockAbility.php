@@ -88,9 +88,43 @@ final class PlaceStockAbility
             'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
+
+        // Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.).
+        wp_register_ability(self::RETURN_SALE, [
+            'label'               => __('Take a sale back to check', 'taxmod-stock'),
+            'description'         => 'Stage 1.5 (question 9, provisional): a sale taken back — the Storno of its goods-out Vorgänge (E28 way back), the goods coming back onto place (default: the first place with the function «Zu klären») to be checked, then put away or booked out as usual. dry_run (default true) answers the place only. dry_run=false answers how many Vorgänge were cancelled. Way back: the Storno of the Storno is not possible — book the goods out again.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['sale' => ['type' => 'integer', 'minimum' => 1], 'place' => ['type' => 'integer', 'minimum' => 1], 'dry_run' => ['type' => 'boolean', 'default' => true]],
+                'required'             => ['sale'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $input   = is_array($input) ? $input : [];
+                $service = new StockService();
+                $place   = (int) ($input['place'] ?? 0) ?: $service->returnCheckPlace();
+
+                if ($place <= 0) {
+                    return new \WP_Error('taxmod_stock_no_return_place', 'No place with the function «Zu klären»: name a place.');
+                }
+
+                try {
+                    return ($input['dry_run'] ?? true) === false
+                        ? ['place' => $place, 'cancelled' => $service->cancelSale((int) ($input['sale'] ?? 0), current_time('mysql'), wp_get_current_user()->display_name, $place)]
+                        : ['place' => $place, 'dry_run' => true];
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::CANCEL),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
     }
 
     public const MOVE = 'taxmod-stock/reservations-to-places';
 
     public const CANCEL = 'taxmod-stock/cancel';
+
+    public const RETURN_SALE = 'taxmod-stock/return-sale';
 }

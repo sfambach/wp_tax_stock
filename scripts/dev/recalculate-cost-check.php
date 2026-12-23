@@ -147,7 +147,14 @@ $pruefe(is_array($antwort) && $antwort['complete'] === false && $antwort['parts'
     'a lot still without value leaves the part «ohne Preis», the price «unvollständig», nothing written' . ($antwort instanceof WP_Error ? ': ' . $antwort->get_error_message() : ''));
 
 // 2. The PCB lot gets its value: the recalculation sets the part's price and the board's «Wert je Stück».
+$heuteSicht = static fn (int $lot): ?array => (Plugin::costBreakdown(null, ['lots' => [$lot]])[$lot] ?? null);
+$sicht      = $heuteSicht($riser);
+$pruefe(is_array($sicht) && isset($sicht['parts_today'][0]) && array_key_exists('unit_price', $sicht['parts_today'][0]) && $sicht['parts_today'][0]['unit_price'] === null, 'D-1624 (Stefan 23.12.): without a value, today\'s parts still name the PCB without price');
 $apply([['op' => 'set_values', 'record' => (string) $pcbLot, 'values' => [(string) $r['l_wert'] => ['neu' => ['4234' => '3.20']]]]]);
+// Stefan 23.12. «der Fehler wurde beim Fertigstellen trotzdem angezeigt»: the value entered counts before any recalculation.
+$sicht = $heuteSicht($riser);
+$pruefe(is_array($sicht) && $sicht['complete'] === false && $sicht['parts'][0]['unit_price'] === null && abs((float) ($sicht['parts_today'][0]['unit_price'] ?? 0) - 3.2) < 1e-6,
+    'D-1624: a value entered since the completion prices the part in parts_today; the frozen parts stay until recalculated');
 $antwort = $neu($riser);
 $nachher = $breakdown($riser);
 $pruefe(is_array($antwort) && $antwort['complete'] === true && abs($antwort['total'] - 24.2) < 1e-6 && $antwort['act'] > 0,

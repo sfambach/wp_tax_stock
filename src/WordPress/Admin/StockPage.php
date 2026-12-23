@@ -2610,7 +2610,8 @@ final class StockPage
                     . '<td>'
                     . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
                     . $this->reservedMark($place, $flags) . '</td><td>' . esc_html(ListPage::number($quantity)) . '</td>'
-                    . '<td>' . ($first ? ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') : '') . '</td>'
+                    // Stefan 23.12. «Gesamtposition hat Preis, die Unterposition nicht»: the lot's value per piece stands in each of its rows.
+                    . '<td>' . ($amount === null ? '—' : '<span data-taxmod-sort="' . esc_attr((string) $amount) . '">' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . '</span>') . '</td>'
                     . '<td>' . ($first ? ListPage::dateCell(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)) : '') . '</td>'
                     . '<td class="taxmod-right taxmod-nowrap">' . ($quantity > 0.0 ? $this->transferDialog($thing, $lot, $place, $quantity, $places) : '')
                     . ' ' . $this->bookOutDialog($thing, $lot, $place, $quantity)

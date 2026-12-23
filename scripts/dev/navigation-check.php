@@ -153,8 +153,8 @@ $o2Vorher = get_option(StockService::MATERIAL_IN, null);
 update_option(StockService::MATERIAL_IN, [$o2Gruppe]);
 $o2Back   = add_query_arg(['page' => \TaxmodStock\WordPress\Admin\Pages::MATERIAL_GROUPS, 'taxmod_node' => (string) $o2Gruppe], admin_url('admin.php'));
 $o2Tab    = static fn (array $tabs): array => array_values(array_filter($tabs, static fn (mixed $t): bool => is_array($t) && ($t['key'] ?? '') === 'materials'))[0] ?? [];
-// Each drawing numbers its dialogs and lists anew within the request («-group-2», «taxmod-list-2») and says its own time: the same list, compared without them.
-$o2Gleich = static fn (string $html): string => (string) preg_replace(['/(id|for)="(taxmod-dialog-[^"]*?)(-\d+)?"/', '/taxmod-list-\d+/', '/\d+ ms\b/'], ['$1="$2"', 'taxmod-list-n', 'n ms'], $html);
+// Each drawing numbers its dialogs and lists anew within the request («-group-2», «taxmod-list-2») and says its own time (form fields are counted too): the same list, compared without them.
+$o2Gleich = static fn (string $html): string => (string) preg_replace(['/(id|for)="(taxmod-dialog-[^"]*?)(-\d+)?"/', '/taxmod-list-\d+/', '/taxmod-form-field-\d+/', '/\d+ ms\b/'], ['$1="$2"', 'taxmod-list-n', 'taxmod-form-field-n', 'n ms'], $html);
 $o2Html   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back));
 $o2Faul   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back, true));
 $o2Bild   = ($o2Faul['html'] ?? null) instanceof \Closure ? (string) ($o2Faul['html'])() : null;

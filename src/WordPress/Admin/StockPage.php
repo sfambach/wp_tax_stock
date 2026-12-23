@@ -344,7 +344,7 @@ final class StockPage
         }
 
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen|gebindereservieren)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen|gebindereservieren|ortarchivieren|ortaktivieren)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
         // Review 12.12.2026: «reservieren-<Ort>» (D-1082, the flag of a place) and «reservieren» (a reservation of material) met in one
         // arm of the matches below, and the first arm won: the flag was never set, the booking refused it for want of a subject. The
@@ -582,6 +582,7 @@ final class StockPage
                 // D-1267: the page goes back to the parent of the place deleted.
                 'ortloeschen'  => $copy = $this->stock->deletePlace($rowPurchase, current_time('Y-m-d'), __('Storage place deleted', 'taxmod-stock'), ! empty($_POST['below'])),
                 'unterplaetze' => $this->stock->createSubPlaces($rowPurchase),
+                'ortarchivieren', 'ortaktivieren' => $this->stock->retirePlace($rowPurchase, $kind === 'ortarchivieren'),
                 'kurzzeichen'  => $this->stock->fillShortMarks($rowPurchase),
                 // D-1095: dragged above or below a sibling in the place tree.
                 'reihenfolge'  => $this->stock->rankPlace(absint($_POST['place'] ?? 0), absint($_POST['target'] ?? 0), ($_POST['where'] ?? '') === 'after'),
@@ -698,6 +699,8 @@ final class StockPage
                 'ortloeschen'    => __('Deleted: whatever lay there is now in the parent place. An empty place comes back via the list of recent changes; if goods were transferred, the step is a booking and cannot go back that way.', 'taxmod-stock'),
                 'materialloeschen' => __('Deleted: the material and its stock view are in the bin; back via the list of recent changes.', 'taxmod-stock'),
                 'artloeschen'    => __('Deleted: the place type is in the bin; back via the list of recent changes.', 'taxmod-stock'),
+                'ortarchivieren' => __('Archived: the place and those below it are left out of the choosers and the stock tree; bookings still name it. Back: «Reactivate».', 'taxmod-stock'),
+                'ortaktivieren'  => __('Reactivated: the place can be chosen again.', 'taxmod-stock'),
                 'kopieren'       => __('Copied: the new material carries the old one\'s data and stock view, but no stock; please enter order numbers again.', 'taxmod-stock'),
                 'ortreservieren' => __('Reserved for production: everything that lies there and below is reserved.', 'taxmod-stock'),
                 'gebindereservieren' => __('Reserved: what lies in the box and below now belongs to the reference; the stock stays where it is.', 'taxmod-stock'),
@@ -819,7 +822,7 @@ final class StockPage
                 'artloeschen'  => ['platzarten', []],
                 'materialloeschen' => ['material', []],
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
-                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'gebindereservieren' => ['lagerstruktur', []],
+                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'gebindereservieren', 'ortarchivieren', 'ortaktivieren' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
                 'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
@@ -6823,6 +6826,13 @@ final class StockPage
             }
         }
 
+        // F42 rest (2.0): archived places leave the stock tree; the structure shows them, marked.
+        $retired = $this->stock->retiredPlaces();
+
+        foreach ($tab === 'lagerstruktur' ? array_keys($retired) : [] as $place) {
+            $suffix[$place] = trim(($suffix[$place] ?? '') . ' ' . __('(archived)', 'taxmod-stock'));
+        }
+
         return (string) apply_filters('taxmod_record_chooser', '', [
             'name'         => 'taxmod_stock_place',
             'node'         => $s->node('location'),
@@ -6835,6 +6845,7 @@ final class StockPage
             'pick_url'     => add_query_arg(['page' => self::PAGE, 'tab' => $tab, 'ort' => '{id}'], admin_url('admin.php')) . '#wpbody',
             'drag'         => true,
             'suffix'       => $suffix,
+            'exclude'      => $tab === 'lagerstruktur' ? [] : array_keys($retired),
             // D-1095: the places' own order among their siblings; with the field a drop above or below a row reorders.
             'rank'         => array_filter(array_map(static fn (int $id): ?int => $tree->orderOf($id), array_combine(array_keys($this->stock->places()), array_keys($this->stock->places()))), static fn (?int $rank): bool => $rank !== null),
             'rank_drop'    => $s->hasField('location_order'),
@@ -6938,7 +6949,7 @@ final class StockPage
             [ListPage::button(__('To the stock view', 'taxmod-stock'), add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php'))), $this->inventoryOpenButton($place, 'lagerstruktur')],
             [$this->newPlaceDialog($place, 'lagerstruktur'), ...($this->stock->canCreateSubPlaces($place) ? [$this->subPlacesButton($place)] : []), $this->kindChangeDialog($place, $tree),
                 ...($proposals === [] ? [] : [$this->formStart('kurzzeichen-' . $place) . $this->returnFields('lagerstruktur', $place) . ListPage::button(__('Create short codes', 'taxmod-stock'), attributes: ['title'
-                    => sprintf(/* translators: %d: number of places */ _n('%d place without short code gets its own', '%d places without short code get theirs', count($proposals), 'taxmod-stock'), count($proposals))]) . '</form>']), $this->copyPlaceDialog($place, $tree, count($below) - 1), $this->movePlaceDialog($place, $tree), $this->deletePlaceDialog($place, $tree)],
+                    => sprintf(/* translators: %d: number of places */ _n('%d place without short code gets its own', '%d places without short code get theirs', count($proposals), 'taxmod-stock'), count($proposals))]) . '</form>']), $this->copyPlaceDialog($place, $tree, count($below) - 1), $this->movePlaceDialog($place, $tree), $this->archivePlaceDialog($place), $this->deletePlaceDialog($place, $tree)],
             [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isFlagged($place), $all) . '</form>',
                 ...($tree->isMovable($place) ? [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveBoxDialog($place) . '</form>'] : [])],
             [$label],
@@ -7830,6 +7841,34 @@ final class StockPage
      * der gesamte bestand in den vater wechseln»): the bin of a place, its dialog saying what goes where first; refused ones
      * show it greyed with the reason.
      */
+    private function archivePlaceDialog(int $place): string
+    {
+        // F42 rest (2.0): a place laid still keeps the bookings that name it; it is chosen no more and leaves the stock tree.
+        if (! $this->stock->structure()->hasField('retired') || ! current_user_can(StockRights::ofKind('ortarchivieren'))) {
+            return '';
+        }
+
+        $back = isset($this->stock->retiredPlaces()[$place]);
+
+        if (! $back && ($why = $this->stock->placeRetireRefused($place)) !== '') {
+            $why = sprintf(/* translators: %s: the reason */ __('Cannot be archived: %s', 'taxmod-stock'), $why);
+
+            return ListPage::iconButton('archive', $why, disabled: $why);
+        }
+
+        $body = $back
+            ? '<p>' . esc_html__('Make this place and those below it choosable again?', 'taxmod-stock') . '</p>'
+            : '<p>' . esc_html__('Archive this place and every place below it?', 'taxmod-stock') . '</p><p class="description">'
+                . esc_html__('Nothing lies there. It is left out of the choosers and the stock tree; bookings and records still name it. Back: «Reactivate» here.', 'taxmod-stock') . '</p>';
+        $kind = ($back ? 'ortaktivieren-' : 'ortarchivieren-') . $place;
+
+        return $this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place)
+            . ListPage::dialogAction('taxmod-stock-archive-place-' . $place, $back ? __('Reactivate', 'taxmod-stock') : __('Archive', 'taxmod-stock'),
+                $back ? __('Reactivate storage place', 'taxmod-stock') : __('Archive storage place', 'taxmod-stock'), $body, 'booking', $kind,
+                $back ? __('Reactivate', 'taxmod-stock') : __('Archive', 'taxmod-stock'), '', $back ? 'undo' : 'archive')
+            . '</form>';
+    }
+
     private function deletePlaceDialog(int $place, LocationTree $tree): string
     {
         $plan = $this->stock->placeDeletion($place);

@@ -5314,7 +5314,8 @@ final class StockService
                 'node'         => $s->node('location'),
                 'parent_field' => $s->field('location_parent'),
                 'label_field'  => $this->placeWords(),
-                'exclude'      => $exclude,
+                // F42 rest: a place laid still is chosen no more, unless it is the one chosen already.
+                'exclude'      => array_values(array_unique([...$exclude, ...array_diff(array_keys($this->retiredPlaces()), [$chosen])])),
                 'preselected'  => $chosen,
                 'form'         => $form,
                 // D-1360: the material's Standard-Lagerorte on top as «Bevorzugt» (modeller 0.2.95; an older one ignores it).
@@ -6011,6 +6012,63 @@ final class StockService
         $relation      = (string) $this->structure()->field('retired');
         $answer        = $this->modelWrite(array_map(static fn (int $thing): array => ['op' => 'set_values', 'record' => (string) $thing, 'values' => [$relation => $retire ? '1' : '0']], $things));
         $this->retired = null;
+
+        return $answer;
+    }
+
+    /**
+     * F42 rest (2.0): the places laid still — kept for the bookings that name them, left out of the choosers and the stock
+     * tree. The same field «Archiviert» as a material's (D-1611, it lies at the model's base node); one read for all places.
+     *
+     * @return array<int, true> place → laid still
+     */
+    public function retiredPlaces(): array
+    {
+        if ($this->retiredPlaces !== null) {
+            return $this->retiredPlaces;
+        }
+
+        if (! $this->structure()->hasField('retired')) {
+            return $this->retiredPlaces = [];
+        }
+
+        $words = $this->fieldWords($this->table('location')->ids(), ['retired'])['retired'] ?? [];
+
+        return $this->retiredPlaces = array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    private ?array $retiredPlaces = null;
+
+    /** F42 rest: why a place cannot be laid still — empty when it can: the model has the field and nothing lies there or below. */
+    public function placeRetireRefused(int $place): string
+    {
+        return match (true) {
+            ! $this->structure()->hasField('retired')            => __('the model has no field «Retired»', 'taxmod-stock'),
+            $this->placeDeletion($place, true)['lots'] !== []    => __('goods lie there or below', 'taxmod-stock'),
+            default                                              => '',
+        };
+    }
+
+    /**
+     * F42 rest: lays a place still with every place below it, or brings them back, in one act (its change number takes it back).
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function retirePlace(int $place, bool $retire): array
+    {
+        if (! $this->table('location')->has($place)) {
+            throw StockError::notALocation($place);
+        }
+
+        $refused = $retire ? $this->placeRetireRefused($place) : '';
+
+        if ($refused !== '') {
+            throw StockError::cannotRetire('#' . $place . ': ' . $refused);
+        }
+
+        $relation            = (string) $this->structure()->field('retired');
+        $answer              = $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => $retire ? '1' : '0']], $this->locationTree()->withAllBelow($place)));
+        $this->retiredPlaces = null;
 
         return $answer;
     }

@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Complaint closed. Back: «Undo» under Logistics › Changes.' => 'Reklamation geschlossen. Zurück: «Rückgängig» unter Logistik › Änderungen.',
+        'Complaint saved: the button now reads «Complaint open». Empty text closes it.' => 'Reklamation gespeichert: der Knopf heißt jetzt «Reklamation offen». Leerer Text schließt sie.',
         'Complain' => 'Reklamieren',
         'Complaint open' => 'Reklamation offen',
         'Complaint' => 'Reklamation',

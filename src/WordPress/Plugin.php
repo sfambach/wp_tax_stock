@@ -189,7 +189,7 @@ final class Plugin
     public const JOURNAL_SKIP_FILTER = 'taxmod_settings_journal_skip';
 
     /** @var list<string> */
-    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
+    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, NightOffers::LAST, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
 
     public static function boot(): void
     {
@@ -280,6 +280,7 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new PlaceStockAbility())->register());
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
+        NightOffers::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new SetValueRepairAbility())->register());

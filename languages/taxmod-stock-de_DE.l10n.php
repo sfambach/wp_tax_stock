@@ -1047,6 +1047,7 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'Stock: shop offers at night' => 'Lager: Shop-Angebote nachts',
         'Stocktaking %1$s (%2$s)' => 'Inventur %1$s (%2$s)',
         'Count this place' => 'Diesen Platz zählen',
         'Count a place' => 'Platz zählen',

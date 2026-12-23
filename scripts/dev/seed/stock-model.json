@@ -18,7 +18,8 @@
     "lager_use":         {"name": "Verwendungen", "parent": "branch:constants", "class": "Choice"},
     "alt_units":         {"name": "Einheiten", "parent": "node:stock_root"},
     "sub_line":          {"name": "Unterpositionen", "parent": "node:purchase"},
-    "alias":             {"name": "Alternative Bezeichnung", "parent": "node:stock_root"}
+    "alias":             {"name": "Alternative Bezeichnung", "parent": "node:stock_root"},
+    "batch":             {"name": "Chargen", "parent": "node:stock_root"}
   },
   "fields": {
     "money_amount":          {"existing": true, "node": "node:money"},
@@ -69,6 +70,9 @@
     "sub_line_count":        {"node": "node:sub_line", "name": "Anzahl", "target": "type:DecimalType", "kind": "composition", "multiplicity": "0..1"},
     "thing_aliases":         {"node": "branch:model", "name": "Alternative Bezeichnungen", "target": "node:alias", "kind": "composition", "multiplicity": "0..*"},
     "alias_text":            {"node": "node:alias", "name": "Alternative Bezeichnung", "target": "type:TextType", "kind": "composition", "multiplicity": "0..1"},
+    "batch_thing":           {"node": "node:batch", "name": "Material", "target": "branch:model", "kind": "aggregation", "multiplicity": "1..1"},
+    "batch_expiry":          {"node": "node:batch", "name": "Verfallsdatum", "target": "type:DateTimeType", "kind": "composition", "multiplicity": "0..1"},
+    "lot_batch":             {"node": "node:lot", "name": "Charge (Objekt)", "target": "node:batch", "kind": "aggregation", "multiplicity": "0..1"},
     "purchase_unit_price":   {"node": "node:purchase", "name": "Preis je Stück", "target": "node:money", "kind": "composition", "multiplicity": "0..1"},
     "purchase_demand":       {"node": "node:purchase", "name": "Bedarf", "target": "node:order", "kind": "aggregation", "multiplicity": "0..1"}
   },

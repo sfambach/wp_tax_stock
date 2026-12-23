@@ -54,8 +54,15 @@ $door->write([['op' => 'create_record', 'node' => $s->node('lager'), 'values' =>
 $stock = new StockService();
 $page  = new \TaxmodStock\WordPress\Admin\StockPage();
 $check($stock->batchRequired($board), 'switched on, the material asks a batch of each lot');
-$check(str_contains($mark->invoke($page, $board, $lot, \TaxmodStock\Core\LabelKind::Lot->code($lot)), 'taxmod-stock-batch-missing'), 'a lot without an order number says «Charge fehlt»');
-$check($mark->invoke($page, $board, $lot, 'JLC-2412-0815') === '', 'a lot with its order number as batch says nothing');
+if ($stock->batchesKept()) {
+    // Stage 2.0 item B5 (act 895659): with batches as records the mark is the batch dialog, offering the order number.
+    $without = (string) $mark->invoke($page, $board, $lot, \TaxmodStock\Core\LabelKind::Lot->code($lot));
+    $check(str_contains($without, 'value="charge"') && str_contains($without, esc_html__('Batch missing', 'taxmod-stock')), 'a lot without a batch offers «Charge fehlt» as its batch dialog');
+    $check(str_contains((string) $mark->invoke($page, $board, $lot, 'JLC-2412-0815'), 'value="JLC-2412-0815"'), 'the dialog offers the order number as batch number');
+} else {
+    $check(str_contains($mark->invoke($page, $board, $lot, \TaxmodStock\Core\LabelKind::Lot->code($lot)), 'taxmod-stock-batch-missing'), 'a lot without an order number says «Charge fehlt»');
+    $check($mark->invoke($page, $board, $lot, 'JLC-2412-0815') === '', 'a lot with its order number as batch says nothing');
+}
 
 echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
 exit($bad === 0 ? 0 : 1);

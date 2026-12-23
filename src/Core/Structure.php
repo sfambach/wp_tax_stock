@@ -39,6 +39,8 @@ final class Structure
         'set_content',
         // Stage 2.0 item B1: the sub-lines of a purchase (a set's rows while it is not put away yet).
         'sub_line',
+        // Stage 2.0 item B5 (live act 895659): «Chargen» — a batch as a record of its own, with material and expiry date.
+        'batch',
         // D-1139: a project's boards, their revisions and the revisions' positions — the parts list of a project box.
         'board', 'board_revision', 'bom_position',
         // D-1153, D-1159: the labels; D-1160: the category a material prints from.
@@ -193,6 +195,8 @@ final class Structure
         'lager_set_content', 'set_content_thing', 'set_content_quantity', 'lot_from_set',
         // Stage 2.0 item B1 (live act 895659): «Unterpositionen» of a purchase — material and quantity per line.
         'purchase_sub_lines', 'sub_line_thing', 'sub_line_count',
+        // Stage 2.0 item B5 (live act 895659): a batch's material and expiry date, a lot's batch («Charge (Objekt)»).
+        'batch_thing', 'batch_expiry', 'lot_batch',
         // D-1425: the calculation at the receipt of a completion.
         'transaction_calculation', 'calc_wage', 'calc_setup_hours', 'calc_setup_divisor', 'calc_minutes', 'calc_parts', 'calc_scrap',
         'calc_part_thing', 'calc_part_lot', 'calc_part_quantity', 'calc_part_price', 'calc_part_source', 'calc_scrap_thing', 'calc_scrap_quantity',

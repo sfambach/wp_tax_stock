@@ -37,6 +37,7 @@
         "test_rule_filter": 149000110815,
         "offer": 149000111754,
         "sub_line": 149000112192,
+        "batch": 149000112193,
         "split_by_element": 149000111601,
         "cut_loss_element": 149000111600
     },
@@ -213,7 +214,10 @@
         "purchase_complaint": 149000112137,
         "purchase_sub_lines": 149000112147,
         "sub_line_thing": 149000112145,
-        "sub_line_count": 149000112146
+        "sub_line_count": 149000112146,
+        "batch_thing": 149000112148,
+        "batch_expiry": 149000112149,
+        "lot_batch": 149000112150
     },
     "values": {
         "kind_receipt": 149000110122,

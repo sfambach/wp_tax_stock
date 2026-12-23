@@ -2688,7 +2688,8 @@ final class StockService
         $key          = spl_object_id($lots) . '/' . spl_object_id($lines) . '/' . spl_object_id($transactions);
 
         if ($this->ledger === null || $this->ledger[0] !== $key) {
-            $this->ledger = [$key, new Ledger($this->structure(), $lots, $lines, $transactions)];
+            // 2.0 item B5: taking goes by the batches' expiry dates first (FEFO) where lots have them.
+            $this->ledger = [$key, (new Ledger($this->structure(), $lots, $lines, $transactions))->expiring($this->expiriesOf($lots))];
         }
 
         return $this->ledger[1];
@@ -2721,7 +2722,9 @@ final class StockService
 
         $deals = $lines === [] ? [] : ($this->modelReferrers($lines, $s->field('transaction_lines')) ?? []);
 
-        return new Ledger($s, $this->recordsOf('lot', $lots), $this->recordsOf('line', $lines), $this->recordsOf('transaction', $deals));
+        $table = $this->recordsOf('lot', $lots);
+
+        return (new Ledger($s, $table, $this->recordsOf('line', $lines), $this->recordsOf('transaction', $deals)))->expiring($this->expiriesOf($table));
     }
 
     /**
@@ -4129,6 +4132,142 @@ final class StockService
         }
 
         return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_serial') => $serial === '' ? null : $serial]]]);
+    }
+
+    /** 2.0 item B5 (provisional): whether the model has batches as records of their own («Chargen», act 895659). */
+    public function batchesKept(): bool
+    {
+        $s = $this->structure();
+
+        return $s->hasNode('batch') && $s->hasField('lot_batch') && $s->hasField('batch_thing');
+    }
+
+    /**
+     * 2.0 item B5: a lot's batch record — its number (the record's Bezeichnung) and expiry date; null where the lot has none.
+     *
+     * @return array{id: int, number: string, expiry: string}|null
+     */
+    public function batchOf(int $lot): ?array
+    {
+        if (! $this->batchesKept()) {
+            return null;
+        }
+
+        $s     = $this->structure();
+        $batch = (int) ($this->recordsOf('lot', [$lot])->first($lot, $s->field('lot_batch')) ?? 0);
+
+        if ($batch <= 0) {
+            return null;
+        }
+
+        $table = $this->recordsOf('batch', [$batch]);
+
+        return [
+            'id'     => $batch,
+            'number' => trim((string) ($table->first($batch, $s->field('label')) ?? '')),
+            'expiry' => $s->hasField('batch_expiry') ? substr(trim((string) ($table->first($batch, $s->field('batch_expiry')) ?? '')), 0, 10) : '',
+        ];
+    }
+
+    /**
+     * 2.0 item B5 (provisional): the lot's batch by its number — the material's batch of that number where there is one, else a
+     * new one — with its expiry date where given (one date per batch: a new date changes the batch for all its lots). An empty
+     * number takes the batch off the lot; the batch record stays for its other lots. One write, Undo brings it back.
+     *
+     * @return array<string, mixed>
+     */
+    public function setLotBatch(int $lot, string $number, string $expiry = ''): array
+    {
+        $s      = $this->structure();
+        $number = trim($number);
+        $expiry = trim($expiry);
+
+        if (! $this->batchesKept()) {
+            throw StockError::notConfigured('nodes.batch');
+        }
+
+        $lots = $this->recordsOf('lot', [$lot]);
+
+        if (! $lots->has($lot)) {
+            throw StockError::unknownLot($lot);
+        }
+
+        if ($number === '') {
+            return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_batch') => null]]]);
+        }
+
+        if ($expiry !== '' && (preg_match('/^\d{4}-\d{2}-\d{2}$/', $expiry) !== 1 || ! checkdate((int) substr($expiry, 5, 2), (int) substr($expiry, 8, 2), (int) substr($expiry, 0, 4)))) {
+            throw StockError::notADate($expiry);
+        }
+
+        $thing   = (int) ($lots->first($lot, $s->field('lot_thing')) ?? 0);
+        $batches = $this->table('batch');
+        $found   = 0;
+
+        foreach ($batches->ids() as $batch) {
+            if ((int) ($batches->first($batch, $s->field('batch_thing')) ?? 0) === $thing
+                && strcasecmp(trim((string) ($batches->first($batch, $s->field('label')) ?? '')), $number) === 0) {
+                $found = (int) $batch;
+                break;
+            }
+        }
+
+        $date = $expiry !== '' && $s->hasField('batch_expiry') ? [(string) $s->field('batch_expiry') => $expiry] : [];
+
+        if ($found > 0) {
+            return $this->modelWrite([
+                ...($date === [] ? [] : [['op' => 'set_values', 'record' => (string) $found, 'values' => $date]]),
+                ['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_batch') => (string) $found]],
+            ]);
+        }
+
+        return $this->modelWrite([
+            ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $s->node('batch')],
+            ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $s->field('label') => $number, (string) $s->field('batch_thing') => (string) $thing] + $date],
+            ['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_batch') => '@b']],
+        ]);
+    }
+
+    /**
+     * 2.0 item B5: the expiry dates of the lots that have a batch with one — read from the lot table at hand, and the batch
+     * records only where a lot names one (usually none, then no read).
+     *
+     * @return array<int, string> lot → Y-m-d
+     */
+    private function expiriesOf(Table $lots): array
+    {
+        $s = $this->structure();
+
+        if (! $this->batchesKept() || ! $s->hasField('batch_expiry')) {
+            return [];
+        }
+
+        $batchOf = [];
+
+        foreach ($lots->ids() as $lot) {
+            $batch = (int) ($lots->first($lot, $s->field('lot_batch')) ?? 0);
+
+            if ($batch > 0) {
+                $batchOf[(int) $lot] = $batch;
+            }
+        }
+
+        if ($batchOf === []) {
+            return [];
+        }
+
+        $batches = $this->recordsOf('batch', array_values(array_unique($batchOf)));
+        $out     = [];
+
+        foreach ($batchOf as $lot => $batch) {
+            $day = substr(trim((string) ($batches->first($batch, $s->field('batch_expiry')) ?? '')), 0, 10);
+
+            if ($day !== '') {
+                $out[$lot] = $day;
+            }
+        }
+
+        return $out;
     }
 
     /** Stage 2.0 item N4 (provisional): the complaint at the supplier an order item carries, '' without one. */

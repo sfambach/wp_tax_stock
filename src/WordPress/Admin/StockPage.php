@@ -455,6 +455,8 @@ final class StockPage
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
                 'seriennummer'    => $this->stock->setLotSerial(absint($_POST['lot'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['serial'] ?? '')))),
+                // Stage 2.0 item B5: the lot's batch by number, with its expiry date.
+                'charge'          => $this->stock->setLotBatch(absint($_POST['lot'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['batch'] ?? ''))), sanitize_text_field(wp_unslash((string) ($_POST['expiry'] ?? '')))),
                 // Stage 1.2: the count of one place — Ist per lot, the differences as one correction.
                 'platzinventur' => $this->stock->bookPlaceCount(absint($_POST['place'] ?? 0), array_map('strval', array_map('wp_unslash', array_filter((array) ($_POST['counted'] ?? []), 'is_scalar'))), $today, wp_get_current_user()->display_name),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Stocktaking', 'taxmod-stock'), $today)),
@@ -745,6 +747,7 @@ final class StockPage
                 'zerlegen'  => __('Split: the pieces lie as their own lots at the same place, one material per length.', 'taxmod-stock'),
                 'vereinzeln' => __('Separated: the content lies as its own lots at the same place, with the order item of the set. Back: «Storno» of the transaction.', 'taxmod-stock'),
                 'seriennummer' => __('Serial number saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
+                'charge'       => __('Batch saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'demontieren' => __('Dismantled: the parts won lie as their own lots at the same place, without value. Back: «Storno» of the transaction.', 'taxmod-stock'),
                 'materialwechsel', 'sammelmaterialwechsel' => __('Material changed: lot and order item now belong to the chosen material, the transactions went along. Back: there again «Wrong material» and choose the old one.', 'taxmod-stock'),
                 'aufteilen' => __('Split: each row is now an order item with its material and can be booked in.', 'taxmod-stock'),
@@ -919,6 +922,7 @@ final class StockPage
                 'platzinventur'     => ['inventur', ['platz' => absint($_POST['place'] ?? 0)]],
                 'wertuebernehmen'   => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'seriennummer'      => ['material', ['thing' => $thing, 'view' => 'bestand']],
+                'charge'            => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 default             => [$kind, []],
             };
         }
@@ -2103,7 +2107,15 @@ final class StockPage
             }
         }
         $out = [];
+        // Stage 2.0 item B5: a lot's batch record names its charge before the order number.
+        $batchOf = $this->stock->batchesKept() ? array_filter(array_map(static fn (int $lot): int => (int) ($table->first($lot, $s->field('lot_batch')) ?? 0), array_combine($lots, $lots))) : [];
+        $batches = $batchOf === [] ? null : $this->stock->recordsOf('batch', array_values(array_unique($batchOf)));
         foreach ($lots as $lot) {
+            $named = $batches === null || ! isset($batchOf[$lot]) ? '' : trim((string) ($batches->first($batchOf[$lot], $s->field('label')) ?? ''));
+            if ($named !== '') {
+                $out[$lot] = $named;
+                continue;
+            }
             $purchase = (int) $table->first($lot, $s->field('lot_purchase'));
             $number   = isset($orderOf[$purchase]) ? trim((string) $orders->first($orderOf[$purchase], $s->field('order_number'))) : '';
             $out[$lot] = $number !== '' ? $number : LabelKind::Lot->code($lot);
@@ -5976,11 +5988,46 @@ final class StockPage
     {
         $this->batchRequired[$thing] ??= $this->stock->batchRequired($thing);
 
+        // Stage 2.0 item B5 (live act 895659): with batches as records the lot's batch is set in its own dialog.
+        if ($this->stock->batchesKept()) {
+            return $this->batchDialog($thing, $lot, $charge);
+        }
+
         if (! $this->batchRequired[$thing] || ($charge !== '' && $charge !== LabelKind::Lot->code($lot))) {
             return '';
         }
 
         return ' <span class="description taxmod-stock-batch-missing">' . esc_html__('Batch missing', 'taxmod-stock') . '</span>';
+    }
+
+    /**
+     * Stage 2.0 item B5 (provisional): the lot's batch as a record — number and expiry date; taking goes by the expiry date
+     * first (FEFO). Shown where the material asks a batch or the lot has one; the number is offered from the order (its charge).
+     */
+    private function batchDialog(int $thing, int $lot, string $charge): string
+    {
+        $batch = $this->stock->batchOf($lot);
+
+        if (($batch === null && ! $this->batchRequired[$thing]) || ! current_user_can(StockRights::BOOK)) {
+            return '';
+        }
+
+        $offer = $batch['number'] ?? ($charge !== LabelKind::Lot->code($lot) ? $charge : '');
+        $label = $batch === null ? __('Batch missing', 'taxmod-stock')
+            : ($batch['expiry'] === '' ? sprintf(/* translators: %s: batch number */ __('Batch %s', 'taxmod-stock'), $batch['number'])
+                : sprintf(/* translators: 1: batch number, 2: expiry date */ __('Batch %1$s, expires %2$s', 'taxmod-stock'), $batch['number'], date_i18n(get_option('date_format'), (int) strtotime($batch['expiry']))));
+        $body  = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
+            . self::actForm([
+                ['label' => __('Batch number', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'batch', $offer, ['maxlength' => 64]),
+                    'hint' => __('The material\'s batch of this number, or a new one. Empty takes it off the lot. Back via the list of recent changes.', 'taxmod-stock')],
+                ['label' => __('Expiry date (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Moment, 'expiry', $batch['expiry'] ?? '', ['note' => 'date']),
+                    'hint' => __('One date per batch: it applies to all its lots. Consumption takes the batch expiring first.', 'taxmod-stock')],
+            ]);
+
+        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-batch-' . $lot, $label, $this->dialogTitle(__('Batch', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'charge', __('Apply', 'taxmod-stock'))
+            . '</form>';
     }
 
     /** @var array<int, bool> 2.0 item B6: per material whether it asks a serial number of each piece, read once. */

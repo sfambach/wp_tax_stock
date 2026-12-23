@@ -4326,6 +4326,9 @@ final class StockPage
     }
 
 
+    /** Beta 1.0.1 (S13): the purchases' lots for «Ausbuchen» on «Eingebucht», read once per page. */
+    private ?\TaxmodStock\WordPress\InboundService $bookOutInbound = null;
+
     /** @var array{quantity: string, kind: string}|null the consumption controls, drawn once for all «Ausbuchen» dialogs of a page */
     private ?array $bookOutControls = null;
 
@@ -6137,7 +6140,7 @@ final class StockPage
 
                 // Stefan 03.12.: the day alone in its column, the icons side by side in the action column (D-1668, tabelle-entwurf).
                 return $html . '<td>' . $cells['material'] . '</td><td>' . esc_html($quantity) . '</td><td>' . $cells['place'] . '</td><td>' . $cells['date'] . '</td>'
-                    . $actions(trim(($cells['actions'] ?? '') . ' ' . $this->relocateDialog($purchase, $formId) . $undo)) . '</tr>';
+                    . $actions(trim(($cells['actions'] ?? '') . ' ' . $this->relocateDialog($purchase, $formId) . $this->receivedBookOut($purchase) . $undo)) . '</tr>';
             }
 
             return $html . '<td>' . ($model === null ? esc_html('—') : $this->materialLink($purchase, $model, '#' . $model . ' · ' . ($models[$model] ?? ''))) . '</td>'
@@ -8879,6 +8882,39 @@ final class StockPage
 
         return ListPage::dialogAction('taxmod-stock-relocate-' . $purchase, __('Move stock', 'taxmod-stock'), __('Transfer the order item\'s lots', 'taxmod-stock'),
             $body, 'booking', 'eingangumbuchen-' . $purchase, __('Move stock', 'taxmod-stock'), $formId, self::icon('ICON_TRANSFER')) . ' ';
+    }
+
+    /**
+     * Beta 1.0.1 (S13): «Ausbuchen» at the booked order item, as at the material's lots. One lot at one place opens the row's
+     * dialog; more of them open the material's stock, where each lot has its own.
+     */
+    private function receivedBookOut(int $purchase): string
+    {
+        $ledger = $this->stock->ledger();
+        $lotOf  = $this->stock->table('lot');
+        $where  = $this->stock->structure()->field('lot_location');
+        $at     = [];
+        $thing  = null;
+        // One reader of the purchases' lots for all rows of the page (it reads the lot table once).
+        $this->bookOutInbound ??= new \TaxmodStock\WordPress\InboundService($this->stock);
+
+        foreach ($this->bookOutInbound->lotsOf($purchase) as $lot) {
+            foreach ($ledger->placesOf((int) $lot) as $place => $quantity) {
+                if ($quantity <= 0.0) {
+                    continue;
+                }
+
+                $thing ??= $ledger->thingOf((int) $lot);
+                // As «Eingebucht» names the place (InboundPage::whereItWent): a line without one lies at the lot's «Lagerort».
+                $at[] = [(int) $lot, (int) $place > 0 ? (int) $place : (int) $lotOf->first((int) $lot, $where), (float) $quantity];
+            }
+        }
+
+        if ($thing === null) {
+            return '';
+        }
+
+        return (count($at) === 1 && $at[0][1] > 0 ? $this->bookOutDialog($thing, $at[0][0], $at[0][1], $at[0][2]) : $this->bookOutButton(self::thingUrl($thing, 'bestand'))) . ' ';
     }
 
     /**

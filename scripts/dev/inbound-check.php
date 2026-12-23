@@ -416,6 +416,8 @@ $pruefe(str_contains($html, 'Ladegerät') && str_contains($html, 'thing=' . $r['
 // His wish 2026-11-09, his choice «Als Spalten in der Käufe-Tabelle»: material, place and day as columns, the purchase named by its number only.
 $pruefe(str_contains($html, '>Material</th>') && str_contains($html, '>Lagerort</th>') && str_contains($html, '>Eingebucht am</th>')
     && preg_match('/thing=\\d+&(amp;|#038;)?view=daten/', $html) === 1 && str_contains($html, '#taxmod-stock-lot-'), '«Eingebucht»: Material, Lagerort and «Eingebucht am» as columns; the material links to the material, the day to the lot');
+// Beta 1.0.1 (S13): «Ausbuchen» at the booked order item — one lot at one place opens its dialog (lot and place fixed), else the material's stock.
+$pruefe(preg_match('/taxmod-stock-receipt-acts.*?(id="taxmod-stock-bookout-\\d+-\\d+-form"|tab=material&(amp;|#038;)?thing=\\d+&(amp;|#038;)?view=bestand[^"]*"[^>]*(title|aria-label)="(Book out|Ausbuchen)")/s', $html) === 1, 'S13: «Eingebucht» carries «Ausbuchen» at the order item (its dialog, or the material\'s stock where it lies in several places)');
 // His report 2026-11-09 «anstatt auf die bestellung geht der link auf das material ?»: under a booked purchase stands the order number, linked to the order.
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), '$this->purchaseNumber($order->id)') && preg_match('/function purchaseNumber\(int \$order\).*?orderLink\(\$order\)/s', (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php')) === 1, 'D-1283: «Eingebucht» names the purchase by its order number, linked to the order, not to the product');
 // The fixture's lots lie nowhere, so the link is read from the source.

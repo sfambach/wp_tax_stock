@@ -128,6 +128,19 @@ try {
     $pruefe($e->reason === 'not_cancellable', 'storno: an unknown Vorgang is refused (' . $e->reason . ')');
 }
 
+// Inventurseite: the Soll of «Platz», an Ist that differs books one correction; an empty Ist leaves the lot.
+$sheet = (new StockService())->placeCountSheet((int) $r['platz']);
+$mine  = array_values(array_filter($sheet, static fn (array $row): bool => $row['lot'] === $lotB));
+$pruefe(count($mine) === 1 && abs($mine[0]['quantity'] - 2.0) < 1e-9, 'place count: Soll of lot B at «Platz» is 2 (' . json_encode($mine) . ')');
+(new StockService())->bookPlaceCount((int) $r['platz'], [$lotB => '5'], '2026-12-23', 'check');
+$pruefe(abs((new StockService())->ledger()->restAt($lotB, (int) $r['platz']) - 5.0) < 1e-9, 'place count: Ist 5 booked, 5 lie there');
+try {
+    (new StockService())->bookPlaceCount((int) $r['platz'], [$lotB => '5'], '2026-12-23', 'check');
+    $pruefe(false, 'place count: nothing differs → nothing booked');
+} catch (\TaxmodStock\Core\StockError $e) {
+    $pruefe($e->reason === 'nothing_to_book', 'place count: nothing differs → nothing booked (' . $e->reason . ')');
+}
+
 // «off»: the bookings write no rows (way back without a release).
 update_option(StockService::PLACE_STOCK_OPTION, 'off');
 (new StockService())->bookInventory([new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)], '2026-12-23', 'Inventur');

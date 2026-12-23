@@ -3816,6 +3816,69 @@ final class StockService
     }
 
     /**
+     * Stage 1.2 «Inventurseite: Platz wählen, Soll sehen, Ist eintragen»: what lies at one place, per lot — the Soll of the count.
+     *
+     * @return list<array{lot: int, thing: int, name: string, quantity: float}>
+     */
+    public function placeCountSheet(int $place): array
+    {
+        $ledger = $this->ledgerAt([$place]);
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $out    = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $places) {
+            if (isset($places[$place])) {
+                $out[] = ['lot' => (int) $lot, 'thing' => (int) $ledger->thingOf($lot), 'name' => (string) ($lots->first($lot, $s->field('label')) ?? '#' . $lot), 'quantity' => (float) $places[$place]];
+            }
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$a['name'], $a['lot']] <=> [$b['name'], $b['lot']]);
+
+        return $out;
+    }
+
+    /**
+     * Stage 1.2: the count of one place booked — per lot whose Ist differs from its Soll one correction row (Ist − Soll), all in
+     * one Vorgang; a lot left empty stays as it is. Nothing differs: refused (nothing_to_book), nothing is booked.
+     *
+     * @param array<int, string> $counted lot → Ist
+     * @return array<string, mixed>
+     */
+    public function bookPlaceCount(int $place, array $counted, string $today, string $who): array
+    {
+        $soll = array_column($this->placeCountSheet($place), 'quantity', 'lot');
+        $rows = [];
+
+        foreach ($counted as $lot => $ist) {
+            $ist = str_replace(',', '.', trim((string) $ist));
+
+            if ($ist === '' || ! isset($soll[(int) $lot])) {
+                continue;
+            }
+
+            if (! is_numeric($ist) || (float) $ist < 0.0) {
+                throw new \InvalidArgumentException('lot ' . (int) $lot . ': the counted quantity is no number of 0 or more.');
+            }
+
+            $delta = (float) $ist - $soll[(int) $lot];
+
+            if (abs($delta) > 0.0000001) {
+                $rows[] = ['lot' => (int) $lot, 'place' => $place, 'quantity' => \TaxmodStock\Core\QuantityParts::text($delta)];
+            }
+        }
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $name = (string) ($this->table('location')->first($place, $this->structure()->field('label')) ?? '#' . $place);
+
+        /* translators: 1: the place counted, 2: who counted */
+        return $this->bookCorrection($rows, sprintf(__('Stocktaking %1$s (%2$s)', 'taxmod-stock'), $name, $who), $today);
+    }
+
+    /**
      * D-1382: a correction booked for a reader over MCP — the inventory's own Vorgang, every lot and place checked first,
      * all or nothing. The note is required: it titles the Vorgang and stands on every new lot, so the book shows why.
      *

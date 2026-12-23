@@ -144,6 +144,10 @@ final class StockService
     public const PRICE_WARN_PERCENT = 'taxmod_stock_price_warn_percent';
     /** Stefan 16.12. (Karte «Jetzt bauen»): the firms a new demand is asked at from the start. */
     public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
+    /** N14 (2.0): the shipping of each default shop as he enters it — firm → cost, free from a goods value (Settings › Purchasing). */
+    public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
+    /** Stage 1.3, Frage 3: the shipping per shop name the offer comparison weighs (`apply_filters(…, [])`, shop modules may answer). */
+    public const SHOP_SHIPPING_FILTER = 'taxmod_stock_shop_shipping';
     /** Stefan 2026-11-22: whether goods may not go straight from one reserved area (a project box) into another; default no. */
     public const AREA_LOCK = 'taxmod_stock_area_lock';
 
@@ -13481,6 +13485,52 @@ final class StockService
 
             return ['applied' => $applied];
         });
+    }
+
+    /**
+     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop without a cost is left out.
+     *
+     * @return array<int, array{cost: float, free_from: ?float}>
+     */
+    public function shopShipping(): array
+    {
+        $kept = get_option(self::SHOP_SHIPPING, []);
+        $out  = [];
+
+        foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
+            if (is_array($rule) && is_numeric($rule['cost'] ?? null) && (int) $firm > 0) {
+                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N14: the entered shipping by the shop's name, as the offer comparison counts shops; what he entered wins over what a shop
+     * module answers.
+     *
+     * @param mixed $given what shop modules answered; `mixed`: filter input
+     * @return array<string, array{cost: float, free_from: ?float}>
+     */
+    public function shippingByName(mixed $given): array
+    {
+        $given = is_array($given) ? $given : [];
+        $rules = $this->shopShipping();
+
+        if ($rules === []) {
+            return $given;
+        }
+
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+        foreach ($rules as $firm => $rule) {
+            if (isset($names[$firm])) {
+                $given[(string) $names[$firm]] = $rule;
+            }
+        }
+
+        return $given;
     }
 
     /**

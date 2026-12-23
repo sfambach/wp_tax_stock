@@ -151,6 +151,9 @@ final class Plugin
      * 'preferred' => [id, …], 'title' => …])` → the stock's place chooser (tree dialog over every storage place), '' without the stock.
      */
     public const PLACE_PICKER = 'taxmod_stock_place_picker';
+
+    /** Stage 2.0 items 66/68: `apply_filters('taxmod_stock_is_kit', null, $thing)` → true for a kit or set (StockService::kitOf), else false. */
+    public const IS_KIT = 'taxmod_stock_is_kit';
     /** D-1425: the prices of what a build takes, and the calculation a finished lot carries. */
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
@@ -494,6 +497,17 @@ final class Plugin
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::PROJECT_BOX_DIALOG, [self::class, 'projectBoxDialog'], 10, 2);
         add_filter(self::PLACE_PICKER, [self::class, 'placePicker'], 10, 2);
+        add_filter(self::IS_KIT, static function (mixed $previous, mixed $thing): bool {
+            if (is_bool($previous)) {
+                return $previous;
+            }
+
+            try {
+                return (new StockService())->kitOf(absint($thing)) !== null;
+            } catch (StockError) {
+                return false;
+            }
+        }, 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
         add_filter(self::LOT_PRICES, [self::class, 'lotPrices'], 10, 2);

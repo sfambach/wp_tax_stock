@@ -1043,6 +1043,7 @@ return [
         'Move reservations to their place stock' => 'Reservierungen an ihren Platzbestand umziehen',
         'Cancel a Vorgang' => 'Vorgang stornieren',
         'Kit' => 'Kit',
+        'Content missing: enter the «Set-Inhalt» in the material\'s data.' => 'Inhalt fehlt: «Set-Inhalt» in den Materialdaten eintragen.',
         'Kit content (target)' => 'Kit-Inhalt (Soll)',
         'Kit content (target, from the revision\'s parts list)' => 'Kit-Inhalt (Soll, aus der Stückliste der Revision)',
         'Content of kit lot %s' => 'Inhalt von Kit-Posten %s',

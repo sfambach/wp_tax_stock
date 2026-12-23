@@ -7922,6 +7922,56 @@ final class StockService
     }
 
     /**
+     * N3 (2.0): what these lots went into and what they contain ({@see \TaxmodStock\Core\Trace}) — the bookings naming a
+     * reference, one pass (CD-7).
+     *
+     * @param list<int> $lots
+     * @return array{used: array<int, list<array{reference: int, kind: string, date: string, quantity: float}>>, contains: array<int, list<array{lot: int, thing: int, quantity: float, reference: int}>>}
+     */
+    public function traceOfLots(array $lots): array
+    {
+        $s = $this->structure();
+
+        if ($lots === [] || ! $s->hasField('transaction_reference')) {
+            return ['used' => [], 'contains' => []];
+        }
+
+        $kinds = [];
+
+        foreach (['receipt', 'build', 'consumption', 'sale', 'loss', 'scrap'] as $kind) {
+            if ($s->hasValue('kind_' . $kind)) {
+                $kinds[(int) $s->value('kind_' . $kind)] = $kind;
+            }
+        }
+
+        $ledger = $this->ledger();
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $found  = [];
+
+        foreach ($deals->ids() as $deal) {
+            $kind      = $kinds[(int) $deals->first($deal, $s->field('transaction_kind'))] ?? null;
+            $reference = (int) $deals->first($deal, $s->field('transaction_reference'));
+
+            if ($kind === null || $reference <= 0) {
+                continue;
+            }
+
+            $date = substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10);
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot = (int) $lines->first((int) $line, $s->field('line_lot'));
+
+                if ($lot > 0) {
+                    $found[] = ['kind' => $kind, 'reference' => $reference, 'date' => $date, 'lot' => $lot, 'thing' => (int) ($ledger->thingOf($lot) ?? 0), 'quantity' => (float) $lines->first((int) $line, $s->field('line_quantity'))];
+                }
+            }
+        }
+
+        return \TaxmodStock\Core\Trace::of($found, array_map('intval', $lots));
+    }
+
+    /**
      * N8 (2.0): the month report — the stock's value now, the month's losses and the slow movers. One pass over the bookings
      * (CD-7), the prices of the lots concerned in one read.
      *

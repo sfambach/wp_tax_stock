@@ -2862,7 +2862,8 @@ final class StockPage
                 ], $rows))
                 . $this->setSection($thing, $ledger->lotsOf($thing))
                 . $this->costSection($ledger->lotsOf($thing))
-                . $this->whereUsedSection($thing),
+                . $this->whereUsedSection($thing)
+                . $this->traceSection($thing, $ledger->lotsOf($thing)),
             'sections' => [],
         ];
     }
@@ -3027,6 +3028,38 @@ final class StockPage
      * Stage 1.3 «Wo verwendet» (Stefan 22.12., 74ACT00): every parts list naming this material — project, board, revision and
      * how many per board, each opening its record. Read only; nothing when no list names it.
      */
+    /**
+     * N3 (2.0, Idealbild «Rückverfolgung»): per lot of the material what it went into (order, sale) and, for a lot built for an
+     * order, which lots it contains — each a link.
+     *
+     * @param list<int> $lots
+     */
+    private function traceSection(int $thing, array $lots): string
+    {
+        $trace = $this->stock->traceOfLots($lots);
+
+        if ($trace['used'] === [] && $trace['contains'] === []) {
+            return '';
+        }
+
+        $words = ['build' => __('built in', 'taxmod-stock'), 'consumption' => __('used for', 'taxmod-stock'), 'sale' => __('sold in', 'taxmod-stock'), 'loss' => __('lost', 'taxmod-stock'), 'scrap' => __('scrapped', 'taxmod-stock'), 'receipt' => __('taken for', 'taxmod-stock')];
+        $refs  = array_merge([], ...array_map(static fn (array $rows): array => array_column($rows, 'reference'), array_values($trace['used'])), ...array_map(static fn (array $rows): array => array_column($rows, 'thing'), array_values($trace['contains'])));
+        $names = $this->stock->recordLabels(array_values(array_unique(array_filter($refs))));
+        $link  = static fn (int $id): string => \Taxmod\WordPress\Admin\Link::to(RecordPage::url($id), ($names[$id] ?? '') !== '' ? $names[$id] : '#' . $id);
+        $rows  = '';
+
+        foreach (array_values(array_unique([...array_keys($trace['used']), ...array_keys($trace['contains'])])) as $lot) {
+            $into = implode('<br>', array_map(fn (array $one): string => esc_html(($words[$one['kind']] ?? $one['kind']) . ' ') . $link($one['reference'])
+                . esc_html(' · ' . ListPage::number($one['quantity']) . ' · ' . ListPage::date($one['date'])), $trace['used'][$lot] ?? []));
+            $has  = implode('<br>', array_map(fn (array $one): string => \Taxmod\WordPress\Admin\ObjectNumber::link('P', $one['lot'], self::lotUrl($one['thing'], $one['lot'])) . ' '
+                . \Taxmod\WordPress\Admin\Link::to(self::thingUrl($one['thing'], 'bestand'), ($names[$one['thing']] ?? '') !== '' ? $names[$one['thing']] : '#' . $one['thing']) . esc_html(' · ' . ListPage::number($one['quantity'])), $trace['contains'][$lot] ?? []));
+            $rows .= '<tr><td>' . \Taxmod\WordPress\Admin\ObjectNumber::link('P', $lot, self::lotUrl($thing, $lot)) . '</td><td>' . ($into === '' ? '—' : $into) . '</td><td>' . ($has === '' ? '—' : $has) . '</td></tr>';
+        }
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html__('Traceability', 'taxmod-stock') . '</h3>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Lot', 'taxmod-stock'), '6em'], [__('Went into', 'taxmod-stock'), ''], [__('Contains', 'taxmod-stock'), '']], $rows) . '</section>';
+    }
+
     private function whereUsedSection(int $thing): string
     {
         $used = $this->stock->whereUsed($thing);

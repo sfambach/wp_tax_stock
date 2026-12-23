@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Logistics' => 'Logistik',
         'Open order' => 'Bestellung öffnen',
         'Suggest material' => 'Material vorschlagen',
         'Material suggestions' => 'Material-Vorschläge',

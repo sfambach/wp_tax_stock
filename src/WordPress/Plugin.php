@@ -51,6 +51,8 @@ final class Plugin
 
     /** D-1146: the pick list reads where the things lie free, outside the order's box. */
     public const PLACES_OF = 'taxmod_stock_places_of';
+    /** Stefan 23.12.: blocked lots at the places «places_of» would offer, with their reason — shown, never offered. */
+    public const BLOCKED_PLACES_OF = 'taxmod_stock_blocked_places_of';
 
     /** Stefan 21.11. 15:08 «Mengenfeld schon wieder ohne Einheit»: the unit each material is counted in, for a module's quantity field. */
     public const UNITS_OF = 'taxmod_stock_units_of';
@@ -424,6 +426,7 @@ final class Plugin
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
         add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
+        add_filter(self::BLOCKED_PLACES_OF, [self::class, 'blockedPlacesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
         // D-1387: the material search as a building block for other modules' dialogs.
         add_filter(MaterialPicker::FILTER, [MaterialPicker::class, 'filter'], 10, 2);
@@ -2014,6 +2017,33 @@ final class Plugin
 
         try {
             return self::reading()->freeStockByPlace(array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))), absint($args['except'] ?? 0), absint($args['within'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei»: `apply_filters('taxmod_stock_blocked_places_of', null,
+     * ['things' => [ids], 'except' => box, 'within' => project])` → thing → place → `[['lot' => id, 'quantity' => n,
+     * 'reason' => 'untested'|'test'], …]`, the blocked lots (D-1342) that `taxmod_stock_places_of` leaves out. Read only.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     the request as the caller sends it; `mixed`: checked here
+     */
+    public static function blockedPlacesOf(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return self::reading()->blockedStockByPlace(array_values(array_filter(array_map('absint', is_array($args['things'] ?? null) ? $args['things'] : []))), absint($args['except'] ?? 0), absint($args['within'] ?? 0));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

@@ -446,6 +446,7 @@ final class StockPage
             $result = match ($kind) {
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
+                'seriennummer'    => $this->stock->setLotSerial(absint($_POST['lot'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['serial'] ?? '')))),
                 // Stage 1.2: the count of one place — Ist per lot, the differences as one correction.
                 'platzinventur' => $this->stock->bookPlaceCount(absint($_POST['place'] ?? 0), array_map('strval', array_map('wp_unslash', array_filter((array) ($_POST['counted'] ?? []), 'is_scalar'))), $today, wp_get_current_user()->display_name),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Stocktaking', 'taxmod-stock'), $today)),
@@ -732,6 +733,7 @@ final class StockPage
                 'einlagern'      => __('Undone: the order item can be booked in again.', 'taxmod-stock'),
                 'zerlegen'  => __('Split: the pieces lie as their own lots at the same place, one material per length.', 'taxmod-stock'),
                 'vereinzeln' => __('Separated: the content lies as its own lots at the same place, with the order item of the set. Back: «Storno» of the transaction.', 'taxmod-stock'),
+                'seriennummer' => __('Serial number saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'demontieren' => __('Dismantled: the parts won lie as their own lots at the same place, without value. Back: «Storno» of the transaction.', 'taxmod-stock'),
                 'materialwechsel', 'sammelmaterialwechsel' => __('Material changed: lot and order item now belong to the chosen material, the transactions went along. Back: there again «Wrong material» and choose the old one.', 'taxmod-stock'),
                 'aufteilen' => __('Split: each row is now an order item with its material and can be booked in.', 'taxmod-stock'),
@@ -900,6 +902,7 @@ final class StockPage
                 'inventur'          => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
                 'platzinventur'     => ['inventur', ['platz' => absint($_POST['place'] ?? 0)]],
                 'wertuebernehmen'   => ['material', ['thing' => $thing, 'view' => 'bestand']],
+                'seriennummer'      => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 default             => [$kind, []],
             };
         }
@@ -2856,7 +2859,7 @@ final class StockPage
                     . $this->splitDialog($thing, $lot, $place, $quantity)
                     . $this->separateDialog($thing, $lot, $place, $quantity)
                     . $this->dismantleDialog($thing, $lot, $place, $quantity)
-                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') : '') . '</td></tr>';
+                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') . $this->serialDialog($thing, $lot) : '') . '</td></tr>';
                 $first = false;
             }
 
@@ -5894,6 +5897,33 @@ final class StockPage
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('Take over € value', 'taxmod-stock') : __('Take value from mean', 'taxmod-stock'),
                 $this->dialogTitle(__('Take over value', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Apply', 'taxmod-stock'), '', $icon)
+            . '</form>';
+    }
+
+    /** @var array<int, bool> 2.0 item B6: per material whether it asks a serial number of each piece, read once. */
+    private array $serialRequired = [];
+
+    /**
+     * 2.0 item B6 (provisional): where the material asks a serial number of each piece, the lot's row shows it — and «Seriennummer
+     * fehlt» opens the dialog that writes it. Only a lot of one piece takes one (the service says so).
+     */
+    private function serialDialog(int $thing, int $lot): string
+    {
+        $this->serialRequired[$thing] ??= $this->stock->serialRequired($thing);
+
+        if (! $this->serialRequired[$thing] || ! current_user_can(StockRights::BOOK)) {
+            return '';
+        }
+
+        $serial = $this->stock->serialOf($lot);
+        $label  = $serial === '' ? __('Serial number missing', 'taxmod-stock') : sprintf(/* translators: %s: the serial number */ __('S/N %s', 'taxmod-stock'), $serial);
+        $body   = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
+            . self::actForm([['label' => __('Serial number', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'serial', $serial, ['maxlength' => 64]),
+                'hint' => __('One piece, one number; never given twice. Empty takes it away. Back via the list of recent changes.', 'taxmod-stock')]]);
+
+        return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-serial-' . $lot, $label, $this->dialogTitle(__('Serial number', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'seriennummer', __('Apply', 'taxmod-stock'))
             . '</form>';
     }
 

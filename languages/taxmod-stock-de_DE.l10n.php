@@ -6,6 +6,13 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'A serial number names one piece: the lot must hold exactly one. Split it first.' => 'Eine Seriennummer bezeichnet ein Stück: der Posten muss genau eines enthalten. Erst aufteilen.',
+        'This serial number is already given to another lot; a serial number is never given twice.' => 'Diese Seriennummer hat schon ein anderer Posten; eine Seriennummer wird nie zweimal vergeben.',
+        'Serial number missing' => 'Seriennummer fehlt',
+        'S/N %s' => 'S/N %s',
+        'Serial number' => 'Seriennummer',
+        'One piece, one number; never given twice. Empty takes it away. Back via the list of recent changes.' => 'Ein Stück, eine Nummer; nie zweimal vergeben. Leer nimmt sie weg. Zurück über die Liste der letzten Änderungen.',
+        'Serial number saved at the lot. Back via the list of recent changes.' => 'Seriennummer am Posten gespeichert. Zurück über die Liste der letzten Änderungen.',
         'Dismantled: %1$d × «%2$s» from lot #%3$d.' => 'Demontiert: %1$d × «%2$s» aus Posten #%3$d.',
         'Dismantling %s' => 'Demontage %s',
         'Dismantled: the parts won lie as their own lots at the same place, without value. Back: «Storno» of the transaction.' => 'Demontiert: die gewonnenen Teile liegen als eigene Posten am selben Platz, ohne Wert. Zurück: «Storno» des Vorgangs.',

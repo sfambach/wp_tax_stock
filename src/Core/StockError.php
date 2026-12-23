@@ -322,6 +322,18 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1649: the € action only gives a value to a lot that has none. */
+    /** 2.0 item B6: a serial number names one piece — the lot must hold exactly one. */
+    public static function serialNeedsOnePiece(int $lot): self
+    {
+        return new self('serial_needs_one_piece', (string) $lot);
+    }
+
+    /** 2.0 item B6 (Q4): a serial number is never given twice. */
+    public static function serialTaken(string $serial): self
+    {
+        return new self('serial_taken', $serial);
+    }
+
     public static function lotHasValue(int $lot): self
     {
         return new self('lot_has_value', (string) $lot);

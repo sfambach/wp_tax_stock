@@ -101,6 +101,8 @@ final class Messages
             'price_unconfirmed'         => sprintf(__('Not booked in: the unit price of %s deviates strongly from the last order item. Please check and tick «Price is right».', 'taxmod-stock'), $error->detail),
             'nothing_to_book'           => __('Nothing to book: no row filled in.', 'taxmod-stock'),
             'lot_has_value'             => __('The lot already has a value per piece.', 'taxmod-stock'),
+            'serial_needs_one_piece'    => __('A serial number names one piece: the lot must hold exactly one. Split it first.', 'taxmod-stock'),
+            'serial_taken'              => __('This serial number is already given to another lot; a serial number is never given twice.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
             'no_purchase'               => sprintf(__('There is no order item #%s.', 'taxmod-stock'), $error->detail),
             'no_lot'                    => sprintf(__('Material #%s has no matching stock lot.', 'taxmod-stock'), $error->detail),

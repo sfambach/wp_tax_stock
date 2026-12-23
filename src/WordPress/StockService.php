@@ -4054,6 +4054,66 @@ final class StockService
     }
 
     /**
+     * 2.0 item B6 (provisional; Stefan 23.12. Q5: the switch per material, off by default): whether the material's Lager
+     * record asks a serial number of each piece («Seriennummernpflicht», act 894660).
+     */
+    public function serialRequired(int $thing): bool
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_serial_required') || ! $s->hasField('lot_serial')) {
+            return false;
+        }
+
+        $lager = $this->lagerRecordOf($thing);
+
+        return $lager !== null && in_array((string) ($this->table('lager')->first($lager, $s->field('lager_serial_required')) ?? ''), ['1', 'true', 'yes'], true);
+    }
+
+    /** 2.0 item B6: the serial number of a lot, '' without one. */
+    public function serialOf(int $lot): string
+    {
+        $s = $this->structure();
+
+        return $s->hasField('lot_serial') ? trim((string) ($this->table('lot')->first($lot, $s->field('lot_serial')) ?? '')) : '';
+    }
+
+    /**
+     * 2.0 item B6 (provisional): the serial number of one piece, written on its lot — the lot holds exactly one piece, and
+     * no other lot has the same number (Q4: never given twice). An empty number takes it away. One write, Undo brings it back.
+     *
+     * @return array<string, mixed>
+     */
+    public function setLotSerial(int $lot, string $serial): array
+    {
+        $s      = $this->structure();
+        $lots   = $this->table('lot');
+        $serial = trim($serial);
+
+        if (! $s->hasField('lot_serial')) {
+            throw StockError::notConfigured('fields.lot_serial');
+        }
+
+        if (! $lots->has($lot)) {
+            throw StockError::unknownLot($lot);
+        }
+
+        if ($serial !== '') {
+            if (abs(array_sum($this->ledger()->placesOf($lot)) - 1.0) > 1e-9) {
+                throw StockError::serialNeedsOnePiece($lot);
+            }
+
+            foreach ($lots->ids() as $other) {
+                if ((int) $other !== $lot && strcasecmp(trim((string) ($lots->first($other, $s->field('lot_serial')) ?? '')), $serial) === 0) {
+                    throw StockError::serialTaken($serial);
+                }
+            }
+        }
+
+        return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_serial') => $serial === '' ? null : $serial]]]);
+    }
+
+    /**
      * Stage 1.2 «Inventurseite: Platz wählen, Soll sehen, Ist eintragen»: what lies at one place, per lot — the Soll of the count.
      *
      * @return list<array{lot: int, thing: int, name: string, quantity: float}>

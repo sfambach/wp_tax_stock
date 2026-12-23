@@ -185,6 +185,8 @@ final class PurchasePage
                 'cartundo'    => $this->stock->undoSourceTakes(array_values(array_filter([sanitize_key((string) ($_POST['take'] ?? ''))]))),
                 'cartundomany' => $this->stock->undoSourceTakes(array_values(array_filter(array_map('sanitize_key', (array) ($_POST['selected'] ?? []))))),
                 'ordered'   => $this->stock->markOrdered($order, $text('number'), $this->postedHead()),
+                // Plan 1.1 P2 (Aktionen-Matrix Nr. 7): the step for the ticked drafts; «Zurück in Entwurf» under «Bestellt» takes it back.
+                'orderedorders' => $this->stock->markOrderedMany($this->selectedOrders() ?: throw StockError::nothingToBook()),
                 'back'      => $this->stock->orderBackToDraft($order, $this->inbound->orderDates()[$order]['received'] ?? ''),
                 'discard'   => $this->stock->discardOrder($order),
                 'private'   => $this->stock->closeOrdersWithoutStock([$order], __('private', 'taxmod-stock')),
@@ -223,6 +225,7 @@ final class PurchasePage
             $back = match ($op) {
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
+                'orderedorders' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
@@ -558,7 +561,7 @@ final class PurchasePage
             // D-1611 (Stefan 08.12.): every list with ticks has its step and the way back as bulk actions.
             . (($bulk = match ($tab) {
                 'bedarf'    => ['merge' => __('Merge', 'taxmod-stock'), 'discardorders' => __('Discard', 'taxmod-stock'), 'unaskorders' => __('Remove queried shops', 'taxmod-stock')] + $private,
-                'bestellen' => ['merge' => __('Merge', 'taxmod-stock'), 'unsourceorders' => __('Back into the demand', 'taxmod-stock'), 'discardorders' => __('Discard', 'taxmod-stock')] + $private,
+                'bestellen' => ['orderedorders' => __('Mark as ordered', 'taxmod-stock'), 'merge' => __('Merge', 'taxmod-stock'), 'unsourceorders' => __('Back into the demand', 'taxmod-stock'), 'discardorders' => __('Discard', 'taxmod-stock')] + $private,
                 'bestellt'  => ['backorders' => __('Back to draft', 'taxmod-stock')] + $private,
                 'verworfen' => ['restoreorders' => __('Restore', 'taxmod-stock')],
                 default     => [],
@@ -772,7 +775,9 @@ final class PurchasePage
             'bedarf'    => ($inRow && $this->stock->askedFirms($order) !== [] ? $this->button('unaskall', $order, 0, __('Remove queried shops', 'taxmod-stock'), $tab, false, __('Remove all queried shops of this demand? Their columns disappear; orders stay.', 'taxmod-stock'), true) : '')
                 . $this->button('discard', $order, 0, __('Discard', 'taxmod-stock'), $tab, false, __('Discard? It is cancelled, not deleted, and can be restored under «Discarded».', 'taxmod-stock'), true),
             // Stefan 08.12.: the whole draft back into its demand — the way back of «Bestellen bei …» (D-1611).
-            'bestellen' => ($this->stock->purchasing()->hasDemandLines($order, $this->stock->table('order'), $this->stock->table('purchase'))
+            // Plan 1.1 P2 (Aktionen-Matrix Nr. 7): «Als bestellt markieren» in the row too; the number can be typed on the order later.
+            'bestellen' => ($inRow ? $this->button('ordered', $order, 0, __('Mark as ordered', 'taxmod-stock'), $tab, false, __('Mark as ordered without an order number? You can type it on the order later; «Back to draft» under «Ordered» takes it back.', 'taxmod-stock'), true) : '')
+                . ($this->stock->purchasing()->hasDemandLines($order, $this->stock->table('order'), $this->stock->table('purchase'))
                     ? $this->button('unsourceall', $order, 0, __('All positions back into the demand', 'taxmod-stock'), $tab, false, __('All positions from a demand back into the demand? An empty order is cancelled.', 'taxmod-stock'), true) : '')
                 . $this->button('discard', $order, 0, __('Discard', 'taxmod-stock'), $tab, false, __('Discard? It is cancelled, not deleted, and can be restored under «Discarded».', 'taxmod-stock'), true),
             'beendet', 'archiviert' => '',
@@ -1935,6 +1940,7 @@ final class PurchasePage
     /** D-1500: the icon of each row action. */
     private const ICONS = [
         'again'    => 'controls-repeat',
+        'ordered'  => 'yes',
         'cart'     => 'cart',
         'discard'  => 'dismiss',
         'back'     => 'undo',

@@ -599,6 +599,7 @@ return [
         'Manufacturing'                                                                  => 'Fertigung',
         'Manufacturing order'                                                            => 'Fertigungsauftrag',
         'Manufacturing scrap'                                                            => 'Ausschuss Fertigung',
+        'Mark as ordered without an order number? You can type it on the order later; «Back to draft» under «Ordered» takes it back.' => 'Ohne Bestellnummer als bestellt markieren? Die Nummer kannst du später an der Bestellung eintragen; «Zurück zu Entwurf» unter «Bestellt» nimmt es zurück.',
         'Mark as ordered'                                                                => 'Als bestellt markieren',
         'Mark removed: whatever lies there is no longer reserved.'                       => 'Kennzeichen entfernt: was dort liegt, ist nicht mehr reserviert.',
         'Master data'                                                                    => 'Stammdaten',

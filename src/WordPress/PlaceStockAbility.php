@@ -89,6 +89,8 @@ final class PlaceStockAbility
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
 
+        self::registerProjectBoxes();
+
         // Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.).
         wp_register_ability(self::RETURN_SALE, [
             'label'               => __('Take a sale back to check', 'taxmod-stock'),
@@ -121,6 +123,61 @@ final class PlaceStockAbility
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
     }
+
+    /**
+     * Stage 1.4, Frage 8 (Stefan 23.12. card «Ja, normale Boxen»): the project boxes under one place («Projekte») move into
+     * the shelf, as «Verschieben» in a place's list does — a box with all it holds, a Vorgang «Umlagerung» each, one act. Dry
+     * run by default: it names each box with where it stands and where it would go. Way back: the same with from and to swapped.
+     */
+    private static function registerProjectBoxes(): void
+    {
+        wp_register_ability(self::PROJECT_BOXES, [
+            'label'               => __('Move the project boxes into the shelf', 'taxmod-stock'),
+            'description'         => 'Stage 1.4 (question 8, Stefan 2026-12-23 «Ja, normale Boxen»). Lists the project boxes (places bound to a project) standing directly under place `from` and, with dry_run=false, hangs them under place `to` with all they hold, in one act (a Vorgang «Umlagerung» per movable box). `boxes` narrows to these ids. dry_run (default true) answers the boxes with path now and path then. Way back: run again with from and to swapped and the same boxes (a box move is a booking, Storno instead of undo). Contents, project binding and reservations stay.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => [
+                    'from'    => ['type' => 'integer', 'minimum' => 1],
+                    'to'      => ['type' => 'integer', 'minimum' => 1],
+                    'boxes'   => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1]],
+                    'dry_run' => ['type' => 'boolean', 'default' => true],
+                ],
+                'required'             => ['from', 'to'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $input   = is_array($input) ? $input : [];
+                $service = new StockService();
+                [$from, $to] = [(int) ($input['from'] ?? 0), (int) ($input['to'] ?? 0)];
+                $tree    = $service->locationTree();
+                $only    = array_map('intval', (array) ($input['boxes'] ?? []));
+                $boxes   = array_values(array_filter(array_keys($service->projectBoxes()), static fn (int $box): bool => $tree->parentOf($box) === $from && ($only === [] || in_array($box, $only, true))));
+
+                if ($from === $to || ! isset($tree->labels()[$to])) {
+                    return new \WP_Error('taxmod_stock_bad_target', 'Name another existing place as `to`.');
+                }
+
+                $plan = array_map(static fn (int $box): array => ['box' => $box, 'now' => $tree->pathOf($box), 'then' => $tree->pathOf($to) . ' › ' . $tree->titleOf($box)], $boxes);
+
+                if (($input['dry_run'] ?? true) !== false || $boxes === []) {
+                    return ['dry_run' => true, 'boxes' => $plan];
+                }
+
+                try {
+                    $answer = $service->movePlaces($boxes, $to, current_time('Y-m-d'), 'Projektboxen ins Regal');
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+
+                return ['boxes' => $plan, 'act' => $answer['act'] ?? null];
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::ofKind('ort')),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
+        ]);
+    }
+
+    public const PROJECT_BOXES = 'taxmod-stock/project-boxes-to-shelf';
 
     public const MOVE = 'taxmod-stock/reservations-to-places';
 

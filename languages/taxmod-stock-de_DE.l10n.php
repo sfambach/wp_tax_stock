@@ -1042,6 +1042,7 @@ return [
         'Build the stored place stock' => 'Platzbestand aus den Buchungen aufbauen',
         'Move reservations to their place stock' => 'Reservierungen an ihren Platzbestand umziehen',
         'Cancel a Vorgang' => 'Vorgang stornieren',
+        'Move the project boxes into the shelf' => 'Projektboxen ins Regal umziehen',
         'Take a sale back to check' => 'Verkauf zur Prüfung zurücknehmen',
         'Offer chosen' => 'Angebot gewählt',
         'Shopping list' => 'Einkaufsliste',

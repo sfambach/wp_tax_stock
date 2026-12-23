@@ -1849,8 +1849,9 @@ final class StockPage
             $built    = $purchase === null ? ($this->stock->producedLots()[$lot] ?? 0) : 0;
             // Stefan 21.11. 15:08: a lot an order built says «Produktion», not «Inventur».
             $origin   = ($amount === null ? '' : ' · ' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . ' ' . esc_html__('per piece', 'taxmod-stock'))
-                . ($purchase !== null ? ' · ' . esc_html__('Order item', 'taxmod-stock') . ' #' . esc_html($purchase)
-                    : ($built > 0 ? ' · ' . esc_html__('Production', 'taxmod-stock') . ' #' . esc_html((string) $built) : ' · ' . esc_html__('Stocktaking', 'taxmod-stock')));
+                // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
+                . ($purchase !== null ? ' · ' . \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
+                    : ($built > 0 ? ' · ' . $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : ' · ' . esc_html__('Stocktaking', 'taxmod-stock')));
             // A list item is no table cell: the date as the site writes it, without the sort span.
             $date     = esc_html(ListPage::date(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)));
             $at       = array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0);
@@ -2884,7 +2885,7 @@ final class StockPage
                     // auflisten?» — no column repeats the record of the page; the purchase stands between lot and place.
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
-                    . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? esc_html__('Production', 'taxmod-stock') . ' #' . esc_html((string) $built) : esc_html__('Stocktaking', 'taxmod-stock'))
+                    . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : esc_html__('Stocktaking', 'taxmod-stock'))
                         : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
                             : PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]), $articleOf((int) $purchase) ?: '#' . (string) $purchase)) : '') . '</td>'
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
@@ -4402,6 +4403,22 @@ final class StockPage
         $things   = $this->stock->things()->all();
         $open     = $list->open();
         $subjects = $this->stock->recordLabels(array_values(array_unique(array_filter(array_map(static fn (array $h): int => $h['subject'], $open)))));
+        // B14: every quantity with its unit, read once for the materials of the page.
+        $shownThings = [];
+
+        foreach ($open as $head) {
+            foreach ($head['positions'] as $position) {
+                $shownThings[(int) $position['thing']] = true;
+            }
+        }
+
+        foreach ($flags->holdings($ledger) as $held) {
+            foreach (array_keys($held) as $lot) {
+                $shownThings[(int) $ledger->thingOf((int) $lot)] = true;
+            }
+        }
+
+        $units = $this->stock->unitWords(array_keys($shownThings));
         $name     = fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($thing, 'bestand'), $things[$thing] ?? '#' . $thing);
         $body     = '';
 
@@ -4410,8 +4427,8 @@ final class StockPage
             $lines   = '';
 
             foreach ($head['positions'] as $line => $position) {
-                $lines .= '<li>' . $name($position['thing']) . ' · ' . esc_html(ListPage::number($position['quantity']))
-                    . ($position['lot'] === null ? '' : ' · ' . esc_html__('Lot', 'taxmod-stock') . ' #' . esc_html((string) $position['lot']))
+                $lines .= '<li>' . $name($position['thing']) . ' · ' . esc_html(ListPage::number($position['quantity']) . ' ' . ($units[$position['thing']] ?? ''))
+                    . ($position['lot'] === null ? '' : ' · ' . \Taxmod\WordPress\Admin\Link::to(self::lotUrl((int) $position['thing'], (int) $position['lot']), __('Lot', 'taxmod-stock') . ' #' . $position['lot']))
                     . ' ' . $this->reservationStornoDialog($deal, $line, sprintf(/* translators: 1: material, 2: quantity */ __('%1$s, %2$s', 'taxmod-stock'), $things[$position['thing']] ?? '#' . $position['thing'], ListPage::number($position['quantity']))) . '</li>';
             }
 
@@ -4441,8 +4458,9 @@ final class StockPage
 
             foreach ($lots as $lot => $at) {
                 foreach ($at as $place => $quantity) {
-                    $lines .= '<li>' . $name((int) $ledger->thingOf($lot)) . ' · ' . esc_html(ListPage::number($quantity)) . ' · ' . esc_html__('Lot', 'taxmod-stock') . ' #' . esc_html((string) $lot)
-                        . ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) . '</li>';
+                    $held   = (int) $ledger->thingOf($lot);
+                    $lines .= '<li>' . $name($held) . ' · ' . esc_html(ListPage::number($quantity) . ' ' . ($units[$held] ?? '')) . ' · ' . \Taxmod\WordPress\Admin\Link::to(self::lotUrl($held, (int) $lot), __('Lot', 'taxmod-stock') . ' #' . $lot)
+                        . ' · ' . $this->placeLink((int) $place, $places[$place] ?? $this->stock->locationTree()->pathOf($place)) . '</li>';
                 }
 
                 $here  = array_sum($at);
@@ -4752,7 +4770,7 @@ final class StockPage
             $out[$lot]  = ($out[$lot] ?? '') . '<li>' . esc_html($deal === null ? '—' : ListPage::date(substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10)))
                 . ' · ' . (isset($origins[$deal ?? 0]) ? \Taxmod\WordPress\Admin\Link::to($origins[$deal], $kinds[$kind] ?? '') : esc_html($kinds[$kind] ?? ''))
                 . ($deal === null ? '' : ' #' . esc_html((string) $deal))
-                . ($place > 0 ? ' · ' . esc_html($places[$place] ?? $this->stock->locationTree()->pathOf($place)) : '')
+                . ($place > 0 ? ' · ' . $this->placeLink($place, $places[$place] ?? $this->stock->locationTree()->pathOf($place)) : '')
                 . ' · ' . esc_html(ListPage::number((string) $lines->first($line, $s->field('line_quantity')))) . $storno . '</li>';
         }
 
@@ -8575,6 +8593,20 @@ final class StockPage
      * hierarchich ist selct feld … beides mit suchfield genormt über das ganze projekt»); 
      *
      */
+    /** B14: a record named in a text opens on its own page, where a module keeps it (filter taxmod_record_home); else plain text. */
+    private function recordLink(int $record, string $text): string
+    {
+        $url = apply_filters('taxmod_record_home', null, $record, 0, 0);
+
+        return is_string($url) && $url !== '' ? \Taxmod\WordPress\Admin\Link::to($url, $text) : esc_html($text);
+    }
+
+    /** B14: a place named in a list opens its stock view. */
+    private function placeLink(int $place, string $text): string
+    {
+        return $place > 0 ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $text) : esc_html($text);
+    }
+
     private function recordChoice(string $name, string $node): string
     {
         $s      = $this->stock->structure();

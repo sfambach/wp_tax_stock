@@ -47,6 +47,11 @@ final class CockpitPage
             return (new ConsistencyPage())->render();
         }
 
+        // Stage 1.6: the tidy-up list (doubles, incomplete) behind its own link.
+        if (isset($_GET[TidyPage::VIEW])) {
+            return (new TidyPage())->render();
+        }
+
         $area  = sanitize_key((string) ($_GET[self::AREA] ?? ''));
         $group = sanitize_text_field(wp_unslash((string) ($_GET[self::GROUP] ?? '')));
         $found = $area === '' || $area === 'cockpit' ? null : self::areaOf($area);

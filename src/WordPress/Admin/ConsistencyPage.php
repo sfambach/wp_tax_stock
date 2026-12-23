@@ -72,7 +72,8 @@ final class ConsistencyPage
 
         $html .= '<form id="' . esc_attr(self::FORM) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Check now', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM) . '</p>';
+            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Check now', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM)
+            . ' · ' . \Taxmod\WordPress\Admin\Link::to(TidyPage::url(), __('Tidy up the materials', 'taxmod-stock')) . '</p>';
 
         if (isset($last['error'])) {
             $html .= '<div class="notice notice-error"><p>' . esc_html((string) $last['error']) . '</p></div>';

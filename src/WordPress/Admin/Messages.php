@@ -83,6 +83,8 @@ final class Messages
             /* translators: %s: what was typed */
             'not_a_quantity'            => sprintf(__('«%s» is not a valid quantity.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
+            /* translators: %s: lot id and the reason it is blocked */
+            'lot_blocked_for'           => sprintf(__('Lot #%s — blocked. Release the block first (lot or place).', 'taxmod-stock'), $error->detail),
             'lot_blocked'               => sprintf(__('Lot #%s is blocked: it still has to be tested. Only a test result releases it.', 'taxmod-stock'), $error->detail),
             'no_way_chosen'             => __('Please choose where the stock of the previous sub-places goes.', 'taxmod-stock'),
             /* translators: %s: the material and its variants */

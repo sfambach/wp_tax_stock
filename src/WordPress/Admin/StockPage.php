@@ -2621,6 +2621,8 @@ final class StockPage
         $orderOf = $this->ordersOfPurchases();
         // D-1342, his wish «ein Kreis mit einem Strich durch in Rot … Tooltip … muss noch getestet werden».
         $blocked = $this->stock->blockedLots($ledger->lotsOf($thing));
+        // Stage 1.2 «Sperren mit Grund»: a lot blocked at itself or at its place, the reason as tooltip.
+        $reasons = $this->stock->blockReasons($ledger->lotsOf($thing));
         // His question 2026-11-30 «'Ne Position mit Menge null»: a lot that lies nowhere stays out unless asked for.
         $empties = array_values(array_filter($ledger->lotsOf($thing), $ledger->isEmpty(...)));
         $showAll = ($_GET[self::SHOWS_EMPTY] ?? '') === '1';
@@ -2649,7 +2651,7 @@ final class StockPage
                 // Stefan 2026-12-02 «Massenfunktion, also umbuchen, ausbuchen, drucken»: each lot at each place can be ticked.
                 $tick  = $quantity > 0.0 && $place > 0 ? ListPage::field(InputKind::Tick, 'selected[]', $lot . ':' . $place . ':' . $thing, ['form' => self::LOT_FORM, 'label' => __('Select', 'taxmod-stock')]) : '';
                 $ticks += $tick === '' ? 0 : 1;
-                $rows .= '<tr' . ($first ? ' id="taxmod-stock-lot-' . esc_attr((string) $lot) . '"' : ' class="taxmod-list-more"') . '><th scope="row" class="check-column">' . $tick . '</th><td>' . ($first ? '#' . esc_html((string) $lot) . (in_array($lot, $blocked, true) ? self::blockedMark() : '') . $this->fromSetMark($this->stock->setHeadOf($lot)) : '') . '</td>'
+                $rows .= '<tr' . ($first ? ' id="taxmod-stock-lot-' . esc_attr((string) $lot) . '"' : ' class="taxmod-list-more"') . '><th scope="row" class="check-column">' . $tick . '</th><td>' . ($first ? '#' . esc_html((string) $lot) . (isset($reasons[$lot]) ? self::blockedMark($reasons[$lot]) : (in_array($lot, $blocked, true) ? self::blockedMark() : '')) . $this->fromSetMark($this->stock->setHeadOf($lot)) : '') . '</td>'
                     // Stefan 09.12. (Design-Crawl): «Link zum Material brauchen wir nicht, weil wir im Material uns befinden … warum nochmal
                     // auflisten?» — no column repeats the record of the page; the purchase stands between lot and place.
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
@@ -7536,9 +7538,10 @@ final class StockPage
     }
 
     /** D-1342: the red ⊘ of a blocked lot, its reason as tooltip. */
-    public static function blockedMark(): string
+    public static function blockedMark(string $reason = ''): string
     {
-        $why = __('Blocked: still has to be tested', 'taxmod-stock');
+        /* translators: %s: why the lot is blocked */
+        $why = $reason === '' ? __('Blocked: still has to be tested', 'taxmod-stock') : sprintf(__('Blocked: %s', 'taxmod-stock'), $reason);
 
         return ' <span class="taxmod-stock-blocked taxmod-alert taxmod-bold" title="' . esc_attr($why) . '" aria-label="' . esc_attr($why) . '">⊘</span>';
     }

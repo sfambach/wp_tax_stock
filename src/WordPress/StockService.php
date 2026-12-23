@@ -6291,7 +6291,7 @@ final class StockService
         $outbound = array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
         $reserved = $this->reservedPlaces();
 
-        return BlockedStock::byThing($byPlace, $this->blockedLots(array_map('intval', $lots)), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
+        return BlockedStock::byThing($byPlace, array_values(array_unique([...$this->blockedLots(array_map('intval', $lots)), ...array_keys($this->blockReasons(array_map('intval', $lots)))])), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
     }
 
     /**
@@ -6381,7 +6381,7 @@ final class StockService
             $lots[$lot] = min(max($inBox[$lot] ?? 0.0, $named[$lot] ?? 0.0), $ledger->restOf($lot));
         }
 
-        $blocked = array_flip($this->blockedLots(array_keys($lots)));
+        $blocked = array_flip($this->blockedLots(array_keys($lots))) + $this->blockReasons(array_keys($lots));
         $defect  = $s->hasField('lot_condition') && $s->hasValue('test_defect') && $lots !== [] ? $this->recordsOf('lot', array_keys($lots)) : null;
         $out     = [];
         $free    = [];
@@ -12210,11 +12210,85 @@ final class StockService
     /** D-1342: refuses an act on a blocked lot — moving, using, selling, reserving — naming it. */
     private function guardUnblocked(array $lots): void
     {
-        $blocked = $this->blockedLots(array_values(array_unique(array_map('intval', $lots))));
+        $lots    = array_values(array_unique(array_map('intval', $lots)));
+        $reasons = $this->blockReasons($lots);
+
+        if ($reasons !== []) {
+            throw StockError::lotBlockedFor((int) array_key_first($reasons), (string) reset($reasons));
+        }
+
+        $blocked = $this->blockedLots($lots);
 
         if ($blocked !== []) {
             throw StockError::lotBlocked($blocked[0]);
         }
+    }
+
+    /**
+     * Stage 1.2 «Sperren mit Grund» (provisional until the fields are in the model): why a lot is blocked — its own reason, else
+     * the reason of a place it lies at. A lot without either is not named.
+     *
+     * @param list<int> $lots
+     * @return array<int, string> lot → reason
+     */
+    public function blockReasons(array $lots): array
+    {
+        $s = $this->structure();
+
+        if ($lots === [] || (! $s->hasField('lot_block_reason') && ! $s->hasField('location_block_reason'))) {
+            return [];
+        }
+
+        $own    = $s->hasField('lot_block_reason') ? $this->recordsOf('lot', $lots) : null;
+        $ledger = $this->ledger();
+        $places = [];
+
+        foreach ($lots as $lot) {
+            $places += array_fill_keys(array_keys($ledger->placesOf($lot)), true);
+        }
+
+        $placeTable = $s->hasField('location_block_reason') && $places !== [] ? $this->recordsOf('location', array_keys($places)) : null;
+        $out        = [];
+
+        foreach ($lots as $lot) {
+            $reason = trim((string) ($own?->first($lot, $s->field('lot_block_reason')) ?? ''));
+
+            foreach ($reason === '' && $placeTable !== null ? array_keys($ledger->placesOf($lot)) : [] as $place) {
+                $reason = trim((string) ($placeTable->first((int) $place, $s->field('location_block_reason')) ?? ''));
+
+                if ($reason !== '') {
+                    break;
+                }
+            }
+
+            if ($reason !== '') {
+                $out[$lot] = $reason;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stage 1.2: blocks a lot or a place with a reason, or releases it with an empty reason — one act, its undo the way back.
+     *
+     * @return array<string, mixed>
+     */
+    public function setBlock(string $kind, int $record, string $reason): array
+    {
+        $s     = $this->structure();
+        $role  = $kind === 'location' ? 'location_block_reason' : 'lot_block_reason';
+        $table = $kind === 'location' ? 'location' : 'lot';
+
+        if (! $s->hasField($role)) {
+            throw StockError::notConfigured($role);
+        }
+
+        if (! $this->table($table)->has($record)) {
+            throw $kind === 'location' ? StockError::notALocation($record) : StockError::noLot($record);
+        }
+
+        return $this->write([['op' => 'set_values', 'record' => (string) $record, 'values' => [(string) $s->field($role) => trim($reason) === '' ? [] : [trim($reason)]]]]);
     }
 
     /**

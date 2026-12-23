@@ -90,6 +90,7 @@ final class PlaceStockAbility
         ]);
 
         self::registerProjectBoxes();
+        self::registerBlock();
 
         // Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.).
         wp_register_ability(self::RETURN_SALE, [
@@ -176,6 +177,46 @@ final class PlaceStockAbility
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
+
+    /** Stage 1.2 «Sperren mit Grund» (provisional; needs the fields lot_block_reason / location_block_reason, model act with its card). */
+    private static function registerBlock(): void
+    {
+        wp_register_ability(self::BLOCK, [
+            'label'               => __('Block or release a lot or place', 'taxmod-stock'),
+            'description'         => 'Stage 1.2 («Sperren mit Grund»). Blocks a lot (`lot`) or a place (`place`, every lot lying there) with `reason`; an empty reason releases it. A blocked lot cannot be moved, used, sold or reserved and is left out of «Verfügbar»; the refusal names the reason. One act; way back: the same call with an empty reason, or undo the act. Refused while the model lacks the field.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => [
+                    'lot'    => ['type' => 'integer', 'minimum' => 1],
+                    'place'  => ['type' => 'integer', 'minimum' => 1],
+                    'reason' => ['type' => 'string', 'description' => 'Why it is blocked; empty releases'],
+                ],
+                'required'             => ['reason'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $input = is_array($input) ? $input : [];
+                [$lot, $place] = [(int) ($input['lot'] ?? 0), (int) ($input['place'] ?? 0)];
+
+                if (($lot > 0) === ($place > 0)) {
+                    return new \WP_Error('taxmod_stock_bad_input', 'Name either `lot` or `place`.');
+                }
+
+                try {
+                    $answer = (new StockService())->setBlock($place > 0 ? 'location' : 'lot', $place > 0 ? $place : $lot, (string) ($input['reason'] ?? ''));
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+
+                return ['blocked' => trim((string) ($input['reason'] ?? '')) !== '', 'act' => $answer['act'] ?? null];
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
+        ]);
+    }
+
+    public const BLOCK = 'taxmod-stock/block';
 
     public const PROJECT_BOXES = 'taxmod-stock/project-boxes-to-shelf';
 

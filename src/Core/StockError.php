@@ -258,6 +258,12 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1342: the lot waits for its test; it is not moved, used, sold or reserved before. */
+    /** Stage 1.2: a lot blocked with a reason — at the lot or at the place it lies at. */
+    public static function lotBlockedFor(int $lot, string $reason): self
+    {
+        return new self('lot_blocked_for', $lot . ': ' . $reason);
+    }
+
     public static function lotBlocked(int $lot): self
     {
         return new self('lot_blocked', (string) $lot);

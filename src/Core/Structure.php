@@ -64,6 +64,8 @@ final class Structure
     public const STAGES = ['stage_from_production', 'stage_in_test', 'stage_packed', 'stage_booked', 'stage_repair', 'stage_scrapped'];
 
     private const OPTIONAL_FIELDS = [
+        // Stage 1.2 «Sperren mit Grund» (provisional, model act with its card): a lot or a place blocked with a reason.
+        'lot_block_reason', 'location_block_reason',
         // D-1627: the value per piece typed or booked (stock count, production); «Wert je Stück» is calculated from it and the purchase.
         'lot_value_entered',
         // «Aus Bestand zuweisen» (his choice 2026-11-13): the bill-of-materials position a reservation line stands in for.

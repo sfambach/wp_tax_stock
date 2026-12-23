@@ -273,7 +273,7 @@ final class StockPage
             // rausnehmen?» — the pages of «Bestand» are reached through the navigation on the left only.
             $html .= match ($tab) {
                 // D-1195: one material reads only its own purchases, lots and bookings.
-                'material'  => $thing > 0 ? $this->openThing($thing) : $this->materialList($list),
+                'material'  => $thing > 0 ? $this->openThing($thing) : (isset($_GET[self::MASS]) ? $this->massEditForm() : $this->materialList($list)),
                 'gruppenbestand' => $this->groupStock($list),
                 'abfrage'   => $this->stockQuery(),
                 'bericht'   => $this->monthReport(),
@@ -362,6 +362,17 @@ final class StockPage
         // Stefan 07.12.2026: closing the count of many ticked places at once is a mass change too.
         if (in_array($kind, ['inventurensammelzu', 'inventurensammelauf'], true) && ! current_user_can(StockRights::BULK)) {
             Acts::deny(__('No permission.', 'taxmod-stock'));
+        }
+
+        // Abhakliste 37/N20 (2.0): setting one field in many materials is a mass change; the choice opens its own page first.
+        if (in_array($kind, ['sammelfeld', 'sammelfeldsetzen'], true) && ! current_user_can(StockRights::BULK)) {
+            Acts::deny(__('No permission.', 'taxmod-stock'));
+        }
+
+        if ($kind === 'sammelfeld') {
+            $ticked = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => 'material', self::MASS => implode(',', $ticked)], admin_url('admin.php')));
+            exit;
         }
 
         // D-1693 (2): the Storno of many reservations at once is a mass change as well.
@@ -479,6 +490,7 @@ final class StockPage
                 // F42 step 2: laid still and back, at the material and ticked in the list.
                 'materialstilllegen', 'materialaktivieren' => $this->stock->retireThings([$thing], $kind === 'materialstilllegen'),
                 'sammelstilllegen', 'sammelaktivieren' => $this->stock->retireThings(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $kind === 'sammelstilllegen'),
+                'sammelfeldsetzen' => $this->stock->massSet(self::massThings((string) ($_POST[self::MASS] ?? '')), absint($_POST['mass_field'] ?? 0), (array) wp_unslash($_POST[self::MASS_PREFIX] ?? [])),
                 'sammelverschieben' => $this->stock->moveThingsToGroup(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), absint($_POST['group'] ?? 0)),
                 'gruppeanlegen' => $copy = $this->stock->createGroup(absint($_POST['group'] ?? 0), sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? '')))),
                 // F26 (Stefan 17.12. 22:31): a new material straight from a material list, not only by copying one.
@@ -665,6 +677,7 @@ final class StockPage
                         ? __('Transferred; whatever still lies at the old place is booked in there by stocktaking. Back: «Cancel booking» at the transactions, for transfer and stocktaking.', 'taxmod-stock')
                             : __('Transferred: one transaction «Transfer» with issue at the old and receipt at the new place.', 'taxmod-stock'))),
                 'sammelverschieben' => __('Moved: the chosen materials are now in the new group.', 'taxmod-stock'),
+                'sammelfeldsetzen' => __('Field set in every chosen material — one change, back under «Changes».', 'taxmod-stock'),
                 'materialstilllegen', 'sammelstilllegen' => __('Retired: left out of lists, search and choosers; records still show it. Back: «Reactivate».', 'taxmod-stock'),
                 'materialaktivieren', 'sammelaktivieren' => __('Reactivated: shown again in lists, search and choosers.', 'taxmod-stock'),
                 'uebernehmen'    => __('Taken over: the chosen materials are now in this group.', 'taxmod-stock'),
@@ -862,7 +875,7 @@ final class StockPage
                 'artkopieren', 'artloeschen' => ['platzarten', array_filter(['typ' => $rowPurchase])],
                 'materialloeschen'  => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'materialstilllegen', 'materialaktivieren' => ['material', ['thing' => $thing, 'view' => 'daten']],
-                'sammelstilllegen', 'sammelaktivieren' => ['material', []],
+                'sammelstilllegen', 'sammelaktivieren', 'sammelfeldsetzen' => ['material', []],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'materialanlegen'   => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge', 'gebindereservieren' => ['lagerstruktur', []],
@@ -1178,7 +1191,7 @@ final class StockPage
             /* translators: %d: number of materials */
             _n('%d material', '%d materials', count($shown), 'taxmod-stock'),
             count($shown)
-        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->bulkDissolveGroupsAsk() + $this->materialLabelsAsk() + $this->bulkRetireAsk($list->filter === StockList::RETIRED));
+        ), ListPage::filterToggle() . ListPage::columnMenu($listId, $view, $url([])), $this->bulkTransferAsk() + $this->bulkGroupAsk() + $this->bulkVariantsAsk() + $this->bulkReleaseVariantsAsk() + $this->bulkDissolveGroupsAsk() + $this->materialLabelsAsk() + $this->bulkRetireAsk($list->filter === StockList::RETIRED) + $this->bulkFieldAsk());
         $body    = $waits ? ($branch ? '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($visible) + 2)) . '">'
             . esc_html__('Choose a material group on the left: everything in it and in the groups below is shown.', 'taxmod-stock') . '</td></tr>'
             : ListPage::searchPrompt(count($visible), $url([ListPage::SHOW_ALL => '1']), count($all))) : ($shown === [] ? ($branch && $list->search === '' && $list->filter === ''
@@ -5903,6 +5916,81 @@ final class StockPage
             . '<input type="hidden" name="return_tab" value="' . esc_attr(self::BACK_TO_LIST) . '" form="' . esc_attr(self::BULK_FORM) . '">';
 
         return [$id => [$label, '<div class="alignleft actions">' . ListPage::dialogAction($id, $label, $title, $body, 'booking', $kind, $retired ? __('Reactivate', 'taxmod-stock') : __('Retire', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /** Abhakliste 37/N20 (2.0): the materials of a mass change, carried in the address. */
+    private const MASS = 'mass';
+
+    /** The field control of the mass change posts under this prefix. */
+    private const MASS_PREFIX = 'taxmod_mass';
+
+    private const MASS_FORM = 'taxmod-stock-mass';
+
+    /** @return list<int> */
+    private static function massThings(string $carried): array
+    {
+        return array_values(array_unique(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash($carried)))))));
+    }
+
+    /**
+     * Abhakliste 37/N20 (2.0, provisional): «Feld setzen …» for the ticked materials — with the modeller's right to change many
+     * records (D-1693 (2)) and to write data.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkFieldAsk(): array
+    {
+        if (! current_user_can(StockRights::BULK) || ! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return [];
+        }
+
+        $body = '<p class="description taxmod-flush-top">' . esc_html__('Next you choose the field and its value; the ticked materials are listed there. Only fields every one of them has are offered.', 'taxmod-stock') . '</p>';
+
+        return ['taxmod-stock-bulk-field' => [__('Set field …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction('taxmod-stock-bulk-field', __('Set field …', 'taxmod-stock'), __('Set a field in many materials', 'taxmod-stock'), $body, 'booking', 'sammelfeld', __('Next', 'taxmod-stock'), self::BULK_FORM) . '</div>']];
+    }
+
+    /** Abhakliste 37/N20: the page of a mass change — the materials, the field (a choice that reloads), its control, «Set». */
+    private function massEditForm(): string
+    {
+        $things = self::massThings((string) ($_GET[self::MASS] ?? ''));
+        $back   = '<p>' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material'], admin_url('admin.php')), __('Back to the materials', 'taxmod-stock')) . '</p>';
+
+        if ($things === []) {
+            return '<div class="notice notice-warning inline"><p>' . esc_html__('No material ticked.', 'taxmod-stock') . '</p></div>' . $back;
+        }
+
+        $fields = $this->stock->massFields($things);
+        $field  = absint($_GET['mass_field'] ?? 0);
+        $field  = isset($fields[$field]) ? $field : 0;
+        $words  = $this->stock->things();
+        $names  = array_map(static fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to(self::thingUrl($thing, 'daten'), $words->word($thing)), array_slice($things, 0, 30));
+        $html   = '<h2>' . esc_html(sprintf(/* translators: %d: materials */ _n('Set a field in %d material', 'Set a field in %d materials', count($things), 'taxmod-stock'), count($things))) . '</h2>'
+            . '<p>' . implode(', ', $names) . (count($things) > 30 ? ' …' : '') . '</p>'
+            . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
+            . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="material">'
+            . '<input type="hidden" name="' . self::MASS . '" value="' . esc_attr(implode(',', $things)) . '">'
+            . '<label for="taxmod-stock-mass-field">' . esc_html__('Field', 'taxmod-stock') . '</label> '
+            . '<select name="mass_field" id="taxmod-stock-mass-field" onchange="this.form.submit()"><option value="">' . esc_html__('— choose —', 'taxmod-stock') . '</option>';
+
+        foreach ($fields as $relation => $name) {
+            $html .= '<option value="' . esc_attr((string) $relation) . '"' . selected($relation, $field, false) . '>' . esc_html($name) . '</option>';
+        }
+
+        $html .= '</select></form>';
+
+        if ($field === 0) {
+            return $html . $back;
+        }
+
+        return $html . '<form method="post" id="' . esc_attr(self::MASS_FORM) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
+            . '<input type="hidden" name="' . self::MASS . '" value="' . esc_attr(implode(',', $things)) . '">'
+            . '<input type="hidden" name="mass_field" value="' . esc_attr((string) $field) . '">'
+            . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . '<p>' . $this->stock->massControl($things, $field, self::MASS_PREFIX, self::MASS_FORM) . '</p>'
+            . '<p class="description">' . esc_html__('The value replaces the field in every material listed; empty clears it. One change, which «Changes» takes back.', 'taxmod-stock') . '</p>'
+            . ListPage::button(__('Set', 'taxmod-stock'), '', true, 'booking', 'sammelfeldsetzen')
+            . '</form>' . $back;
     }
 
     /** D-1073: «Verschieben» — the material into another group of the tree, asked in the shared dialog. */

@@ -782,6 +782,71 @@ final class StockService
     }
 
     /** @return array<int, int> record → the node it lives in */
+    /**
+     * Abhakliste 37/N20 (2.0, provisional): the fields every one of these materials has, to set at once — a composed field
+     * (the name rule writes it, F37) is left out. One field read per group.
+     *
+     * @param list<int> $things
+     * @return array<int, string> relation id → field name
+     */
+    public function massFields(array $things): array
+    {
+        $things = array_values(array_unique(array_filter($things)));
+        $this->checkThings($things);
+        $common = null;
+
+        foreach (array_unique(array_values($this->nodesOf($things))) as $node) {
+            $names = [];
+
+            foreach ($this->modelFields((int) $node) as $relation => $field) {
+                if (empty($field['composed'])) {
+                    $names[(int) $relation] = (string) $field['name'];
+                }
+            }
+
+            $common = $common === null ? $names : array_intersect_key($common, $names);
+        }
+
+        $common ??= [];
+        asort($common);
+
+        return $common;
+    }
+
+    /**
+     * The control of one of {@see massFields()} — drawn by the modeller at the first material's group, so a choice, a quantity or a
+     * record chooser is the one the material view has.
+     *
+     * @param list<int> $things
+     */
+    public function massControl(array $things, int $relation, string $prefix, string $formId): string
+    {
+        $node = (int) (array_values($this->nodesOf([(int) ($things[0] ?? 0)]))[0] ?? 0);
+
+        return $node > 0 ? ($this->modelControls($node, [$relation], $prefix, $formId)[$relation] ?? '') : '';
+    }
+
+    /**
+     * Abhakliste 37/N20: one field set to the same value in every ticked material, one act (undo in «Änderungen»); empty clears it.
+     *
+     * @param list<int>                $things
+     * @param array<int|string, mixed> $submitted `$_POST[$prefix]`; `mixed`: as posted
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function massSet(array $things, int $relation, array $submitted): array
+    {
+        $things = array_values(array_unique(array_filter($things)));
+
+        if ($things === [] || ! isset($this->massFields($things)[$relation])) {
+            throw StockError::nothingToBook();
+        }
+
+        $node  = (int) (array_values($this->nodesOf([$things[0]]))[0] ?? 0);
+        $value = $this->modelTyped($node, $submitted)[$relation] ?? '';
+
+        return $this->modelWrite(array_map(static fn (int $thing): array => ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $relation => $value]], $things));
+    }
+
     public function nodesOf(array $records): array
     {
         return $this->modelNodesOf($records);

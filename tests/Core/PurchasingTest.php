@@ -638,6 +638,20 @@ final class PurchasingTest extends TestCase
         self::assertSame([], $p->earlierNumbers('Mouser', [4300, 4400], self::DRAFT, $orders, $purchases, 4711), 'another supplier');
     }
 
+    /** Stage 1.3 (Stefan 23.12. «Ja, Bestellposition»): the item's stage is read from where it stands. */
+    #[Test]
+    public function the_stage_of_an_order_item_is_read_from_where_it_stands(): void
+    {
+        $p = new Purchasing(self::structure(), '2026-12-23');
+        [$orders, $purchases] = [$this->orders(), $this->purchases()];
+
+        self::assertSame('demand', $p->stageOf(70, self::DEMAND, $orders, $purchases));
+        self::assertSame('list', $p->stageOf(72, self::DRAFT, $orders, $purchases));
+        self::assertSame('ordered', $p->stageOf(73, self::ORDER, $orders, $purchases));
+        self::assertSame('received', $p->stageOf(73, self::ORDER, $orders, $purchases, [73 => true]));
+        self::assertSame('', $p->stageOf(70, null, $orders, $purchases));
+    }
+
     private function orders(): Table
     {
         $s = self::structure();

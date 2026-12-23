@@ -131,6 +131,31 @@ final class Purchasing
         return $out;
     }
 
+    public const STAGES = ['demand', 'offer', 'list', 'ordered', 'received', 'cancelled'];
+
+    /**
+     * Stage 1.3 (Stefan 23.12. «Ja, Bestellposition»): the order item is the Vorgang — its stage is read from where it stands,
+     * never stored: in a demand (with an offer chosen once it names an article number or a price), on a supplier's list
+     * (Einkaufsliste), ordered, received (a lot came in) or cancelled. '' for an item in no order.
+     *
+     * @param array<int, true> $received purchases a lot came in for
+     */
+    public function stageOf(int $purchase, ?int $order, Table $orders, Table $purchases, array $received = []): string
+    {
+        $s = $this->structure;
+
+        return match (true) {
+            isset($received[$purchase])                => 'received',
+            $order === null                            => '',
+            $this->isCancelled($order, $orders)        => 'cancelled',
+            $this->isOrdered($order, $orders)          => 'ordered',
+            $this->isSupplierDraft($order, $orders)    => 'list',
+            $this->isDemand($order, $orders)           => trim((string) ($s->hasField('purchase_number') ? $purchases->first($purchase, $s->field('purchase_number')) ?? '' : '')) !== ''
+                || $purchases->first($purchase, $s->field('purchase_unit_price')) !== null ? 'offer' : 'demand',
+            default                                    => '',
+        };
+    }
+
     /** A supplier's draft: a draft with a supplier, not yet ordered. */
     public function isSupplierDraft(int $order, Table $orders): bool
     {

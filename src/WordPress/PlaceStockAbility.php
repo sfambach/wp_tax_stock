@@ -18,11 +18,11 @@ final class PlaceStockAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build the stored place stock', 'taxmod-stock'),
-            'description'         => 'Stage 1.2 step 1. Compares the stored place stock rows (node «Platzbestand»: lot, place, material, quantity) with what the bookings say and, with dry_run=false, writes the difference in acts of at most 400 rows: missing rows are created, rows with another quantity set, rows without stock removed. dry_run (default true) only counts: missing, extra, quantity. Needs the node «Platzbestand» (data act first). The bookings stay the truth; nothing else changes.',
+            'description'         => 'Stage 1.2 step 1. Compares the stored place stock rows (node «Platzbestand»: lot, place, material, quantity) with what the bookings say and, with dry_run=false, writes the difference in acts of at most 400 operations (a missing row is two): missing rows are created, rows with another quantity set, rows without stock removed. limit (default 1000, 0 = all) caps the rows written per call so a call stays short; call again until left is 0 — each call starts from what still differs, so a call broken off goes on without doubles. dry_run (default true) only counts: missing, extra, quantity, left. Needs the node «Platzbestand» (data act first). The bookings stay the truth; nothing else changes.',
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'                 => 'object',
-                'properties'           => ['dry_run' => ['type' => 'boolean', 'default' => true]],
+                'properties'           => ['dry_run' => ['type' => 'boolean', 'default' => true], 'limit' => ['type' => 'integer', 'minimum' => 0, 'default' => 1000]],
                 'additionalProperties' => false,
             ],
             'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
@@ -33,7 +33,7 @@ final class PlaceStockAbility
                 }
 
                 try {
-                    return $service->buildPlaceStock(! is_array($input) || ($input['dry_run'] ?? true) !== false);
+                    return $service->buildPlaceStock(! is_array($input) || ($input['dry_run'] ?? true) !== false, 400, max(0, (int) (is_array($input) ? ($input['limit'] ?? 1000) : 1000)));
                 } catch (\InvalidArgumentException | \RuntimeException $e) {
                     return new \WP_Error('taxmod_stock_refused', $e->getMessage());
                 }

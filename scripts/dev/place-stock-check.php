@@ -155,7 +155,21 @@ update_option(StockService::PLACE_STOCK_OPTION, 'off');
 (new StockService())->bookInventory([new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)], '2026-12-23', 'Inventur');
 $lots = (new StockService())->ledger()->lotsOf($neu);
 $pruefe((new StockService())->storedPlaceStock([(int) end($lots)]) === [], '«off»: a booking writes no row');
+
+// Lauf 8 (Gesamttest 2.0): more than 250 missing rows are more than 500 operations — the migration packs them by operations
+// (the modeller refuses more than 500 per write), writes at most `limit` rows per call, and a second call goes on without doubles.
+for ($n = 0; $n < 3; $n++) {
+    (new StockService())->bookInventory(array_fill(0, 100, new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)), '2026-12-23', 'Inventur ohne Zeilen');
+}
 delete_option(StockService::PLACE_STOCK_OPTION);
+$vorher = (new StockService())->buildPlaceStock(true);
+$erst   = (new StockService())->buildPlaceStock(false, 400, 280);
+$pruefe($vorher['missing'] >= 300 && $erst['written'] === 280 && $erst['acts'] === 2 && $erst['left'] === $vorher['missing'] + $vorher['extra'] + $vorher['quantity'] - 280,
+    'first call: 280 rows (560 operations) in ' . $erst['acts'] . ' acts, ' . $erst['left'] . ' left of ' . $vorher['missing'] . ' missing');
+$dann = (new StockService())->buildPlaceStock(false, 400, 280);
+$alle = (new StockService())->ledger()->lotsOf($neu);
+$pruefe($dann['left'] === 0 && $dann['written'] === $erst['left'] && (new StockService())->placeStockDifferences() === [] && count((new StockService())->storedPlaceStock(array_slice($alle, -300))) === 300,
+    'second call goes on: ' . $dann['written'] . ' rows, nothing left, no doubles');
 
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

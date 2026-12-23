@@ -174,6 +174,41 @@ final class PlaceStock
     }
 
     /**
+     * Lauf 8 (Gesamttest 2.0): the differences as writes in batches of at most `$maxOps` operations — a missing row is two
+     * (create + set), so batches are counted in operations, never in rows; a row's two operations stay in one batch. The
+     * modeller takes at most 500 operations per write.
+     *
+     * @param list<array<string, mixed>> $differences
+     * @return list<list<array<string, mixed>>>
+     */
+    public static function batches(Structure $s, array $differences, int $maxOps = 400): array
+    {
+        $maxOps  = max(2, $maxOps);
+        $batches = [];
+        $part    = [];
+        $ops     = 0;
+
+        foreach ($differences as $d) {
+            $cost = $d['kind'] === 'missing' ? 2 : 1;
+
+            if ($part !== [] && $ops + $cost > $maxOps) {
+                $batches[] = self::changes($s, $part);
+                $part      = [];
+                $ops       = 0;
+            }
+
+            $part[] = $d;
+            $ops   += $cost;
+        }
+
+        if ($part !== []) {
+            $batches[] = self::changes($s, $part);
+        }
+
+        return $batches;
+    }
+
+    /**
      * The lots a list of writes touches: every value of «Los» of a Pos line, every lot record set — as ids, or refs to look up in
      * the answer of the write (`@b3`).
      *

@@ -80,6 +80,36 @@ final class PlaceStockTest extends TestCase
     }
 
     #[Test]
+    public function batches_count_operations_not_rows_and_keep_a_rows_two_together(): void
+    {
+        $s     = self::structure();
+        $diffs = [];
+
+        for ($i = 1; $i <= 300; $i++) {
+            $diffs[] = ['kind' => 'missing', 'lot' => $i, 'place' => 1, 'thing' => 50, 'computed' => 1.0, 'reference' => 0];
+        }
+
+        $diffs[] = ['kind' => 'extra', 'row' => 900];
+        $batches = PlaceStock::batches($s, $diffs, 400);
+
+        self::assertCount(2, $batches, '601 operations in batches of 400');
+
+        foreach ($batches as $changes) {
+            self::assertLessThanOrEqual(400, count($changes));
+            $refs = array_column(array_filter($changes, static fn (array $c): bool => $c['op'] === 'create_record'), 'ref');
+            self::assertSame(count($refs), count(array_unique($refs)), 'refs are unique within a write');
+
+            foreach ($changes as $c) {
+                if ($c['op'] === 'set_values' && is_string($c['record'])) {
+                    self::assertContains(substr($c['record'], 1), $refs, 'a row\'s set stays with its create');
+                }
+            }
+        }
+
+        self::assertSame(301, array_sum(array_map(static fn (array $c): int => count(array_filter($c, static fn (array $o): bool => $o['op'] !== 'create_record')), $batches)));
+    }
+
+    #[Test]
     public function a_reservation_at_a_place_is_a_row_with_its_bezug_and_the_rest_stays_free(): void
     {
         $s        = self::structure();

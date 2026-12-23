@@ -16778,9 +16778,13 @@ final class StockService
     /**
      * Stage 1.2 step 1, the migration: every row the book says, written in acts of at most `$chunk` writes. Dry run: only the counts.
      *
-     * @return array{dry_run: bool, missing: int, extra: int, quantity: int, written: int}
+     * Lauf 8: in batches of at most `$maxOps` operations (the modeller takes 500), and at most `$limit` rows per call (0 = all) so
+     * a call stays short; each batch is one act, whole or not at all. Run again, it starts from what still differs — a call
+     * broken off by a timeout goes on without doubles. `left` = rows still to write after this call.
+     *
+     * @return array{dry_run: bool, missing: int, extra: int, quantity: int, written: int, acts: int, left: int}
      */
-    public function buildPlaceStock(bool $dryRun, int $chunk = 400): array
+    public function buildPlaceStock(bool $dryRun, int $maxOps = 400, int $limit = 0): array
     {
         $s     = $this->structure();
         $diffs = $this->placeStockDifferences();
@@ -16791,16 +16795,19 @@ final class StockService
         }
 
         $written = 0;
+        $acts    = 0;
+        $now     = $limit > 0 ? array_slice($diffs, 0, $limit) : $diffs;
 
-        if (! $dryRun && $diffs !== []) {
-            foreach (array_chunk($diffs, max(1, $chunk)) as $part) {
-                $changes = \TaxmodStock\Core\PlaceStock::changes($s, $part);
+        if (! $dryRun && $now !== []) {
+            foreach (\TaxmodStock\Core\PlaceStock::batches($s, $now, min(500, $maxOps)) as $changes) {
                 $this->modelWhole(fn (): array => $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes)));
-                $written += count($part);
+                // A row is one remove/set, or a create with its set.
+                $written += count(array_filter($changes, static fn (array $c): bool => $c['op'] !== 'create_record'));
+                $acts++;
             }
         }
 
-        return ['dry_run' => $dryRun] + $count + ['written' => $written];
+        return ['dry_run' => $dryRun] + $count + ['written' => $written, 'acts' => $acts, 'left' => count($diffs) - $written];
     }
 
     /**

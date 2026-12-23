@@ -2835,57 +2835,6 @@ final class StockService
     }
 
     /**
-     * Stage 1.1 «Kachel Bestellt am Material»: what of this material is ordered and not received yet — purchases of an order that
-     * is ordered, shipped or delivered, without a lot. Read along the references (purchase, lot, order), not the whole books.
-     */
-    public function orderedOf(int $thing): float
-    {
-        $s = $this->structure();
-
-        if ($thing <= 0 || ! $s->hasField('purchase_model') || ! $s->hasField('order_lines')) {
-            return 0.0;
-        }
-
-        $purchases = $this->referringTo([$thing], 'purchase_model', 'purchase')
-            ?? array_values(array_filter($this->table('purchase')->ids(), fn (int $id): bool => (int) $this->table('purchase')->first($id, $s->field('purchase_model')) === $thing));
-
-        if ($purchases === []) {
-            return 0.0;
-        }
-
-        $lots     = $this->referringTo($purchases, 'lot_purchase', 'lot');
-        $lotTable = $lots === null ? $this->table('lot') : $this->recordsOf('lot', $lots);
-        $received = [];
-
-        foreach ($lotTable->ids() as $lot) {
-            $received[(int) $lotTable->first($lot, $s->field('lot_purchase'))] = true;
-        }
-
-        $orderIds = $this->referringTo($purchases, 'order_lines', 'order');
-        $orders   = $orderIds === null ? $this->table('order') : $this->recordsOf('order', $orderIds);
-        $rows     = $this->recordsOf('purchase', $purchases);
-        $mine     = array_flip($purchases);
-        $p        = $this->purchasing();
-        $sum      = 0.0;
-
-        foreach ($orders->ids() as $order) {
-            if (! $p->isOrdered($order, $orders)) {
-                continue;
-            }
-
-            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
-                $purchase = (int) $purchase;
-
-                if (isset($mine[$purchase]) && ! isset($received[$purchase])) {
-                    $sum += max(0.0, (float) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 0));
-                }
-            }
-        }
-
-        return $sum;
-    }
-
-    /**
      * Stage 1.3 «Wo verwendet» (Stefan 22.12., 74ACT00: «wofür habe ich den?»): the parts lists that name this material — each
      * position with its revision, board and project, read along the references (position → revision → board → project).
      *

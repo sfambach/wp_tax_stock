@@ -76,7 +76,7 @@ final class PlaceStockAbility
                 'required'             => ['transaction'],
                 'additionalProperties' => false,
             ],
-            'execute_callback'    => static function (mixed $input = null): array|\WP_Error {
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
                 $input = is_array($input) ? $input : [];
 
                 try {
@@ -84,7 +84,7 @@ final class PlaceStockAbility
                 } catch (\InvalidArgumentException | \RuntimeException $e) {
                     return new \WP_Error('taxmod_stock_refused', $e->getMessage());
                 }
-            },
+            }),
             'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);

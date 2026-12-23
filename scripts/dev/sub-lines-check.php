@@ -47,7 +47,9 @@ $check($thing > 0 && $other > 0 && $purchase > 0 && $stock->subLinesOf($purchase
 
 $lines = static fn (): array => array_map(static fn (array $l): array => [$l['thing'], $l['quantity']], (new StockService())->subLinesOf($purchase));
 
+$stock->subLinesOf($purchase);
 $stock->setSubLines($purchase, [['thing' => $thing, 'quantity' => 3.0], ['thing' => 0, 'quantity' => 1.0], ['thing' => $other, 'quantity' => 2.5]]);
+$check(array_column($stock->subLinesOf($purchase), 'thing') === [$thing, $other], 'the same service reads the lines right after writing them', json_encode($stock->subLinesOf($purchase)));
 $check($lines() === [[$thing, 3.0], [$other, 2.5]], 'two lines kept, the one without a material left out', json_encode($lines()));
 
 (new StockService())->setSubLines($purchase, [['thing' => $other, 'quantity' => 1.0]]);

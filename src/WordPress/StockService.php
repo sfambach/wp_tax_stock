@@ -4344,7 +4344,16 @@ final class StockService
             $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_sub_lines') => $new]];
         }
 
-        return $changes === [] ? [] : $this->modelWrite($changes);
+        if ($changes === []) {
+            return [];
+        }
+
+        $result = $this->modelWrite($changes);
+
+        // Zwischenlauf 6: the same service reads the new lines right after, not the tables it held before the write.
+        unset($this->tables[$s->node('purchase')], $this->tables[$s->node('sub_line')]);
+
+        return $result;
     }
 
     /**

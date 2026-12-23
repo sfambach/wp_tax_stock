@@ -4131,6 +4131,35 @@ final class StockService
         return $this->modelWrite([['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_serial') => $serial === '' ? null : $serial]]]);
     }
 
+    /** Stage 2.0 item N4 (provisional): the complaint at the supplier an order item carries, '' without one. */
+    public function complaintOf(int $purchase): string
+    {
+        $s = $this->structure();
+
+        return $s->hasField('purchase_complaint') ? trim((string) ($this->recordsOf('purchase', [$purchase])->first($purchase, $s->field('purchase_complaint')) ?? '')) : '';
+    }
+
+    /**
+     * Stage 2.0 item N4 (provisional): what went wrong and how the supplier answers, at the order item; empty closes it.
+     *
+     * @return array<string, mixed>
+     */
+    public function setComplaint(int $purchase, string $text): array
+    {
+        $s    = $this->structure();
+        $text = trim($text);
+
+        if (! $s->hasField('purchase_complaint')) {
+            throw StockError::notConfigured('fields.purchase_complaint');
+        }
+
+        if (! $this->recordsOf('purchase', [$purchase])->has($purchase)) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->modelWrite([['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_complaint') => $text === '' ? null : $text]]]);
+    }
+
     /**
      * Stage 1.2 «Inventurseite: Platz wählen, Soll sehen, Ist eintragen»: what lies at one place, per lot — the Soll of the count.
      *

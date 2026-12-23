@@ -100,7 +100,7 @@ final class Structure
         // D-1027, purchasing: the supplier's order number, the article number of a purchase, and the demand it came from.
         'order_number', 'purchase_number', 'purchase_demand',
         // Stefan 07.12. «Bestellprozess»: the Bezug a position is wanted for — a production order, project or sale; empty for stock.
-        'purchase_reference',
+        'purchase_reference', 'purchase_complaint',
         // Stefan 10.12. «Angebot angefragt»: the shops a demand's cart files were fetched for (firms 0..n).
         'order_asked',
         // D-1058: why a purchase was closed without going into stock.

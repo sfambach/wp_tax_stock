@@ -6,6 +6,11 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Complain' => 'Reklamieren',
+        'Complaint open' => 'Reklamation offen',
+        'Complaint' => 'Reklamation',
+        'Complaint at the supplier' => 'Reklamation beim Lieferanten',
+        'What went wrong and what the supplier answered. Empty closes the complaint. Goods to send back go to «Zu klären» first.' => 'Was war falsch und was hat der Lieferant geantwortet? Leer schließt die Reklamation. Ware zum Zurückschicken kommt zuerst nach «Zu klären».',
         'Batch missing' => 'Charge fehlt',
         'A serial number names one piece: the lot must hold exactly one. Split it first.' => 'Eine Seriennummer bezeichnet ein Stück: der Posten muss genau eines enthalten. Erst aufteilen.',
         'This serial number is already given to another lot; a serial number is never given twice.' => 'Diese Seriennummer hat schon ein anderer Posten; eine Seriennummer wird nie zweimal vergeben.',

@@ -154,6 +154,8 @@ final class PurchasePage
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url'))),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
+                // Stage 2.0 item N4 (provisional): the complaint at the supplier, at its order item; empty closes it.
+                'complain'  => $this->stock->setComplaint($purchase, $text('complaint')),
                 // Stefan 08.12. «bestellung zurück nach bedarf geht nicht?»: the ticked positions, or all, back as one act (D-1611).
                 'unsourcemany' => $this->stock->unsourcePositions($order, array_values(array_filter(array_map('absint', (array) ($_POST['positions'] ?? $_POST['selected'] ?? []))))
                     ?: throw StockError::nothingToBook()),
@@ -254,6 +256,7 @@ final class PurchasePage
                 // Stefan 11.12.: one merge for demands and drafts; back to the list it was ticked in, at the oldest.
                 'merge'   => $tab === 'bedarf' ? ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])] : ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
+                'complain' => ['kauf' => (string) $purchase],
                 default   => $back,
             };
         } catch (StockError $e) {
@@ -313,9 +316,31 @@ final class PurchasePage
             'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
             'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
             'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
-            'bar'       => Bar::buttons([[$this->bookInGoodsIn($purchase)]]),
+            'bar'       => Bar::buttons([[$this->bookInGoodsIn($purchase), $this->complaintDialog($purchase)]]),
             'details'   => $form === '' ? StockPage::editorMissing() : $form,
         ];
+    }
+
+    /**
+     * Stage 2.0 item N4 (provisional): «Reklamieren» at the order item — what went wrong and how the supplier answers, one text
+     * at the item («Reklamation», act 895512); the button names it while open. Empty closes it; the way back is the list of changes.
+     */
+    private function complaintDialog(int $purchase): string
+    {
+        if (! $this->stock->structure()->hasField('purchase_complaint') || ! current_user_can(StockRights::PURCHASE)) {
+            return '';
+        }
+
+        $complaint = $this->stock->complaintOf($purchase);
+        $label     = $complaint === '' ? __('Complain', 'taxmod-stock') : __('Complaint open', 'taxmod-stock');
+        $body      = '<input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+            . '<p>' . ListPage::field(InputKind::Line, 'complaint', $complaint, ['maxlength' => 250, 'label' => __('Complaint', 'taxmod-stock')]) . '</p>'
+            . '<p class="description">' . esc_html__('What went wrong and what the supplier answered. Empty closes the complaint. Goods to send back go to «Zu klären» first.', 'taxmod-stock') . '</p>';
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-complaint-' . $purchase, $label, __('Complaint at the supplier', 'taxmod-stock'), $body, 'op', 'complain', __('Apply', 'taxmod-stock'))
+            . '</form>';
     }
 
     /**

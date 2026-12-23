@@ -1035,6 +1035,7 @@ return [
         'Set form saved; nothing is put away yet.'                                       => 'Set-Maske gespeichert; noch nichts eingelagert.',
         'Build the stored place stock' => 'Platzbestand aus den Buchungen aufbauen',
         'Move reservations to their place stock' => 'Reservierungen an ihren Platzbestand umziehen',
+        'Cancel a Vorgang' => 'Vorgang stornieren',
         'Stored place stock differs from the bookings' => 'Gespeicherter Platzbestand weicht von den Buchungen ab',
         'Lot %1$s at %2$s: stored %3$s, bookings %4$s' => 'Posten %1$s an %2$s: gespeichert %3$s, laut Buchungen %4$s',
         'Save assignment'                                                                => 'Zuordnung speichern',

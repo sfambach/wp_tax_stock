@@ -64,7 +64,33 @@ final class PlaceStockAbility
             'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
+
+        // Stage 1.2: one Storno building block for every kind of booking.
+        wp_register_ability(self::CANCEL, [
+            'label'               => __('Cancel a Vorgang', 'taxmod-stock'),
+            'description'         => 'Stage 1.2, one Storno for every kind of Vorgang: transaction (the Vorgang id), line (optional, one position of a reservation or count). The kind decides the way back — transfer/relocation, reservation, count, consumption with loss, scrap and build. A sale goes back only with its sale, a receipt only by «Wareneingang rückgängig»: refused (not_cancellable). dry_run (default true) answers kind only; dry_run=false books the Storno (counter-booking with line_reverses) and answers its id.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['transaction' => ['type' => 'integer', 'minimum' => 1], 'line' => ['type' => 'integer', 'minimum' => 1], 'dry_run' => ['type' => 'boolean', 'default' => true]],
+                'required'             => ['transaction'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $input = is_array($input) ? $input : [];
+
+                try {
+                    return (new StockService())->cancelDeal((int) ($input['transaction'] ?? 0), isset($input['line']) ? (int) $input['line'] : null, current_time('mysql'), wp_get_current_user()->display_name, ($input['dry_run'] ?? true) === false);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
     }
 
     public const MOVE = 'taxmod-stock/reservations-to-places';
+
+    public const CANCEL = 'taxmod-stock/cancel';
 }

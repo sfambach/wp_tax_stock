@@ -71,7 +71,7 @@ $lotB = (int) end($lots);
 $home = (new StockService())->ledger()->homeOf($lotB);
 (new StockService())->moveLots([$lotB], $home, (int) $r['platz'], '2', '2026-12-23', 'Umbuchung');
 $rows = (new StockService())->storedPlaceStock([$lotB]);
-$pruefe(count($rows) === 2 && abs(($rows[$lotB . ':' . $home]['quantity'] ?? 0) - 3.0) < 1e-9 && abs(($rows[$lotB . ':' . $r['platz']]['quantity'] ?? 0) - 2.0) < 1e-9,
+$pruefe(count($rows) === 2 && abs(($rows[$lotB . ':' . $home . ':0']['quantity'] ?? 0) - 3.0) < 1e-9 && abs(($rows[$lotB . ':' . $r['platz'] . ':0']['quantity'] ?? 0) - 2.0) < 1e-9,
     'count 5 and move 2: rows 3 at home and 2 at «Platz» (' . json_encode(array_values($rows)) . ')');
 $pruefe((new StockService())->placeStockDifferences() === [], 'after the bookings stored = bookings');
 
@@ -82,10 +82,30 @@ $pruefe(abs($gelesen->restAt($lotB, (int) $r['platz']) - 2.0) < 1e-9 && abs($gel
     '«read»: the place reads 2 of lot ' . $lotB . ', its rest 5, from the stored rows');
 
 // A row put wrong by hand is a finding, not corrected silently.
-$row = (int) ($rows[$lotB . ':' . $r['platz']]['row'] ?? 0);
+$row = (int) ($rows[$lotB . ':' . $r['platz'] . ':0']['row'] ?? 0);
 $apply([['op' => 'set_values', 'record' => $row, 'values' => [(string) $ps['ps_menge'] => '9']]]);
 $falsch = array_values(array_filter((new StockService())->placeStockDifferences(), static fn (array $d): bool => $d['row'] === $row));
 $pruefe(count($falsch) === 1 && $falsch[0]['kind'] === 'quantity' && abs($falsch[0]['stored'] - 9.0) < 1e-9 && abs($falsch[0]['computed'] - 2.0) < 1e-9, 'a row set to 9 by hand is a finding «quantity» (9 stored, 2 booked)');
+
+// Step 2 (Stefan 23.12. «Ja, am Platzbestand»): the field «Bezug» at the row; a reservation at a place is a row of its own.
+$bez = (array) ($apply([$field('ps_bez', (int) $ps['ps'], 'Bezug', 402, 'aggregation', '0..1')])['refs'] ?? []);
+update_option(StockService::OPTION, array_replace_recursive((array) get_option(StockService::OPTION), ['fields' => ['place_stock_reference' => (int) $bez['ps_bez']]]));
+$apply([['op' => 'set_values', 'record' => $row, 'values' => [(string) $ps['ps_menge'] => '2']]]);
+(new StockService())->buildPlaceStock(false);
+(new StockService())->reserveRows((int) $r['t2'], '', [new \TaxmodStock\Core\ReservationRow($neu, '1', $lotB, null, (int) $r['platz'])], '2026-12-23', 'Reservierung am Platz');
+$rows = (new StockService())->storedPlaceStock([$lotB]);
+$pruefe(abs(($rows[$lotB . ':' . $r['platz'] . ':' . $r['t2']]['quantity'] ?? 0) - 1.0) < 1e-9 && abs(($rows[$lotB . ':' . $r['platz'] . ':0']['quantity'] ?? 0) - 1.0) < 1e-9,
+    'step 2: 1 of the 2 at «Platz» reserved is a row with its Bezug, 1 stays free (' . json_encode(array_keys($rows)) . ')');
+
+// An old reservation without lot: unplaced; the move proposes lot and place (dry run writes nothing), then moves it.
+(new StockService())->reserve((int) $r['t2'], '', $neu, '2', null, '2026-12-23', 'Reservierung ohne Posten');
+$probe = (new StockService())->moveReservationsToPlaces(true);
+$ohne  = array_values(array_filter($probe['positions'], static fn (array $p): bool => $p['lot'] === null && $p['thing'] === $neu));
+$pruefe(count($ohne) === 1 && abs(array_sum(array_column($ohne[0]['rows'], 'quantity')) - 2.0) < 1e-9 && $probe['moved'] === 0, 'dry run: the position without lot gets rows for its 2 (' . json_encode($ohne[0]['rows'] ?? []) . ')');
+$umzug = (new StockService())->moveReservationsToPlaces(false, '2026-12-23 10:00:00', 'check');
+$nach  = (new StockService())->reservations()->atPlaces((new StockService())->ledger());
+$pruefe($umzug['moved'] >= 1 && array_filter($nach['unplaced'], static fn (array $u): bool => $u['thing'] === $neu) === [], 'moved: no reservation of the material without lot and place any more (' . $umzug['moved'] . ' moved)');
+$pruefe((new StockService())->placeStockDifferences() === [], 'after the move stored = bookings');
 
 // «off»: the bookings write no rows (way back without a release).
 update_option(StockService::PLACE_STOCK_OPTION, 'off');

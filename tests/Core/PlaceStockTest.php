@@ -16,7 +16,7 @@ final class PlaceStockTest extends TestCase
     {
         return Fixture::with([
             'nodes'  => ['place_stock' => 40],
-            'fields' => ['place_stock_lot' => 401, 'place_stock_location' => 402, 'place_stock_thing' => 403, 'place_stock_quantity' => 404],
+            'fields' => ['place_stock_lot' => 401, 'place_stock_location' => 402, 'place_stock_thing' => 403, 'place_stock_quantity' => 404, 'place_stock_reference' => 405],
         ]);
     }
 
@@ -40,9 +40,9 @@ final class PlaceStockTest extends TestCase
         $s = self::structure();
 
         self::assertEquals([
-            '11:1' => ['lot' => 11, 'place' => 1, 'thing' => 50, 'quantity' => 2.0],
-            '11:2' => ['lot' => 11, 'place' => 2, 'thing' => 50, 'quantity' => 3.0],
-            '12:1' => ['lot' => 12, 'place' => 1, 'thing' => 60, 'quantity' => 2.0],
+            '11:1:0' => ['lot' => 11, 'place' => 1, 'thing' => 50, 'reference' => 0, 'quantity' => 2.0],
+            '11:2:0' => ['lot' => 11, 'place' => 2, 'thing' => 50, 'reference' => 0, 'quantity' => 3.0],
+            '12:1:0' => ['lot' => 12, 'place' => 1, 'thing' => 60, 'reference' => 0, 'quantity' => 2.0],
         ], PlaceStock::computed(self::ledger($s), [11, 12]));
     }
 
@@ -77,6 +77,23 @@ final class PlaceStockTest extends TestCase
         self::assertSame(['create_record' => 2, 'set_values' => 3, 'remove_record' => 1], $ops);
         self::assertContains(['op' => 'set_values', 'record' => 71, 'values' => ['401' => '11', '402' => '2', '403' => '50', '404' => '3']], $changes);
         self::assertContains(['op' => 'remove_record', 'record' => 72], $changes);
+    }
+
+    #[Test]
+    public function a_reservation_at_a_place_is_a_row_with_its_bezug_and_the_rest_stays_free(): void
+    {
+        $s        = self::structure();
+        $computed = PlaceStock::computed(self::ledger($s), [11, 12], [
+            ['lot' => 11, 'place' => 2, 'subject' => 77, 'quantity' => 1.0],
+            // More than lies there: holds what lies there.
+            ['lot' => 12, 'place' => 1, 'subject' => 78, 'quantity' => 5.0],
+        ]);
+
+        self::assertSame(['11:1:0', '11:2:77', '11:2:0', '12:1:78'], array_keys($computed));
+        self::assertSame([1.0, 2.0, 2.0], [$computed['11:2:77']['quantity'], $computed['11:2:0']['quantity'], $computed['12:1:78']['quantity']]);
+
+        $changes = PlaceStock::changes($s, PlaceStock::differences($computed, []));
+        self::assertContains(['op' => 'set_values', 'record' => '@ps2', 'values' => ['401' => '11', '402' => '2', '403' => '50', '404' => '1', '405' => '77']], $changes);
     }
 
     #[Test]

@@ -3728,6 +3728,11 @@ final class StockService
             throw StockError::lotHasValue($lot);
         }
 
+        // Stefan 23.12.: typed without a suggestion, an empty field is no value.
+        if (trim((string) ($value['amount'] ?? '')) === '') {
+            throw StockError::notAQuantity('');
+        }
+
         $unit = $value['unit'] ?? ($s->hasValue('currency_default') ? (string) $s->value('currency_default') : null);
         $part = [(string) $s->field('money_amount') => \TaxmodStock\Core\Quantity::amount($value['amount'])] + ($unit === null ? [] : [(string) $s->field('money_unit') => $unit]);
 

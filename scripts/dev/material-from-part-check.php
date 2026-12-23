@@ -51,8 +51,10 @@ $check($thing > 0 && $made['number'] === 'SN74HCT125N', 'the link names the part
 $check((string) ($stock->recordsOf('lager', [$thing])->first($thing, $s->field('label')) ?? '') === '__mfp Buffer 4x DIP-14' || $stock->labelComposedAt($group), 'the offer gives the designation where the number was typed as one');
 
 if ($s->hasField('thing_aliases')) {
-    $aliases = array_map('strval', $stock->recordsOf('lager', [$thing])->all($thing, $s->field('thing_aliases')));
+    // Zwischenlauf 4: live the field is a composition on «Alternative Bezeichnung» — the alias is a part with its text.
+    $aliases = $stock->fieldWords([$thing], ['thing_aliases'])['thing_aliases'] ?? [];
     $check(in_array('SN74HCT125N', $aliases, true), 'the maker number is an alternative designation', wp_json_encode($aliases));
+    $check(($made['refused'] ?? '') === '', 'the shop data is written in one act, not refused', (string) ($made['refused'] ?? ''));
 }
 
 if ($s->hasNode('source') && $s->hasField('lager_sources')) {
@@ -63,6 +65,15 @@ if ($s->hasNode('source') && $s->hasField('lager_sources')) {
 $plain = $stock->createThingFromPart('__mfp Own name', $group, 'XYZ-404');
 $stock = new StockService();
 $check((string) ($stock->recordsOf('lager', [$plain['thing']])->first($plain['thing'], $s->field('label')) ?? '') === '__mfp Own name' && $plain['offer'] === null, 'without an answer the material is made as typed');
+
+// Zwischenlauf 4: a bare number stays a number (esc_url_raw made «C145837» into «http://C145837»); a link stays a link.
+$posted = static function (string $typed): string {
+    $_POST['part'] = $typed;
+
+    return (string) (new ReflectionMethod(\TaxmodStock\WordPress\Admin\StockPage::class, 'postedPart'))->invoke(null);
+};
+$check($posted(' C145837 ') === 'C145837' && \TaxmodStock\Core\PartNumber::of($posted('C145837')) === 'C145837', 'a bare number is searched as typed', $posted('C145837'));
+$check(\TaxmodStock\Core\PartNumber::of($posted('https://www.reichelt.de/index.html?ACTION=3&ARTICLE=119117')) === '119117', 'a Reichelt article link names its article, not «index»');
 
 echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
 exit($bad === 0 ? 0 : 1);

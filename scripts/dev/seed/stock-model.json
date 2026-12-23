@@ -16,7 +16,8 @@
     "statuses":          {"name": "Bestellstatus", "parent": "branch:constants", "class": "Choice"},
     "source":            {"name": "Quellen", "parent": "branch:constants", "class": "Choice"},
     "lager_use":         {"name": "Verwendungen", "parent": "branch:constants", "class": "Choice"},
-    "alt_units":         {"name": "Einheiten", "parent": "node:stock_root"}
+    "alt_units":         {"name": "Einheiten", "parent": "node:stock_root"},
+    "alias":             {"name": "Alternative Bezeichnung", "parent": "node:stock_root"}
   },
   "fields": {
     "money_amount":          {"existing": true, "node": "node:money"},
@@ -63,7 +64,9 @@
     "purchase_landed_price": {"node": "node:purchase", "name": "Einstandspreis je Stück", "target": "node:money", "kind": "composition", "multiplicity": "0..1"},
     "purchase_complaint":    {"node": "node:purchase", "name": "Reklamation", "target": "type:TextType", "kind": "composition", "multiplicity": "0..1"},
     "purchase_unit_price":   {"node": "node:purchase", "name": "Preis je Stück", "target": "node:money", "kind": "composition", "multiplicity": "0..1"},
-    "purchase_demand":       {"node": "node:purchase", "name": "Bedarf", "target": "node:order", "kind": "aggregation", "multiplicity": "0..1"}
+    "purchase_demand":       {"node": "node:purchase", "name": "Bedarf", "target": "node:order", "kind": "aggregation", "multiplicity": "0..1"},
+    "thing_aliases":         {"node": "branch:model", "name": "Alternative Bezeichnungen", "target": "node:alias", "kind": "composition", "multiplicity": "0..*"},
+    "alias_text":            {"node": "node:alias", "name": "Alternative Bezeichnung", "target": "type:TextType", "kind": "composition", "multiplicity": "0..1"}
   },
   "values": {
     "kind_receipt":      {"parent": "node:kinds", "name": "Wareneingang"},

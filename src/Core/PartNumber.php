@@ -26,7 +26,10 @@ final class PartNumber
             return $m[1];
         }
 
-        foreach (['pn', 'partnumber', 'q', 'keyword', 'searchTerm'] as $key) {
+        // Zwischenlauf 4: Reichelt names the article as ?ARTICLE=<id> (its path ends in «index.html») — keys read case-blind.
+        $query = array_change_key_case($query, CASE_LOWER);
+
+        foreach (['pn', 'partnumber', 'q', 'keyword', 'searchterm', 'article'] as $key) {
             if (is_string($query[$key] ?? null) && trim($query[$key]) !== '') {
                 return trim($query[$key]);
             }

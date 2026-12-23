@@ -211,6 +211,9 @@ final class StockPage
     /** @var list<int> F59: the ticked order items «Put away ticked» left out for want of a material. */
     private array $leftOut = [];
 
+    /** Zwischenlauf 4: why «Neues Material» from a part number came without alias or source, '' when nothing went wrong. */
+    private string $partNote = '';
+
     /** @var list<int> Stefan 22.12.: the ticked order items «Put away ticked» left out because their price waits for «Price is right». */
     private array $priceLeftOut = [];
 
@@ -498,7 +501,7 @@ final class StockPage
                 // Stage 2.0 items 75/77 (provisional): with a part number or shop link the shops fill designation, maker number and source.
                 'materialanlegen' => $copy = trim((string) ($_POST['part'] ?? '')) === ''
                     ? $this->stock->createThing(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0))
-                    : $this->stock->createThingFromPart(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0), esc_url_raw(wp_unslash((string) $_POST['part'])) ?: sanitize_text_field(wp_unslash((string) $_POST['part'])))['thing'],
+                    : $this->materialFromPart(sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))), absint($_POST['group'] ?? 0), self::postedPart()),
                 'sammelumbuchen' => $this->stock->moveThings(
                     array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))),
                     absint($_POST['location'] ?? 0),
@@ -814,6 +817,11 @@ final class StockPage
 
             if ($kind === 'wareneingang') {
                 $this->reportReceipt($this->receiptBooked);
+            }
+
+            // Zwischenlauf 4: what the shop could not give the new material is said, not swallowed.
+            if ($kind === 'materialanlegen' && $this->partNote !== '') {
+                Notice::append('warning', $this->partNote);
             }
 
             // F33, Stefan 17.12. «ein Häkchen setzen, Etikett drucken»: ticked, the new lots' labels go to the print service as the print button would.
@@ -5593,6 +5601,32 @@ final class StockPage
             '',
             $name
         );
+    }
+
+    /**
+     * Zwischenlauf 4: the posted part number or link — a link only when it starts with http(s)://, so a bare number
+     * («C145837») stays a number (esc_url_raw made it «http://C145837»).
+     */
+    private static function postedPart(): string
+    {
+        $raw = trim(sanitize_text_field(wp_unslash((string) ($_POST['part'] ?? ''))));
+
+        return preg_match('~^https?://~i', $raw) === 1 ? esc_url_raw($raw) : $raw;
+    }
+
+    /** Stage 2.0 items 75/77: the material from a part number; what the shop could not give is kept for the notice. */
+    private function materialFromPart(string $name, int $group, string $part): int
+    {
+        $made = $this->stock->createThingFromPart($name, $group, $part);
+
+        $this->partNote = match (true) {
+            ($made['refused'] ?? '') !== '' => sprintf(__('Alternative designation and source of supply were not written: %s', 'taxmod-stock'), $made['refused']),
+            $made['number'] !== '' && $made['offer'] === null => sprintf(__('No shop answered for %s: the number stands as the source number alone.', 'taxmod-stock'), $made['number']),
+            $made['number'] === '' => __('No part number found in what was typed: the material was made as typed.', 'taxmod-stock'),
+            default => '',
+        };
+
+        return $made['thing'];
     }
 
     /** The prefix of the manufacturer fields of a set form's «Neues Material» (D-1255), one per row and «head». */

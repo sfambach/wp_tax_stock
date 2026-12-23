@@ -10906,6 +10906,47 @@ final class StockService
         return $out;
     }
 
+    /**
+     * Ablauf-Test Verkauf 23.12. (VK03, Blocker): {@see lotsWithRest()} for a sale — per material the lots that lie at least
+     * partly on a free place or in a sales box (D-1721: their Bezug is any sale) come first, lots lying only on places
+     * reserved for another Bezug after them; oldest first within each group. The lock itself stays as it is
+     * ({@see ReservedPlaces::checkConsumption()}): where only reserved stock is left, the booking still says why not.
+     *
+     * @param list<int> $things
+     * @return array<int, array<int, float>>
+     */
+    public function lotsWithRestFreeFirst(array $things): array
+    {
+        $ledger = $this->ledger();
+        $places = $this->reservedPlaces();
+        $out    = [];
+
+        foreach ($this->lotsWithRest($things) as $thing => $lots) {
+            $later = [];
+
+            foreach ($lots as $lot => $rest) {
+                $open = false;
+
+                foreach (array_keys($ledger->placesOf($lot)) as $place) {
+                    if ($places->reservingPlaceOf($place) === null || $places->isForSale($place)) {
+                        $open = true;
+                        break;
+                    }
+                }
+
+                if ($open) {
+                    $out[$thing][$lot] = $rest;
+                } else {
+                    $later[$lot] = $rest;
+                }
+            }
+
+            $out[$thing] = ($out[$thing] ?? []) + $later;
+        }
+
+        return $out;
+    }
+
     private function backfillPlace(int $thing, int $given): int
     {
         $s      = $this->structure();

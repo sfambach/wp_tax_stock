@@ -102,6 +102,7 @@ final class Messages
             'nothing_to_book'           => __('Nothing to book: no row filled in.', 'taxmod-stock'),
             'lot_has_value'             => __('The lot already has a value per piece.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
+            'no_purchase'               => sprintf(__('There is no order item #%s.', 'taxmod-stock'), $error->detail),
             'no_lot'                    => sprintf(__('Material #%s has no matching stock lot.', 'taxmod-stock'), $error->detail),
             'already_booked'            => __('Something of this order is already booked in — it stays arrived.', 'taxmod-stock'),
             'nothing_to_unbook'         => __('Nothing of this order is booked in.', 'taxmod-stock'),

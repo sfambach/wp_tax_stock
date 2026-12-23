@@ -70,14 +70,42 @@ final class SettingsTab
 
         $html .= Table::plain([[__('Key', 'taxmod-stock')], ['Id']], $rows);
 
+        $html .= $this->aiSection();
+
         // D-1085: the business settings live in Logistik › Einstellungen; this tab keeps only the technical structure.
         return $html . '<p>' . esc_html__('Branches without material, put-away by type, test after goods in and the tab view are now under Logistics › Settings › Basic settings.', 'taxmod-stock')
             . ' ' . \Taxmod\WordPress\Admin\Link::to(SettingsPage::url(), __('To the basic settings', 'taxmod-stock')) . '</p>';
     }
 
+    /** Stage 1.6: the AI's key (sealed, never shown again), model and monthly limit; a limit of 0 keeps it off. */
+    private function aiSection(): string
+    {
+        $ai     = \TaxmodStock\WordPress\Ai\Assistant::settings();
+        $budget = \TaxmodStock\WordPress\Ai\Assistant::budget();
+        $field  = static fn (string $label, string $control): string => '<p><label><strong>' . esc_html($label) . '</strong><br>' . $control . '</label></p>';
+
+        return Screen::title(__('AI help', 'taxmod-stock'))
+            . '<p>' . esc_html__('Suggestions only; nothing is written without your confirmation. Off while there is no key or the monthly limit is 0.', 'taxmod-stock') . ' '
+            . esc_html(sprintf(/* translators: 1: spent, 2: limit */ __('This month: %1$s of %2$s €.', 'taxmod-stock'), ListPage::number($budget->spent()), ListPage::number($ai['limit']))) . '</p>'
+            . $field(__('Key', 'taxmod-stock'), ListPage::field(InputKind::Secret, 'taxmod_stock_ai_key', '', ['autocomplete' => 'off', 'placeholder' => \TaxmodStock\WordPress\Ai\Assistant::hasKey() ? __('stored — enter a new one to replace it', 'taxmod-stock') : '']))
+            . '<p><label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_ai_forget', '1') . ' ' . esc_html__('Forget the stored key', 'taxmod-stock') . '</label></p>'
+            . $field(__('Model', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[model]', $ai['model']))
+            . $field(__('Monthly limit (€)', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[limit]', ListPage::number($ai['limit']), ['size' => 6]))
+            . $field(__('Price per million tokens in / out (€)', 'taxmod-stock'), ListPage::field(InputKind::Line, 'taxmod_stock_ai[price_in]', ListPage::number($ai['price_in']), ['size' => 6])
+                . ' / ' . ListPage::field(InputKind::Line, 'taxmod_stock_ai[price_out]', ListPage::number($ai['price_out']), ['size' => 6]));
+    }
+
     /** @param array<string, mixed> $post already unslashed by the modeller */
     public function save(array $post): void
     {
+        if (is_array($post['taxmod_stock_ai'] ?? null)) {
+            if (! empty($post['taxmod_stock_ai_forget'])) {
+                \TaxmodStock\WordPress\Ai\Assistant::forgetKey();
+            }
+
+            \TaxmodStock\WordPress\Ai\Assistant::save($post['taxmod_stock_ai'], (string) ($post['taxmod_stock_ai_key'] ?? ''));
+        }
+
         $json = trim((string) ($post['taxmod_stock_structure'] ?? ''));
 
         if ($json === '') {

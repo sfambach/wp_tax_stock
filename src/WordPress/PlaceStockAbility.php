@@ -91,6 +91,7 @@ final class PlaceStockAbility
 
         self::registerProjectBoxes();
         self::registerBlock();
+        self::registerSuggest();
 
         // Stage 1.5 «Rücknahme» (question 9, provisional, coordinator 23.12.).
         wp_register_ability(self::RETURN_SALE, [
@@ -217,6 +218,28 @@ final class PlaceStockAbility
     }
 
     public const BLOCK = 'taxmod-stock/block';
+
+    public const SUGGEST = 'taxmod-stock/suggest-material';
+
+    /** Stage 1.6 «Material vorschlagen» (provisional): read only. */
+    private static function registerSuggest(): void
+    {
+        wp_register_ability(self::SUGGEST, [
+            'label'               => __('Suggest a material for an order item', 'taxmod-stock'),
+            'description'         => 'Stage 1.6 (KI-Konzept «Material vorschlagen»). For the order item `purchase`, the materials it may be: earlier order items of the same title with a material (reason same_title), then the modeller\'s similarity rule (name/identifier). When the AI is on (Lager settings: key + monthly limit), `ai` holds its verdict {case: same|similar|none, candidate, differences[{field, candidate_value, bought_value}], note}; otherwise `ai` is null and `ai_note` says why when a call failed. Writes nothing; assigning stays «Zuordnen».',
+            'category'            => 'taxmod',
+            'input_schema'        => ['type' => 'object', 'properties' => ['purchase' => ['type' => 'integer', 'minimum' => 1]], 'required' => ['purchase'], 'additionalProperties' => false],
+            'execute_callback'    => static function (mixed $input = null): array|\WP_Error {
+                try {
+                    return (new StockService())->suggestMaterial((int) ((is_array($input) ? $input : [])['purchase'] ?? 0));
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            },
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
+        ]);
+    }
 
     public const PROJECT_BOXES = 'taxmod-stock/project-boxes-to-shelf';
 

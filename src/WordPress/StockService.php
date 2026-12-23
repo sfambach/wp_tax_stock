@@ -7323,6 +7323,65 @@ final class StockService
     }
 
     /**
+     * Stage 1.6 «Material vorschlagen» (KI-Konzept, step 2; provisional): for an order item without material, the materials it may
+     * be — first without AI (earlier order items of the same title that have a material, then the modeller's similarity rule),
+     * then, when the AI is on, its verdict: the same material, a similar one to copy with other values, or none. Nothing is
+     * written; assigning stays the person's act in «Zuordnen».
+     *
+     * @return array{purchase: int, text: string, candidates: list<array{record: int, title: string, reason: string}>, ai: array<string, mixed>|null, ai_note: string}
+     */
+    public function suggestMaterial(int $purchase): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+
+        if (! $purchases->has($purchase)) {
+            throw StockError::noPurchase($purchase);
+        }
+
+        $text  = trim((string) ($purchases->first($purchase, $s->field('label')) ?? ''));
+        $key   = \TaxmodStock\Core\Tidy::key($text);
+        $out   = [];
+        $words = $this->things();
+
+        foreach ($key === '' ? [] : $purchases->ids() as $other) {
+            $thing = (int) ($purchases->first($other, $s->field('purchase_model')) ?? 0);
+
+            if ($other !== $purchase && $thing > 0 && ! isset($out[$thing]) && \TaxmodStock\Core\Tidy::key((string) ($purchases->first($other, $s->field('label')) ?? '')) === $key) {
+                $out[$thing] = ['record' => $thing, 'title' => $words->word($thing), 'reason' => 'same_title'];
+            }
+        }
+
+        foreach ($text === '' ? [] : $this->similarRecords('material', mb_substr($text, 0, 200), '', 5) as $hit) {
+            if ($hit['record'] > 0 && ! isset($out[$hit['record']])) {
+                $out[$hit['record']] = ['record' => $hit['record'], 'title' => $hit['title'], 'reason' => $hit['reason']];
+            }
+        }
+
+        $candidates = array_values(array_slice($out, 0, 6, true));
+        $ai         = null;
+        $note       = '';
+
+        if ($text !== '' && \TaxmodStock\WordPress\Ai\Assistant::ready()) {
+            $answer = \TaxmodStock\WordPress\Ai\Assistant::ask('suggest-material',
+                'You compare an electronics shop order line with candidate materials of a parts stock. Decide: "same" (one candidate is exactly the bought part), "similar" (one candidate is the same kind of part but some values differ, e.g. voltage or size: name each differing value) or "none". Answer in German for the notes.',
+                (string) wp_json_encode(['bought' => $text, 'candidates' => array_map(static fn (array $c): array => ['id' => $c['record'], 'name' => $c['title']], $candidates)], JSON_UNESCAPED_UNICODE),
+                ['type' => 'object', 'additionalProperties' => false, 'required' => ['case', 'candidate', 'differences', 'note'], 'properties' => [
+                    'case'        => ['type' => 'string', 'enum' => ['same', 'similar', 'none']],
+                    'candidate'   => ['type' => 'integer', 'description' => 'id of the chosen candidate, 0 for none'],
+                    'differences' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false, 'required' => ['field', 'candidate_value', 'bought_value'], 'properties' => [
+                        'field' => ['type' => 'string'], 'candidate_value' => ['type' => 'string'], 'bought_value' => ['type' => 'string'],
+                    ]]],
+                    'note'        => ['type' => 'string'],
+                ]]);
+            $ai   = is_array($answer) ? $answer : null;
+            $note = $answer instanceof \WP_Error ? $answer->get_error_message() : '';
+        }
+
+        return ['purchase' => $purchase, 'text' => $text, 'candidates' => $candidates, 'ai' => $ai, 'ai_note' => $note];
+    }
+
+    /**
      * D-1695: the materials or contacts that look like the one about to be made — the modeller's one rule (taxmod/similar-records),
      * the stock only naming its fields: a material by its name and every field pointing at the data element «Teilenummer», a
      * contact by its name.

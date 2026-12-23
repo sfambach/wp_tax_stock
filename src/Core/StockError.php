@@ -342,6 +342,12 @@ final class StockError extends \RuntimeException
         return new self('nothing_to_book', '');
     }
 
+    /** Stage 1.6: no order item with this id. */
+    public static function noPurchase(int $purchase): self
+    {
+        return new self('no_purchase', (string) $purchase);
+    }
+
     public static function noLot(int $thingId): self
     {
         return new self('no_lot', (string) $thingId);

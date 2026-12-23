@@ -55,7 +55,9 @@ final class Structure
         // D-1425: the frozen price calculation of a completion, its parts and its scrap.
         'calculation', 'calculation_part', 'calculation_scrap',
         // D-1541: the test rules and their filters «Feld · Operator · Wert»; D-1558: the root of every rule type.
-        'test_rule', 'test_rule_filter', 'rules_root'];
+        'test_rule', 'test_rule_filter', 'rules_root',
+        // Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored place stock — material × place × lot × quantity.
+        'place_stock'];
 
     /** Fields the module uses when they are there and leaves out when they are not. */
     /** D-1303: the stages a lot from production runs through, in this order; «In Reparatur» and «Verschrottet» step aside. */
@@ -77,6 +79,8 @@ final class Structure
         'thing_aliases',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
+        // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
+        'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.

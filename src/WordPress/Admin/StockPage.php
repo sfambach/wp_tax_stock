@@ -2924,8 +2924,8 @@ final class StockPage
 
             $title = $head > 0
                 /* translators: %s: the set lot's code (P-123) */
-                ? sprintf(__('Content of kit lot %s', 'taxmod-stock'), LabelKind::Lot->code($head))
-                : (($kit['source'] ?? '') === 'revision' ? __('Kit content (target, from the revision\'s parts list)', 'taxmod-stock') : __('Kit content (target)', 'taxmod-stock'));
+                ? sprintf(__('Content of set lot %s', 'taxmod-stock'), LabelKind::Lot->code($head))
+                : (($kit['source'] ?? '') === 'revision' ? __('Kit content (target, from the revision\'s parts list)', 'taxmod-stock') : __('Set content (target)', 'taxmod-stock'));
             $html .= '<section class="taxmod-record-section"><h3>' . esc_html($title) . '</h3>' . ($head > 0 ? $this->setChangeForm($thing, $head) : '') . Bar::list('') . \Taxmod\WordPress\Admin\Table::list([
                 [__('Material', 'taxmod-stock'), ''], [__('Lot and place', 'taxmod-stock'), ''], [__('Actual', 'taxmod-stock'), '6em'], [__('Expected', 'taxmod-stock'), '6em'], [__('Status', 'taxmod-stock'), '8em'],
             ], $rows) . '</section>';

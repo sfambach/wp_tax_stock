@@ -119,9 +119,48 @@ final class InboundPage
         return self::url(['tab' => $tab, 'order' => $order]);
     }
 
+    /** Abhakliste 74: the suggestions of the last «Material vorschlagen», kept for the next page of this user only. */
+    private const SUGGESTED = 'taxmod_stock_suggested_';
+
+    /** @param list<array<string, mixed>> $rows */
+    private function suggested(array $rows): string
+    {
+        set_transient(self::SUGGESTED . get_current_user_id(), $rows, 10 * MINUTE_IN_SECONDS);
+
+        /* translators: %d: order items */
+        return sprintf(_n('Suggestions for %d order item without material — see above the list; nothing was assigned.', 'Suggestions for %d order items without material — see above the list; nothing was assigned.', count($rows), 'taxmod-stock'), count($rows));
+    }
+
+    /** Abhakliste 74: the kept suggestions as one table — order item, its text, the candidates (each a link) and the AI's word. */
+    private function suggestions(): string
+    {
+        $rows = get_transient(self::SUGGESTED . get_current_user_id());
+
+        if (! is_array($rows) || $rows === []) {
+            return '';
+        }
+
+        delete_transient(self::SUGGESTED . get_current_user_id());
+        $reasons = ['same_title' => __('same title bought before', 'taxmod-stock'), 'board_revision' => __('board of this revision', 'taxmod-stock')];
+        $body    = '';
+
+        foreach ($rows as $row) {
+            $hits = array_map(static fn (array $hit): string => \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl((int) $hit['record'], 'daten'), (string) $hit['title'])
+                . ' <span class="description">' . esc_html($reasons[$hit['reason']] ?? (string) $hit['reason']) . '</span>', (array) ($row['candidates'] ?? []));
+            $ai   = is_array($row['ai'] ?? null) ? trim((string) ($row['ai']['case'] ?? '') . ': ' . (string) ($row['ai']['note'] ?? ''), ': ') : (string) ($row['ai_note'] ?? '');
+            $body .= '<tr><td>' . esc_html((string) $row['text']) . '</td>'
+                . '<td>' . ($hits === [] ? '—' : implode('<br>', $hits)) . '</td><td>' . esc_html($ai === '' ? '—' : $ai) . '</td>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to(self::orderUrl((int) $row['order'], InboundStage::Arrived->value), __('Open order', 'taxmod-stock')) . '</td></tr>';
+        }
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html__('Material suggestions', 'taxmod-stock') . '</h3>'
+            . '<p class="description">' . esc_html__('Nothing is assigned: open the order item and choose the material in «Zuordnen».', 'taxmod-stock') . '</p>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock'), '16em']], $body, '', true, '', false) . '</section>';
+    }
+
     public function render(): string
     {
-        $html = Notice::take();
+        $html = Notice::take() . $this->suggestions();
 
         try {
             $html .= $this->body();
@@ -151,6 +190,8 @@ final class InboundPage
         try {
             $text = match ($op) {
                 'arrived' => $this->applied($this->inbound->markArrived(array_values($ids), $today)),
+                // Abhakliste 74 (2.0): suggestions for the order items without material, shown once above the list.
+                'suggest' => $this->suggested($this->inbound->suggestionsFor(array_values($ids))),
                 // Nacht-Review 12.12. (Rückwege): every ticked order, not only the first.
                 'back'    => $this->applied($this->inbound->markNotArrivedMany(array_values($ids))),
                 'unbook'  => $this->applied($this->inbound->unbook((int) ($ids[0] ?? 0))),
@@ -756,6 +797,8 @@ final class InboundPage
         $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
             ? ['fetch' => __('Back to goods in', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')]
             : ['arrived' => __('Arrived', 'taxmod-stock'), 'private_order' => __('Private (do not put away)', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')];
+        // Abhakliste 74 (2.0): «Material vorschlagen» for every item without material of the ticked orders; nothing is written.
+        $actions['suggest'] = __('Suggest material', 'taxmod-stock');
 
         // Nacht-Review 12.12. (Rückwege, D-1611): each step's way back as a bulk action too — «Versendet → Bestellt» where shipped
         // orders stand, «Angekommen → zurück» on the overview «Alle» (the tab «Angekommen» has it in its own list of positions).

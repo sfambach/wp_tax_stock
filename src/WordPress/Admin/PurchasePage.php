@@ -181,6 +181,8 @@ final class PurchasePage
                 'cartsources' => $this->importCartFile(array_map('absint', (array) ($_POST['thing'] ?? [])), true),
                 // Stefan 12.12. «Order API Key … nutzen»: the purchase list into a new cart at the shop; he orders there.
                 'apicart'     => $this->apiCart($order),
+                // Stefan 18.12. «automatisch bestellen aus Einkaufsliste»: placed over the shop's API on his click, after its preview.
+                'apiorder'    => $this->apiOrder($order),
                 // D-1611 (review 10.12.): its way back — one take (row, demand column) or the ticked ones.
                 'cartundo'    => $this->stock->undoSourceTakes(array_values(array_filter([sanitize_key((string) ($_POST['take'] ?? ''))]))),
                 'cartundomany' => $this->stock->undoSourceTakes(array_values(array_filter(array_map('sanitize_key', (array) ($_POST['selected'] ?? []))))),
@@ -209,7 +211,7 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if (! in_array($op, ['askadd', 'askall', 'apicart'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+            if (! in_array($op, ['askadd', 'askall', 'apicart', 'apiorder'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Saved: %d changes in one step.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
@@ -225,6 +227,7 @@ final class PurchasePage
             $back = match ($op) {
                 'reorder', 'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
+                'apiorder' => ($result['applied'] ?? []) !== [] ? ['tab' => 'bestellt'] : ['tab' => 'bestellen', 'order' => $order],
                 'orderedorders' => ['tab' => 'bestellt'],
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
@@ -1473,15 +1476,94 @@ final class PurchasePage
     private function apiCartButtons(int $order, string $merchant): string
     {
         if (! has_filter('taxmod_supplier_cart')) {
-            return '';
+            return $this->apiOrderButton($order, $merchant);
         }
 
         $made = get_transient(self::API_CART . $order);
 
-        return ' ' . $this->button('apicart', $order, 0, sprintf(/* translators: %s: supplier */ __('Put into the cart at %s', 'taxmod-stock'), $merchant), 'bestellen', false)
+        return $this->apiOrderButton($order, $merchant) . ' ' . $this->button('apicart', $order, 0, sprintf(/* translators: %s: supplier */ __('Put into the cart at %s', 'taxmod-stock'), $merchant), 'bestellen', false)
             . (is_array($made) && preg_match('#^https://#i', (string) ($made['url'] ?? '')) === 1
                 ? ListPage::button(sprintf(/* translators: %s: supplier */ __('Open the cart at %s', 'taxmod-stock'), $merchant), (string) $made['url'], icon: 'external') . ' '
                 : '');
+    }
+
+    /** Stage 1.3: the draft's rows as the shop modules read them — its number, else the maker's, the quantity, the mark. @return list<array{number: string, quantity: mixed, ref: string}> */
+    private function shopRows(int $order): array
+    {
+        return array_map(static fn (array $row): array => [
+            'number'   => trim((string) $row['number']) !== '' ? trim((string) $row['number']) : trim((string) ($row['maker'] ?? '')),
+            'quantity' => $row['quantity'],
+            'ref'      => (string) ($row['ref'] ?? ''),
+        ], $this->stock->cartRows($order));
+    }
+
+    /**
+     * Stage 1.3 (Stefan 18.12. «automatisch bestellen aus Einkaufsliste», provisional): where a shop module places orders
+     * (`taxmod_supplier_order`), «Order via API at …» — its dry run says what would be sent (items, address, paid or not)
+     * in the question before the click; nothing is sent before it.
+     */
+    private function apiOrderButton(int $order, string $merchant): string
+    {
+        if (! has_filter('taxmod_supplier_order')) {
+            return '';
+        }
+
+        $preview = apply_filters('taxmod_supplier_order', null, $merchant, $this->shopRows($order), true, '');
+
+        if (! is_array($preview)) {
+            return '';
+        }
+
+        $errors = array_map('strval', (array) ($preview['errors'] ?? []));
+
+        if ($errors !== []) {
+            return ' <span class="description">' . esc_html(sprintf(/* translators: 1: supplier, 2: why not */ __('Order via API at %1$s not possible: %2$s', 'taxmod-stock'), $merchant, implode(' ', $errors))) . '</span>';
+        }
+
+        $items    = array_filter((array) ($preview['items'] ?? []), 'is_array');
+        $pieces   = array_sum(array_map(static fn (array $i): int => (int) ($i['product_count'] ?? 0), $items));
+        $question = sprintf(
+            /* translators: 1: supplier, 2: positions, 3: pieces, 4: delivery address, 5: paid or not */
+            __('Really order at %1$s now? %2$d positions, %3$d pieces, to: %4$s. %5$s', 'taxmod-stock'),
+            $merchant, count($items), $pieces, (string) ($preview['address'] ?? ''),
+            ! empty($preview['pay']) ? __('It is paid at once.', 'taxmod-stock') : __('It stays unpaid until you pay it at the shop.', 'taxmod-stock')
+        );
+
+        return ' ' . $this->button('apiorder', $order, 0, sprintf(/* translators: %s: supplier */ __('Order via API at %s', 'taxmod-stock'), $merchant), 'bestellen', true, $question);
+    }
+
+    /**
+     * Stage 1.3: the draft placed over the shop's module; its order numbers make the draft «bestellt» as «Mark as ordered»
+     * does. A refusal leaves the draft as it was and says why.
+     *
+     * @return array<string, mixed>
+     */
+    private function apiOrder(int $order): array
+    {
+        $merchant = $this->stock->purchasing()->merchantOf($order, $this->stock->table('order'));
+        $answer   = apply_filters('taxmod_supplier_order', null, $merchant, $this->shopRows($order), false, 'Taxmod-' . $order);
+
+        if (! is_array($answer)) {
+            /* translators: %s: supplier */
+            Notice::remember('error', sprintf(__('%s takes no orders via the API.', 'taxmod-stock'), $merchant));
+
+            return [];
+        }
+
+        $numbers = array_values(array_filter(array_map('strval', (array) ($answer['numbers'] ?? []))));
+
+        if ($numbers === []) {
+            $errors = array_map('strval', (array) ($answer['errors'] ?? []));
+            Notice::remember('error', $merchant . ': ' . ($errors === [] ? __('nothing ordered.', 'taxmod-stock') : implode(' ', $errors)));
+
+            return [];
+        }
+
+        $result = $this->stock->markOrdered($order, implode(' ', $numbers));
+        /* translators: 1: supplier, 2: order numbers */
+        Notice::remember('success', sprintf(__('Ordered at %1$s: %2$s. The draft is now «Ordered».', 'taxmod-stock'), $merchant, implode(', ', $numbers)));
+
+        return $result;
     }
 
     /**

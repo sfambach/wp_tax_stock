@@ -55,13 +55,17 @@ final class Structure
         // D-1425: the frozen price calculation of a completion, its parts and its scrap.
         'calculation', 'calculation_part', 'calculation_scrap',
         // D-1541: the test rules and their filters «Feld · Operator · Wert»; D-1558: the root of every rule type.
-        'test_rule', 'test_rule_filter', 'rules_root'];
+        'test_rule', 'test_rule_filter', 'rules_root',
+        // Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored place stock — material × place × lot × quantity.
+        'place_stock'];
 
     /** Fields the module uses when they are there and leaves out when they are not. */
     /** D-1303: the stages a lot from production runs through, in this order; «In Reparatur» and «Verschrottet» step aside. */
     public const STAGES = ['stage_from_production', 'stage_in_test', 'stage_packed', 'stage_booked', 'stage_repair', 'stage_scrapped'];
 
     private const OPTIONAL_FIELDS = [
+        // Stage 1.2 «Sperren mit Grund» (provisional, model act with its card): a lot or a place blocked with a reason.
+        'lot_block_reason', 'location_block_reason',
         // D-1627: the value per piece typed or booked (stock count, production); «Wert je Stück» is calculated from it and the purchase.
         'lot_value_entered',
         // «Aus Bestand zuweisen» (his choice 2026-11-13): the bill-of-materials position a reservation line stands in for.
@@ -75,12 +79,20 @@ final class Structure
         'lager_sources', 'source_firm', 'source_number', 'firm_name',
         // D-1568: the other names of a material («DB9», «Sub-D 9»), which the material search also finds.
         'thing_aliases',
+        // B18 (2.0, model act pending): «Abgekündigt» (yes/no) and «Nachfolger» (a material) of a Lager record.
+        'lager_discontinued', 'lager_successor',
+        // 2.0 act 894660: an other unit with its factor (item 15), batch and serial number duty per material (B5, B6), a lot's serial number.
+        'lager_alt_unit', 'lager_unit_factor', 'lager_batch_required', 'lager_serial_required', 'lot_serial',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
+        // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
+        'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.
         'source_price', 'source_price_quantity', 'source_price_date',
+        // N1 (2.0, model act pending): a source's lead time in days and its minimum order quantity, for the reorder point.
+        'source_lead_days', 'source_min_quantity',
         // D-1022: shipping and fees of a purchase, from which the model calculates the landed price.
         'purchase_shipping_share', 'purchase_fees_share',
         // The purchase tab of a material: who sold it, when, and what it cost in all.
@@ -157,6 +169,10 @@ final class Structure
         'place_function',
         // Stefan 07.12.2026 «Inventur-Flag an Platz»: the content of the place and below it is not counted yet.
         'location_inventory_open',
+        // N5 (2.0, Idealbild, model act pending): the day a place was last counted, for rolling stocktaking.
+        'location_counted_on',
+        // B20 (2.0, model act pending): the category of a place type (Boxen, Regale, Fächer …), a choice list.
+        'location_type_category',
         // D-1541: a test rule's position, node and filters; a filter's field, operator and value.
         'test_rule_position', 'test_rule_node', 'test_rule_filters', 'test_filter_kind', 'test_filter_field', 'test_filter_operator', 'test_filter_value',
         // D-1178: a material handled in packs — the pack's name, how many pieces it holds, and the pieces lost per cut.
@@ -200,6 +216,8 @@ final class Structure
         'kind_loss',
         // D-1302: «Defekt/Ausschuss» under «Verbrauch», booked for scrap from a build.
         'kind_scrap',
+        // 2.0 act 894660 (item 36): a receipt from taking a device apart.
+        'kind_dismantle',
         // D-1330: «Projekt» under «Verbrauch», booked for what a build takes.
         'kind_build',
         // D-1303: the stages of a lot from production, in their order.
@@ -210,6 +228,8 @@ final class Structure
         'function_storage', 'function_inbound', 'function_outbound', 'function_test', 'function_clarify', 'function_pack',
         // D-1721: «Verkauf» — a place reserved for selling; what comes in there is reserved for a sale.
         'function_sale',
+        // N10 (2.0, value = model act): «Arbeitsplatz» — where a build order is worked on.
+        'function_workplace',
         // D-1541: the one operator of a test filter built so far, «gleich».
         'operator_equals',
         // D-1425: where a part's price came from, and the unit the calculation's times are kept in.

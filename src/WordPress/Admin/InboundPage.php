@@ -119,9 +119,48 @@ final class InboundPage
         return self::url(['tab' => $tab, 'order' => $order]);
     }
 
+    /** Abhakliste 74: the suggestions of the last «Material vorschlagen», kept for the next page of this user only. */
+    private const SUGGESTED = 'taxmod_stock_suggested_';
+
+    /** @param list<array<string, mixed>> $rows */
+    private function suggested(array $rows): string
+    {
+        set_transient(self::SUGGESTED . get_current_user_id(), $rows, 10 * MINUTE_IN_SECONDS);
+
+        /* translators: %d: order items */
+        return sprintf(_n('Suggestions for %d order item without material — see above the list; nothing was assigned.', 'Suggestions for %d order items without material — see above the list; nothing was assigned.', count($rows), 'taxmod-stock'), count($rows));
+    }
+
+    /** Abhakliste 74: the kept suggestions as one table — order item, its text, the candidates (each a link) and the AI's word. */
+    private function suggestions(): string
+    {
+        $rows = get_transient(self::SUGGESTED . get_current_user_id());
+
+        if (! is_array($rows) || $rows === []) {
+            return '';
+        }
+
+        delete_transient(self::SUGGESTED . get_current_user_id());
+        $reasons = ['same_title' => __('same title bought before', 'taxmod-stock'), 'board_revision' => __('board of this revision', 'taxmod-stock')];
+        $body    = '';
+
+        foreach ($rows as $row) {
+            $hits = array_map(static fn (array $hit): string => \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl((int) $hit['record'], 'daten'), (string) $hit['title'])
+                . ' <span class="description">' . esc_html($reasons[$hit['reason']] ?? (string) $hit['reason']) . '</span>', (array) ($row['candidates'] ?? []));
+            $ai   = is_array($row['ai'] ?? null) ? trim((string) ($row['ai']['case'] ?? '') . ': ' . (string) ($row['ai']['note'] ?? ''), ': ') : (string) ($row['ai_note'] ?? '');
+            $body .= '<tr><td>' . esc_html((string) $row['text']) . '</td>'
+                . '<td>' . ($hits === [] ? '—' : implode('<br>', $hits)) . '</td><td>' . esc_html($ai === '' ? '—' : $ai) . '</td>'
+                . '<td>' . \Taxmod\WordPress\Admin\Link::to(self::orderUrl((int) $row['order'], InboundStage::Arrived->value), __('Open order', 'taxmod-stock')) . '</td></tr>';
+        }
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html__('Material suggestions', 'taxmod-stock') . '</h3>'
+            . '<p class="description">' . esc_html__('Nothing is assigned: open the order item and choose the material in «Zuordnen».', 'taxmod-stock') . '</p>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock'), '16em']], $body, '', true, '', false) . '</section>';
+    }
+
     public function render(): string
     {
-        $html = Notice::take();
+        $html = Notice::take() . $this->suggestions();
 
         try {
             $html .= $this->body();
@@ -151,6 +190,8 @@ final class InboundPage
         try {
             $text = match ($op) {
                 'arrived' => $this->applied($this->inbound->markArrived(array_values($ids), $today)),
+                // Abhakliste 74 (2.0): suggestions for the order items without material, shown once above the list.
+                'suggest' => $this->suggested($this->inbound->suggestionsFor(array_values($ids))),
                 // Nacht-Review 12.12. (Rückwege): every ticked order, not only the first.
                 'back'    => $this->applied($this->inbound->markNotArrivedMany(array_values($ids))),
                 'unbook'  => $this->applied($this->inbound->unbook((int) ($ids[0] ?? 0))),
@@ -756,6 +797,8 @@ final class InboundPage
         $actions = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true)
             ? ['fetch' => __('Back to goods in', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')]
             : ['arrived' => __('Arrived', 'taxmod-stock'), 'private_order' => __('Private (do not put away)', 'taxmod-stock'), 'unprivate_order' => __('Undo do-not-put-away', 'taxmod-stock')];
+        // Abhakliste 74 (2.0): «Material vorschlagen» for every item without material of the ticked orders; nothing is written.
+        $actions['suggest'] = __('Suggest material', 'taxmod-stock');
 
         // Nacht-Review 12.12. (Rückwege, D-1611): each step's way back as a bulk action too — «Versendet → Bestellt» where shipped
         // orders stand, «Angekommen → zurück» on the overview «Alle» (the tab «Angekommen» has it in its own list of positions).
@@ -1084,8 +1127,10 @@ final class InboundPage
         $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))), true);
 
         return function (int $purchase) use ($lotsOf, $labels): array {
-            $cells = $this->whereItWent($purchase);
-            $print = implode(' ', array_filter(array_map(static fn (int $lot): string => $labels[$lot] ?? '', $lotsOf[$purchase] ?? [])));
+            $cells = $this->whereItWent($purchase, $labels);
+            // Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen»): a set's sub-lots print from inside its folded list; the row keeps the set label.
+            $parts = $this->setPartsOf($lotsOf[$purchase] ?? []);
+            $print = implode(' ', array_filter(array_map(static fn (int $lot): string => isset($parts[$lot]) ? '' : ($labels[$lot] ?? ''), $lotsOf[$purchase] ?? [])));
             // Stefan 03.12. «die Buttons alle zusammen … sieht nicht so schön aus»: the label buttons stand in the row's action column, not under the day.
             $cells['actions'] = $print;
             // Earth-e2e 12.12.: the picture stands in the leading column of «Eingebucht» only ({@see StockPage::receiptTable()}), not twice.
@@ -1126,7 +1171,7 @@ final class InboundPage
      *
      * @return array{material: string, place: string, date: string} cells, one line per lot
      */
-    private function whereItWent(int $purchase): array
+    private function whereItWent(int $purchase, array $labels = []): array
     {
         $stock  = $this->inbound->stock();
         $s      = $stock->structure();
@@ -1135,23 +1180,86 @@ final class InboundPage
         $things = $stock->things();
         $places = $stock->places();
         $out    = ['material' => [], 'place' => [], 'date' => []];
+        $all    = array_map('intval', $this->inbound->lotsOf($purchase));
+        // Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen … Unterpositionen eingeklappt»): a set's sub-lots fold under its head line.
+        $parts  = $this->setPartsOf($all);
+        $folded = [];
 
-        foreach ($this->inbound->lotsOf($purchase) as $lot) {
-            $thing = $ledger->thingOf($lot);
-            // Stefan 07.12. (Umbuchen on «Eingebucht»): where the lot lies now by its lines, not the place it came in at.
-            $now   = array_values(array_filter(array_keys($ledger->placesOf((int) $lot)))) ?: [(int) $lots->first($lot, $s->field('lot_location'))];
-            $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
-            $out['material'][] = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
-            // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
-            $out['place'][]    = implode(', ', array_map(static function (int $at) use ($places, $stock): string {
+        $placeLinks = static function (array $where) use ($places, $stock): string {
+            return implode(', ', array_map(static function (int $at) use ($places, $stock): string {
                 $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
 
                 return $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
-            }, $now));
-            $out['date'][]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
+            }, $where));
+        };
+
+        $where = [];
+
+        foreach ($all as $lot) {
+            // Stefan 07.12. (Umbuchen on «Eingebucht»): where the lot lies now by its lines, not the place it came in at.
+            $where[$lot] = array_values(array_filter(array_keys($ledger->placesOf($lot)))) ?: [(int) $lots->first($lot, $s->field('lot_location'))];
+        }
+
+        foreach ($all as $lot) {
+            $thing = $ledger->thingOf($lot);
+            $word  = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
+
+            if (isset($parts[$lot])) {
+                $head = $parts[$lot];
+                // The part's own place only where it left the set's place; its label button stands beside it.
+                $away = array_values(array_diff($where[$lot], $where[$head] ?? []));
+                $folded[$head][] = '<li>' . $word . ($away === [] ? '' : ' · ' . $placeLinks($away)) . (($labels[$lot] ?? '') === '' ? '' : ' ' . $labels[$lot]) . '</li>';
+                continue;
+            }
+
+            $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
+            $out['material'][$lot] = $word;
+            // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
+            $out['place'][$lot]    = $placeLinks($where[$lot]);
+            $out['date'][$lot]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
+        }
+
+        foreach ($folded as $head => $items) {
+            if (isset($out['material'][$head])) {
+                $out['material'][$head] .= self::setPartsList($items);
+            }
         }
 
         return array_map(static fn (array $cells): string => implode('<br>', $cells), $out);
+    }
+
+    /**
+     * Plan 1.1 P1: which of these lots are parts of a set whose head is among them — part → head. A part whose head came
+     * in with another purchase stands as its own line.
+     *
+     * @param list<int> $lots
+     * @return array<int, int>
+     */
+    private function setPartsOf(array $lots): array
+    {
+        $stock = $this->inbound->stock();
+        $mine  = array_flip($lots);
+        $parts = [];
+
+        foreach ($lots as $lot) {
+            $head = $stock->setHeadOf($lot);
+
+            if ($head > 0 && isset($mine[$head])) {
+                $parts[$lot] = $head;
+            }
+        }
+
+        return $parts;
+    }
+
+    /** Plan 1.1 P1: the folded list of a set's parts under its head — «11 kinds», opened by the reader. */
+    private static function setPartsList(array $items): string
+    {
+        return '<details class="taxmod-stock-set-parts"><summary>' . esc_html(sprintf(
+            /* translators: %d: kinds of material in the set */
+            _n('%d kind in the set', '%d kinds in the set', count($items), 'taxmod-stock'),
+            count($items)
+        )) . '</summary><ul>' . implode('', $items) . '</ul></details>';
     }
 
     /**

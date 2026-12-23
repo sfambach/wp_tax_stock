@@ -69,6 +69,7 @@
     "kind_relocation":   {"parent": "node:kinds", "name": "Umlagerung"},
     "kind_reservation":  {"parent": "node:kinds", "name": "Reservierung"},
     "kind_sale":         {"parent": "node:kinds", "name": "Verkauf"},
+    "kind_dismantle":    {"parent": "node:kinds", "name": "Demontage"},
     "status_draft":      {"parent": "node:statuses", "name": "Entwurf"},
     "status_ordered":    {"parent": "node:statuses", "name": "bestellt"},
     "status_partial":    {"parent": "node:statuses", "name": "teilweise eingegangen"},

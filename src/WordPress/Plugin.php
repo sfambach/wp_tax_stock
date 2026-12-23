@@ -423,6 +423,10 @@ final class Plugin
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
         add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
@@ -745,7 +749,7 @@ final class Plugin
 
     /**
      * D-1146 for wp_tax_manufacturing (D-1142): `apply_filters('taxmod_stock_book_build', null, $args)` books what a build
-     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box), lines (thing →
+     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box; 0 = no box, stage 1.4: only the order's own reservation, where it lies), lines (thing →
      * pieces, more than 0 taken, less than 0 given back), title, date (Y-m-d), optionally position (D-1652: the parts-list
      * position a refill is for, written on each line). Answers the Vorgang's id or a WP_Error.
      *

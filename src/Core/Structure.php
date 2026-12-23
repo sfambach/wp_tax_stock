@@ -81,6 +81,8 @@ final class Structure
         'thing_aliases',
         // B18 (2.0, model act pending): «Abgekündigt» (yes/no) and «Nachfolger» (a material) of a Lager record.
         'lager_discontinued', 'lager_successor',
+        // 2.0 act 894660: an other unit with its factor (item 15), batch and serial number duty per material (B5, B6), a lot's serial number.
+        'lager_alt_unit', 'lager_unit_factor', 'lager_batch_required', 'lager_serial_required', 'lot_serial',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
         // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
@@ -214,6 +216,8 @@ final class Structure
         'kind_loss',
         // D-1302: «Defekt/Ausschuss» under «Verbrauch», booked for scrap from a build.
         'kind_scrap',
+        // 2.0 act 894660 (item 36): a receipt from taking a device apart.
+        'kind_dismantle',
         // D-1330: «Projekt» under «Verbrauch», booked for what a build takes.
         'kind_build',
         // D-1303: the stages of a lot from production, in their order.

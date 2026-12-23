@@ -61,5 +61,41 @@ $check(is_array($draft) && count($draft['rows']) === 1 && $draft['rows'][0]['thi
 $check($lines() === [], 'an empty list clears them');
 $check((new ReflectionMethod(\TaxmodStock\WordPress\Admin\StockPage::class, 'setDraft'))->invoke(null, $purchase) === null, 'and the set form opens as the first time');
 
+// Zwischenlauf 5: live «Anzahl» is a unit value (149000111013) — the same field made one here (rolled back with the bracket), then
+// the lines are written with the material's unit («Stück» where it names none) and read back as numbers.
+$countField = $s->field('sub_line_count');
+$piece      = $s->hasValue('unit_piece') ? $s->value('unit_piece') : 0;
+
+// A site without «Stück» in the Lager structure gets a test unit (option and node rolled back with the bracket).
+if ($piece === 0 && (int) get_option(\Taxmod\WordPress\Persistence\UnitScaffold::NODE_OPTION_PREFIX . 'base_units', 0) > 0) {
+    $unit  = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'st', 'name' => '__sub Stück', 'class' => 'Unit',
+        'parent' => (int) get_option(\Taxmod\WordPress\Persistence\UnitScaffold::NODE_OPTION_PREFIX . 'base_units', 0)]]]);
+    $piece = is_wp_error($unit) ? 0 : (int) ($unit['refs']['st'] ?? 0);
+    $kept  = (array) get_option(StockService::OPTION, []);
+    $kept['values']['unit_piece'] = $piece;
+    update_option(StockService::OPTION, $kept);
+}
+
+if ($piece > 0 && $door->amountFields([$countField]) === []) {
+    $made = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'convert_to_unit_value', 'node' => (string) $s->node('sub_line'), 'field' => (string) $countField,
+        'target' => (string) \Taxmod\WordPress\Persistence\UnitScaffold::unitValueId(), 'unit' => (string) $piece]]]);
+    $check(! is_wp_error($made), '«Anzahl» made a unit value as live', is_wp_error($made) ? $made->get_error_message() : '');
+}
+
+$door2 = new \Taxmod\WordPress\ModelDoor();
+
+if ($piece > 0 && $door2->amountFields([$countField]) !== []) {
+    (new StockService())->setSubLines($purchase, [['thing' => $thing, 'quantity' => 5.0], ['thing' => $other, 'quantity' => 2.5]]);
+    $check($lines() === [[$thing, 5.0], [$other, 2.5]], 'unit value: the lines are written and read back with their count', json_encode($lines()));
+    $sub   = (new StockService())->subLinesOf($purchase);
+    $held  = (new \Taxmod\WordPress\ModelDoor())->unitValueParts(array_map('intval', (array) ((new \Taxmod\WordPress\ModelDoor())->records($s->node('sub_line'))[$sub[0]['part'] ?? 0][$countField] ?? [])));
+    $first = array_values(array_filter($held))[0] ?? null;
+    $check(is_array($first) && (int) $first['unit'] === $piece, 'unit value: the count says «Stück» where the material names no unit', json_encode($held));
+    (new StockService())->setSubLines($purchase, []);
+    $check($lines() === [], 'unit value: an empty list clears them');
+} else {
+    $check(false, 'unit value: «Anzahl» could not be made a unit value here — the live shape went unchecked');
+}
+
 echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
 exit($bad === 0 ? 0 : 1);

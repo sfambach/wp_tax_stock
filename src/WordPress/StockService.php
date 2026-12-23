@@ -4327,11 +4327,17 @@ final class StockService
         $changes = array_map(static fn (array $old): array => ['op' => 'remove_record', 'record' => $old['part']], $this->subLinesOf($purchase));
         $new     = [];
 
+        $count   = $s->field('sub_line_count');
+
         foreach (array_values(array_filter($lines, static fn (array $line): bool => (int) $line['thing'] > 0)) as $i => $line) {
-            $new['new' . $i] = [
-                (string) $s->field('sub_line_thing') => (string) (int) $line['thing'],
-                (string) $s->field('sub_line_count') => (float) $line['quantity'] > 0.0 ? DecimalText::stored((float) $line['quantity']) : null,
-            ];
+            $part = [(string) $s->field('sub_line_thing') => (string) (int) $line['thing']];
+
+            // Zwischenlauf 5: «Anzahl» is a unit value live — written with the material's unit, «Stück» where it names none.
+            if ((float) $line['quantity'] > 0.0) {
+                $part[(string) $count] = $this->quantityParts()->written($count, DecimalText::stored((float) $line['quantity']), (int) $line['thing']);
+            }
+
+            $new['new' . $i] = $part;
         }
 
         if ($new !== []) {
@@ -15810,7 +15816,7 @@ final class StockService
     {
         $s     = $this->structure();
         $owner = ['set_content_quantity' => 'set_content_thing', 'calc_scrap_quantity' => 'calc_scrap_thing', 'line_quantity' => 'line_thing',
-            'purchase_quantity' => 'purchase_model', 'position_count' => 'position_part'][$key] ?? '';
+            'purchase_quantity' => 'purchase_model', 'position_count' => 'position_part', 'sub_line_count' => 'sub_line_thing'][$key] ?? '';
         // Stefan 16.12.: a source's «Ab Menge» names no material of its own — counted as written.
         $own   = $owner !== '' && $s->hasField($owner) ? (int) $table->first($record, $s->field($owner)) : 0;
 

@@ -214,6 +214,9 @@ final class StockPage
     /** Zwischenlauf 4: why «Neues Material» from a part number came without alias or source, '' when nothing went wrong. */
     private string $partNote = '';
 
+    /** Zwischenlauf 5: why the model refused the set form's rows as «Unterpositionen»; empty when kept. */
+    private string $subLinesRefused = '';
+
     /** @var list<int> Stefan 22.12.: the ticked order items «Put away ticked» left out because their price waits for «Price is right». */
     private array $priceLeftOut = [];
 
@@ -347,6 +350,10 @@ final class StockPage
 
             if ($draftAct[1] === 'entwurf') {
                 Notice::remember('success', __('Set form saved; nothing is put away yet.', 'taxmod-stock'));
+            }
+
+            if ($this->subLinesRefused !== '') {
+                Notice::append('warning', sprintf(__('The rows are kept for this form only — the model refused them as «Unterpositionen»: %s', 'taxmod-stock'), $this->subLinesRefused));
             }
 
             wp_safe_redirect(self::setUrl(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), sanitize_key((string) ($_POST['back'] ?? ''))) . '#taxmod-stock-set-rows');
@@ -5597,12 +5604,14 @@ final class StockPage
             $rows[] = ['thing' => 0, 'quantity' => '', 'name' => '', 'group' => 0];
         }
 
-        // Stage 2.0 item B1: the rows with a material as the purchase's «Unterpositionen» — refused, the form is kept all the same.
+        // Stage 2.0 item B1: the rows with a material as the purchase's «Unterpositionen» — refused, the form is kept all the same
+        // and the page says why (Zwischenlauf 5: a silent refusal left 0 sub-lines).
         try {
             if ($this->stock->keepsSubLines()) {
                 $this->stock->setSubLines($purchase, array_map(static fn (array $row): array => ['thing' => $row['thing'], 'quantity' => (float) (DecimalText::typed($row['quantity']) ?? 0)], $rows));
             }
-        } catch (StockError) {
+        } catch (StockError $refused) {
+            $this->subLinesRefused = $refused->getMessage();
         }
 
         set_transient(self::SET_DRAFT . $purchase, [

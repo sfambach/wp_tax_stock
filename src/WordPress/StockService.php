@@ -6290,6 +6290,8 @@ final class StockService
         $bound  = $this->boundLots();
         $named  = $this->reservations()->boundLots();
         $out    = [];
+        // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342) — decided once for all rows (CD-7).
+        $locked = array_flip($this->blockedLots(array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (ReservationRow $row): array => $ledger->lotsOf($row->thing), $rows)))))));
 
         foreach ($rows as $index => $row) {
             $place = $places[$index] ?? 0;
@@ -6302,8 +6304,6 @@ final class StockService
 
             $left   = (float) $row->quantity;
             $lots   = $ledger->lotsOf($row->thing);
-            // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342).
-            $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
             $passed = 0;
 
             foreach ($lots as $lot) {
@@ -9014,6 +9014,9 @@ final class StockService
             $rows   = [];
             $moved  = [];
             $cuts   = [];
+            // Stefan 23.12. (order 141164): a blocked lot at the place is passed over, an unblocked one next to it is taken —
+            // decided once for all lines (CD-7).
+            $locked = array_flip($this->blockedLots(array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (array $l): array => $ledger->lotsOf($l['thing']), $lines)))))));
             $cutLine = static fn (array $l): bool => ($l['cuts'] ?? []) !== [] || (($l['pieces'] ?? 0) > 0 && ($l['piece'] ?? 0) > 0);
             $packs  = $this->packsOf(array_values(array_unique(array_column(array_filter($lines, $cutLine), 'thing'))));
 
@@ -9032,8 +9035,6 @@ final class StockService
                 $left = $line['quantity'];
                 $lots = $ledger->lotsOf($line['thing']);
                 usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
-                // Stefan 23.12. (order 141164): a blocked lot at the place is passed over, an unblocked one next to it is taken.
-                $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
                 $passed = 0;
 
                 foreach ($lots as $lot) {

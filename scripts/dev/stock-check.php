@@ -2412,6 +2412,28 @@ $pruefe(($vorher[1][$qkLots[1] ?? 0] ?? '') === 'untested' && is_array($vorher[2
     && ! isset($nachher[1][$qkLots[1] ?? 0]) && abs($nachher[0] - $vorher[0] - 1.0) < 0.000001 && $freiDa() === $vorher[0],
     'Stefan 23.12.: an untested lot is not free at its place but listed blocked with its reason; its result frees it');
 
+// Prüftor 23.12.: reserving at a place takes only the free lot next to the blocked one; asking more than the free part names
+// the blocked lot (lot_blocked) and books nothing.
+$zurueckHin = (new StockService())->moveLot($qkLots[0] ?? 0, $weBox, $schrank, '1', '2026-11-13', 'QK zurück');
+$freiHier   = $freiDa();
+$res        = (new StockService())->reserveRows($auftrag, '2026-12-31', [new TaxmodStock\Core\ReservationRow($platine, '1')], '2026-11-13', 'QK reservieren', [0 => $schrank]);
+$resLots    = array_values(array_filter(array_column((new StockService())->reservationsOf([$auftrag])[$auftrag] ?? [], 'lot')));
+$resAct     = (int) ($res['act'] ?? 0);
+$vorRes     = count((new StockService())->reservationsOf([$auftrag])[$auftrag] ?? []);
+try {
+    (new StockService())->reserveRows($auftrag, '2026-12-31', [new TaxmodStock\Core\ReservationRow($platine, (string) ($freiHier + 1))], '2026-11-13', 'QK zu viel', [0 => $schrank]);
+    $zuViel = 'gebucht';
+} catch (TaxmodStock\Core\StockError $e) {
+    $zuViel = $e->reason;
+}
+$nachRes = count((new StockService())->reservationsOf([$auftrag])[$auftrag] ?? []);
+if ($resAct > 0) {
+    $apply([['op' => 'undo_act', 'act' => $resAct]]);
+}
+$pruefe($freiHier >= 1.0 && $resAct > 0 && $resLots !== [] && ! in_array($qkLots[1] ?? 0, array_map('intval', $resLots), true)
+    && $zuViel === 'lot_blocked' && $nachRes === $vorRes,
+    'Prüftor 23.12.: reserving at a place takes the free lot, never the blocked one beside it; more than is free names the blocked lot and books nothing');
+
 // D-1419: the production's step «Test» — the result of ticked lots through one filter, one act, undone by its number;
 // «Verschrotten …» books the lots out as «Defekt/Ausschuss» with their report «defekt»; the «In Test» list shows the same lots.
 $qk2 = $apply([

@@ -1084,8 +1084,10 @@ final class InboundPage
         $labels = (new StockPage($stock))->lotLabelButtons(array_values(array_unique(array_merge([], ...array_values($lotsOf)))), true);
 
         return function (int $purchase) use ($lotsOf, $labels): array {
-            $cells = $this->whereItWent($purchase);
-            $print = implode(' ', array_filter(array_map(static fn (int $lot): string => $labels[$lot] ?? '', $lotsOf[$purchase] ?? [])));
+            $cells = $this->whereItWent($purchase, $labels);
+            // Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen»): a set's sub-lots print from inside its folded list; the row keeps the set label.
+            $parts = $this->setPartsOf($lotsOf[$purchase] ?? []);
+            $print = implode(' ', array_filter(array_map(static fn (int $lot): string => isset($parts[$lot]) ? '' : ($labels[$lot] ?? ''), $lotsOf[$purchase] ?? [])));
             // Stefan 03.12. «die Buttons alle zusammen … sieht nicht so schön aus»: the label buttons stand in the row's action column, not under the day.
             $cells['actions'] = $print;
             // Earth-e2e 12.12.: the picture stands in the leading column of «Eingebucht» only ({@see StockPage::receiptTable()}), not twice.
@@ -1126,7 +1128,7 @@ final class InboundPage
      *
      * @return array{material: string, place: string, date: string} cells, one line per lot
      */
-    private function whereItWent(int $purchase): array
+    private function whereItWent(int $purchase, array $labels = []): array
     {
         $stock  = $this->inbound->stock();
         $s      = $stock->structure();
@@ -1135,23 +1137,86 @@ final class InboundPage
         $things = $stock->things();
         $places = $stock->places();
         $out    = ['material' => [], 'place' => [], 'date' => []];
+        $all    = array_map('intval', $this->inbound->lotsOf($purchase));
+        // Plan 1.1 P1 (Stefan 22.12. «Set bleibt zusammen … Unterpositionen eingeklappt»): a set's sub-lots fold under its head line.
+        $parts  = $this->setPartsOf($all);
+        $folded = [];
 
-        foreach ($this->inbound->lotsOf($purchase) as $lot) {
-            $thing = $ledger->thingOf($lot);
-            // Stefan 07.12. (Umbuchen on «Eingebucht»): where the lot lies now by its lines, not the place it came in at.
-            $now   = array_values(array_filter(array_keys($ledger->placesOf((int) $lot)))) ?: [(int) $lots->first($lot, $s->field('lot_location'))];
-            $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
-            $out['material'][] = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
-            // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
-            $out['place'][]    = implode(', ', array_map(static function (int $at) use ($places, $stock): string {
+        $placeLinks = static function (array $where) use ($places, $stock): string {
+            return implode(', ', array_map(static function (int $at) use ($places, $stock): string {
                 $place = $at > 0 ? ($places[$at] ?? $stock->locationTree()->pathOf($at)) : '';
 
                 return $place === '' ? '—' : \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => StockPage::PAGE, 'tab' => 'lagerorte', 'ort' => $at], admin_url('admin.php')), $place);
-            }, $now));
-            $out['date'][]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
+            }, $where));
+        };
+
+        $where = [];
+
+        foreach ($all as $lot) {
+            // Stefan 07.12. (Umbuchen on «Eingebucht»): where the lot lies now by its lines, not the place it came in at.
+            $where[$lot] = array_values(array_filter(array_keys($ledger->placesOf($lot)))) ?: [(int) $lots->first($lot, $s->field('lot_location'))];
+        }
+
+        foreach ($all as $lot) {
+            $thing = $ledger->thingOf($lot);
+            $word  = $thing === null ? esc_html('#' . $lot) : \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'daten'), $things->word($thing));
+
+            if (isset($parts[$lot])) {
+                $head = $parts[$lot];
+                // The part's own place only where it left the set's place; its label button stands beside it.
+                $away = array_values(array_diff($where[$lot], $where[$head] ?? []));
+                $folded[$head][] = '<li>' . $word . ($away === [] ? '' : ' · ' . $placeLinks($away)) . (($labels[$lot] ?? '') === '' ? '' : ' ' . $labels[$lot]) . '</li>';
+                continue;
+            }
+
+            $date  = substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10);
+            $out['material'][$lot] = $word;
+            // His word 2026-11-09: «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand».
+            $out['place'][$lot]    = $placeLinks($where[$lot]);
+            $out['date'][$lot]     = $thing === null || $date === '' ? esc_html($date === '' ? '—' : ListPage::date($date)) : \Taxmod\WordPress\Admin\Link::to(StockPage::lotUrl($thing, $lot), ListPage::date($date));
+        }
+
+        foreach ($folded as $head => $items) {
+            if (isset($out['material'][$head])) {
+                $out['material'][$head] .= self::setPartsList($items);
+            }
         }
 
         return array_map(static fn (array $cells): string => implode('<br>', $cells), $out);
+    }
+
+    /**
+     * Plan 1.1 P1: which of these lots are parts of a set whose head is among them — part → head. A part whose head came
+     * in with another purchase stands as its own line.
+     *
+     * @param list<int> $lots
+     * @return array<int, int>
+     */
+    private function setPartsOf(array $lots): array
+    {
+        $stock = $this->inbound->stock();
+        $mine  = array_flip($lots);
+        $parts = [];
+
+        foreach ($lots as $lot) {
+            $head = $stock->setHeadOf($lot);
+
+            if ($head > 0 && isset($mine[$head])) {
+                $parts[$lot] = $head;
+            }
+        }
+
+        return $parts;
+    }
+
+    /** Plan 1.1 P1: the folded list of a set's parts under its head — «11 kinds», opened by the reader. */
+    private static function setPartsList(array $items): string
+    {
+        return '<details class="taxmod-stock-set-parts"><summary>' . esc_html(sprintf(
+            /* translators: %d: kinds of material in the set */
+            _n('%d kind in the set', '%d kinds in the set', count($items), 'taxmod-stock'),
+            count($items)
+        )) . '</summary><ul>' . implode('', $items) . '</ul></details>';
     }
 
     /**

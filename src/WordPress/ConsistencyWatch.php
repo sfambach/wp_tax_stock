@@ -87,6 +87,14 @@ final class ConsistencyWatch
 
         update_option(self::OPTION, $kept, false);
 
+        // Stage 1.7: findings go to Home Assistant when that event is ticked.
+        $total = isset($kept['counts']) ? (int) array_sum($kept['counts']) : 0;
+
+        if ($total > 0) {
+            do_action(Notify\HomeAssistant::ACTION, 'consistency_findings', __('Stock check: findings', 'taxmod-stock'),
+                sprintf(/* translators: %d: findings */ _n('%d finding in the bookings.', '%d findings in the bookings.', $total, 'taxmod-stock'), $total), Admin\ConsistencyPage::url());
+        }
+
         return $kept;
     }
 

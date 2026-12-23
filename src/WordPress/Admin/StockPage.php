@@ -989,10 +989,13 @@ final class StockPage
         // Live-Check 7 (21.11.2026, 706 px beside the navigation): the picture gives way first where the list is narrow; under
         // «Spalten» it can be kept. The flag exists from Modeller 0.2.226 on.
         $narrow    = property_exists(ListColumn::class, 'secondary') ? ['secondary' => true] : [];
+        $stockView = $branch || self::asksStock();
         // Plan 2.0: beside the naming columns the picture starts under «Spalten», so the values fit; the group stands between number
         // and name (Stefan 23.12. «Zwischen Nummer und Art»), by its last name, the whole path on pointing.
+        // In «Bestand» with a category chosen its name stands in the head already; the group starts under «Spalten» there, so the
+        // stock columns fit 1500 px (Koordinator 23.12.: «bei 1500 px nichts verdeckt»).
         $columns   = [...($images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['default' => $parts === [], 'width' => '56px', 'filterable' => false] + $narrow)] : []),
-            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('group', __('Group', 'taxmod-stock')),
+            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('group', __('Group', 'taxmod-stock'), ! ($stockView && $parts !== [])),
             new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === [])];
 
         foreach ($parts as $relation => $name) {
@@ -1010,7 +1013,6 @@ final class StockPage
         // Live-Check 7: name, group and place share what the fixed columns leave — a share of their own overran 706 px.
         // Stefan 23.12. 12:17: under Stammdaten › Material the stock columns start hidden; reached from «Bestand» (and on
         // «Gruppenbestand») they show — each way with its own choice of columns.
-        $stockView = $branch || self::asksStock();
         $columns[] = new ListColumn('places', __('Storage place', 'taxmod-stock'), $stockView);
         $position  = 0;
 
@@ -1022,8 +1024,8 @@ final class StockPage
         // Plan 2.0: «Bestand» is free plus reserved — under «Spalten»; «Frei» takes its red mark below the minimum.
         $columns[] = new ListColumn('stock', __('Stock', 'taxmod-stock'), false, width: '5.5em', number: true);
         $columns[] = new ListColumn('free', __('Free', 'taxmod-stock'), $stockView, width: '5em', number: true);
-        $columns[] = new ListColumn('reserved', __('Reserved', 'taxmod-stock'), $stockView, width: '5.5em', number: true);
-        $columns[] = new ListColumn('ordered', __('Ordered', 'taxmod-stock'), $stockView, width: '5.5em', number: true);
+        $columns[] = new ListColumn('reserved', __('Reserved', 'taxmod-stock'), false, width: '5.5em', number: true);
+        $columns[] = new ListColumn('ordered', __('Ordered', 'taxmod-stock'), false, width: '5.5em', number: true);
         $columns[] = new ListColumn('value', __('Value per piece', 'taxmod-stock'), $stockView, width: '6em', number: true);
         // The head breaks «Mindest-bestand» at its syllables (modeller list style).
         $columns[] = new ListColumn('min', __('Minimum stock', 'taxmod-stock'), false, width: '6.5em', number: true);
@@ -1197,7 +1199,7 @@ final class StockPage
                 $text    = $row['cells'][$column->key] ?? '';
                 $cells[] = match (true) {
                     $column->key === $carrier && $typed => '<strong><a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr((string) $row['name']) . '">' . esc_html((string) $row['name'] === '' ? '—' : (string) $row['name']) . '</a></strong>',
-                    $column->key === $carrier => '<a href="' . $link . '">' . self::keyValueCell($text) . '</a>',
+                    $column->key === $carrier => '<a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr($text) . '">' . self::keyValueCell($text) . '</a>',
                     self::isNamePart($column->key) => self::keyValueCell($text),
                     default => null,
                 } ?? match ($column->key) {

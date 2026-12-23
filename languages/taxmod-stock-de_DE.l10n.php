@@ -1485,5 +1485,9 @@ return [
         'Copy and assign' => 'Kopieren und zuordnen',
         'Choose a material first.' => 'Bitte zuerst ein Material wählen.',
         'Copied and assigned: the new material carries the data of the chosen one and the order item\'s source; change what differs in the dialog. Back: «Reset» in the row, then delete the copy.' => 'Kopiert und zugeordnet: Das neue Material trägt die Daten des gewählten und die Bezugsquelle der Bestellposition; was abweicht, im Dialog ändern. Zurück: «Zurücksetzen» in der Zeile, dann die Kopie löschen.',
+        'Where used' => 'Wo verwendet',
+        'Board' => 'Platine',
+        'Revision' => 'Revision',
+        'Per board' => 'Je Platine',
     ],
 ];

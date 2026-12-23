@@ -2859,7 +2859,7 @@ final class StockPage
                     . $this->splitDialog($thing, $lot, $place, $quantity)
                     . $this->separateDialog($thing, $lot, $place, $quantity)
                     . $this->dismantleDialog($thing, $lot, $place, $quantity)
-                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') . $this->serialDialog($thing, $lot) : '') . '</td></tr>';
+                    . ($first ? ' ' . $this->materialChangeDialog($thing, $lot) . ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? '') . ($value === null ? $this->valueDialog($thing, $lot) : '') . $this->serialDialog($thing, $lot) . $this->batchMissing($thing, $lot, $charges[$lot] ?? '') : '') . '</td></tr>';
                 $first = false;
             }
 
@@ -5898,6 +5898,24 @@ final class StockPage
             . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('Take over € value', 'taxmod-stock') : __('Take value from mean', 'taxmod-stock'),
                 $this->dialogTitle(__('Take over value', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Apply', 'taxmod-stock'), '', $icon)
             . '</form>';
+    }
+
+    /** @var array<int, bool> 2.0 item B5: per material whether it asks a batch of each lot, read once. */
+    private array $batchRequired = [];
+
+    /**
+     * 2.0 item B5 (provisional): where the material asks a batch of each lot, a lot without one — no order number behind it, so
+     * its charge is only its own lot code ({@see charges()}) — says «Charge fehlt». The batch comes with the order item.
+     */
+    private function batchMissing(int $thing, int $lot, string $charge): string
+    {
+        $this->batchRequired[$thing] ??= $this->stock->batchRequired($thing);
+
+        if (! $this->batchRequired[$thing] || ($charge !== '' && $charge !== LabelKind::Lot->code($lot))) {
+            return '';
+        }
+
+        return ' <span class="description taxmod-stock-batch-missing">' . esc_html__('Batch missing', 'taxmod-stock') . '</span>';
     }
 
     /** @var array<int, bool> 2.0 item B6: per material whether it asks a serial number of each piece, read once. */

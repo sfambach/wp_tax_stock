@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Batch missing' => 'Charge fehlt',
         'A serial number names one piece: the lot must hold exactly one. Split it first.' => 'Eine Seriennummer bezeichnet ein Stück: der Posten muss genau eines enthalten. Erst aufteilen.',
         'This serial number is already given to another lot; a serial number is never given twice.' => 'Diese Seriennummer hat schon ein anderer Posten; eine Seriennummer wird nie zweimal vergeben.',
         'Serial number missing' => 'Seriennummer fehlt',

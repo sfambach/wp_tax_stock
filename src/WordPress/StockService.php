@@ -4070,6 +4070,24 @@ final class StockService
         return $lager !== null && in_array((string) ($this->table('lager')->first($lager, $s->field('lager_serial_required')) ?? ''), ['1', 'true', 'yes'], true);
     }
 
+    /**
+     * 2.0 item B5 (provisional; the switch per material, off by default): whether the material's Lager record asks a batch of
+     * each lot («Chargenpflicht», act 894660). The batch is the order number of the lot's order item (own boards: the
+     * JLCPCB order number, Stefan 23.12. Q5) — a lot without one has none.
+     */
+    public function batchRequired(int $thing): bool
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_batch_required')) {
+            return false;
+        }
+
+        $lager = $this->lagerRecordOf($thing);
+
+        return $lager !== null && in_array((string) ($this->table('lager')->first($lager, $s->field('lager_batch_required')) ?? ''), ['1', 'true', 'yes'], true);
+    }
+
     /** 2.0 item B6: the serial number of a lot, '' without one. */
     public function serialOf(int $lot): string
     {

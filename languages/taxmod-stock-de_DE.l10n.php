@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Packed' => 'Gepackt',
         'Asked the AI service on Earth; its answer shows here once it is there (try again in a few minutes).' => 'Beim KI-Dienst auf Earth angefragt; die Antwort steht hier, sobald sie da ist (in ein paar Minuten noch einmal versuchen).',
         'The AI queue is full: the service on Earth has not answered for a while.' => 'Die KI-Warteschlange ist voll: Der Dienst auf Earth hat länger nicht geantwortet.',
         'AI queue for the Earth service' => 'KI-Warteschlange für den Earth-Dienst',

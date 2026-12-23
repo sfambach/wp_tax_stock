@@ -11593,6 +11593,9 @@ final class StockService
     /** @var array<int, int>|null lot → the order whose receipt brought it in */
     private ?array $produced = null;
 
+    /** @var array<int, int>|null lot → the Vorgang «Satz packen» that made it */
+    private ?array $packed = null;
+
     /**
      * The lots a production brought in (D-1143: a receipt naming its order in «Bezug»), lot → order — read once per request
      * for all lots (CD-7). ⚠️ *Stefan 21.11. 15:08: «Bei den ISA-Risern steht auch Kauf, Inventur. Das müsste ja eigentlich
@@ -11632,6 +11635,48 @@ final class StockService
         unset($out[0]);
 
         return $this->produced = $out;
+    }
+
+    /**
+     * Gesamttest 2.0 run 7 (B12): the lots a «Satz packen» made — lot → its Vorgang, so the origin says «Packed», not «Inventur».
+     * Read from the booking: a consumption whose Bezug is the set material and whose one incoming line is a lot of that material.
+     *
+     * @return array<int, int>
+     */
+    public function packedLots(): array
+    {
+        if ($this->packed !== null) {
+            return $this->packed;
+        }
+
+        $s = $this->structure();
+
+        if (! $s->hasField('transaction_reference') || ! $s->hasValue('kind_consumption')) {
+            return $this->packed = [];
+        }
+
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $out    = [];
+
+        foreach ($deals->ids() as $deal) {
+            $reference = (int) $deals->first($deal, $s->field('transaction_reference'));
+
+            if ($reference <= 0 || (int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_consumption')) {
+                continue;
+            }
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot = (int) $lines->first((int) $line, $s->field('line_lot'));
+
+                if ($lot > 0 && (float) $lines->first((int) $line, $s->field('line_quantity')) > 0.0 && $ledger->thingOf($lot) === $reference) {
+                    $out[$lot] ??= (int) $deal;
+                }
+            }
+        }
+
+        return $this->packed = $out;
     }
 
     /**
@@ -12417,7 +12462,8 @@ final class StockService
             }
 
             if ($needed > 1e-9) {
-                throw StockError::notEnoughToPack($thing, $place);
+                // Gesamttest 2.0 run 7: the refusal names the part and the place, not their ids.
+                throw StockError::notEnoughToPack($thing, $place, $this->things()->word($thing), $this->places()[$place] ?? '#' . $place);
             }
         }
 

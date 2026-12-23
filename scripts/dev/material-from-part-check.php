@@ -32,7 +32,13 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 
 $stock = new StockService();
 $s     = $stock->structure();
-$group = (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+// Gesamttest 2.0 run 7: on a copy of the live data the first group may carry a name rule or fields of its own — a group of the
+// check's own, under the first material root, is plain.
+$under = (int) ($stock->materialRoots()[0] ?? 0);
+$made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__mfp group', 'parent' => $under]]]) : [];
+$group = (int) ($made['refs']['g'] ?? 0);
+$stock = new StockService();
+$group = isset($stock->tree()[$group]) ? $group : (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
 $firms = array_replace([], ...array_values($stock->firms()));
 $firm  = (string) (reset($firms) ?: 'Probe shop');
 

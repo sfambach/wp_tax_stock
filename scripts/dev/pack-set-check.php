@@ -55,12 +55,13 @@ $setLot = (int) ($led->lotsOf($set)[0] ?? 0);
 $check(abs((float) ($led->placesOf($setLot)[$place] ?? 0.0) - 2.0) < 0.001, 'the sets lie where the parts lay');
 $worth = (new ReflectionMethod(StockService::class, 'valuesPerPiece'))->invoke($stock, [$setLot])[$setLot]['amount'] ?? null;
 $check($worth !== null && abs($worth - 3.0) < 0.001, 'a set is worth its parts: 2 + 2 × 0.50 = 3.00', var_export($worth, true));
+$check(($stock->packedLots()[$setLot] ?? 0) === $deal, 'run 7: the set lot\'s origin is the packing, not a stocktaking');
 
 try {
     $stock->packSet($set, 1, $place, '2026-12-23');
     $check(false, 'too few parts are refused');
 } catch (\TaxmodStock\Core\StockError $e) {
-    $check($e->reason === 'not_enough_to_pack', 'too few parts are refused (' . $e->reason . ')');
+    $check($e->reason === 'not_enough_to_pack' && str_contains($e->detail, '__pack') && ! str_contains($e->detail, '@'), 'too few parts are refused, naming the part (run 7)', $e->detail);
 }
 
 $stock->cancelDeal($deal, null, '2026-12-23 12:00:00', 'check');
@@ -68,6 +69,7 @@ $stock = new StockService();
 $check(abs($stock->ledger()->stockOf($set)) < 0.001 && abs($stock->ledger()->stockOf($knob) - 5.0) < 0.001, 'the Storno brings the parts back');
 
 $dialog = (string) (new ReflectionMethod(\TaxmodStock\WordPress\Admin\StockPage::class, 'packDialog'))->invoke(new \TaxmodStock\WordPress\Admin\StockPage(), $set, [$enc => 1.0, $knob => 2.0], [$enc => '__pack Encoder', $knob => '__pack Knob']);
+$check(! str_contains($dialog, '(P-0)'), 'run 7: the dialog title names no lot «(P-0)»');
 $check(str_contains($dialog, 'satzpacken') && str_contains($dialog, '__pack Knob') && str_contains($dialog, 'name="sets"'), 'the set material offers «Pack sets» with its parts');
 
 echo $bad === 0 ? "pack-set-check: green\n" : "pack-set-check: $bad FAIL\n";

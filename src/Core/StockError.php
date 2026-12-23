@@ -618,9 +618,9 @@ final class StockError extends \RuntimeException
     }
 
     /** Plan 2.0 B12: a set is packed only from what lies free at its place; the detail is «thing@place». */
-    public static function notEnoughToPack(int $thing, int $place): self
+    public static function notEnoughToPack(int $thing, int $place, string $name = '', string $placeName = ''): self
     {
-        return new self('not_enough_to_pack', $thing . '@' . $place);
+        return new self('not_enough_to_pack', $name !== '' ? $name . ' (' . ($placeName !== '' ? $placeName : '#' . $place) . ')' : $thing . '@' . $place);
     }
 
     /** D-1146: a build gives back at most what it took; the detail is the thing. */

@@ -1862,7 +1862,7 @@ final class StockPage
             $origin   = ($amount === null ? '' : ' · ' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . ' ' . esc_html__('per piece', 'taxmod-stock'))
                 // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
                 . ($purchase !== null ? ' · ' . \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
-                    : ($built > 0 ? ' · ' . $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : ' · ' . esc_html__('Stocktaking', 'taxmod-stock')));
+                    : ($built > 0 ? ' · ' . $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : ' · ' . $this->unboughtOrigin($lot)));
             // A list item is no table cell: the date as the site writes it, without the sort span.
             $date     = esc_html(ListPage::date(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)));
             $at       = array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0);
@@ -2896,7 +2896,7 @@ final class StockPage
                     // auflisten?» — no column repeats the record of the page; the purchase stands between lot and place.
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
-                    . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : esc_html__('Stocktaking', 'taxmod-stock'))
+                    . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : $this->unboughtOrigin((int) $lot))
                         : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
                             : PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]), $articleOf((int) $purchase) ?: '#' . (string) $purchase)) : '') . '</td>'
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
@@ -3498,7 +3498,7 @@ final class StockPage
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . ListPage::dialogAction('taxmod-stock-transfer-all-' . $thing, __('Move stock', 'taxmod-stock'), preg_replace('/ \(P-0\)$/', '', $this->dialogTitle(__('Move stock', 'taxmod-stock'), $thing, 0)), $body, 'booking', 'sammelumbuchen', __('Move stock', 'taxmod-stock'), '', self::icon('ICON_TRANSFER'))
+            . ListPage::dialogAction('taxmod-stock-transfer-all-' . $thing, __('Move stock', 'taxmod-stock'), $this->dialogTitle(__('Move stock', 'taxmod-stock'), $thing, 0), $body, 'booking', 'sammelumbuchen', __('Move stock', 'taxmod-stock'), '', self::icon('ICON_TRANSFER'))
             . '</form>';
     }
 
@@ -4950,7 +4950,16 @@ final class StockPage
         $this->prefetchRowFacts([$thing]);
         $name = $this->rowFacts['name'][$thing];
 
-        return sprintf('%s: %s (P-%d)', $verb, $name === '' ? '#' . $thing : $name, $lot);
+        // Gesamttest 2.0 run 7: a dialog of the material, not of one lot, names no lot (no «(P-0)»).
+        return $lot > 0 ? sprintf('%s: %s (P-%d)', $verb, $name === '' ? '#' . $thing : $name, $lot) : sprintf('%s: %s', $verb, $name === '' ? '#' . $thing : $name);
+    }
+
+    /** The origin of a lot without purchase or build: the «Satz packen» that made it (B12), else the stocktaking. */
+    private function unboughtOrigin(int $lot): string
+    {
+        $deal = $this->stock->packedLots()[$lot] ?? 0;
+
+        return $deal > 0 ? $this->recordLink($deal, __('Packed', 'taxmod-stock') . ' #' . $deal) : esc_html__('Stocktaking', 'taxmod-stock');
     }
 
     /**

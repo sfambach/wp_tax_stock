@@ -5233,21 +5233,53 @@ final class StockService
      */
     public function packsOf(array $things): array
     {
-        $s = $this->structure();
+        $s   = $this->structure();
+        $alt = $s->hasField('lager_alt_unit') && $s->hasField('lager_unit_factor');
 
-        if (! $s->hasField('lager_pack_content')) {
+        if (! $s->hasField('lager_pack_content') && ! $alt) {
             return [];
         }
 
         $known = $this->things();
         $lager = $this->table('lager');
         $out   = [];
+        $other = [];
 
         foreach (array_unique($things) as $thing) {
-            $pack = Pack::of($s, $lager, $known->lagerOf($thing));
+            $record = $known->lagerOf($thing);
+            $pack   = $s->hasField('lager_pack_content') ? Pack::of($s, $lager, $record) : null;
 
             if ($pack !== null) {
                 $out[$thing] = $pack;
+            } elseif ($alt && $record !== null) {
+                $other[$thing] = $record;
+            }
+        }
+
+        return $out + ($other === [] ? [] : $this->otherUnitPacks($other));
+    }
+
+    /**
+     * 2.0 item 15 (provisional): «Alternative Einheit» with «Umrechnungsfaktor» (act 894660) where the Lager has no pack of its
+     * own — a roll of 5000 or a box of 100 is handled like a pack (D-1178): the goods receipt counts these units, the stock stays
+     * in pieces and shows «3 × Rolle + 0». Only a whole factor of 2 or more: a pack holds whole pieces; others stay as they are.
+     *
+     * @param array<int, int> $records thing → its Lager record
+     * @return array<int, Pack>
+     */
+    private function otherUnitPacks(array $records): array
+    {
+        $s      = $this->structure();
+        $lager  = $this->table('lager');
+        $words  = $this->fieldWords(array_values(array_unique($records)), ['lager_alt_unit'])['lager_alt_unit'] ?? [];
+        $out    = [];
+
+        foreach ($records as $thing => $record) {
+            $factor = (float) ($lager->first($record, $s->field('lager_unit_factor')) ?? 0);
+            $name   = trim((string) ($words[$record] ?? ''));
+
+            if ($factor >= 2.0 && abs($factor - round($factor)) < 1e-9) {
+                $out[$thing] = new Pack($name, (int) round($factor));
             }
         }
 

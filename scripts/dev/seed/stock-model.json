@@ -15,7 +15,8 @@
     "kinds":             {"name": "Vorgangsarten", "parent": "branch:constants", "class": "Choice"},
     "statuses":          {"name": "Bestellstatus", "parent": "branch:constants", "class": "Choice"},
     "source":            {"name": "Quellen", "parent": "branch:constants", "class": "Choice"},
-    "lager_use":         {"name": "Verwendungen", "parent": "branch:constants", "class": "Choice"}
+    "lager_use":         {"name": "Verwendungen", "parent": "branch:constants", "class": "Choice"},
+    "alt_units":         {"name": "Einheiten", "parent": "node:stock_root"}
   },
   "fields": {
     "money_amount":          {"existing": true, "node": "node:money"},
@@ -32,6 +33,8 @@
     "lot_value":             {"node": "node:lot", "name": "Wert je Stück", "target": "node:money", "kind": "composition", "multiplicity": "0..1"},
     "lot_date":              {"node": "node:lot", "name": "Eingegangen am", "target": "type:DateTimeType", "kind": "composition", "multiplicity": "1..1"},
     "lot_serial":            {"node": "node:lot", "name": "Seriennummer", "target": "type:TextType", "kind": "composition", "multiplicity": "0..1"},
+    "lager_alt_unit":        {"node": "node:lager", "name": "Alternative Einheit", "target": "node:alt_units", "kind": "aggregation", "multiplicity": "0..1"},
+    "lager_unit_factor":     {"node": "node:lager", "name": "Umrechnungsfaktor", "target": "type:DecimalType", "kind": "composition", "multiplicity": "0..1"},
     "lager_serial_required": {"node": "node:lager", "name": "Seriennummernpflicht", "target": "type:BoolType", "kind": "composition", "multiplicity": "1..1"},
     "transaction_kind":      {"node": "node:transaction", "name": "Art", "target": "node:kinds", "kind": "aggregation", "multiplicity": "1..1"},
     "transaction_date":      {"node": "node:transaction", "name": "Datum", "target": "type:DateTimeType", "kind": "composition", "multiplicity": "1..1"},

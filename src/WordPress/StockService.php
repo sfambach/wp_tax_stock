@@ -4106,7 +4106,7 @@ final class StockService
         // Stefan 10.12. «wenn … das WE gebucht wird, kann doch auch die Bezugsquelle … übernommen werden»: in the same act each
         // material received keeps the order's firm and the purchase's number as its «Bezugsquelle»; the price is read from the
         // purchase anyway (D-1314).
-        return $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
+        $booked = $this->modelWhole(function () use ($order, $choices, $today, $title, $quantities, $wanted): array {
             $result = $this->bookReceiptOnly($order, $choices, $today, $title, $quantities);
             $fresh  = new self();
             $fresh->sourcesFromReceipt($order, array_keys($choices));
@@ -4114,6 +4114,15 @@ final class StockService
 
             return $missed === [] ? $result : $result + ['unreserved' => $missed];
         });
+
+        // Stage 1.7: parts ordered for a Bezug have come in — Home Assistant hears it when that event is ticked.
+        if ($wanted !== []) {
+            do_action(Notify\HomeAssistant::ACTION, 'wanted_arrived', __('Missing parts arrived', 'taxmod-stock'),
+                sprintf(/* translators: 1: order items, 2: Bezüge */ __('%1$d ordered item(s) for %2$d purpose(s) booked in.', 'taxmod-stock'), count($wanted), count(array_unique($wanted))),
+                Admin\InboundPage::orderUrl($order, ''));
+        }
+
+        return $booked;
     }
 
     /**

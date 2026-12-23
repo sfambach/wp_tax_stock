@@ -70,7 +70,7 @@ final class SettingsTab
 
         $html .= Table::plain([[__('Key', 'taxmod-stock')], ['Id']], $rows);
 
-        $html .= $this->aiSection();
+        $html .= $this->aiSection() . $this->notifySection();
 
         // D-1085: the business settings live in Logistik › Einstellungen; this tab keeps only the technical structure.
         return $html . '<p>' . esc_html__('Branches without material, put-away by type, test after goods in and the tab view are now under Logistics › Settings › Basic settings.', 'taxmod-stock')
@@ -95,6 +95,23 @@ final class SettingsTab
                 . ' / ' . ListPage::field(InputKind::Line, 'taxmod_stock_ai[price_out]', ListPage::number($ai['price_out']), ['size' => 6]));
     }
 
+    /** Stage 1.7: the Home Assistant webhook (sealed, never shown again) and which events go there. */
+    private function notifySection(): string
+    {
+        $on    = \TaxmodStock\WordPress\Notify\HomeAssistant::events();
+        $ticks = '';
+
+        foreach (\TaxmodStock\WordPress\Notify\HomeAssistant::EVENTS as $key => $name) {
+            $ticks .= '<p><label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_notify[events][]', $key, ['checked' => in_array($key, $on, true)]) . ' ' . esc_html(__($name, 'taxmod-stock')) . '</label></p>';
+        }
+
+        return Screen::title(__('Home Assistant messages', 'taxmod-stock'))
+            . '<p>' . esc_html__('Each ticked event is sent as JSON (event, title, message, url) to one Home Assistant webhook; an automation there decides what happens. Off while no webhook is stored.', 'taxmod-stock') . '</p>'
+            . '<p><label><strong>' . esc_html__('Webhook address', 'taxmod-stock') . '</strong><br>' . ListPage::field(InputKind::Secret, 'taxmod_stock_notify_url', '', ['autocomplete' => 'off', 'placeholder' => \TaxmodStock\WordPress\Notify\HomeAssistant::hasUrl() ? __('stored — enter a new one to replace it', 'taxmod-stock') : 'https://…/api/webhook/…']) . '</label></p>'
+            . '<p><label>' . ListPage::field(InputKind::Tick, 'taxmod_stock_notify_forget', '1') . ' ' . esc_html__('Forget the stored webhook', 'taxmod-stock') . '</label></p>'
+            . $ticks;
+    }
+
     /** @param array<string, mixed> $post already unslashed by the modeller */
     public function save(array $post): void
     {
@@ -104,6 +121,14 @@ final class SettingsTab
             }
 
             \TaxmodStock\WordPress\Ai\Assistant::save($post['taxmod_stock_ai'], (string) ($post['taxmod_stock_ai_key'] ?? ''));
+        }
+
+        if (is_array($post['taxmod_stock_notify'] ?? null) || isset($post['taxmod_stock_notify_url'])) {
+            if (! empty($post['taxmod_stock_notify_forget'])) {
+                \TaxmodStock\WordPress\Notify\HomeAssistant::forget();
+            }
+
+            \TaxmodStock\WordPress\Notify\HomeAssistant::save(array_values((array) ($post['taxmod_stock_notify']['events'] ?? [])), (string) ($post['taxmod_stock_notify_url'] ?? ''));
         }
 
         $json = trim((string) ($post['taxmod_stock_structure'] ?? ''));

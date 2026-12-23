@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        '%1$s of %2$s would then be missing for:' => 'Dann fehlen %1$s von %2$s für:',
+        'Forecast: this hits %d reservation or sale.' => "Prognose: das trifft %d Reservierung oder Verkauf.\0Prognose: das trifft %d Reservierungen oder Verkäufe.",
         'Findings of the stock check' => 'Befund der Bestandsprüfung',
         'Missing parts arrived' => 'Fehlteile angekommen',
         'Label print failed' => 'Etikettendruck fehlgeschlagen',

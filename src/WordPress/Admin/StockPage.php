@@ -4159,12 +4159,42 @@ final class StockPage
         $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="transaction" value="' . esc_attr((string) $deal) . '">'
             . ($line === null ? '' : '<input type="hidden" name="line" value="' . esc_attr((string) $line) . '">')
             . '<p class="taxmod-flush">' . esc_html($what) . '</p>'
-            . ($chain === [] ? '<p class="description">' . esc_html__('A counter-booking cancels the transaction; both stay and are hidden in the lists.', 'taxmod-stock') . '</p>' : $this->followUpList($chain, $blocks));
+            . ($chain === [] ? '<p class="description">' . esc_html__('A counter-booking cancels the transaction; both stay and are hidden in the lists.', 'taxmod-stock') . '</p>' : $this->followUpList($chain, $blocks))
+            . $this->forecastNote($deal);
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction('taxmod-stock-storno-' . $deal . '-' . ($line ?? 0), __('Cancel booking', 'taxmod-stock'), $line === null ? __('Cancel transaction', 'taxmod-stock') : __('Cancel position', 'taxmod-stock'), $body, 'booking', $booking, __('Cancel booking', 'taxmod-stock'))
             . '</form>';
+    }
+
+    /** Plan 1.2 «Prognose» (provisional): the reservations and sales a Storno would leave short, before it is booked. */
+    private function forecastNote(int $deal): string
+    {
+        $forecast = $this->stock->cancelForecast($deal);
+
+        if ($forecast['short'] === []) {
+            return '';
+        }
+
+        $things = $this->stock->things();
+        $items  = '';
+
+        foreach ($forecast['short'] as $thing => $missing) {
+            /* translators: 1: quantity, 2: material */
+            $items .= '<li>' . esc_html(sprintf(__('%1$s of %2$s would then be missing for:', 'taxmod-stock'), ListPage::number($missing), $things->word($thing)));
+            $names  = [];
+
+            foreach ($forecast['hits'] as $hit) {
+                if ($hit['thing'] === $thing) {
+                    $names[] = esc_html(($hit['label'] !== '' ? $hit['label'] : '#' . $hit['reservation']) . ' (' . ListPage::number($hit['quantity']) . ')');
+                }
+            }
+
+            $items .= ' ' . implode(', ', $names) . '</li>';
+        }
+
+        return '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(/* translators: %d: reservations */ _n('Forecast: this hits %d reservation or sale.', 'Forecast: this hits %d reservations or sales.', count($forecast['hits']), 'taxmod-stock'), count($forecast['hits']))) . '</p><ul>' . $items . '</ul></div>';
     }
 
     /**

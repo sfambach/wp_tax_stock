@@ -12814,7 +12814,7 @@ final class StockService
         };
 
         if (! $book) {
-            return ['kind' => $way, 'way' => $way];
+            return ['kind' => $way, 'way' => $way, 'forecast' => $this->cancelForecast($deal)];
         }
 
         $answer = match ($way) {
@@ -12825,6 +12825,63 @@ final class StockService
         };
 
         return ['kind' => $way, 'way' => $way, 'storno' => $this->dealOf($answer)];
+    }
+
+    /**
+     * Plan 1.2 «Prognose-Knopf» (provisional): what taking back a Vorgang would do before it is done — per material the change
+     * of stock, and where that leaves less than is reserved, the reservations and sales of that material it would hit («löst
+     * 2 Reservierungen, trifft Verkauf V-88»). Read only; an Umbuchung changes no total and so hits nothing here.
+     *
+     * @return array{changes: array<int, float>, short: array<int, float>, hits: list<array{thing: int, reservation: int, label: string, subject: int, quantity: float}>}
+     */
+    public function cancelForecast(int $deal): array
+    {
+        $s      = $this->structureWithKinds();
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $change = [];
+
+        if ($s->hasValue('kind_reservation') && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_reservation')) {
+            return ['changes' => [], 'short' => [], 'hits' => []];
+        }
+
+        foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+            $thing = $ledger->thingOf((int) $lines->first($line, $s->field('line_lot')));
+
+            if ($thing !== null) {
+                $change[$thing] = ($change[$thing] ?? 0.0) - (float) $lines->first($line, $s->field('line_quantity'));
+            }
+        }
+
+        $change   = array_filter($change, static fn (float $q): bool => abs($q) > 0.0000001);
+        $reserved = null;
+        $short    = [];
+        $hits     = [];
+        $heads    = null;
+
+        foreach ($change as $thing => $delta) {
+            if ($delta >= 0.0) {
+                continue;
+            }
+
+            // Read only when a Storno takes stock away — a consumption's Storno, the common case, gives back and asks nothing.
+            $reserved ??= $this->reservedByThing();
+            $free       = $ledger->stockOf($thing) - ($reserved[$thing] ?? 0.0);
+
+            if ($free + $delta >= -0.0000001) {
+                continue;
+            }
+
+            $short[$thing] = -($free + $delta);
+            $heads       ??= $this->reservations()->all();
+
+            foreach ($this->reservations()->ofThing($thing) as $reservation => $quantity) {
+                $hits[] = ['thing' => $thing, 'reservation' => $reservation, 'label' => (string) ($heads[$reservation]['label'] ?? ''), 'subject' => (int) ($heads[$reservation]['subject'] ?? 0), 'quantity' => $quantity];
+            }
+        }
+
+        return ['changes' => $change, 'short' => $short, 'hits' => $hits];
     }
 
     /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */

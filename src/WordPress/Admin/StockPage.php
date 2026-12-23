@@ -10208,10 +10208,26 @@ final class StockPage
         /* translators: %d: number of purchases */
         $text = sprintf(_n('Undone: %d order item is out of stock again.', 'Undone: %d order items are out of stock again.', count($undone['done']), 'taxmod-stock'), count($undone['done']));
 
+        $rows = [];
+
         foreach ($undone['skipped'] as $purchase => $lot) {
             /* translators: 1: purchase id, 2: lot id */
             $text .= ' ' . sprintf(__('Order item #%1$d stays: its lot #%2$d was transferred, consumed or counted.', 'taxmod-stock'), $purchase, $lot);
+            // 2.0 item 6: each order item left booked in, in the error log with its lot (Stefan 22.12. «popup mit fehlerprotokoll»).
+            $rows[] = [
+                'label'  => '#' . $purchase,
+                'url'    => self::lotUrl($this->stock->thingOfLot((int) $lot), (int) $lot),
+                /* translators: %d: lot id */
+                'reason' => sprintf(__('Its lot #%d was transferred, consumed or counted: take that back first.', 'taxmod-stock'), $lot),
+            ];
         }
+
+        Notice::report(
+            __('Undo goods in: not everything went back', 'taxmod-stock'),
+            /* translators: 1: order items taken back, 2: order items ticked */
+            sprintf(__('%1$d of %2$d order items taken back. Still booked in:', 'taxmod-stock'), count($undone['done']), count($undone['done']) + count($rows)),
+            $rows
+        );
 
         return $text;
     }

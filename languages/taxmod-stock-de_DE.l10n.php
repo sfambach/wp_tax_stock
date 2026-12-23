@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Its lot #%d was transferred, consumed or counted: take that back first.' => 'Sein Posten #%d wurde umgebucht, verbraucht oder gezählt: das zuerst zurücknehmen.',
+        'Undo goods in: not everything went back' => 'Wareneingang rückgängig: nicht alles ging zurück',
+        '%1$d of %2$d order items taken back. Still booked in:' => '%1$d von %2$d Bestellpositionen zurückgenommen. Noch eingebucht:',
         'no place uses it — delete it instead' => 'kein Platz nutzt sie – stattdessen löschen',
         'Archived: places of this type keep it; new places can no longer choose it. Back: «Reactivate».' => 'Archiviert: Plätze dieser Art behalten sie; neue Plätze können sie nicht mehr wählen. Zurück: «Reaktivieren».',
         'Reactivated: the place type can be chosen again.' => 'Reaktiviert: die Platzart ist wieder wählbar.',

@@ -30,8 +30,9 @@ final class Reservations
     /**
      * @param array<int, array{label: string, subject: int, date: string, deadline: string, positions: array<int, array{thing: int, lot: int|null, quantity: float}>}> $heads
      *        reservation id → its head and its positions (line id → what is still reserved of it)
+     * @param array<int, int> $placeOf line id → the place its line names, 0: none
      */
-    private function __construct(private readonly array $heads)
+    private function __construct(private readonly array $heads, private readonly array $placeOf = [])
     {
     }
 
@@ -49,6 +50,8 @@ final class Reservations
         $thingOf   = $field('line_thing');
         $subject   = $field('transaction_reference');
         $deadline  = $field('transaction_deadline');
+        $placeField = $field('line_location');
+        $placeOf    = [];
         $cancelled = [];
         $deals     = [];
 
@@ -116,6 +119,8 @@ final class Reservations
 
                 if ($quantity > self::NOTHING) {
                     $positions[$line] = ['thing' => $thing > 0 ? $thing : (int) $ledger->thingOf($lot), 'lot' => $lot > 0 ? $lot : null, 'quantity' => $quantity];
+                    // F58 / stage 1.2 step 2: the place the reservation stands at, where its line names one.
+                    $placeOf[$line] = $placeField === null ? 0 : (int) $lines->first($line, $placeField);
                 }
             }
 
@@ -128,7 +133,7 @@ final class Reservations
             ];
         }
 
-        return new self(self::lowered($heads, $consumed, $ledger));
+        return new self(self::lowered($heads, $consumed, $ledger), $placeOf);
     }
 
     /** The subject a consumption names: its Bezug, or — before the Bezug field — its project. */
@@ -232,6 +237,38 @@ final class Reservations
      *
      * @return array<int, array{label: string, subject: int, date: string, deadline: string, positions: array<int, array{thing: int, lot: int|null, quantity: float}>}>
      */
+    /**
+     * Stage 1.2 step 2 (Stefan 23.12. «Ja, am Platzbestand»): what is still reserved, per lot, place and Bezug — the part of a
+     * place stock row that carries the Bezug. A position without a lot stands at no row; one without a place stands where its
+     * lot lies, if that is one place only. Those left over are the reservations the data act moves to a row.
+     *
+     * @return array{placed: list<array{lot: int, place: int, subject: int, quantity: float}>, unplaced: list<array{line: int, deal: int, subject: int, thing: int, lot: int|null, quantity: float}>}
+     */
+    public function atPlaces(Ledger $ledger): array
+    {
+        $placed   = [];
+        $unplaced = [];
+
+        foreach ($this->heads as $deal => $head) {
+            foreach ($head['positions'] as $line => $position) {
+                $lot   = (int) ($position['lot'] ?? 0);
+                $place = $this->placeOf[$line] ?? 0;
+                $where = $lot > 0 ? $ledger->placesOf($lot) : [];
+                $place = $place === 0 && count($where) === 1 ? (int) array_key_first($where) : $place;
+
+                if ($lot === 0 || $place === 0) {
+                    $unplaced[] = ['line' => (int) $line, 'deal' => (int) $deal, 'subject' => $head['subject'], 'thing' => $position['thing'], 'lot' => $position['lot'], 'quantity' => $position['quantity']];
+
+                    continue;
+                }
+
+                $placed[] = ['lot' => $lot, 'place' => $place, 'subject' => $head['subject'], 'quantity' => $position['quantity']];
+            }
+        }
+
+        return ['placed' => $placed, 'unplaced' => $unplaced];
+    }
+
     public function all(): array
     {
         return $this->heads;

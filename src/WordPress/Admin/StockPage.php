@@ -5162,7 +5162,7 @@ final class StockPage
             . '</form>';
 
         if ($place <= 0) {
-            return '<h2>' . esc_html__('Count a place', 'taxmod-stock') . '</h2>' . $pick;
+            return \Taxmod\WordPress\Admin\Screen::title(__('Count a place', 'taxmod-stock')) . $pick;
         }
 
         $rows = '';
@@ -5180,7 +5180,7 @@ final class StockPage
             . Bar::buttons([[ListPage::button(__('Book the differences', 'taxmod-stock'), '', false, 'submit')]])
             . '<p>' . esc_html__('Empty: the lot stays as it is. A different number books the difference as a correction.', 'taxmod-stock') . '</p>' . $table . '</form>';
 
-        return '<h2>' . esc_html__('Count a place', 'taxmod-stock') . '</h2>' . $pick . ($form === '' ? $table : $form);
+        return \Taxmod\WordPress\Admin\Screen::title(__('Count a place', 'taxmod-stock')) . $pick . ($form === '' ? $table : $form);
     }
 
     private function inventoryForm(): string

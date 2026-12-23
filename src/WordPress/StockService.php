@@ -4016,7 +4016,7 @@ final class StockService
         $rows = [];
 
         foreach ($counted as $lot => $ist) {
-            $ist = str_replace(',', '.', trim((string) $ist));
+            $ist = \Taxmod\Core\Renderer\DecimalText::typed((string) $ist) ?? '';
 
             if ($ist === '' || ! isset($soll[(int) $lot])) {
                 continue;

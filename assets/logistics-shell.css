@@ -90,3 +90,20 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 /* Stefan 22.12.: the set form names a sum of pieces that differs from what the set content wants. */
 .taxmod-stock-set-pieces.taxmod-stock-set-differs{color:var(--taxmod-red);font-weight:600}
 .taxmod-stock-set-parts summary{cursor:pointer}.taxmod-stock-set-parts ul{margin:.25em 0 0 1.2em;list-style:disc}
+/* Stage 1.7 (provisional): the scan page — one field, one card per found record; large targets on a phone. */
+.taxmod-stock-scan-form .taxmod-scan-field{display:inline-flex;align-items:center;gap:4px}
+#taxmod-stock-scan-code{font-size:1.2em;min-width:16em}
+.taxmod-stock-scan-card{border:1px solid var(--taxmod-border,#c3c4c7);border-radius:4px;padding:8px 12px;margin:12px 0;background:#fff}
+.taxmod-stock-scan-card h2{margin:.2em 0 .4em}
+.taxmod-stock-scan-places{margin:0 0 .5em 0;list-style:none}
+.taxmod-stock-scan-qty{display:inline-block;min-width:3.5em;font-weight:600;text-align:right;margin-right:.4em}
+.taxmod-stock-scan-acts{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:782px){
+.taxmod-stock-scan-form{display:flex;flex-wrap:wrap;gap:6px}
+.taxmod-stock-scan-form .taxmod-scan-field,#taxmod-stock-scan-code{width:100%;min-width:0}
+#taxmod-stock-scan-code{font-size:1.4em;padding:10px}
+.taxmod-stock-scan-form .button,.taxmod-stock-scan-acts .button{min-height:44px;line-height:42px;flex:1 1 auto;text-align:center}
+.taxmod-stock-scan-page .taxmod-scan-button{min-width:44px;min-height:44px}
+/* On a phone the scan page stands alone: the logistics menu stays behind WordPress's own menu button. */
+.taxmod-shell:has(.taxmod-stock-scan-page) .taxmod-shell-column{display:none}
+}

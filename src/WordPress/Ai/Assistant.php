@@ -35,9 +35,9 @@ final class Assistant
         $now = self::settings();
         update_option(self::OPTION, [
             'model'     => sanitize_text_field((string) ($settings['model'] ?? $now['model'])) ?: self::DEFAULTS['model'],
-            'limit'     => max(0.0, (float) str_replace(',', '.', (string) ($settings['limit'] ?? $now['limit']))),
-            'price_in'  => max(0.0, (float) str_replace(',', '.', (string) ($settings['price_in'] ?? $now['price_in']))),
-            'price_out' => max(0.0, (float) str_replace(',', '.', (string) ($settings['price_out'] ?? $now['price_out']))),
+            'limit'     => max(0.0, (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($settings['limit'] ?? $now['limit'])) ?? 0)),
+            'price_in'  => max(0.0, (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($settings['price_in'] ?? $now['price_in'])) ?? 0)),
+            'price_out' => max(0.0, (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($settings['price_out'] ?? $now['price_out'])) ?? 0)),
             'effort'    => in_array($settings['effort'] ?? '', ['low', 'medium', 'high'], true) ? (string) $settings['effort'] : $now['effort'],
         ], false);
 

@@ -2768,6 +2768,71 @@ final class StockService
     }
 
     /**
+     * Stage 1.3 «Wo verwendet» (Stefan 22.12., 74ACT00: «wofür habe ich den?»): the parts lists that name this material — each
+     * position with its revision, board and project, read along the references (position → revision → board → project).
+     *
+     * @return list<array{project: int, board: int, revision: int, position: int, count: float}>
+     */
+    public function whereUsed(int $thing): array
+    {
+        $s = $this->structure();
+
+        foreach (['bom_position', 'board_revision', 'board', 'project'] as $node) {
+            if (! $s->hasNode($node)) {
+                return [];
+            }
+        }
+
+        foreach (\TaxmodStock\Core\ProjectBill::KEYS as $key) {
+            if (! $s->hasField($key)) {
+                return [];
+            }
+        }
+
+        $up = function (array $ids, string $field, string $node): array {
+            $found = $this->referringTo($ids, $field, $node);
+
+            if ($found !== null) {
+                return $found;
+            }
+
+            $table = $this->table($node);
+
+            return array_values(array_filter($table->ids(), fn (int $id): bool => array_intersect(array_map('intval', $table->all($id, $this->structure()->field($field))), $ids) !== []));
+        };
+
+        $positions = $thing > 0 ? $up([$thing], 'position_part', 'bom_position') : [];
+
+        if ($positions === []) {
+            return [];
+        }
+
+        $revisions = $up($positions, 'revision_positions', 'board_revision');
+        $boards    = $revisions === [] ? [] : $up($revisions, 'board_revisions', 'board');
+        $projects  = $boards === [] ? [] : $up($boards, 'project_boards', 'project');
+        $children  = function (array $ids, string $node, string $field): array {
+            $table = $this->recordsOf($node, $ids);
+            $out   = [];
+
+            foreach ($table->ids() as $id) {
+                $out[$id] = array_map('intval', $table->all($id, $this->structure()->field($field)));
+            }
+
+            return $out;
+        };
+        $rows   = $this->recordsOf('bom_position', $positions);
+        $counts = [];
+
+        foreach ($positions as $position) {
+            $count              = $rows->first($position, $s->field('position_count'));
+            $counts[$position] = is_numeric($count) ? (float) $count : 0.0;
+        }
+
+        return \TaxmodStock\Core\WhereUsed::rows($positions, $children($revisions, 'board_revision', 'revision_positions'), $children($boards, 'board', 'board_revisions'),
+            $children($projects, 'project', 'project_boards'), $counts);
+    }
+
+    /**
      * D-1644 S3: the ledger of the lots that lie or lay on these places — booked there by a line, or at home there — read along
      * the references. Profiled 03.12. on an order page: the boxes of its orders built the whole book (≈ 58 000 rows). The whole
      * {@see ledger()} where the book was read whole already, or the modeller cannot follow references.

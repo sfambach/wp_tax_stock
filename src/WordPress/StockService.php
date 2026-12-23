@@ -8037,6 +8037,44 @@ final class StockService
     }
 
     /**
+     * N11 (2.0, provisional): the document journal beside the quantity journal — every transaction of a month as one line: its
+     * date, kind, reference, how many lines and the pieces in and out. Read from the same transactions, nothing stored.
+     *
+     * @return list<array{deal: int, date: string, kind: int, reference: int, lines: int, in: float, out: float}> newest first
+     */
+    public function documentJournal(string $month): array
+    {
+        $s     = $this->structure();
+        $deals = $this->table('transaction');
+        $lines = $this->table('line');
+        $refs  = $s->hasField('transaction_reference');
+        $out   = [];
+
+        foreach ($deals->ids() as $deal) {
+            $date = (string) $deals->first($deal, $s->field('transaction_date'));
+
+            if (substr($date, 0, 7) !== $month) {
+                continue;
+            }
+
+            $in = $taken = 0.0;
+            $ids = $deals->all($deal, $s->field('transaction_lines'));
+
+            foreach ($ids as $line) {
+                $quantity = (float) $lines->first((int) $line, $s->field('line_quantity'));
+                $quantity >= 0.0 ? $in += $quantity : $taken -= $quantity;
+            }
+
+            $out[] = ['deal' => (int) $deal, 'date' => $date, 'kind' => (int) $deals->first($deal, $s->field('transaction_kind')),
+                'reference' => $refs ? (int) $deals->first($deal, $s->field('transaction_reference')) : 0, 'lines' => count($ids), 'in' => $in, 'out' => $taken];
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$b['date'], $b['deal']] <=> [$a['date'], $a['deal']]);
+
+        return $out;
+    }
+
+    /**
      * N8 (2.0): the month report — the stock's value now, the month's losses and the slow movers. One pass over the bookings
      * (CD-7), the prices of the lots concerned in one read.
      *

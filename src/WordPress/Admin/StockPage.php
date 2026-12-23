@@ -61,6 +61,8 @@ final class StockPage
 {
     /** D-1223: the layout field that prints a lot's batch number. */
     public const CHARGE_FIELD = 'Charge';
+    /** Plan 1.1 item 3 (2.0): the sorts of a set or kit for its label, «2× Drehgeber · 2× Knopf»; a layout shows it by this field name. */
+    public const SET_CONTENT_FIELD = 'Set-Inhalt';
 
     /** D-1567: the Bezug choice that names a Bestandsposten. */
     private const PURPOSE_LOT = 'bestand';
@@ -1933,9 +1935,34 @@ final class StockPage
     {
         [$templates, $first, $origin, $copies] = $this->thingLabel($thing, 'lot', $lot);
         $chosen   = $first > 0 ? $templates->get($first) : null;
-        $template = $chosen === null ? ['no_rule' => true] : $templates->dialog($first, $origin + ['record' => $thing, 'values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $charge)]]);
+        $template = $chosen === null ? ['no_rule' => true] : $templates->dialog($first, $origin + ['record' => $thing, 'values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $charge)] + $this->setContentValue($thing)]);
 
         return [(int) ($copies ?? $chosen['copies'] ?? 1), $template];
+    }
+
+    /**
+     * Plan 1.1 item 3 (2.0, provisional): a set's or kit's sorts as one line for its label ({@see self::SET_CONTENT_FIELD}), empty
+     * for any other material — the label's layout decides whether and where it stands.
+     *
+     * @return array<string, string>
+     */
+    private function setContentValue(int $thing): array
+    {
+        $content = $this->stock->kitOf($thing)['content'] ?? [];
+
+        if ($content === []) {
+            return [];
+        }
+
+        $names = $this->stock->recordLabels(array_keys($content));
+        $parts = [];
+
+        foreach ($content as $part => $quantity) {
+            $name    = (string) ($names[$part] ?? '#' . $part);
+            $parts[] = $quantity > 0.0 ? ListPage::number($quantity) . '× ' . $name : $name;
+        }
+
+        return [self::SET_CONTENT_FIELD => implode(' · ', $parts)];
     }
 
     /**
@@ -2062,7 +2089,7 @@ final class StockPage
         if ($chosen === null || ! $s->hasNode('label_materials') || ($chosen['node'] ?? 0) !== $s->node('label_materials')) {
             return null;
         }
-        $more   = ['record' => $thing] + ($lot > 0 ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $this->charges([$lot])[$lot] ?? LabelKind::Lot->code($lot))]] : []);
+        $more   = ['record' => $thing, 'values' => ($lot > 0 ? [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $this->charges([$lot])[$lot] ?? LabelKind::Lot->code($lot))] : []) + $this->setContentValue($thing)];
         $dialog = $templates->dialog($template, $more);
         if ($printer > 0) {
             $one = $dialog['printers'][$printer] ?? null;

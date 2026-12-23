@@ -27,4 +27,12 @@ final class KeyValueTest extends TestCase
         self::assertTrue(KeyValue::numeric(['100 nF', '1 µF', '', 'n. a.']));
         self::assertFalse(KeyValue::numeric(['THT', 'SMD 0805', '']));
     }
+
+    public function testNamesOrderByTheirLeadingValue(): void
+    {
+        $names = ['4,7 µF · 1206', 'Buzzer', '100 nF · 0805', '1 kΩ · 0207', '1 Ω · 0207', '220 Ω · 0207', '10 kΩ · 0207', '2,2 kΩ · 0207'];
+        usort($names, static fn (string $a, string $b): int => strnatcmp(KeyValue::orderKey($a), KeyValue::orderKey($b)));
+
+        self::assertSame(['100 nF · 0805', '4,7 µF · 1206', '1 Ω · 0207', '220 Ω · 0207', '1 kΩ · 0207', '2,2 kΩ · 0207', '10 kΩ · 0207', 'Buzzer'], $names);
+    }
 }

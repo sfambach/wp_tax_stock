@@ -1177,7 +1177,8 @@ final class StockPage
                 'unit' => $record === null || ! $s->hasField('lager_unit') ? '' : $lager->first($record, $s->field('lager_unit')) . '/' . ($s->hasField('lager_prefix') ? $lager->first($record, $s->field('lager_prefix')) : ''),
                 'cells' => $cells + ['stock' => ListPage::number($stock) . (isset($packs[$id]) ? ' ' . $this->inPacks($packs[$id], $stock) : ''), 'min' => $min === null ? '' : (string) $min],
                 'sort'  => $order + ['nr' => $id, 'stock' => $stock, 'min' => $min === null ? -1.0 : (float) $min,
-                    'name' => mb_strtolower((string) preg_replace('/^#\d+( · )?/u', '', $name))]];
+                    // B13: a name that starts with a value orders by its size (1 Ω before 1 kΩ), the others by their words.
+                    'name' => \TaxmodStock\Core\KeyValue::orderKey((string) preg_replace('/^#\d+( · )?/u', '', $name))]];
         }
 
         // D-1479: a parent stands as a row of its own with the sum of its variants' stock.
@@ -1391,7 +1392,7 @@ final class StockPage
 
             $rows[] = ['id' => $parent, 'parent' => true, 'name' => $name, 'stock' => $stock, 'low' => false, 'words' => [], 'unit' => '',
                 'cells' => $cells + ['stock' => ListPage::number($stock), 'min' => ''],
-                'sort'  => ['nr' => $parent, 'stock' => $stock, 'min' => -1.0, 'name' => mb_strtolower($name)]];
+                'sort'  => ['nr' => $parent, 'stock' => $stock, 'min' => -1.0, 'name' => \TaxmodStock\Core\KeyValue::orderKey($name)]];
         }
 
         return $rows;

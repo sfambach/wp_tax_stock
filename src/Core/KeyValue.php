@@ -43,6 +43,30 @@ final class KeyValue
     }
 
     /**
+     * B13 (2.0, other lists): a text as an order key a list compares as text — a name that starts with a value («100 nF · 0805»,
+     * «4,7 µF · 1206», «1 kΩ») by the value's size first, everything else after them by its own words. The size goes in as
+     * a fixed-width exponent and mantissa, so 100 nF stands before 4,7 µF and 1 Ω before 1 kΩ in a plain text comparison.
+     */
+    public static function orderKey(string $text): string
+    {
+        $size  = self::size($text);
+        $words = mb_strtolower(trim($text));
+
+        if ($size === null) {
+            return '~' . $words;
+        }
+
+        if ($size <= 0.0) {
+            return sprintf('%03d%012d', 0, 0) . ' ' . $words;
+        }
+
+        $exponent = (int) floor(log10($size));
+        $mantissa = (int) round($size / 10 ** $exponent * 1e11);
+
+        return sprintf('%03d%012d', max(0, min(999, $exponent + 100)), $mantissa) . ' ' . $words;
+    }
+
+    /**
      * Whether a column of these values orders by size: most of its filled values start with a number.
      *
      * @param list<string> $texts

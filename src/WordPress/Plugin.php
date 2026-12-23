@@ -1763,7 +1763,8 @@ final class Plugin
      * D-1425: `apply_filters('taxmod_stock_cost_breakdown', null, ['lots' => [id, …]])` → lot → breakdown|null, or with
      * `['thing' => id]` the newest breakdown of that material|null. A breakdown: parts [{thing, lot, quantity, unit_price|null,
      * source}], parts_total, complete, setup {hours, wage, divisor, amount}, work {minutes|null, wage, amount}, scrap
-     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt); by lots also outdated (D-1645).
+     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt); by lots also outdated (D-1645),
+     * and for an incomplete price parts_today: its parts priced with today's values (D-1624, read only).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -1795,9 +1796,17 @@ final class Plugin
             $outdated = [];
         }
 
+        // D-1624, Stefan 23.12.: an incomplete price also says which parts today's values would price — a value entered since.
+        $incomplete = array_keys(array_filter($found, static fn (?array $b): bool => $b !== null && ($b['complete'] ?? true) === false));
+        try {
+            $today = $incomplete === [] ? [] : (new InboundService(self::reading()))->partsTodayOf($incomplete);
+        } catch (StockError $e) {
+            $today = [];
+        }
+
         foreach ($found as $lot => $breakdown) {
             if ($breakdown !== null) {
-                $found[$lot] = $breakdown + ['outdated' => $outdated[$lot] ?? false];
+                $found[$lot] = $breakdown + ['outdated' => $outdated[$lot] ?? false] + (isset($today[$lot]) ? ['parts_today' => $today[$lot]] : []);
             }
         }
 

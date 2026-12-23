@@ -399,6 +399,36 @@ final class InboundService
     }
 
     /**
+     * Abhakliste 74 (2.0): «Material vorschlagen» for many — the order items of the ticked orders that have no material yet,
+     * each with {@see StockService::suggestMaterial()}. Nothing is written; at most `$limit` items (the AI asks once per item).
+     *
+     * @param list<int> $orders
+     * @return list<array{order: int, purchase: int, text: string, candidates: list<array{record: int, title: string, reason: string}>, ai: array<string, mixed>|null, ai_note: string}>
+     */
+    public function suggestionsFor(array $orders, int $limit = 20): array
+    {
+        $s         = $this->stock->structure();
+        $purchases = $this->stock->table('purchase');
+        $out       = [];
+
+        foreach ($orders as $order) {
+            foreach (array_map('intval', $this->orderTable($order)->all($order, $s->field('order_lines'))) as $purchase) {
+                if ((int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0) > 0) {
+                    continue;
+                }
+
+                if (count($out) >= $limit) {
+                    return $out;
+                }
+
+                $out[] = ['order' => $order] + $this->stock->suggestMaterial($purchase);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Per order: its purchases, how many are not yet determined (R1) and how many are in stock.
      *
      * @return array{total: int, undetermined: int, booked: int}

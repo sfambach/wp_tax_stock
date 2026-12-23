@@ -10176,7 +10176,9 @@ final class StockService
 
         if ($s->hasNode('source') && $s->hasField('lager_sources')) {
             $firms = array_replace([], ...array_values($this->firms()));
-            $firm  = array_search(mb_strtolower($text('merchant')), array_map('mb_strtolower', $firms), true);
+            /** @var array<string, string> $assigned filter `taxmod_stock_shop_firms`: shop name (lower case) → firm name in the register */
+            $assigned = (array) apply_filters('taxmod_stock_shop_firms', \TaxmodStock\Core\ApiOffers::SHOP_FIRMS);
+            $firm     = \TaxmodStock\Core\ApiOffers::firmOf($firms, $text('merchant'), array_change_key_case(array_map('strval', $assigned), CASE_LOWER)) ?? false;
             $line  = [(string) $s->field('source_number') => $offer !== null && $text('number') !== '' ? $text('number') : $number];
 
             if ($firm !== false && $s->hasField('source_firm')) {

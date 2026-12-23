@@ -2300,7 +2300,7 @@ final class Plugin
     /**
      * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei»: `apply_filters('taxmod_stock_blocked_places_of', null,
      * ['things' => [ids], 'except' => box, 'within' => project])` → thing → place → `[['lot' => id, 'quantity' => n,
-     * 'reason' => 'untested'|'test'], …]`, the blocked lots (D-1342) that `taxmod_stock_places_of` leaves out. Read only.
+     * 'reason' => 'untested'|'test'|'blocked', 'note'?: reason text], …]`, the blocked lots (D-1342) that `taxmod_stock_places_of` leaves out. Read only.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the request as the caller sends it; `mixed`: checked here

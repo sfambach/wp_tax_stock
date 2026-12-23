@@ -73,10 +73,15 @@ try {
 }
 $check(str_starts_with($refused, 'lot_blocked_for') && str_contains($refused, 'Gehäuse gebrochen'), 'moving it is refused, naming the reason', $refused);
 $check((float) ($stock->blockedByThing()[$thing] ?? 0.0) > $before, '«Gesperrt» of its material counts it');
+// Thread «gesperrt als frei» 23.12. (Lager #783): a lot blocked with a reason is never free at its place, but listed blocked with it.
+$check(! isset($stock->freeStockByPlace([$thing])[$thing][$place]), 'blocked with a reason, it is not free at its place');
+$listed = $stock->blockedStockByPlace([$thing])[$thing][$place][0] ?? [];
+$check(($listed['reason'] ?? '') === 'blocked' && ($listed['note'] ?? '') === 'Gehäuse gebrochen', 'it is listed blocked with its reason', wp_json_encode($listed));
 
 $stock->setBlock('lot', $lot, '');
 $stock = new StockService();
 $check($stock->blockReasons([$lot]) === [], 'an empty reason releases it');
+$check(abs((float) ($stock->freeStockByPlace([$thing])[$thing][$place] ?? 0.0) - 2.0) < 0.001, 'released, it is free again');
 
 $stock->setBlock('location', $place, 'Regal wird umgebaut');
 $stock = new StockService();

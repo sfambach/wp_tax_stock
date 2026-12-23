@@ -7018,7 +7018,7 @@ final class StockService
         $outbound = array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
         $reserved = $this->reservedPlaces();
 
-        return BlockedStock::byThing($byPlace, array_values(array_unique([...$this->blockedLots(array_map('intval', $lots)), ...array_keys($this->blockReasons(array_map('intval', $lots)))])), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
+        return BlockedStock::byThing($byPlace, $this->lockedLots(array_map('intval', $lots)), $this->reservations()->boundLots(), static fn (int $place): bool => isset($outbound[$place]) || $reserved->reservingPlaceOf($place) !== null, $ledger->thingOf(...));
     }
 
     /**
@@ -7391,7 +7391,7 @@ final class StockService
             $left   = (float) $row->quantity;
             $lots   = $ledger->lotsOf($row->thing);
             // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342).
-            $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
+            $locked = array_flip($this->lockedLots(array_map('intval', $lots)));
             $passed = 0;
 
             foreach ($lots as $lot) {
@@ -10656,7 +10656,7 @@ final class StockService
      *
      * @param list<int> $things
      * @return array<int, array<int, list<array{lot: int, quantity: float, reason: string}>>> thing → place → blocked lots;
-     *         reason «untested» (condition «ungetestet») or «test» (a test rule fits, no result yet)
+     *         reason «untested» (condition «ungetestet»), «test» (a test rule fits, no result yet) or «blocked» with the reason as note
      */
     public function blockedStockByPlace(array $things, int $except = 0, int $within = 0, int $for = 0): array
     {
@@ -10670,13 +10670,17 @@ final class StockService
         $s         = $this->structure();
         $table     = $s->hasField('lot_condition') ? $this->recordsOf('lot', $lots) : null;
         $untested  = $s->hasValue('condition_untested') ? (string) $s->value('condition_untested') : null;
+        $why       = $this->blockReasons($lots);
         $out       = [];
 
         foreach ($found as $thing => $at) {
             foreach ($at as $place => $byLot) {
                 foreach ($byLot as $lot => $quantity) {
                     $condition = $table === null ? '' : (string) ($table->first($lot, $s->field('lot_condition')) ?? '');
-                    $out[$thing][$place][] = ['lot' => $lot, 'quantity' => $quantity, 'reason' => $untested !== null && $condition === $untested ? 'untested' : 'test'];
+                    // Stage 2.0: a lot blocked with a reason of its own or its place names it («blocked» + note).
+                    $out[$thing][$place][] = isset($why[$lot]) && $condition !== $untested
+                        ? ['lot' => $lot, 'quantity' => $quantity, 'reason' => 'blocked', 'note' => $why[$lot]]
+                        : ['lot' => $lot, 'quantity' => $quantity, 'reason' => $untested !== null && $condition === $untested ? 'untested' : 'test'];
                 }
             }
         }
@@ -10711,7 +10715,7 @@ final class StockService
 
         $byPlace  = array_filter($ledger->stockByPlace(), static fn (array $at, int $lot): bool => isset($wanted[(int) $ledger->thingOf($lot)]), ARRAY_FILTER_USE_BOTH);
         // D-1342: a blocked lot (untested, or a test rule fits without a result) is refused by every booking, so it is never free.
-        $locked   = array_flip($this->blockedLots(array_map('intval', array_keys($byPlace))));
+        $locked   = array_flip($this->lockedLots(array_map('intval', array_keys($byPlace))));
 
         foreach ($byPlace as $lot => $at) {
             $thing = $ledger->thingOf($lot);
@@ -10800,7 +10804,7 @@ final class StockService
                 $lots = $ledger->lotsOf($line['thing']);
                 usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
                 // Stefan 23.12. (order 141164): a blocked lot at the place is passed over, an unblocked one next to it is taken.
-                $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
+                $locked = array_flip($this->lockedLots(array_map('intval', $lots)));
                 $passed = 0;
 
                 foreach ($lots as $lot) {
@@ -13875,6 +13879,18 @@ final class StockService
         if ($blocked !== []) {
             throw StockError::lotBlocked($blocked[0]);
         }
+    }
+
+    /**
+     * Every blocked lot among `$lots`: blocked by condition or test (D-1342) or with a reason of its own or its place (stage 1.2
+     * «Sperren mit Grund») — the one list free stock, picking and reserving leave out.
+     *
+     * @param list<int> $lots
+     * @return list<int>
+     */
+    public function lockedLots(array $lots): array
+    {
+        return array_values(array_unique([...$this->blockedLots($lots), ...array_keys($this->blockReasons($lots))]));
     }
 
     /**

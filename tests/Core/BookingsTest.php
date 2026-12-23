@@ -124,6 +124,20 @@ final class BookingsTest extends TestCase
         self::assertSame([5, 12.0], (new Pack('Leiste', 40))->split(212.0));
     }
 
+    /** Etappe 1.2 Weg A: where «Wert je Stück» is calculated, a plain receipt leaves «Wert eingegeben» empty; a pack writes its piece price. */
+    #[Test]
+    public function a_plain_receipt_writes_no_entered_value_where_the_model_calculates_it(): void
+    {
+        $s                    = Fixture::with(['fields' => ['lot_value_entered' => 990001]]);
+        [$orders, $purchases] = $this->order(['0', '0']);
+        $money                = new Table([80 => [$s->field('money_amount') => ['4'], $s->field('money_unit') => ['208']]]);
+        $plain                = $this->valuesByNode((new Bookings($s, '2026-12-23'))->receipt(70, [72 => ReceiptChoice::keep()], $orders, $purchases, $money, [], 'WE'));
+        $packed               = $this->valuesByNode((new Bookings($s, '2026-12-23'))->receipt(70, [72 => ReceiptChoice::keep()], $orders, $purchases, $money, [], 'WE', [43101 => new Pack('Leiste', 40)]));
+
+        self::assertArrayNotHasKey('990001', $plain[$s->node('lot')], 'the value comes from the purchase');
+        self::assertSame('0.1', $packed[$s->node('lot')]['990001']['neu'][(string) $s->field('money_amount')], 'the price of one pin is the lot\'s own');
+    }
+
     #[Test]
     public function a_strip_ordered_for_a_shortfall_in_pins_is_ordered_in_whole_strips(): void
     {

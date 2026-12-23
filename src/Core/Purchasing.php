@@ -131,6 +131,31 @@ final class Purchasing
         return $out;
     }
 
+    public const STAGES = ['demand', 'offer', 'list', 'ordered', 'received', 'cancelled'];
+
+    /**
+     * Stage 1.3 (Stefan 23.12. «Ja, Bestellposition»): the order item is the Vorgang — its stage is read from where it stands,
+     * never stored: in a demand (with an offer chosen once it names an article number or a price), on a supplier's list
+     * (Einkaufsliste), ordered, received (a lot came in) or cancelled. '' for an item in no order.
+     *
+     * @param array<int, true> $received purchases a lot came in for
+     */
+    public function stageOf(int $purchase, ?int $order, Table $orders, Table $purchases, array $received = []): string
+    {
+        $s = $this->structure;
+
+        return match (true) {
+            isset($received[$purchase])                => 'received',
+            $order === null                            => '',
+            $this->isCancelled($order, $orders)        => 'cancelled',
+            $this->isOrdered($order, $orders)          => 'ordered',
+            $this->isSupplierDraft($order, $orders)    => 'list',
+            $this->isDemand($order, $orders)           => trim((string) ($s->hasField('purchase_number') ? $purchases->first($purchase, $s->field('purchase_number')) ?? '' : '')) !== ''
+                || $purchases->first($purchase, $s->field('purchase_unit_price')) !== null ? 'offer' : 'demand',
+            default                                    => '',
+        };
+    }
+
     /** A supplier's draft: a draft with a supplier, not yet ordered. */
     public function isSupplierDraft(int $order, Table $orders): bool
     {
@@ -981,17 +1006,23 @@ final class Purchasing
      * orders of that supplier, the newest first. One pass over the orders; a cart line without a source of supply takes it
      * before it falls back on the maker's number.
      *
+     * ⚠️ *P6 (1.1): an order from the mail import names the shop as «Plattform» (the firm's reference, D-1487/D-1739) and its own
+     * seller wording as «Händler» («reichelt elektronik»), the draft the firm's name («Reichelt») — compared by «Händler» alone,
+     * Reichelt's «X7R-5 100N» was never found and the maker's number went into the cart. An order is the supplier's when its
+     * «Händler» or its «Plattform» names him: by name, or by the firm's id `$firm` where «Plattform» is a reference.*
+     *
      * @param list<int> $things
+     * @param int $firm the supplier's firm in the register, 0 when unknown
      * @return array<int, string> thing → the supplier's number
      */
-    public function earlierNumbers(string $merchant, array $things, int $except, Table $orders, Table $purchases): array
+    public function earlierNumbers(string $merchant, array $things, int $except, Table $orders, Table $purchases, int $firm = 0): array
     {
         $s        = $this->structure;
         $merchant = mb_strtolower(trim($merchant));
         $wanted   = array_fill_keys($things, true);
         $out      = [];
 
-        if ($merchant === '' || $wanted === [] || ! $s->hasField('purchase_number') || ! $s->hasField('order_merchant')) {
+        if (($merchant === '' && $firm <= 0) || $wanted === [] || ! $s->hasField('purchase_number') || ! $s->hasField('order_merchant')) {
             return [];
         }
 
@@ -999,7 +1030,7 @@ final class Purchasing
         rsort($ids);
 
         foreach ($ids as $order) {
-            if ($order === $except || mb_strtolower(trim((string) $orders->first($order, $s->field('order_merchant')))) !== $merchant) {
+            if ($order === $except || ! $this->soldBy($order, $merchant, $firm, $orders)) {
                 continue;
             }
 
@@ -1014,6 +1045,17 @@ final class Purchasing
         }
 
         return $out;
+    }
+
+    /** Whether an order is the supplier's: its «Händler» or «Plattform» is his name, or its «Plattform» his firm's id. */
+    private function soldBy(int $order, string $merchant, int $firm, Table $orders): bool
+    {
+        $s        = $this->structure;
+        $platform = $s->hasField('order_platform') ? trim((string) $orders->first($order, $s->field('order_platform'))) : '';
+        $names    = [mb_strtolower(trim((string) $orders->first($order, $s->field('order_merchant')))), mb_strtolower($platform)];
+
+        return ($merchant !== '' && in_array($merchant, $names, true))
+            || ($firm > 0 && preg_match('/^\d+$/', $platform) === 1 && (int) $platform === $firm);
     }
 
     /**

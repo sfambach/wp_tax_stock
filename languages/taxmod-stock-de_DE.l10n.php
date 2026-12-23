@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Without category' => 'Ohne Kategorie',
         'Reserved: what lies in the box and below now belongs to the reference; the stock stays where it is.' => 'Reserviert: Was im Gebinde und darunter liegt, gehört jetzt zum Bezug; der Bestand bleibt, wo er ist.',
         'Nothing free lies in the box, or it is reserved as a whole already.' => 'Im Gebinde liegt nichts Freies, oder es ist schon als Ganzes reserviert.',
         'Reserve box for …' => 'Gebinde reservieren für …',

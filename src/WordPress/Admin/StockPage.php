@@ -7481,8 +7481,39 @@ final class StockPage
         $images = ListPage::showsImages();
         $thumbs = $images ? ListPage::thumbnails($this->stock->titleImages(array_keys($types->names()))) : [];
 
+        // B20 (2.0, provisional): with a category on the place types the tree stands grouped by it, uncategorised last; a type's
+        // parts stay below it whatever their own category.
+        $tree       = $types->asTree();
+        $categoryOf = $s->hasField('location_type_category') ? ($this->stock->fieldWords(array_keys($types->names()), ['location_type_category'])['location_type_category'] ?? []) : [];
+
+        if (array_filter($categoryOf, static fn (string $word): bool => trim($word) !== '') !== []) {
+            $groups = [];
+            $root   = 0;
+
+            foreach ($tree as $row) {
+                $root = $row['depth'] === 0 ? $row['type'] : $root;
+                $groups[trim((string) ($categoryOf[$root] ?? ''))][] = $row;
+            }
+
+            uksort($groups, static fn (string $a, string $b): int => [$a === '', $a] <=> [$b === '', $b]);
+            $tree = [];
+
+            foreach ($groups as $category => $rows) {
+                $tree[] = ['category' => $category === '' ? __('Without category', 'taxmod-stock') : $category];
+                array_push($tree, ...$rows);
+            }
+        }
+
+        $columns = $images ? 6 : 5;
+
         // D1: a type's parts stand indented below it, as the tree they make.
-        foreach ($types->asTree() as ['type' => $type, 'depth' => $depth]) {
+        foreach ($tree as $row) {
+            if (isset($row['category'])) {
+                $body .= '<tr><th scope="row" class="check-column"></th><td colspan="' . esc_attr((string) $columns) . '"><strong>' . esc_html($row['category']) . '</strong></td></tr>';
+                continue;
+            }
+
+            ['type' => $type, 'depth' => $depth] = $row;
             $name  = $types->nameOf($type);
             $parts = implode(', ', array_map(static fn (array $part): string => $part[1] . ' × ' . $types->nameOf($part[0]), $types->partsOf($type)));
             $link  = esc_url(add_query_arg('typ', $type, $list));

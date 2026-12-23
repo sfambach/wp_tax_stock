@@ -165,6 +165,8 @@ final class Structure
         'location_inventory_open',
         // N5 (2.0, Idealbild, model act pending): the day a place was last counted, for rolling stocktaking.
         'location_counted_on',
+        // B20 (2.0, model act pending): the category of a place type (Boxen, Regale, Fächer …), a choice list.
+        'location_type_category',
         // D-1541: a test rule's position, node and filters; a filter's field, operator and value.
         'test_rule_position', 'test_rule_node', 'test_rule_filters', 'test_filter_kind', 'test_filter_field', 'test_filter_operator', 'test_filter_value',
         // D-1178: a material handled in packs — the pack's name, how many pieces it holds, and the pieces lost per cut.

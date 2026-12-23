@@ -556,7 +556,7 @@ $ledger = (new StockService())->ledger();
 $pruefe($ledger->restAt($lot, $von) === $ledger->restOf($lot) && $ledger->restAt($lot, $r['platz']) === 0.0, '«Umbuchen nach …» moves all of a material from every place to the one chosen');
 
 // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe» — both cells of the list are links.
-$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', ListPage::SHOW_ALL => '1'];
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', ListPage::SHOW_ALL => '1', StockPage::ASKS_STOCK => '1'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'tab=material&#038;group=') && str_contains($html, 'tab=lagerorte&#038;ort=' . $von . '"'), 'the material list: the group leads to the list of that group, the place to what lies there');
 // «Wenn ich im Bestand suche, springt er in die Materialübersicht … ich möchte den Bestand wissen».
@@ -796,7 +796,8 @@ $pruefe(str_contains((new InboundPage())->render(), 'taxmod-scan-button'), 'the 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 's' => 'LM2930'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'LM2930T-5.0') && ! str_contains($html, 'BC640'), 'the search narrows the material list');
-$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'filter' => 'instock', 'orderby' => 'stock', 'order' => 'desc'];
+// Plan 2.0 (Stefan 23.12.): the stock columns stand in the list asked from «Bestand»; under Stammdaten › Material they are off.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'filter' => 'instock', 'orderby' => 'free', 'order' => 'desc', StockPage::ASKS_STOCK => '1'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'sorted desc') && str_contains($html, 'value="instock" selected') && ! str_contains($html, 'notice-error'), 'the material list sorts by stock and filters');
 
@@ -2972,6 +2973,32 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         'Stefan 12.12.: the draft\'s bar offers the shop\'s cart, and opens the one made');
     $pruefe($apiStand() === $korbVorher, 'D-1314: a cart at the shop orders and books nothing here');
     delete_transient('taxmod_stock_api_cart_' . $korbEntwurf);
+
+    // Stage 1.3 (Stefan 18.12. «automatisch bestellen aus Einkaufsliste»): a shop module that places orders
+    // (`taxmod_supplier_order`) gets a button whose question carries its dry run; the click places it and the draft is
+    // «bestellt» with the shop's number. The fake sends nothing anywhere.
+    $bestellFake = static function (mixed $answer, string $merchant, array $rows, bool $dry, string $reference) use ($apiShop): mixed {
+        if ($merchant !== $apiShop) {
+            return $answer;
+        }
+
+        return $dry ? ['dry' => true, 'items' => [['product_id' => '1', 'product_count' => 2]], 'address' => '__Adresse', 'pay' => false, 'errors' => []]
+            : ['dry' => false, 'numbers' => ['__API-ORDER-' . $reference], 'errors' => []];
+    };
+    add_filter('taxmod_supplier_order', $bestellFake, 10, 5);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bestellen', 'order' => (string) $korbEntwurf];
+    $bestellSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    (new ReflectionMethod(TaxmodStock\WordPress\Admin\PurchasePage::class, 'apiOrder'))->invoke(new TaxmodStock\WordPress\Admin\PurchasePage(), $korbEntwurf);
+    remove_filter('taxmod_supplier_order', $bestellFake, 10);
+    $bestellHinweis = wp_strip_all_tags(TaxmodStock\WordPress\Admin\Notice::take());
+    $bestellDienst = new StockService();
+    $bestellS      = $bestellDienst->structure();
+    $bestellNr     = $bestellS->hasField('order_number') ? (string) $bestellDienst->table('order')->first($korbEntwurf, $bestellS->field('order_number')) : '__API-ORDER-Taxmod-' . $korbEntwurf;
+    $bestellAuf    = (string) $bestellDienst->table('order')->first($korbEntwurf, $bestellS->field('order_status')) === (string) $bestellS->value('status_ordered');
+    $pruefe(str_contains($bestellSeite, '__Adresse') && str_contains($bestellSeite, 'API'), 'Stage 1.3: «Order via API» asks first with the dry run (address, positions)');
+    $pruefe($bestellAuf && $bestellNr === '__API-ORDER-Taxmod-' . $korbEntwurf, 'Stage 1.3: the click places it and the draft carries the shop\'s order number (' . $bestellNr . ' · ' . $bestellHinweis . ')');
+    $bestellDienst->orderBackToDraft($korbEntwurf, '');
     (new StockService())->unsourcePosition($korbEntwurf, $apiZeile);
 
     // e2e 12.12. (0.64.382): without a key the shop refuses at once — nothing was asked, the notice says so (not «1 Abfragen»).

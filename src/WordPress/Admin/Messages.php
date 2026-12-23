@@ -83,6 +83,8 @@ final class Messages
             /* translators: %s: what was typed */
             'not_a_quantity'            => sprintf(__('«%s» is not a valid quantity.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the lot */
+            /* translators: %s: lot id and the reason it is blocked */
+            'lot_blocked_for'           => sprintf(__('Lot #%s — blocked. Release the block first (lot or place).', 'taxmod-stock'), $error->detail),
             'lot_blocked'               => sprintf(__('Lot #%s is blocked: it still has to be tested. Only a test result releases it.', 'taxmod-stock'), $error->detail),
             'no_way_chosen'             => __('Please choose where the stock of the previous sub-places goes.', 'taxmod-stock'),
             /* translators: %s: the material and its variants */
@@ -100,6 +102,7 @@ final class Messages
             'nothing_to_book'           => __('Nothing to book: no row filled in.', 'taxmod-stock'),
             'lot_has_value'             => __('The lot already has a value per piece.', 'taxmod-stock'),
             /* translators: %s: record id of the thing */
+            'no_purchase'               => sprintf(__('There is no order item #%s.', 'taxmod-stock'), $error->detail),
             'no_lot'                    => sprintf(__('Material #%s has no matching stock lot.', 'taxmod-stock'), $error->detail),
             'already_booked'            => __('Something of this order is already booked in — it stays arrived.', 'taxmod-stock'),
             'nothing_to_unbook'         => __('Nothing of this order is booked in.', 'taxmod-stock'),

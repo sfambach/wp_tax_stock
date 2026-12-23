@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Booked empty' => 'Leer gebucht',
+        'Places whose stock was booked down to nothing. Count them once to confirm they are really empty; a count without differences is enough.' => 'Plätze, deren Bestand auf null gebucht wurde. Einmal zählen, um zu bestätigen, dass sie wirklich leer sind; eine Zählung ohne Abweichung reicht.',
+        'Empty since' => 'Leer seit',
         'This Storno hits reservations or sales; only an administrator may book it.' => 'Dieses Storno trifft Reservierungen oder Verkäufe; buchen darf es nur ein Administrator.',
         'never' => 'nie',
         'Due for counting' => 'Zählung fällig',

@@ -5380,14 +5380,35 @@ final class StockPage
      */
     private function placesDueList(): string
     {
-        $due = $this->stock->placesDue(current_time('Y-m-d'));
+        $due     = $this->stock->placesDue(current_time('Y-m-d'));
+        $emptied = $this->stock->placesEmptied();
 
-        if ($due === []) {
+        if ($due === [] && $emptied === []) {
             return '';
         }
 
         $names = $this->stock->labels('location');
-        $rows  = '';
+        $out   = '';
+
+        if ($emptied !== []) {
+            $rows = '';
+
+            foreach ($emptied as $place => $since) {
+                $url   = add_query_arg(['page' => self::PAGE, 'tab' => 'inventur', 'platz' => $place], admin_url('admin.php'));
+                $rows .= '<tr><th scope="row" class="check-column"></th><td>' . \Taxmod\WordPress\Admin\Link::to($url, (string) ($names[$place] ?? '#' . $place)) . '</td>'
+                    . '<td>' . ListPage::dateCell($since) . '</td><td></td></tr>';
+            }
+
+            $out .= \Taxmod\WordPress\Admin\Screen::title(__('Booked empty', 'taxmod-stock'))
+                . '<p>' . esc_html__('Places whose stock was booked down to nothing. Count them once to confirm they are really empty; a count without differences is enough.', 'taxmod-stock') . '</p>'
+                . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), ''], [__('Empty since', 'taxmod-stock'), '10em']], $rows);
+        }
+
+        if ($due === []) {
+            return $out;
+        }
+
+        $rows = '';
 
         foreach ($due as $row) {
             $url   = add_query_arg(['page' => self::PAGE, 'tab' => 'inventur', 'platz' => $row['place']], admin_url('admin.php'));
@@ -5396,7 +5417,7 @@ final class StockPage
         }
 
         /* translators: %d: days of the cycle */
-        return \Taxmod\WordPress\Admin\Screen::title(__('Due for counting', 'taxmod-stock'))
+        return $out . \Taxmod\WordPress\Admin\Screen::title(__('Due for counting', 'taxmod-stock'))
             . '<p>' . esc_html(sprintf(__('Places with stock not counted within %d days, never counted first. A count without differences counts too.', 'taxmod-stock'), $this->stock->countCycleDays())) . '</p>'
             . \Taxmod\WordPress\Admin\Table::list([[__('Storage place', 'taxmod-stock'), ''], [__('Last counted', 'taxmod-stock'), '10em']], $rows);
     }

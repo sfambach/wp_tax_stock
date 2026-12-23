@@ -148,6 +148,8 @@ final class StockService
     public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
     /** N5 (2.0): the days within which every place with stock is counted once (rolling stocktaking). */
     public const COUNT_CYCLE_DAYS = 'taxmod_stock_count_cycle_days';
+    /** N5b: the places with stock at the last look and the places seen booked empty since (place → day), bookkeeping only. */
+    public const ZERO_WATCH = 'taxmod_stock_zero_watch';
     /** Stage 1.3, Frage 3: the shipping per shop name the offer comparison weighs (`apply_filters(…, [])`, shop modules may answer). */
     public const SHOP_SHIPPING_FILTER = 'taxmod_stock_shop_shipping';
     /** Stefan 2026-11-22: whether goods may not go straight from one reserved area (a project box) into another; default no. */
@@ -4097,18 +4099,55 @@ final class StockService
         $ledger  = $this->ledger();
         $places  = $this->table('location');
         $counted = [];
+        $all     = [];
 
         foreach ($places->ids() as $place) {
-            if (array_filter(\TaxmodStock\Core\ProjectBill::present($ledger, [$place]), static fn (float $pieces): bool => $pieces > 0) === []) {
-                continue;
-            }
+            $day         = trim((string) ($places->first($place, $s->field('location_counted_on')) ?? ''));
+            $all[$place] = $day === '' ? null : $day;
 
-            $day             = trim((string) ($places->first($place, $s->field('location_counted_on')) ?? ''));
-            $counted[$place] = $day === '' ? null : $day;
+            if (array_filter(\TaxmodStock\Core\ProjectBill::present($ledger, [$place]), static fn (float $pieces): bool => $pieces > 0) !== []) {
+                $counted[$place] = $all[$place];
+            }
         }
+
+        $this->watchEmptied(array_keys($counted), $all, $today);
 
         return array_map(static fn (int $place): array => ['place' => $place, 'counted' => $counted[$place]],
             array_slice(\TaxmodStock\Core\RollingCount::due($counted, $today, $this->countCycleDays()), 0, $limit));
+    }
+
+    /**
+     * N5b: the places booked empty since they were last seen with stock and not counted since, place → day. Filled by
+     * {@see placesDue()}, which compares with the last look; empty while the model lacks «Zuletzt gezählt».
+     *
+     * @return array<int, string>
+     */
+    public function placesEmptied(): array
+    {
+        return $this->emptied;
+    }
+
+    /** @var array<int, string> */
+    private array $emptied = [];
+
+    /**
+     * @param list<int>           $stocked places with stock now
+     * @param array<int, ?string> $counted every place → its last count
+     */
+    private function watchEmptied(array $stocked, array $counted, string $today): void
+    {
+        $raw     = get_option(self::ZERO_WATCH, []);
+        $raw     = is_array($raw) ? $raw : [];
+        $before  = array_map('intval', (array) ($raw['stocked'] ?? $stocked));
+        $pending = array_map('strval', (array) ($raw['emptied'] ?? []));
+
+        $this->emptied = \TaxmodStock\Core\RollingCount::emptied($before, $stocked, $pending, $counted, $today);
+        sort($stocked);
+        $next = ['stocked' => $stocked, 'emptied' => $this->emptied];
+
+        if ($next !== $raw) {
+            update_option(self::ZERO_WATCH, $next, false);
+        }
     }
 
     /**

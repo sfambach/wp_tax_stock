@@ -330,6 +330,11 @@ final class StockPage
             // Stage 1.1 P1: the way back from «Speichern» — the kept form is dropped, the form opens as it would the first time.
             if ($draftAct[1] === 'entwurfweg') {
                 delete_transient(self::SET_DRAFT . absint($_POST['purchase'] ?? 0));
+
+                // Stage 2.0 item B1: the kept rows in the model go too.
+                if ($this->stock->keepsSubLines()) {
+                    $this->stock->setSubLines(absint($_POST['purchase'] ?? 0), []);
+                }
                 Notice::remember('success', __('Saved set form discarded.', 'taxmod-stock'));
                 wp_safe_redirect(self::setUrl(absint($_POST['order'] ?? 0), absint($_POST['purchase'] ?? 0), sanitize_key((string) ($_POST['back'] ?? ''))));
                 exit;
@@ -5512,8 +5517,20 @@ final class StockPage
     {
         $kept = $purchase > 0 ? get_transient(self::SET_DRAFT . $purchase) : false;
 
+        // Stage 2.0 item B1 (provisional): the rows live in the model as the purchase's «Unterpositionen»; the transient keeps the
+        // rest of the form. Without it (another browser, expired) the rows come from the model alone.
         if (! is_array($kept) || ! is_array($kept['rows'] ?? null)) {
-            return null;
+            try {
+                $lines = (new StockService())->subLinesOf($purchase);
+            } catch (StockError) {
+                $lines = [];
+            }
+
+            if ($lines === []) {
+                return null;
+            }
+
+            $kept = ['write_wanted' => true, 'rows' => array_map(static fn (array $line): array => ['thing' => $line['thing'], 'quantity' => $line['quantity'] > 0.0 ? ListPage::number($line['quantity']) : ''], $lines)];
         }
 
         return [
@@ -5558,6 +5575,14 @@ final class StockPage
 
         if ($more) {
             $rows[] = ['thing' => 0, 'quantity' => '', 'name' => '', 'group' => 0];
+        }
+
+        // Stage 2.0 item B1: the rows with a material as the purchase's «Unterpositionen» — refused, the form is kept all the same.
+        try {
+            if ($this->stock->keepsSubLines()) {
+                $this->stock->setSubLines($purchase, array_map(static fn (array $row): array => ['thing' => $row['thing'], 'quantity' => (float) (DecimalText::typed($row['quantity']) ?? 0)], $rows));
+            }
+        } catch (StockError) {
         }
 
         set_transient(self::SET_DRAFT . $purchase, [

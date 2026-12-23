@@ -4139,6 +4139,69 @@ final class StockService
         return $s->hasField('purchase_complaint') ? trim((string) ($this->recordsOf('purchase', [$purchase])->first($purchase, $s->field('purchase_complaint')) ?? '')) : '';
     }
 
+    /** Stage 2.0 item B1: whether the model keeps a purchase's «Unterpositionen» (live act 895659). */
+    public function keepsSubLines(): bool
+    {
+        $s = $this->structure();
+
+        return $s->hasNode('sub_line') && $s->hasField('purchase_sub_lines') && $s->hasField('sub_line_thing') && $s->hasField('sub_line_count');
+    }
+
+    /**
+     * Stage 2.0 item B1 (provisional): a purchase's «Unterpositionen» in their order — a set's rows kept in the model instead of
+     * a transient while the set is not put away; empty without them.
+     *
+     * @return list<array{part: int, thing: int, quantity: float}>
+     */
+    public function subLinesOf(int $purchase): array
+    {
+        if (! $this->keepsSubLines() || $purchase <= 0) {
+            return [];
+        }
+
+        $s     = $this->structure();
+        $parts = $this->table('sub_line');
+        $out   = [];
+
+        foreach ($this->recordsOf('purchase', [$purchase])->all($purchase, $s->field('purchase_sub_lines')) as $part) {
+            $count = $parts->first((int) $part, $s->field('sub_line_count'));
+            $out[] = ['part' => (int) $part, 'thing' => (int) ($parts->first((int) $part, $s->field('sub_line_thing')) ?? 0), 'quantity' => is_numeric($count) ? (float) $count : 0.0];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stage 2.0 item B1 (provisional): the purchase's «Unterpositionen» replaced by these lines, one act; lines without a
+     * material are not kept. An empty list removes them all.
+     *
+     * @param list<array{thing: int, quantity: float}> $lines
+     * @return array<string, mixed>
+     */
+    public function setSubLines(int $purchase, array $lines): array
+    {
+        if (! $this->keepsSubLines()) {
+            throw StockError::notConfigured('fields.purchase_sub_lines');
+        }
+
+        $s       = $this->structure();
+        $changes = array_map(static fn (array $old): array => ['op' => 'remove_record', 'record' => $old['part']], $this->subLinesOf($purchase));
+        $new     = [];
+
+        foreach (array_values(array_filter($lines, static fn (array $line): bool => (int) $line['thing'] > 0)) as $i => $line) {
+            $new['new' . $i] = [
+                (string) $s->field('sub_line_thing') => (string) (int) $line['thing'],
+                (string) $s->field('sub_line_count') => (float) $line['quantity'] > 0.0 ? DecimalText::stored((float) $line['quantity']) : null,
+            ];
+        }
+
+        if ($new !== []) {
+            $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_sub_lines') => $new]];
+        }
+
+        return $changes === [] ? [] : $this->modelWrite($changes);
+    }
+
     /**
      * Stage 2.0 item N4 (provisional): what went wrong and how the supplier answers, at the order item; empty closes it.
      *
@@ -8611,7 +8674,7 @@ final class StockService
                 continue;
             }
 
-            $ops = [...$ops, ...$this->conversionOps((string) $id, \Taxmod\Core\Renderer\DecimalText::stored($af / $f, 12), \Taxmod\Core\Renderer\DecimalText::stored(($ao - $o) / $f, 12))];
+            $ops = [...$ops, ...$this->conversionOps((string) $id, DecimalText::stored($af / $f, 12), \Taxmod\Core\Renderer\DecimalText::stored(($ao - $o) / $f, 12))];
         }
 
         return $this->keepUnits($ops);

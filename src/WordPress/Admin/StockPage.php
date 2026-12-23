@@ -2646,7 +2646,8 @@ final class StockPage
                     [__('Value per piece', 'taxmod-stock'), '8em'], [__('Booking date', 'taxmod-stock'), '8em'],
                 ], $rows))
                 . $this->setSection($thing, $ledger->lotsOf($thing))
-                . $this->costSection($ledger->lotsOf($thing)),
+                . $this->costSection($ledger->lotsOf($thing))
+                . $this->whereUsedSection($thing),
             'sections' => [],
         ];
     }
@@ -2804,6 +2805,32 @@ final class StockPage
         $thing = $this->stock->thingOfLot($head);
 
         return '<br><span class="description">' . esc_html__('from set', 'taxmod-stock') . ' ' . \Taxmod\WordPress\Admin\ObjectNumber::link('P', $head, self::lotUrl($thing, $head)) . '</span>';
+    }
+
+    /**
+     * Stage 1.3 «Wo verwendet» (Stefan 22.12., 74ACT00): every parts list naming this material — project, board, revision and
+     * how many per board, each opening its record. Read only; nothing when no list names it.
+     */
+    private function whereUsedSection(int $thing): string
+    {
+        $used = $this->stock->whereUsed($thing);
+
+        if ($used === []) {
+            return '';
+        }
+
+        $names = $this->stock->recordLabels(array_values(array_unique(array_filter(array_merge(array_column($used, 'project'), array_column($used, 'board'), array_column($used, 'revision'))))));
+        $link  = static fn (int $id): string => $id > 0 ? \Taxmod\WordPress\Admin\Link::to(RecordPage::url($id), ($names[$id] ?? '') !== '' ? $names[$id] : '#' . $id) : '—';
+        $rows  = '';
+
+        foreach ($used as $row) {
+            $rows .= '<tr><td>' . $link($row['project']) . '</td><td>' . $link($row['board']) . '</td><td>' . $link($row['revision']) . '</td><td>' . esc_html(ListPage::number($row['count'])) . '</td></tr>';
+        }
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html(sprintf('%s (%s)', __('Where used', 'taxmod-stock'), ListPage::count(count($used)))) . '</h3>'
+            . \Taxmod\WordPress\Admin\Table::list([
+                [__('Project', 'taxmod-stock'), ''], [__('Board', 'taxmod-stock'), ''], [__('Revision', 'taxmod-stock'), ''], [__('Per board', 'taxmod-stock'), '7em'],
+            ], $rows) . '</section>';
     }
 
     /**

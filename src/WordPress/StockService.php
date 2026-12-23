@@ -2771,6 +2771,69 @@ final class StockService
         return $records === [] ? [] : $this->modelReferrers($records, $s->field($field));
     }
 
+    /** Stage 1.2 step 3: «0» counts only what lies here (way back without a release). */
+    public const AVAILABLE_ORDERED_OPTION = 'taxmod_stock_available_ordered';
+
+    /**
+     * Stage 1.2 step 3 (question 4, provisional after the recommendation): available = free + ordered − reserved, without a
+     * virtual place. $free is stock − reserved − blocked; what is ordered counts unless the option is «0».
+     */
+    public function availableOf(float $free, float $ordered): float
+    {
+        return $free + ((string) get_option(self::AVAILABLE_ORDERED_OPTION, '1') === '0' ? 0.0 : $ordered);
+    }
+
+    /**
+     * Stage 1.1 «Kachel Bestellt am Material»: what of this material is ordered and not received yet — purchases of an order that
+     * is ordered, shipped or delivered, without a lot. Read along the references (purchase, lot, order), not the whole books.
+     */
+    public function orderedOf(int $thing): float
+    {
+        $s = $this->structure();
+
+        if ($thing <= 0 || ! $s->hasField('purchase_model') || ! $s->hasField('order_lines')) {
+            return 0.0;
+        }
+
+        $purchases = $this->referringTo([$thing], 'purchase_model', 'purchase')
+            ?? array_values(array_filter($this->table('purchase')->ids(), fn (int $id): bool => (int) $this->table('purchase')->first($id, $s->field('purchase_model')) === $thing));
+
+        if ($purchases === []) {
+            return 0.0;
+        }
+
+        $lots     = $this->referringTo($purchases, 'lot_purchase', 'lot');
+        $lotTable = $lots === null ? $this->table('lot') : $this->recordsOf('lot', $lots);
+        $received = [];
+
+        foreach ($lotTable->ids() as $lot) {
+            $received[(int) $lotTable->first($lot, $s->field('lot_purchase'))] = true;
+        }
+
+        $orderIds = $this->referringTo($purchases, 'order_lines', 'order');
+        $orders   = $orderIds === null ? $this->table('order') : $this->recordsOf('order', $orderIds);
+        $rows     = $this->recordsOf('purchase', $purchases);
+        $mine     = array_flip($purchases);
+        $p        = $this->purchasing();
+        $sum      = 0.0;
+
+        foreach ($orders->ids() as $order) {
+            if (! $p->isOrdered($order, $orders)) {
+                continue;
+            }
+
+            foreach ($orders->all($order, $s->field('order_lines')) as $purchase) {
+                $purchase = (int) $purchase;
+
+                if (isset($mine[$purchase]) && ! isset($received[$purchase])) {
+                    $sum += max(0.0, (float) ($rows->first($purchase, $s->field('purchase_quantity')) ?? 0));
+                }
+            }
+        }
+
+        return $sum;
+    }
+
     /**
      * D-1644 S3: the ledger of the lots that lie or lay on these places — booked there by a line, or at home there — read along
      * the references. Profiled 03.12. on an order page: the boxes of its orders built the whole book (≈ 58 000 rows). The whole

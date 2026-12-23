@@ -2676,7 +2676,10 @@ final class StockPage
             $tile(__('Reserved', 'taxmod-stock'), ListPage::number($held), $held > 0.0 ? TileTone::Normal : TileTone::Empty),
             // W1-07 (D-1342): blocked lots wait for their test — not available until it frees them.
             $tile(__('Blocked', 'taxmod-stock'), ListPage::number($locked), $locked > 0.0 ? TileTone::Normal : TileTone::Empty),
-            $tile(__('Available', 'taxmod-stock'), ListPage::number($stock - $held - $locked)),
+            // Stage 1.1: what is on its way, ordered and not received yet.
+            $tile(__('Ordered', 'taxmod-stock'), ListPage::number($ordered = $this->stock->orderedOf($thing)), $ordered > 0.0 ? TileTone::Normal : TileTone::Empty),
+            // Stage 1.2 step 3 (question 4, provisional): available = free + ordered − reserved; free already takes off reserved and blocked.
+            $tile(__('Available', 'taxmod-stock'), ListPage::number($this->stock->availableOf($stock - $held - $locked, $ordered))),
             $tile(__('Value', 'taxmod-stock'), ListPage::money($worth)),
             $tile(__('Minimum stock', 'taxmod-stock'), $min === null ? '—' : ListPage::number((string) $min) . ' ' . ($low ? '✗' : '✓'), $min === null ? TileTone::Empty : ($low ? TileTone::Alert : TileTone::Normal)),
         ];

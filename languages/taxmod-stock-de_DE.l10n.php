@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'This Storno hits reservations or sales; only an administrator may book it.' => 'Dieses Storno trifft Reservierungen oder Verkäufe; buchen darf es nur ein Administrator.',
         'never' => 'nie',
         'Due for counting' => 'Zählung fällig',
         'Places with stock not counted within %d days, never counted first. A count without differences counts too.' => 'Plätze mit Bestand, die seit %d Tagen nicht gezählt wurden, nie gezählte zuerst. Eine Zählung ohne Abweichung zählt auch.',

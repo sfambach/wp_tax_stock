@@ -38,7 +38,8 @@ final class PlaceStockAbility
                     return new \WP_Error('taxmod_stock_refused', $e->getMessage());
                 }
             }),
-            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            // N12: building the stored place stock is a migration, the administrator's.
+            'permission_callback' => static fn (): bool => current_user_can(\Taxmod\WordPress\Rights::CONFIGURE),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
         ]);
 
@@ -61,7 +62,8 @@ final class PlaceStockAbility
                     return new \WP_Error('taxmod_stock_refused', $e->getMessage());
                 }
             }),
-            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            // N12 (2.0, Objektmodell): a migration is the administrator's, not the stock role's.
+            'permission_callback' => static fn (): bool => current_user_can(\Taxmod\WordPress\Rights::CONFIGURE),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
 
@@ -80,12 +82,19 @@ final class PlaceStockAbility
                 $input = is_array($input) ? $input : [];
 
                 try {
+                    // N12 (2.0, Objektmodell): a Storno with consequences — it hits reservations or sales — only for the administrator;
+                    // the dry run shows them to anyone who may cancel.
+                    if (($input['dry_run'] ?? true) === false && ! current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)
+                        && (new StockService())->cancelForecast((int) ($input['transaction'] ?? 0))['hits'] !== []) {
+                        return new \WP_Error('taxmod_stock_forbidden', __('This Storno hits reservations or sales; only an administrator may book it.', 'taxmod-stock'));
+                    }
+
                     return (new StockService())->cancelDeal((int) ($input['transaction'] ?? 0), isset($input['line']) ? (int) $input['line'] : null, current_time('mysql'), wp_get_current_user()->display_name, ($input['dry_run'] ?? true) === false);
                 } catch (\InvalidArgumentException | \RuntimeException $e) {
                     return new \WP_Error('taxmod_stock_refused', $e->getMessage());
                 }
             }),
-            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::CANCEL),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
 

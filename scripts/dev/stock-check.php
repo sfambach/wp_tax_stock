@@ -2400,6 +2400,18 @@ try {
 $pruefe(is_int($qkVorgang) && count($qkLots) === 2 && $gesperrt && str_contains($html, 'taxmod-stock-blocked') && $frei && (new StockService())->blockedLots($qkLots) === [$qkLots[1]],
     'D-1342: two untested boards are two blocked lots with a red ⊘; a test result frees one, it moves');
 
+// Stefan 23.12. (order 141164, lot 138191 «ungetestet» shown as «frei»): a blocked lot is never free at its place — the
+// picker and the staging read it as blocked with its reason; freed by its result it counts as free again.
+$gesperrtDa = static fn (): array => array_column((new StockService())->blockedStockByPlace([$platine])[$platine][$schrank] ?? [], 'reason', 'lot');
+$freiDa     = static fn (): float => (new StockService())->freeStockByPlace([$platine])[$platine][$schrank] ?? 0.0;
+$vorher     = [$freiDa(), $gesperrtDa(), apply_filters(TaxmodStock\WordPress\Plugin::BLOCKED_PLACES_OF, null, ['things' => [$platine]])];
+$apply([['op' => 'set_values', 'record' => (string) ($qkLots[1] ?? 0), 'values' => [(string) $qk['l_zust'] => (string) $qk['zu_ok']]]]);
+$nachher    = [$freiDa(), $gesperrtDa()];
+$apply([['op' => 'set_values', 'record' => (string) ($qkLots[1] ?? 0), 'values' => [(string) $qk['l_zust'] => (string) $qk['zu_un']]]]);
+$pruefe(($vorher[1][$qkLots[1] ?? 0] ?? '') === 'untested' && is_array($vorher[2]) && isset($vorher[2][$platine][$schrank])
+    && ! isset($nachher[1][$qkLots[1] ?? 0]) && abs($nachher[0] - $vorher[0] - 1.0) < 0.000001 && $freiDa() === $vorher[0],
+    'Stefan 23.12.: an untested lot is not free at its place but listed blocked with its reason; its result frees it');
+
 // D-1419: the production's step «Test» — the result of ticked lots through one filter, one act, undone by its number;
 // «Verschrotten …» books the lots out as «Defekt/Ausschuss» with their report «defekt»; the «In Test» list shows the same lots.
 $qk2 = $apply([

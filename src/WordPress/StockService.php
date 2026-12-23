@@ -6300,9 +6300,18 @@ final class StockService
                 continue;
             }
 
-            $left = (float) $row->quantity;
+            $left   = (float) $row->quantity;
+            $lots   = $ledger->lotsOf($row->thing);
+            // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342).
+            $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
+            $passed = 0;
 
-            foreach ($ledger->lotsOf($row->thing) as $lot) {
+            foreach ($lots as $lot) {
+                if (isset($locked[$lot])) {
+                    $passed = $ledger->restAt($lot, $place) > 0.000001 ? $lot : $passed;
+                    continue;
+                }
+
                 // D-1582: in a box of its project an order takes what no other order was given of a lot.
                 $there = $within > 0 ? max(0.0, $ledger->restAt($lot, $place) - ($named[$lot] ?? 0.0)) : (isset($bound[$lot]) ? 0.0 : $ledger->restAt($lot, $place));
 
@@ -6314,7 +6323,7 @@ final class StockService
             }
 
             if ($left > 0.000001) {
-                throw StockError::notEnoughToPick($row->thing, $place);
+                throw $passed > 0 ? StockError::lotBlocked($passed) : StockError::notEnoughToPick($row->thing, $place);
             }
         }
 
@@ -8863,6 +8872,61 @@ final class StockService
      */
     public function freeStockByPlace(array $things, int $except = 0, int $within = 0, int $for = 0): array
     {
+        $out = [];
+
+        foreach ($this->stockByPlaceAndLot($things, $except, $within, $for, false) as $thing => $at) {
+            foreach ($at as $place => $lots) {
+                $out[$thing][$place] = array_sum($lots);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei» (order 141164, lot 138191): what lies at the same
+     * places as {@see freeStockByPlace()} would offer it, but in blocked lots (D-1342) — shown with its reason, never offered.
+     *
+     * @param list<int> $things
+     * @return array<int, array<int, list<array{lot: int, quantity: float, reason: string}>>> thing → place → blocked lots;
+     *         reason «untested» (condition «ungetestet») or «test» (a test rule fits, no result yet)
+     */
+    public function blockedStockByPlace(array $things, int $except = 0, int $within = 0, int $for = 0): array
+    {
+        $found = $this->stockByPlaceAndLot($things, $except, $within, $for, true);
+
+        if ($found === []) {
+            return [];
+        }
+
+        $lots      = array_values(array_unique(array_merge([], ...array_map(static fn (array $at): array => array_merge([], ...array_map('array_keys', $at)), array_values($found)))));
+        $s         = $this->structure();
+        $table     = $s->hasField('lot_condition') ? $this->recordsOf('lot', $lots) : null;
+        $untested  = $s->hasValue('condition_untested') ? (string) $s->value('condition_untested') : null;
+        $out       = [];
+
+        foreach ($found as $thing => $at) {
+            foreach ($at as $place => $byLot) {
+                foreach ($byLot as $lot => $quantity) {
+                    $condition = $table === null ? '' : (string) ($table->first($lot, $s->field('lot_condition')) ?? '');
+                    $out[$thing][$place][] = ['lot' => $lot, 'quantity' => $quantity, 'reason' => $untested !== null && $condition === $untested ? 'untested' : 'test'];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The one reading behind {@see freeStockByPlace()} and {@see blockedStockByPlace()}: per thing, place and lot what lies
+     * there outside `$except`, reserved areas and Warenausgang, less what reservations name — only unblocked lots, or with
+     * `$blocked` only blocked ones (D-1342).
+     *
+     * @param list<int> $things
+     * @return array<int, array<int, array<int, float>>> thing → place → lot → pieces
+     */
+    private function stockByPlaceAndLot(array $things, int $except, int $within, int $for, bool $blocked): array
+    {
         $wanted   = array_flip($things);
         // D-1528 (W6): what lies on a Warenausgang place is provided for a sale, not free to pick.
         $skip     = ($except > 0 ? array_flip($this->locationTree()->withAllBelow($except)) : []) + array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
@@ -8878,10 +8942,14 @@ final class StockService
             $named[$lot] = max(0.0, ($named[$lot] ?? 0.0) - $quantity);
         }
 
-        foreach ($ledger->stockByPlace() as $lot => $at) {
+        $byPlace  = array_filter($ledger->stockByPlace(), static fn (array $at, int $lot): bool => isset($wanted[(int) $ledger->thingOf($lot)]), ARRAY_FILTER_USE_BOTH);
+        // D-1342: a blocked lot (untested, or a test rule fits without a result) is refused by every booking, so it is never free.
+        $locked   = array_flip($this->blockedLots(array_map('intval', array_keys($byPlace))));
+
+        foreach ($byPlace as $lot => $at) {
             $thing = $ledger->thingOf($lot);
 
-            if ($thing === null || ! isset($wanted[$thing])) {
+            if ($thing === null || isset($locked[$lot]) !== $blocked) {
                 continue;
             }
 
@@ -8903,7 +8971,7 @@ final class StockService
                 $quantity -= $kept;
 
                 if ($quantity > 0.000001) {
-                    $out[$thing][$place] = ($out[$thing][$place] ?? 0.0) + $quantity;
+                    $out[$thing][$place][$lot] = ($out[$thing][$place][$lot] ?? 0.0) + $quantity;
                 }
             }
         }
@@ -8964,8 +9032,16 @@ final class StockService
                 $left = $line['quantity'];
                 $lots = $ledger->lotsOf($line['thing']);
                 usort($lots, static fn (int $a, int $b): int => (int) isset($own[$b]) <=> (int) isset($own[$a]));
+                // Stefan 23.12. (order 141164): a blocked lot at the place is passed over, an unblocked one next to it is taken.
+                $locked = array_flip($this->blockedLots(array_map('intval', $lots)));
+                $passed = 0;
 
                 foreach ($lots as $lot) {
+                    if (isset($locked[$lot])) {
+                        $passed = $ledger->restAt($lot, $line['from']) > 0.000001 ? $lot : $passed;
+                        continue;
+                    }
+
                     $there = max(0.0, $ledger->restAt($lot, $line['from']) - ($others[$lot] ?? 0.0) - ($plain[$lot] ?? 0.0));
 
                     if ($left > 0.000001 && $there > 0.000001) {
@@ -8978,7 +9054,7 @@ final class StockService
                 }
 
                 if ($left > 0.000001) {
-                    throw StockError::notEnoughToPick($line['thing'], $line['from']);
+                    throw $passed > 0 ? StockError::lotBlocked($passed) : StockError::notEnoughToPick($line['thing'], $line['from']);
                 }
             }
 

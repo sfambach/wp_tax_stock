@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Choose field' => 'Feld wählen',
         'Next you choose the field and its value; the ticked materials are listed there. Only fields every one of them has are offered.' => 'Danach wählst du Feld und Wert; die angehakten Materialien stehen dort. Angeboten werden nur Felder, die alle haben.',
         'Set field …' => 'Feld setzen …',
         'Set a field in many materials' => 'Feld in vielen Materialien setzen',

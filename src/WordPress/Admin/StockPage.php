@@ -5992,13 +5992,13 @@ final class StockPage
             . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="material">'
             . '<input type="hidden" name="' . self::MASS . '" value="' . esc_attr(implode(',', $things)) . '">'
             . '<label for="taxmod-stock-mass-field">' . esc_html__('Field', 'taxmod-stock') . '</label> '
-            . '<select name="mass_field" id="taxmod-stock-mass-field" onchange="this.form.submit()"><option value="">' . esc_html__('— choose —', 'taxmod-stock') . '</option>';
+            . '<select name="mass_field" id="taxmod-stock-mass-field"><option value="">' . esc_html__('— choose —', 'taxmod-stock') . '</option>';
 
         foreach ($fields as $relation => $name) {
             $html .= '<option value="' . esc_attr((string) $relation) . '"' . selected($relation, $field, false) . '>' . esc_html($name) . '</option>';
         }
 
-        $html .= '</select></form>';
+        $html .= '</select> ' . get_submit_button(__('Choose field', 'taxmod-stock'), 'secondary', '', false) . '</form>';
 
         if ($field === 0) {
             return $html . $back;

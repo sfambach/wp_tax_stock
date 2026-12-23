@@ -1329,7 +1329,7 @@ return [
         'Undo create'                                                                    => 'Anlegen zurücknehmen',
         'Undo do-not-put-away'                                                           => 'Nicht einlagern zurücknehmen',
         'Undo do-not-put-away (whole order)'                                             => 'Nicht einlagern zurücknehmen (ganze Bestellung)',
-        'Undo goods in'                                                                  => 'Wareneingang rückgängig machen',
+        'Undo goods in'                                                                  => 'Wareneingang rückgängig',
         'Undo goods in …'                                                              => 'Wareneingang rückgängig …',
         'Undo last change'                                                               => 'Letzte Änderung rückgängig',
         'Undo sources'                                                                   => 'Bezugsquellen zurücknehmen',

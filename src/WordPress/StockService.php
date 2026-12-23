@@ -7792,6 +7792,42 @@ final class StockService
     }
 
     /**
+     * B18 (2.0, provisional): the materials the manufacturer no longer makes, each with its successor (0: none named). One read of
+     * the Lager records; empty while the model has no «Abgekündigt».
+     *
+     * @return array<int, int> material → successor material
+     */
+    public function discontinued(): array
+    {
+        if ($this->discontinued !== null) {
+            return $this->discontinued;
+        }
+
+        $s = $this->structure();
+
+        if (! $s->hasField('lager_discontinued')) {
+            return $this->discontinued = [];
+        }
+
+        $lager = $this->table('lager');
+        $out   = [];
+
+        foreach ($lager->ids() as $record) {
+            $flag  = strtolower(trim((string) ($lager->first($record, $s->field('lager_discontinued')) ?? '')));
+            $thing = (int) ($lager->first($record, $s->field('lager_thing')) ?? 0);
+
+            if ($thing > 0 && in_array($flag, ['1', 'ja', 'yes', 'true'], true)) {
+                $out[$thing] = $s->hasField('lager_successor') ? (int) ($lager->first($record, $s->field('lager_successor')) ?? 0) : 0;
+            }
+        }
+
+        return $this->discontinued = $out;
+    }
+
+    /** @var array<int, int>|null */
+    private ?array $discontinued = null;
+
+    /**
      * N1 (2.0, provisional): per material the terms of the source that counts for reordering ({@see ReorderPoint::terms()}) —
      * lead time in days and minimum order quantity; empty while the model has neither field. One read of the sources.
      *

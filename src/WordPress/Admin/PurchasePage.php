@@ -628,9 +628,16 @@ final class PurchasePage
             . $this->bulkBar('nachbestellen', ['pick' => __('Take into demand', 'taxmod-stock')], count($rows));
         $body = '';
 
+        // B18: a discontinued material says so in the reorder list, with its successor to order instead.
+        $gone = $this->stock->discontinued();
+        $next = $this->stock->recordLabels(array_values(array_filter(array_intersect_key($gone, $rows))));
+
         foreach ($rows as $thing => $row) {
+            $note  = ! isset($gone[$thing]) ? '' : '<br><em class="taxmod-warning">' . ($gone[$thing] > 0
+                ? sprintf(/* translators: %s: the successor material, linked */ esc_html__('discontinued, successor: %s', 'taxmod-stock'), \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($gone[$thing], 'daten'), (string) ($next[$gone[$thing]] ?? '#' . $gone[$thing])))
+                : esc_html__('discontinued', 'taxmod-stock')) . '</em>';
             $body .= ListPage::row(self::BULK_FORM, (string) $thing, [
-                \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $row['name']),
+                \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'bestand'), $row['name']) . $note,
                 esc_html(ListPage::number($row['stock'])),
                 esc_html(ListPage::number($row['minimum'])),
                 esc_html(ListPage::number($row['open'])),

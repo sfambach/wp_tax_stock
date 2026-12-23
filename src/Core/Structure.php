@@ -79,6 +79,8 @@ final class Structure
         'lager_sources', 'source_firm', 'source_number', 'firm_name',
         // D-1568: the other names of a material («DB9», «Sub-D 9»), which the material search also finds.
         'thing_aliases',
+        // B18 (2.0, model act pending): «Abgekündigt» (yes/no) and «Nachfolger» (a material) of a Lager record.
+        'lager_discontinued', 'lager_successor',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
         // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).

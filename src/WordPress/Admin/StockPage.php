@@ -1940,6 +1940,23 @@ final class StockPage
         return [(int) ($copies ?? $chosen['copies'] ?? 1), $template];
     }
 
+    /** B18 (2.0, provisional): «Abgekündigt» at a material's head, with its successor linked where one is named. */
+    private function discontinuedNote(int $thing): string
+    {
+        $all = $this->stock->discontinued();
+
+        if (! isset($all[$thing])) {
+            return '';
+        }
+
+        $next = $all[$thing];
+
+        return '<p class="taxmod-warning taxmod-semibold">' . ($next > 0
+            ? sprintf(/* translators: %s: the successor material, linked */ esc_html__('Discontinued by the manufacturer. Successor: %s', 'taxmod-stock'),
+                \Taxmod\WordPress\Admin\Link::to(self::thingUrl($next, 'daten'), (string) ($this->stock->recordLabels([$next])[$next] ?? '#' . $next)))
+            : esc_html__('Discontinued by the manufacturer; no successor named yet.', 'taxmod-stock')) . '</p>';
+    }
+
     /**
      * Plan 1.1 item 3 (2.0, provisional): a set's or kit's sorts as one line for its label ({@see self::SET_CONTENT_FIELD}), empty
      * for any other material — the label's layout decides whether and where it stands.
@@ -2202,6 +2219,7 @@ final class StockPage
                         ? '<span class="taxmod-warning">' . esc_html__('Content missing: enter the «Set-Inhalt» in the material\'s data.', 'taxmod-stock') . '</span>'
                         : esc_html(sprintf(/* translators: %d: parts */ _n('%d kind of part, see «Kit content» under Stock', '%d kinds of parts, see «Kit content» under Stock', count($kit['content']), 'taxmod-stock'), count($kit['content'])))) . '</p>')
                 . (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
+                . $this->discontinuedNote($thing)
                 . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
         ];
 

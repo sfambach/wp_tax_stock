@@ -6,6 +6,10 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Discontinued by the manufacturer. Successor: %s' => 'Vom Hersteller abgekündigt. Nachfolger: %s',
+        'Discontinued by the manufacturer; no successor named yet.' => 'Vom Hersteller abgekündigt; noch kein Nachfolger eingetragen.',
+        'discontinued, successor: %s' => 'abgekündigt, Nachfolger: %s',
+        'discontinued' => 'abgekündigt',
         'Reorder point' => 'Meldebestand',
         'Lead time' => 'Lieferzeit',
         '%d day' => "%d Tag\0%d Tage",

@@ -577,7 +577,7 @@ final class PurchasePage
      * The things under their minimum, counting what is already wanted or ordered. D-1088: «Nachbestellen» counts the
      * available stock — stock less what is reserved and, since W1-07, what is blocked (D-1342) — not the stock.
      *
-     * @return array<int, array{name: string, stock: float, minimum: float, open: float, proposed: int}>
+     * @return array<int, array{name: string, stock: float, minimum: float, open: float, lead: int, proposed: int}>
      */
     private function reorderRows(Table $orders, Table $purchases): array
     {
@@ -587,21 +587,32 @@ final class PurchasePage
         $things = $this->stock->things();
         $open   = $this->stock->purchasing()->openQuantities($orders, $purchases, $this->stock->receivedPurchases());
         $held   = $this->stock->unavailableByThing();
+        $minima = [];
         $out    = [];
 
         foreach ($lager->ids() as $record) {
             $thing   = (int) $lager->first($record, $s->field('lager_thing'));
             $minimum = (float) ($lager->first($record, $s->field('lager_min')) ?? 0);
 
-            if ($thing <= 0 || $minimum <= 0.0 || $things->lagerOf($thing) !== $record) {
-                continue;
+            if ($thing > 0 && $minimum > 0.0 && $things->lagerOf($thing) === $record) {
+                $minima[$thing] = $minimum;
             }
+        }
 
+        // N1 (2.0, provisional): with a source's lead time the point rises by what is used meanwhile; its minimum order quantity
+        // sets the least to order. Without either field this is the plain minimum, as before.
+        $terms = $this->stock->reorderTerms(array_keys($minima));
+        $use   = $terms === [] ? [] : $this->stock->usedPerDay(current_time('Y-m-d'));
+
+        foreach ($minima as $thing => $minimum) {
+            $lead  = $terms[$thing]['lead'] ?? 0;
+            $point = \TaxmodStock\Core\ReorderPoint::point($minimum, $use[$thing] ?? 0.0, $lead);
             $stock = $ledger->stockOf($thing) - ($held[$thing] ?? 0.0);
             $come  = $open[$thing] ?? 0.0;
 
-            if ($stock + $come < $minimum) {
-                $out[$thing] = ['name' => $things->name($thing), 'stock' => $stock, 'minimum' => $minimum, 'open' => $come, 'proposed' => Purchasing::proposedQuantity($minimum, $stock, $come)];
+            if ($stock + $come < $point) {
+                $out[$thing] = ['name' => $things->name($thing), 'stock' => $stock, 'minimum' => $point, 'open' => $come, 'lead' => $lead,
+                    'proposed' => \TaxmodStock\Core\ReorderPoint::quantity($point, $stock, $come, $terms[$thing]['moq'] ?? 0.0)];
             }
         }
 
@@ -623,12 +634,13 @@ final class PurchasePage
                 esc_html(ListPage::number($row['stock'])),
                 esc_html(ListPage::number($row['minimum'])),
                 esc_html(ListPage::number($row['open'])),
+                esc_html($row['lead'] > 0 ? sprintf(/* translators: %d: days */ _n('%d day', '%d days', $row['lead'], 'taxmod-stock'), $row['lead']) : '—'),
             ], ListPage::iconButton('cart', __('Reorder', 'taxmod-stock'), self::reorderUrl($thing)), '');
         }
 
-        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="6">' . esc_html__('Everything above the minimum stock.', 'taxmod-stock') . '</td></tr>';
+        $body = $body !== '' ? $body : '<tr class="no-items"><td colspan="7">' . esc_html__('Everything above the minimum stock.', 'taxmod-stock') . '</td></tr>';
 
-        return $html . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Available', 'taxmod-stock'), '7em'], [__('Minimum stock', 'taxmod-stock'), '9em'], [__('In transit / wanted', 'taxmod-stock'), '11em']], $body);
+        return $html . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock'), ''], [__('Available', 'taxmod-stock'), '7em'], [__('Reorder point', 'taxmod-stock'), '9em'], [__('In transit / wanted', 'taxmod-stock'), '11em'], [__('Lead time', 'taxmod-stock'), '7em']], $body);
     }
 
     /**
@@ -664,16 +676,20 @@ final class PurchasePage
             . Screen::title(__('Reorder', 'taxmod-stock'), 'taxmod-flush-top')
             // D-1308: the acts in the toolbar above the form.
             . Bar::buttons([[ListPage::button(__('Add', 'taxmod-stock'))], [ListPage::button(__('Cancel', 'taxmod-stock'), $return === '' ? self::url(['tab' => 'nachbestellen']) : $return, attributes: ['target' => '_self'])]]);
-        $rows = [];
+        $rows  = [];
+        // N1: the same point and least quantity as the list «Nachbestellen».
+        $terms = $this->stock->reorderTerms($things);
+        $use   = $terms === [] ? [] : $this->stock->usedPerDay(current_time('Y-m-d'));
 
         foreach ($things as $thing) {
             $record  = $this->stock->things()->lagerOf($thing);
             $minimum = $record === null ? null : $lager->first($record, $s->field('lager_min'));
             $stock   = $ledger->stockOf($thing) - ($held[$thing] ?? 0.0);
             $come    = $open[$thing] ?? 0.0;
+            $point   = $minimum === null || $minimum === '' ? null : \TaxmodStock\Core\ReorderPoint::point((float) $minimum, $use[$thing] ?? 0.0, $terms[$thing]['lead'] ?? 0);
             $rows[]  = [esc_html(($labels[$thing] ?? '') . ' (' . \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) . ')'), esc_html(ListPage::number($stock)), esc_html($minimum === null || $minimum === '' ? '—' : ListPage::number((float) $minimum)), esc_html(ListPage::number($come)),
                 // D-1436/D-1500: the quantity with the unit the Lager counts this material in.
-                ListPage::quantity('quantity[' . $thing . ']', $units[$thing] ?? '', (string) Purchasing::proposedQuantity($minimum === null ? null : (float) $minimum, $stock, $come))];
+                ListPage::quantity('quantity[' . $thing . ']', $units[$thing] ?? '', (string) ($point === null ? Purchasing::proposedQuantity(null, $stock, $come) : \TaxmodStock\Core\ReorderPoint::quantity($point, $stock, $come, $terms[$thing]['moq'] ?? 0.0)))];
         }
 
         $html .= \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Available', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum stock', 'taxmod-stock'), GridMarkup::NUMBER],

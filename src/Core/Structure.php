@@ -87,6 +87,8 @@ final class Structure
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.
         'source_price', 'source_price_quantity', 'source_price_date',
+        // N1 (2.0, model act pending): a source's lead time in days and its minimum order quantity, for the reorder point.
+        'source_lead_days', 'source_min_quantity',
         // D-1022: shipping and fees of a purchase, from which the model calculates the landed price.
         'purchase_shipping_share', 'purchase_fees_share',
         // The purchase tab of a material: who sold it, when, and what it cost in all.

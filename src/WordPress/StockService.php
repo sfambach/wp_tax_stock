@@ -7792,6 +7792,80 @@ final class StockService
     }
 
     /**
+     * N1 (2.0, provisional): per material the terms of the source that counts for reordering ({@see ReorderPoint::terms()}) —
+     * lead time in days and minimum order quantity; empty while the model has neither field. One read of the sources.
+     *
+     * @param list<int> $things
+     * @return array<int, array{lead: int, moq: float}>
+     */
+    public function reorderTerms(array $things): array
+    {
+        $s = $this->structure();
+
+        if ($things === [] || ! $s->hasNode('source') || ! $s->hasField('lager_sources') || (! $s->hasField('source_lead_days') && ! $s->hasField('source_min_quantity'))) {
+            return [];
+        }
+
+        $parts  = $this->table('source');
+        $lager  = $this->table('lager');
+        $number = static fn (int $part, string $key): float => $s->hasField($key) && is_numeric($parts->first($part, $s->field($key))) ? (float) $parts->first($part, $s->field($key)) : 0.0;
+        $out    = [];
+
+        foreach ($things as $thing) {
+            $record = $this->things()->lagerOf($thing);
+            $terms  = [];
+
+            foreach ($record === null ? [] : $lager->all($record, $s->field('lager_sources')) as $part) {
+                $terms[] = ['lead' => (int) $number((int) $part, 'source_lead_days'), 'moq' => $number((int) $part, 'source_min_quantity')];
+            }
+
+            if ($terms !== []) {
+                $out[$thing] = \TaxmodStock\Core\ReorderPoint::terms($terms);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N1 (2.0, provisional): what each material was used per day over the last `$days` days — the Verbrauch bookings, one pass over
+     * the book (CD-7). A Storno of a consumption books the pieces back and so lowers it again.
+     *
+     * @return array<int, float> material → pieces per day
+     */
+    public function usedPerDay(string $today, int $days = 365): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasValue('kind_consumption')) {
+            return [];
+        }
+
+        $since  = (new \DateTimeImmutable(substr($today, 0, 10)))->modify('-' . max(1, $days) . ' days')->format('Y-m-d');
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $ledger = $this->ledger();
+        $used   = [];
+
+        foreach ($deals->ids() as $deal) {
+            if ((int) $deals->first($deal, $s->field('transaction_kind')) !== $s->value('kind_consumption')
+                || substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10) < $since) {
+                continue;
+            }
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $thing = $ledger->thingOf((int) $lines->first((int) $line, $s->field('line_lot')));
+
+                if ($thing !== null) {
+                    $used[$thing] = ($used[$thing] ?? 0.0) - (float) $lines->first((int) $line, $s->field('line_quantity'));
+                }
+            }
+        }
+
+        return array_map(static fn (float $pieces): float => max(0.0, $pieces) / max(1, $days), $used);
+    }
+
+    /**
      * D-1184: a new contact in a node of the contact branch, by its name (and a person's first name); the rest is filled in the editor.
      *
      * @return int the new record

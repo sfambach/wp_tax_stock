@@ -641,6 +641,8 @@ final class Plugin
         try {
             $stock   = self::reading();
             $orderOf = null;
+            // An agent asks after records made since the branches were read in this request: read them afresh once per answer.
+            self::$homes = null;
 
             foreach ($nodes as $record => $node) {
                 $record = (int) $record;
@@ -660,7 +662,8 @@ final class Plugin
                     }
                 }
 
-                $url = match ($key) {
+                $key ??= self::materialOf((int) $node, $stock);
+                $url   = match ($key) {
                     'thing'    => StockPage::thingUrl($record, 'bestand'),
                     'lot'      => self::lotUrl($record, $stock),
                     'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
@@ -677,6 +680,20 @@ final class Plugin
         }
 
         return $links;
+    }
+
+    /** Without «Material steht in» and a material root, a node under the target of the Lager's material field holds materials. */
+    private static function materialOf(int $node, StockService $stock): ?string
+    {
+        $s = $stock->structure();
+
+        if ($node <= 0 || $stock->materialRoots() !== [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
+            return null;
+        }
+
+        $target = (int) (\Taxmod\WordPress\ModelDoor::shared()->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0);
+
+        return $target > 0 && isset(\Taxmod\WordPress\ModelDoor::shared()->tree($target)[$node]) ? 'thing' : null;
     }
 
     /** A lot on the stock page of its material, scrolled to its row (empty lots shown, since a booked-out lot is still asked about). */

@@ -1977,7 +1977,8 @@ $pruefe(is_array($zeile) && $zeile['order'] === $r['best'] && $zeile['lots'] !==
 $pruefe(is_wp_error($suche?->execute([]) ?? new WP_Error()), 'find-position without any criterion is refused');
 $knoten = (int) ($nun->things()->nodeOf($r['lm']) ?? 0);
 $links  = apply_filters('taxmod_agent_links', [], [$r['lm'] => $knoten, $r['kaufB'] => 0]);
-$pruefe(str_contains((string) ($links[$r['lm']] ?? ''), 'view=bestand') && str_contains((string) ($links[$r['kaufB']] ?? ''), '#taxmod-stock-purchase-' . $r['kaufB']), 'an agent gets the stock page of a material and the goods-in row of an order item');
+$pruefe(str_contains((string) ($links[$r['lm']] ?? ''), 'view=bestand'), 'an agent gets the stock page of a material');
+$pruefe(str_contains((string) ($links[$r['kaufB']] ?? ''), '#taxmod-stock-purchase-' . $r['kaufB']), 'an agent gets the goods-in row of an order item');
 
 // D-1297, his choice: «Verbrauch» holds kinds below it; a consumption names a leaf, the Ersatzversand books «Verlust/Schwund».
 $vorBau = (new StockService())->ledger()->stockOf($r['t1']);

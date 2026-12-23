@@ -627,12 +627,19 @@ final class Plugin
 
         try {
             $stock   = self::reading();
+            $things  = $stock->things();
             $orderOf = null;
 
             foreach ($nodes as $record => $node) {
                 $record = (int) $record;
 
                 if ($record <= 0 || isset($links[$record])) {
+                    continue;
+                }
+
+                // A material is what the stock calls one, wherever in the model its group hangs.
+                if ($things->has($record)) {
+                    $links[$record] = StockPage::thingUrl($record, 'bestand');
                     continue;
                 }
 
@@ -648,7 +655,6 @@ final class Plugin
                 }
 
                 $url = match ($key) {
-                    'thing'    => StockPage::thingUrl($record, 'bestand'),
                     'lot'      => self::lotUrl($record, $stock),
                     'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
                     'order'    => InboundPage::orderUrl($record, ''),

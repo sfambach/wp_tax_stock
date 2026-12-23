@@ -556,7 +556,7 @@ $ledger = (new StockService())->ledger();
 $pruefe($ledger->restAt($lot, $von) === $ledger->restOf($lot) && $ledger->restAt($lot, $r['platz']) === 0.0, '«Umbuchen nach …» moves all of a material from every place to the one chosen');
 
 // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe» — both cells of the list are links.
-$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', ListPage::SHOW_ALL => '1'];
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', ListPage::SHOW_ALL => '1', StockPage::ASKS_STOCK => '1'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'tab=material&#038;group=') && str_contains($html, 'tab=lagerorte&#038;ort=' . $von . '"'), 'the material list: the group leads to the list of that group, the place to what lies there');
 // «Wenn ich im Bestand suche, springt er in die Materialübersicht … ich möchte den Bestand wissen».
@@ -796,7 +796,8 @@ $pruefe(str_contains((new InboundPage())->render(), 'taxmod-scan-button'), 'the 
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 's' => 'LM2930'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'LM2930T-5.0') && ! str_contains($html, 'BC640'), 'the search narrows the material list');
-$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'filter' => 'instock', 'orderby' => 'stock', 'order' => 'desc'];
+// Plan 2.0 (Stefan 23.12.): the stock columns stand in the list asked from «Bestand»; under Stammdaten › Material they are off.
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'filter' => 'instock', 'orderby' => 'free', 'order' => 'desc', StockPage::ASKS_STOCK => '1'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'sorted desc') && str_contains($html, 'value="instock" selected') && ! str_contains($html, 'notice-error'), 'the material list sorts by stock and filters');
 

@@ -1183,7 +1183,7 @@ final class StockPage
         // Plan 2.0: with the name hidden, the first naming part carries the link to the material — and, where a material has no
         // naming values (a name only typed), its name, so no row stands without one.
         $keys      = array_map(static fn (ListColumn $column): string => $column->key, $visible);
-        $carrier   = in_array('name', $keys, true) ? '' : (string) (array_values(array_filter($keys, static fn (string $key): bool => str_starts_with($key, 'p')))[0] ?? '');
+        $carrier   = in_array('name', $keys, true) ? '' : (string) (array_values(array_filter($keys, static fn (string $key): bool => self::isNamePart($key)))[0] ?? '');
 
         foreach ($page as $row) {
             $id    = $row['id'];
@@ -1198,7 +1198,7 @@ final class StockPage
                 $cells[] = match (true) {
                     $column->key === $carrier && $typed => '<strong><a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr((string) $row['name']) . '">' . esc_html((string) $row['name'] === '' ? '—' : (string) $row['name']) . '</a></strong>',
                     $column->key === $carrier => '<a href="' . $link . '">' . self::keyValueCell($text) . '</a>',
-                    str_starts_with($column->key, 'p') => self::keyValueCell($text),
+                    self::isNamePart($column->key) => self::keyValueCell($text),
                     default => null,
                 } ?? match ($column->key) {
                     // Nacht-Review 12.12. (Bild-Link ohne Tooltip): the picture's link says where it leads.
@@ -1244,6 +1244,12 @@ final class StockPage
         // Live-Check 7: all four are squares now, 10.5em holds them.
         return $html . \Taxmod\WordPress\Admin\Table::list(ListPage::heads($view, $url), $body, ListPage::filterRow(self::FILTER_FORM, $view), ! $waits && ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)
             . ListPage::pagination(count($units), $paged, self::PER_PAGE, $url);
+    }
+
+    /** Plan 2.0 (Material-Liste): a column of one part of the name rule — «p» and its relation, not «places». */
+    private static function isNamePart(string $key): bool
+    {
+        return preg_match('/^p\d+$/', $key) === 1;
     }
 
     /** Plan 2.0 (Material-Liste): the last name of a group's path — «Kondensatoren» of «Electronic Parts › Kondensatoren». */

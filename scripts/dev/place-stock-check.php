@@ -113,6 +113,21 @@ update_option(StockService::AVAILABLE_ORDERED_OPTION, '0');
 $pruefe(abs((new StockService())->availableOf(3.0, 2.0) - 3.0) < 1e-9, 'step 3: option «0» → only the free 3');
 delete_option(StockService::AVAILABLE_ORDERED_OPTION);
 
+// One Storno building block: the reservation at «Platz» goes back by cancelDeal; its row with the Bezug goes with it.
+$heads = (new StockService())->reservations()->all();
+$deal  = (int) (array_keys(array_filter($heads, static fn (array $h): bool => $h['label'] === 'Reservierung am Platz'))[0] ?? 0);
+$probe = $deal > 0 ? (new StockService())->cancelDeal($deal, null, '2026-12-23 11:00:00', 'check', false) : [];
+$pruefe(($probe['kind'] ?? '') === 'reservation' && ! isset($probe['storno']), 'storno dry run: the kind is «reservation», nothing booked');
+$done  = $deal > 0 ? (new StockService())->cancelDeal($deal, null, '2026-12-23 11:00:00', 'check') : [];
+$rows  = (new StockService())->storedPlaceStock([$lotB]);
+$pruefe(($done['storno'] ?? 0) > 0 && ! isset($rows[$lotB . ':' . $r['platz'] . ':' . $r['t2']]), 'storno: booked (#' . ($done['storno'] ?? 0) . '), the row with the Bezug is gone');
+try {
+    (new StockService())->cancelDeal(999999999, null, '', '', false);
+    $pruefe(false, 'storno: an unknown Vorgang is refused');
+} catch (\TaxmodStock\Core\StockError $e) {
+    $pruefe($e->reason === 'not_cancellable', 'storno: an unknown Vorgang is refused (' . $e->reason . ')');
+}
+
 // «off»: the bookings write no rows (way back without a release).
 update_option(StockService::PLACE_STOCK_OPTION, 'off');
 (new StockService())->bookInventory([new InventoryRow($neu, null, '__Platzbestand Teil', '1', null, '', null)], '2026-12-23', 'Inventur');

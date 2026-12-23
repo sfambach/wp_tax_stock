@@ -12332,6 +12332,43 @@ final class StockService
         return $this->modelWrite(($this->bookings($now))->transfer($rows, $title, $this->ledger(), $who . ', ' . $now, $this->reservedPlaces(), $this->boundLots(), 0, $this->reservations()));
     }
 
+    /**
+     * Stage 1.2 «ein Storno-Baustein für alle Buchungsarten»: one way back for every Vorgang — the kind decides which Storno
+     * runs (Umbuchung/Umlagerung, Reservierung, Inventur, Verbrauch with its sub-kinds, loss, scrap and build). A sale goes
+     * back only with its sale, a receipt only by «Wareneingang rückgängig» — both refused here with their way. The Storno
+     * itself stays the counter-booking with line_reverses (D-1036).
+     *
+     * @return array{kind: string, way: string} without $book; with it plus storno (the Storno's id)
+     */
+    public function cancelDeal(int $deal, ?int $line, string $now, string $who, bool $book = true): array
+    {
+        $s    = $this->structureWithKinds();
+        $kind = (int) $this->table('transaction')->first($deal, $s->field('transaction_kind'));
+        $is   = static fn (string $value): bool => $s->hasValue($value) && $kind === $s->value($value);
+        $way  = match (true) {
+            $kind <= 0                                                 => throw StockError::notCancellable($deal),
+            $is('kind_sale'), $is('kind_receipt')                      => throw StockError::notCancellable($deal),
+            $is('kind_transfer'), $is('kind_relocation')               => 'transfer',
+            $is('kind_reservation')                                    => 'reservation',
+            $is('kind_count')                                          => 'count',
+            $s->isConsumption($kind), $is('kind_loss'), $is('kind_scrap'), $is('kind_build') => 'consumption',
+            default                                                    => throw StockError::notCancellable($deal),
+        };
+
+        if (! $book) {
+            return ['kind' => $way, 'way' => $way];
+        }
+
+        $answer = match ($way) {
+            'transfer'    => $this->cancelTransfer($deal, $now, $who),
+            'reservation' => $this->cancelReservation($deal, $line, $now, $who),
+            'count'       => $this->cancelCount($deal, $line, $now, $who),
+            default       => $this->cancelConsumption($deal, $now, $who),
+        };
+
+        return ['kind' => $way, 'way' => $way, 'storno' => $this->dealOf($answer)];
+    }
+
     /** D-1615: {@see cancelTransfer()} answering the Storno's id, as {@see cancelLoss()} does. */
     public function cancelTransferDeal(int $deal, string $now, string $who): int
     {

@@ -7,6 +7,11 @@ return [
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
         'Proposal (board revision): %s' => 'Vorschlag (Platinen-Revision): %s',
+        'Shipping and «free from» make the comparison weigh each shop with its shipping; empty: not weighed.' => 'Versand und «frei ab» lassen den Vergleich jeden Shop mit seinem Versand rechnen; leer: ohne Versand.',
+        'Shipping €' => 'Versand €',
+        'Shipping in euro' => 'Versandkosten in Euro',
+        'free from €' => 'frei ab €',
+        'Free shipping from this goods value in euro' => 'Versandkostenfrei ab diesem Warenwert in Euro',
         'Free' => 'Frei',
         'Order via API at %1$s not possible: %2$s' => 'Bestellen per API bei %1$s nicht möglich: %2$s',
         'Really order at %1$s now? %2$d positions, %3$d pieces, to: %4$s. %5$s' => 'Jetzt wirklich bei %1$s bestellen? %2$d Positionen, %3$d Stück, an: %4$s. %5$s',

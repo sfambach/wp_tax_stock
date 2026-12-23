@@ -428,6 +428,8 @@ final class Plugin
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
+        // N14 (2.0): the shipping he entered per default shop joins what shop modules answer; his numbers win.
+        add_filter(StockService::SHOP_SHIPPING_FILTER, static fn (mixed $given): array => (new StockService())->shippingByName($given), 20);
         // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
         add_filter('taxmod_stock_builds_without_box', '__return_true');
         // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.

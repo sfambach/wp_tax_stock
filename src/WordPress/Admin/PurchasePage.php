@@ -1859,7 +1859,7 @@ final class PurchasePage
         // must not leave the row at «nicht jetzt».
         $lines  = array_map(static fn (array $line): array => ['offers' => array_values(array_filter($line['offers'], static fn (array $offer): bool => $keep((string) ($offer['merchant'] ?? ''))))] + $line, $this->stock->demandCartOffers($demand));
         // Stage 1.3, Frage 3 (provisional «Gesamtkosten je Shop»): a shop module may tell its shipping — name → cost, free from.
-        $shipping = array_filter((array) apply_filters('taxmod_stock_shop_shipping', []), static fn (mixed $rule): bool => is_array($rule) && is_numeric($rule['cost'] ?? null));
+        $shipping = array_filter((array) apply_filters(\TaxmodStock\WordPress\StockService::SHOP_SHIPPING_FILTER, []), static fn (mixed $rule): bool => is_array($rule) && is_numeric($rule['cost'] ?? null));
         $matrix   = \TaxmodStock\Core\OfferMatrix::build($lines, $shipping);
         $matrix['shops'] = array_values(array_map(static fn (array $f): string => $f[1], $byName));
         $matrix['pick']  = array_filter($matrix['pick'], $keep);

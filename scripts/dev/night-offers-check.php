@@ -14,6 +14,11 @@ $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
 
 require rtrim($wordpress, '/') . '/wp-load.php';
 
+// No trace after the run: without the bracket its reads left the stock's roles adopted in the shared role table, and the
+// next check of the same CI shard read a site whose roles it had not built (workplace-places-check, 23.12.).
+$modeller = getenv('TAXMOD_ROOT') ?: WP_PLUGIN_DIR . '/wp-taxonomy-modeler';
+require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
+
 use TaxmodStock\WordPress\NightOffers;
 
 $bad    = 0;

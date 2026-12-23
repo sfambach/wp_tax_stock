@@ -4300,7 +4300,29 @@ final class StockPage
             . '<section class="taxmod-record-section"><h3>' . esc_html(sprintf(/* translators: %s: month */ __('Losses and scrap in %s', 'taxmod-stock'), $month)) . '</h3>'
             . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em']], $losses === '' ? $none : $losses) . '</section>'
             . '<section class="taxmod-record-section"><h3>' . esc_html__('Slow movers', 'taxmod-stock') . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em'], [__('Last taken out', 'taxmod-stock'), '9em']], $slow === '' ? $none : $slow) . '</section>';
+            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em'], [__('Last taken out', 'taxmod-stock'), '9em']], $slow === '' ? $none : $slow) . '</section>'
+            . $this->documentJournal($month);
+    }
+
+    /** N11 (2.0, provisional): the month's transactions as documents — date, kind, reference, lines, pieces in and out. */
+    private function documentJournal(string $month): string
+    {
+        $s       = $this->stock->structure();
+        $journal = $this->stock->documentJournal($month);
+        $names   = $this->stock->recordLabels(array_values(array_unique(array_filter(array_column($journal, 'reference')))));
+        $rows    = '';
+
+        foreach (array_slice($journal, 0, 500) as $row) {
+            $reference = $row['reference'] > 0 ? \Taxmod\WordPress\Admin\Link::to(RecordPage::url($row['reference']), ($names[$row['reference']] ?? '') !== '' ? $names[$row['reference']] : '#' . $row['reference']) : '—';
+            $rows     .= '<tr><td>' . \Taxmod\WordPress\Admin\Link::to(RecordPage::url($row['deal']), '#' . $row['deal']) . '</td><td>' . esc_html(ListPage::date(substr($row['date'], 0, 10))) . '</td>'
+                . '<td>' . esc_html($this->kindName($s, $row['kind'])) . '</td><td>' . $reference . '</td><td class="taxmod-right">' . esc_html((string) $row['lines']) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['in'])) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['out'])) . '</td><td></td></tr>';
+        }
+
+        $rows = $rows === '' ? '<tr class="no-items"><td class="colspanchange" colspan="8">' . esc_html__('None.', 'taxmod-stock') . '</td></tr>' : $rows;
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html(sprintf(/* translators: 1: month, 2: transactions */ _n('Document journal %1$s (%2$d transaction)', 'Document journal %1$s (%2$d transactions)', count($journal), 'taxmod-stock'), $month, count($journal))) . '</h3>'
+            . \Taxmod\WordPress\Admin\Table::list([[__('Transaction', 'taxmod-stock'), '7em'], [__('Date', 'taxmod-stock'), '8em'], [__('Kind', 'taxmod-stock'), '9em'], [__('Reference', 'taxmod-stock')], [__('Lines', 'taxmod-stock'), '5em'], [__('In', 'taxmod-stock'), '6em'], [__('Out', 'taxmod-stock'), '6em']], $rows, '', true, '', false) . '</section>';
     }
 
     private function reservationList(): string

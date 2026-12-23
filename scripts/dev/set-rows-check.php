@@ -143,6 +143,12 @@ $s    = new StockService();
 $html = $form($order, $purchase);
 $pruefe($zeilen($html) === 12 && $s->ledger()->lotsOf($sorten[0]) === [] && str_contains($html, 'data-per-set="0"'),
     'Stefan 22.12. «kann das set auch nicht zwischenspeichern»: «Speichern» keeps the form, nothing is booked');
+// Stage 1.1 P1: a kept form says since when, and «Gespeicherte Maske verwerfen» is offered; a form never kept says neither.
+$kept = $privat($page, 'setDraft', $purchase);
+$pruefe(($kept['saved'] ?? 0) > time() - 60 && str_contains($html, 'Gespeicherte Set-Maske vom') && str_contains($html, 'value="setentwurfweg"'),
+    'P1: the kept form names its date and offers «Gespeicherte Maske verwerfen»');
+$ohne = (string) $privat($page, 'setForm', $order, $purchase + 1000000, '');
+$pruefe(! str_contains($ohne, 'value="setentwurfweg"'), 'P1: a form never kept offers no discard');
 
 // The set of eleven rows booked: eleven sub-lots of 5, the set content written, the kept form gone.
 $post(array_merge($typed(11), [['thing' => '', 'quantity' => '']]), (string) $r['platz']);

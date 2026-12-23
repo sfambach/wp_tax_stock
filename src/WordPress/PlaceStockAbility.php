@@ -41,5 +41,30 @@ final class PlaceStockAbility
             'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
         ]);
+
+        // Stage 1.2 step 2 (Stefan 23.12. «Ja, am Platzbestand»; the move gets its own card with a dry run).
+        wp_register_ability(self::MOVE, [
+            'label'               => __('Move reservations to their place stock', 'taxmod-stock'),
+            'description'         => 'Stage 1.2 step 2. Every open reservation position without lot or without place gets lot and place: its own lot where it names one, else the material\'s lots oldest first; per lot the places outside reserved places first (INF-158), only what is not reserved there yet. dry_run (default true): the proposal per position (rows lot/place/quantity, left = what finds no stock). dry_run=false: per position one act — the old position cancelled (Storno), the same Bezug and deadline reserved at the proposed rows; refused names why. Way back: undo_act per act.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['dry_run' => ['type' => 'boolean', 'default' => true]],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static function (mixed $input = null): array|\WP_Error {
+                try {
+                    $user = wp_get_current_user();
+
+                    return (new StockService())->moveReservationsToPlaces(! is_array($input) || ($input['dry_run'] ?? true) !== false, current_time('mysql'), $user->display_name);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            },
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
     }
+
+    public const MOVE = 'taxmod-stock/reservations-to-places';
 }

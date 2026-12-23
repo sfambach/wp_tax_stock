@@ -24,20 +24,44 @@ final class PlaceStock
 
     /**
      * What the book says for these lots: one row per lot and place where something other than nothing lies (below nothing too,
-     * so a wrong booking stays in sight).
+     * so a wrong booking stays in sight). Step 2 (Stefan 23.12. «Ja, am Platzbestand»): what is reserved there for a Bezug is a
+     * row of its own with that Bezug; the row without Bezug holds the rest.
      *
-     * @param list<int> $lots
-     * @return array<string, array{lot: int, place: int, thing: int, quantity: float}> key «lot:place»
+     * @param list<int>                                                          $lots
+     * @param list<array{lot: int, place: int, subject: int, quantity: float}> $reserved {@see Reservations::atPlaces()}
+     * @return array<string, array{lot: int, place: int, thing: int, reference: int, quantity: float}> key «lot:place:Bezug»
      */
-    public static function computed(Ledger $ledger, array $lots): array
+    public static function computed(Ledger $ledger, array $lots, array $reserved = []): array
     {
-        $out = [];
+        $out    = [];
+        $wanted = array_flip($lots);
+        $held   = [];
+
+        foreach ($reserved as $r) {
+            if (isset($wanted[$r['lot']]) && $r['subject'] > 0) {
+                $held[$r['lot']][$r['place']][$r['subject']] = ($held[$r['lot']][$r['place']][$r['subject']] ?? 0.0) + $r['quantity'];
+            }
+        }
 
         foreach ($lots as $lot) {
             $thing = $ledger->thingOf($lot) ?? 0;
 
             foreach ($ledger->placesOf($lot) as $place => $quantity) {
-                $out[$lot . ':' . $place] = ['lot' => $lot, 'place' => (int) $place, 'thing' => $thing, 'quantity' => (float) $quantity];
+                $free = (float) $quantity;
+
+                foreach ($held[$lot][$place] ?? [] as $subject => $part) {
+                    // A reservation above what lies there holds what lies there; the rest is the finding of the reservation check.
+                    $part = min($part, max(0.0, $free));
+
+                    if ($part > self::NOTHING) {
+                        $out[$lot . ':' . $place . ':' . $subject] = ['lot' => $lot, 'place' => (int) $place, 'thing' => $thing, 'reference' => (int) $subject, 'quantity' => $part];
+                        $free -= $part;
+                    }
+                }
+
+                if (abs($free) > self::NOTHING) {
+                    $out[$lot . ':' . $place . ':0'] = ['lot' => $lot, 'place' => (int) $place, 'thing' => $thing, 'reference' => 0, 'quantity' => $free];
+                }
             }
         }
 
@@ -47,8 +71,8 @@ final class PlaceStock
     /**
      * The stored rows of a table of the node «Platzbestand».
      *
-     * @return array<string, array{row: int, lot: int, place: int, thing: int, quantity: float}> key «lot:place»; a second row of
-     *         the same key is kept under «lot:place#row» so it is found as a double
+     * @return array<string, array{row: int, lot: int, place: int, thing: int, quantity: float}> key «lot:place:Bezug»; a second row of
+     *         the same key is kept under «lot:place:Bezug#row» so it is found as a double
      */
     public static function stored(Structure $s, Table $rows): array
     {
@@ -57,15 +81,17 @@ final class PlaceStock
         foreach ($rows->ids() as $row) {
             $lot   = (int) $rows->first($row, $s->field('place_stock_lot'));
             $place = (int) $rows->first($row, $s->field('place_stock_location'));
-            $key   = $lot . ':' . $place;
+            $ref   = $s->hasField('place_stock_reference') ? (int) $rows->first($row, $s->field('place_stock_reference')) : 0;
+            $key   = $lot . ':' . $place . ':' . $ref;
             $key   = isset($out[$key]) ? $key . '#' . $row : $key;
 
             $out[$key] = [
                 'row'      => $row,
                 'lot'      => $lot,
                 'place'    => $place,
-                'thing'    => (int) $rows->first($row, $s->field('place_stock_thing')),
-                'quantity' => (float) $rows->first($row, $s->field('place_stock_quantity')),
+                'thing'     => (int) $rows->first($row, $s->field('place_stock_thing')),
+                'reference' => $ref,
+                'quantity'  => (float) $rows->first($row, $s->field('place_stock_quantity')),
             ];
         }
 
@@ -88,15 +114,15 @@ final class PlaceStock
             $have = $stored[$key] ?? null;
 
             if ($have === null) {
-                $out[] = ['kind' => 'missing', 'lot' => $want['lot'], 'place' => $want['place'], 'thing' => $want['thing'], 'row' => 0, 'stored' => 0.0, 'computed' => $want['quantity']];
+                $out[] = ['kind' => 'missing', 'lot' => $want['lot'], 'place' => $want['place'], 'thing' => $want['thing'], 'reference' => $want['reference'] ?? 0, 'row' => 0, 'stored' => 0.0, 'computed' => $want['quantity']];
             } elseif (abs($have['quantity'] - $want['quantity']) > self::NOTHING || $have['thing'] !== $want['thing']) {
-                $out[] = ['kind' => 'quantity', 'lot' => $want['lot'], 'place' => $want['place'], 'thing' => $want['thing'], 'row' => $have['row'], 'stored' => $have['quantity'], 'computed' => $want['quantity']];
+                $out[] = ['kind' => 'quantity', 'lot' => $want['lot'], 'place' => $want['place'], 'thing' => $want['thing'], 'reference' => $want['reference'] ?? 0, 'row' => $have['row'], 'stored' => $have['quantity'], 'computed' => $want['quantity']];
             }
         }
 
         foreach ($stored as $key => $have) {
             if (! isset($computed[$key])) {
-                $out[] = ['kind' => 'extra', 'lot' => $have['lot'], 'place' => $have['place'], 'thing' => $have['thing'], 'row' => $have['row'], 'stored' => $have['quantity'], 'computed' => 0.0];
+                $out[] = ['kind' => 'extra', 'lot' => $have['lot'], 'place' => $have['place'], 'thing' => $have['thing'], 'reference' => $have['reference'] ?? 0, 'row' => $have['row'], 'stored' => $have['quantity'], 'computed' => 0.0];
             }
         }
 
@@ -127,6 +153,11 @@ final class PlaceStock
                 (string) $s->field('place_stock_thing')    => (string) $d['thing'],
                 (string) $s->field('place_stock_quantity') => self::decimal($d['computed']),
             ];
+
+            // The Bezug is part of the row's key: a row never changes it, so it is written only as the row is made.
+            if ($d['kind'] === 'missing' && ($d['reference'] ?? 0) > 0 && $s->hasField('place_stock_reference')) {
+                $values[(string) $s->field('place_stock_reference')] = (string) $d['reference'];
+            }
 
             if ($d['kind'] === 'quantity') {
                 $out[] = ['op' => 'set_values', 'record' => $d['row'], 'values' => $values];

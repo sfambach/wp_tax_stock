@@ -14280,8 +14280,10 @@ final class StockService
     {
         $s = $this->structure();
 
+        $ledger = $this->ledgerOf($lots);
+
         return \TaxmodStock\Core\PlaceStock::changes($s, \TaxmodStock\Core\PlaceStock::differences(
-            \TaxmodStock\Core\PlaceStock::computed($this->ledgerOf($lots), $lots),
+            \TaxmodStock\Core\PlaceStock::computed($ledger, $lots, $this->placedReservations($ledger)),
             $this->storedPlaceStock($lots)
         ));
     }
@@ -14321,9 +14323,96 @@ final class StockService
         $ledger = $this->ledger();
 
         return \TaxmodStock\Core\PlaceStock::differences(
-            \TaxmodStock\Core\PlaceStock::computed($ledger, $this->table('lot')->ids()),
+            \TaxmodStock\Core\PlaceStock::computed($ledger, $this->table('lot')->ids(), $this->placedReservations($ledger)),
             $this->storedPlaceStock()
         );
+    }
+
+    /**
+     * Stage 1.2 step 2, the move of the old reservations (Stefan 23.12.: «eigene Karte mit Probelauf»): every open position without
+     * lot or place gets lot and place — its own lot where it names one, else the material's lots oldest first; per lot the places
+     * outside reserved places first (INF-158), only what is not reserved there yet. Dry run: the proposal only. Written: per
+     * position one act — the old position taken back (Storno), the same Bezug and deadline reserved at the rows proposed.
+     *
+     * @return array{dry_run: bool, positions: list<array{line: int, deal: int, subject: int, thing: int, quantity: float, rows: list<array{lot: int, place: int, quantity: float}>, left: float, refused: string}>, moved: int}
+     */
+    public function moveReservationsToPlaces(bool $dryRun, string $now = '', string $who = ''): array
+    {
+        $ledger   = $this->ledger();
+        $res      = $this->reservations();
+        $at       = $res->atPlaces($ledger);
+        $heads    = $res->all();
+        $reserved = $this->reservedPlaces();
+        $taken    = [];
+        $out      = [];
+
+        foreach ($at['placed'] as $r) {
+            $taken[$r['lot']][$r['place']] = ($taken[$r['lot']][$r['place']] ?? 0.0) + $r['quantity'];
+        }
+
+        foreach ($at['unplaced'] as $u) {
+            $left = $u['quantity'];
+            $rows = [];
+
+            foreach ($u['lot'] !== null ? [$u['lot']] : $ledger->lotsOf($u['thing']) as $lot) {
+                $places = $ledger->placesOf($lot);
+                // INF-158: outside reserved places first, then the rest; each in the book's order.
+                uksort($places, static fn (int $a, int $b): int => (int) $reserved->isFlagged($a) <=> (int) $reserved->isFlagged($b));
+
+                foreach ($places as $place => $there) {
+                    $free = (float) $there - ($taken[$lot][$place] ?? 0.0);
+                    $part = min($left, $free);
+
+                    if ($part <= 0.0000001) {
+                        continue;
+                    }
+
+                    $rows[]                  = ['lot' => (int) $lot, 'place' => (int) $place, 'quantity' => $part];
+                    $taken[$lot][$place]     = ($taken[$lot][$place] ?? 0.0) + $part;
+                    $left                   -= $part;
+
+                    if ($left <= 0.0000001) {
+                        break 2;
+                    }
+                }
+            }
+
+            $out[] = $u + ['rows' => $rows, 'left' => max(0.0, $left), 'refused' => ''];
+        }
+
+        $moved = 0;
+
+        foreach ($dryRun ? [] : $out as $i => $p) {
+            if ($p['rows'] === []) {
+                continue;
+            }
+
+            try {
+                $this->modelWhole(function () use ($p, $heads, $now, $who): void {
+                    (new self())->cancelReservation($p['deal'], $p['line'], $now, $who);
+                    (new self())->reserveRows($p['subject'], (string) ($heads[$p['deal']]['deadline'] ?? ''), array_map(
+                        static fn (array $row): ReservationRow => new ReservationRow($p['thing'], \TaxmodStock\Core\QuantityParts::text($row['quantity']), $row['lot'], null, $row['place']),
+                        $p['rows']
+                    ), $now, (string) ($heads[$p['deal']]['label'] ?? ''));
+                });
+                $moved++;
+            } catch (StockError $e) {
+                $out[$i]['refused'] = $e->reason . ': ' . $e->detail;
+            }
+        }
+
+        return ['dry_run' => $dryRun, 'positions' => $out, 'moved' => $moved];
+    }
+
+    /**
+     * Stage 1.2 step 2 (Stefan 23.12. «Ja, am Platzbestand»): the reservations standing at a lot and place, once the row carries
+     * a Bezug; none before its field is there.
+     *
+     * @return list<array{lot: int, place: int, subject: int, quantity: float}>
+     */
+    private function placedReservations(Ledger $ledger): array
+    {
+        return $this->structure()->hasField('place_stock_reference') ? $this->reservations()->atPlaces($ledger)['placed'] : [];
     }
 
     /**

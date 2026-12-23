@@ -9215,6 +9215,45 @@ final class StockService
         return $out;
     }
 
+    /** Plan 1.3: a material's value per piece over the lots it has, weighted by what lies there; null without a value. */
+    public function valuePerPieceOf(int $thing): ?float
+    {
+        $ledger = $this->ledger();
+        $lots   = $ledger->lotsOf($thing);
+        $values = $this->valuesPerPiece($lots);
+        $sum    = 0.0;
+        $pieces = 0.0;
+
+        foreach ($values as $lot => $value) {
+            $rest    = max(0.0, array_sum($ledger->placesOf($lot)));
+            $sum    += $value['amount'] * max($rest, 1e-9);
+            $pieces += max($rest, 1e-9);
+        }
+
+        return $pieces > 0.0 ? $sum / $pieces : null;
+    }
+
+    /**
+     * Plan 1.3 «Ähnliche Teile, wenn teuer oder nicht lieferbar» (provisional): the other materials of the same group with
+     * free stock, most first — what may stand in for a part the shops do not have or sell dear. Read only.
+     *
+     * @return array<int, float> thing → free pieces, at most `$max`
+     */
+    public function alternativesInStock(int $thing, int $max = 5): array
+    {
+        $node = $thing > 0 ? (int) ($this->modelNodesOf([$thing])[$thing] ?? 0) : 0;
+
+        if ($node === 0) {
+            return [];
+        }
+
+        $free = $this->thingsInStock($node);
+        unset($free[$thing]);
+        arsort($free);
+
+        return array_slice($free, 0, $max, true);
+    }
+
     /**
      * D-1539 (CD-7): {@see self::thingsInStock()} for several nodes at once — node → thing → free pieces below it, from one read of
      * the book, so the production asks once for all catalogue nodes of its missing materials, not once per node.

@@ -1124,6 +1124,46 @@ final class PurchasePage
     }
 
     /**
+     * Plan 1.3 «Ähnliche Teile, wenn teuer oder nicht lieferbar» (provisional): when no shop has the part in stock for the
+     * quantity, or the cheapest costs more than twice the material's own value per piece, the other materials of its group
+     * that lie free in the stock are named, each linking to its Bestand.
+     *
+     * @param list<array<string, mixed>> $ranked
+     */
+    private function alternativesNote(int $thing, array $ranked, int $quantity): string
+    {
+        if ($thing <= 0) {
+            return '';
+        }
+
+        $deliverable = array_filter($ranked, static fn (array $o): bool => ! isset($o['stock']) || ! is_numeric($o['stock']) || (int) $o['stock'] >= $quantity);
+        $cheapest    = $ranked[0]['each_ref'] ?? null;
+        $own         = $this->stock->valuePerPieceOf($thing);
+        $dear        = $cheapest !== null && $own !== null && $own > 0.0 && (float) $cheapest > 2 * $own;
+
+        if ($deliverable !== [] && ! $dear) {
+            return '';
+        }
+
+        $others = $this->stock->alternativesInStock($thing);
+
+        if ($others === []) {
+            return '';
+        }
+
+        $things = $this->stock->things();
+        $items  = '';
+
+        foreach ($others as $other => $free) {
+            $items .= '<li>' . \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($other, 'bestand'), $things->word($other)) . ' · ' . esc_html(sprintf(/* translators: %s: free pieces */ __('%s free', 'taxmod-stock'), ListPage::number($free))) . '</li>';
+        }
+
+        $why = $deliverable === [] ? __('No shop has this part in stock for the quantity.', 'taxmod-stock') : __('The cheapest quote costs more than twice the value per piece in stock.', 'taxmod-stock');
+
+        return '<div class="notice notice-info inline"><p>' . esc_html($why . ' ' . __('Similar parts of the same group lie free in stock:', 'taxmod-stock')) . '</p><ul>' . $items . '</ul></div>';
+    }
+
+    /**
      * The suppliers' offers for one open position of a demand; «Bestellen bei …» chooses the offer as the position's source,
      * with its number, the price and the quantity to buy (all of it, part of it — the rest stays — or more, a minimum or pack).
      *
@@ -1261,6 +1301,8 @@ final class PurchasePage
                 . '<input type="hidden" name="firm" value="' . esc_attr((string) $firm) . '">'
                 . ListPage::iconButton('cart', $title, primary: true) . '</form>'];
         }
+
+        $html .= $this->alternativesNote($thing, $ranked, $quantity);
 
         return $html . '<p class="description">' . esc_html__('Matching package first, then the cheapest total, converted to euro at today\'s ECB rate. Assign puts item no. and price into the shop\'s column in the demand; ordering happens there with «Create orders».', 'taxmod-stock') . '</p>'
             . \Taxmod\WordPress\Admin\Table::plain([[__('Supplier', 'taxmod-stock')], [__('Item no.', 'taxmod-stock')], [__('Manufacturer', 'taxmod-stock')], [__('Description', 'taxmod-stock')],

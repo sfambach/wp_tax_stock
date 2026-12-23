@@ -6,6 +6,10 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        '%s free' => '%s frei',
+        'No shop has this part in stock for the quantity.' => 'Kein Shop hat das Teil in dieser Menge auf Lager.',
+        'The cheapest quote costs more than twice the value per piece in stock.' => 'Das günstigste Angebot kostet mehr als das Doppelte des Werts je Stück im Lager.',
+        'Similar parts of the same group lie free in stock:' => 'Ähnliche Teile derselben Gruppe liegen frei im Lager:',
         'Separated: %1$d × «%2$s» from lot #%3$d.' => 'Vereinzelt: %1$d × «%2$s» aus Posten #%3$d.',
         'Separation %s' => 'Vereinzelung %s',
         'Number of sets' => 'Anzahl Sets',

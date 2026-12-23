@@ -13281,7 +13281,8 @@ final class StockService
 
         $fields  = $this->partNumberFields();
         $record  = $fields === [] ? null : $this->modelRecords($things);
-        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'));
+        // P6: also the orders that name the supplier only as «Plattform» (the mail import's), by his firm's id.
+        $earlier = $p->earlierNumbers($p->merchantOf($order, $orders), $things, $order, $orders, $this->table('purchase'), $firm > 0 ? $firm : ($this->firmOfOrder($order) ?? 0));
         // D-1692: the sources of these materials alone, not every Lager record and the whole book (things()).
         $sources = $firm > 0 ? $this->sourcesOfThings($things) : [];
         $out     = [];

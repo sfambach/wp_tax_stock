@@ -2671,9 +2671,12 @@ final class StockService
         $found['underway'] = array_values(array_filter($this->underway(), static fn (array $row): bool => $row['since'] !== '' && strcmp($row['since'], $old) < 0));
 
         // Stage 1.2 step 1: the stored place stock against the book — a finding, never corrected silently.
-        if ($this->structure()->hasNode('place_stock') && $this->structure()->hasField('place_stock_lot')) {
+        if ($this->structure()->hasNode('place_stock') && $this->structure()->hasField('place_stock_lot') && self::nodeAlive($this->structure()->node('place_stock'))) {
             $found['place_stock'] = $this->placeStockDifferences();
         }
+
+        // Lauf 8: a role on a node the model no longer has (e.g. after the way back of a model act) is named, it breaks nothing.
+        $found['stale_roles'] = $this->staleRoles();
 
         return $found;
     }
@@ -16591,7 +16594,50 @@ final class StockService
     public static function placeStockKept(\TaxmodStock\Core\Structure $s): bool
     {
         return $s->hasNode('place_stock') && $s->hasField('place_stock_lot') && $s->hasField('place_stock_quantity')
-            && get_option(self::PLACE_STOCK_OPTION, 'on') !== 'off';
+            && get_option(self::PLACE_STOCK_OPTION, 'on') !== 'off' && self::nodeAlive($s->node('place_stock'));
+    }
+
+    /** @var array<int, bool> node id → whether the model still has it, per request */
+    private static array $alive = [];
+
+    /**
+     * Lauf 8 (Gesamttest 2.0): whether the model still has this node — after the way back of a model act its role may still
+     * stand in the structure; such a role is a finding ({@see staleRoles()}), it never breaks a page or a booking.
+     */
+    public static function nodeAlive(int $node): bool
+    {
+        if ($node <= 0) {
+            return false;
+        }
+
+        if (! isset(self::$alive[$node])) {
+            try {
+                ModelDoor::shared()->fields($node);
+                self::$alive[$node] = true;
+            } catch (\Throwable) {
+                self::$alive[$node] = false;
+            }
+        }
+
+        return self::$alive[$node];
+    }
+
+    /**
+     * Lauf 8: the roles of the structure whose node is no longer in the model — remove them under Settings › Structure.
+     *
+     * @return list<array{role: string, node: int}>
+     */
+    public function staleRoles(): array
+    {
+        $out = [];
+
+        foreach ((array) ($this->structure()->toArray()['nodes'] ?? []) as $role => $node) {
+            if ((int) $node > 0 && ! self::nodeAlive((int) $node)) {
+                $out[] = ['role' => (string) $role, 'node' => (int) $node];
+            }
+        }
+
+        return $out;
     }
 
     /** Stage 1.2 step 1: «off» stops writing the stored place stock (way back without a release); «read» lets pages read it. */

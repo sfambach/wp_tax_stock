@@ -171,5 +171,19 @@ $alle = (new StockService())->ledger()->lotsOf($neu);
 $pruefe($dann['left'] === 0 && $dann['written'] === $erst['left'] && (new StockService())->placeStockDifferences() === [] && count((new StockService())->storedPlaceStock(array_slice($alle, -300))) === 300,
     'second call goes on: ' . $dann['written'] . ' rows, nothing left, no doubles');
 
+// Lauf 8: after the way back of the model act the role may still stand — on a node the model no longer has. Nothing breaks:
+// the stored place stock is not kept, the consistency names the role.
+$struktur = get_option(StockService::OPTION);
+update_option(StockService::OPTION, array_replace_recursive((array) $struktur, ['nodes' => ['place_stock' => 999999999]]));
+$s = (new StockService())->structure();
+try {
+    $befund = (new StockService())->consistency('2026-12-01');
+    $pruefe(! StockService::placeStockKept($s) && ! isset($befund['place_stock']) && in_array(['role' => 'place_stock', 'node' => 999999999], $befund['stale_roles'] ?? [], true),
+        'a role on a node no longer in the model is a finding, the consistency runs (' . json_encode($befund['stale_roles'] ?? null) . ')');
+} catch (\Throwable $e) {
+    $pruefe(false, 'a role on a missing node breaks the consistency: ' . $e->getMessage());
+}
+update_option(StockService::OPTION, $struktur);
+
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

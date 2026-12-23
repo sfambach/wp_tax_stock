@@ -33,9 +33,9 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 $stock = new StockService();
 $s     = $stock->structure();
 $door  = new \Taxmod\WordPress\ModelDoor();
-// A place of its own: a test site may hold none that reserves nothing.
-$place = (int) ($door->write([['op' => 'create_record', 'node' => $s->node('location'), 'values' => [(string) $s->field('label') => '__scan place']]])['applied'][0]['id'] ?? 0);
-$stock = new StockService();
+// Any existing place: creating one here left the location table's snapshot ahead of the rolled-back data for the next check
+// in the same CI shard (workplace-places-check, 23.12.).
+$place = (int) ($stock->table('location')->ids()[0] ?? 0);
 $thing = (int) ($door->write([['op' => 'create_record', 'node' => $door->targetOf($s->field('lot_thing')), 'values' => [(string) $s->field('label') => '__scan Buzzer 3V']]])['applied'][0]['id'] ?? 0);
 $stock->bookCorrection([['thing' => $thing, 'place' => $place, 'quantity' => '7']], '__scan stock for the scan check', '2026-12-23');
 $stock = new StockService();

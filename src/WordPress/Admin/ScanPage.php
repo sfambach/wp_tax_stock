@@ -108,7 +108,7 @@ final class ScanPage
         $rows = '';
 
         foreach ($this->stock->ledger()->placesOf($lot) as $place => $quantity) {
-            $rows .= '<li><span class="taxmod-stock-scan-qty">' . esc_html(number_format_i18n($quantity, floor($quantity) === $quantity ? 0 : 2)) . '</span> '
+            $rows .= '<li><span class="taxmod-stock-scan-qty">' . esc_html(ListPage::number($quantity)) . '</span> '
                 . esc_html($places[$place] ?? __('without place', 'taxmod-stock')) . '</li>';
         }
 

@@ -164,7 +164,7 @@ final class StockPage
     private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
 
-    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
+    private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'suche', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
 
     /** Stefan 20.12.: the prefix the «Extras» controls post under. */
@@ -277,6 +277,7 @@ final class StockPage
                 'gruppenbestand' => $this->groupStock($list),
                 'abfrage'   => $this->stockQuery(),
                 'bericht'   => $this->monthReport(),
+                'suche'     => $this->globalSearch(),
                 'inventur'  => $this->placeCountForm(absint($_GET['platz'] ?? 0)) . $this->inventoryForm(),
                 'verbrauch' => $this->consumptionForm($thing, absint($_GET['lot'] ?? 0), absint($_GET['place'] ?? 0)),
                 'lagerorte' => $this->locationSplit(false),
@@ -4177,6 +4178,77 @@ final class StockPage
      * D-1083, the tab «Reservierungen»: every open reservation of a subject with its positions, and the one reservation of
      * each reserved place (D-1082), whose positions are computed from what lies there and can only be read.
      */
+    /** N2 (2.0): other modules add their hits — `apply_filters(SEARCH_FILTER, [], $term)` → list of {group, label, url}. */
+    public const SEARCH_FILTER = 'taxmod_logistics_search';
+
+    /**
+     * N2 (2.0, Idealbild «Globale Suche»): one field over the logistics — a label code (P-, K-, O-, M-) opens its object at once,
+     * then materials (the material search, D-1287), places by name or short code, and what other modules add by the filter.
+     */
+    private function globalSearch(): string
+    {
+        $term = trim(sanitize_text_field(wp_unslash((string) ($_GET['q'] ?? ''))));
+        $form = '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="suche">'
+            . ListPage::field(InputKind::Line, 'q', $term, ['size' => 40, 'label' => __('Search', 'taxmod-stock')]) . ' '
+            . ListPage::button(__('Search', 'taxmod-stock')) . '</form>';
+
+        if ($term === '') {
+            return Bar::buttons([$form]) . '<p class="description">' . esc_html__('Searches materials, storage places and lots; a label code such as P-123, K-45, O-7 or M-900 opens its object.', 'taxmod-stock') . '</p>';
+        }
+
+        $groups = [];
+
+        // A code as printed on the labels opens its object.
+        if (preg_match('/^([PKOM])-?([1-9][0-9]*)$/i', $term, $m) === 1) {
+            $id   = (int) $m[2];
+            $code = strtoupper($m[1]);
+            $hit  = match (true) {
+                $code === 'P' && ($thing = (int) ($this->stock->thingOfLot($id))) > 0 => [LabelKind::Lot->code($id), self::lotUrl($thing, $id)],
+                in_array($code, ['K', 'O'], true) && $this->stock->table('location')->has($id) => [($code === 'K' ? LabelKind::Box : LabelKind::Place)->code($id) . ' ' . ($this->stock->places()[$id] ?? ''), add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $id], admin_url('admin.php'))],
+                $code === 'M' => [LabelKind::Material->code($id), self::thingUrl($id, 'bestand')],
+                default => null,
+            };
+
+            if ($hit !== null) {
+                $groups[__('Label code', 'taxmod-stock')][] = \Taxmod\WordPress\Admin\Link::to($hit[1], trim($hit[0]));
+            }
+        }
+
+        foreach ($this->stock->searchThings($term, 30) as $hit) {
+            $groups[__('Materials', 'taxmod-stock')][] = \Taxmod\WordPress\Admin\Link::to(self::thingUrl($hit['id'], 'bestand'), $hit['word']) . ' <span class="description">' . esc_html($hit['node']) . '</span>';
+        }
+
+        $words   = array_values(array_filter(preg_split('/\s+/', mb_strtolower($term)) ?: []));
+        $tree    = $this->stock->locationTree();
+        $retired = $this->stock->retiredPlaces();
+        $short   = $this->stock->structure()->hasField('location_short') ? ($this->stock->fieldWords($this->stock->table('location')->ids(), ['location_short'])['location_short'] ?? []) : [];
+
+        foreach ($this->stock->places() as $place => $label) {
+            $text = mb_strtolower($label . ' ' . ($short[$place] ?? ''));
+
+            if (! isset($retired[$place]) && $words !== [] && array_filter($words, static fn (string $word): bool => ! str_contains($text, $word)) === []) {
+                $groups[__('Storage places', 'taxmod-stock')][] = \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $tree->pathOf($place));
+            }
+        }
+
+        foreach ((array) apply_filters(self::SEARCH_FILTER, [], $term) as $hit) {
+            if (is_array($hit) && ($hit['label'] ?? '') !== '' && ($hit['url'] ?? '') !== '') {
+                $groups[(string) ($hit['group'] ?? __('More', 'taxmod-stock'))][] = \Taxmod\WordPress\Admin\Link::to((string) $hit['url'], (string) $hit['label']);
+            }
+        }
+
+        $html = '';
+
+        foreach ($groups as $group => $hits) {
+            $html .= '<section class="taxmod-record-section"><h3>' . esc_html(sprintf('%s (%s)', $group, ListPage::count(count($hits)))) . '</h3><ul><li>' . implode('</li><li>', array_slice($hits, 0, 50)) . '</li></ul>'
+                . ($group === __('Materials', 'taxmod-stock') && count($hits) >= 30 ? '<p>' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 's' => $term], admin_url('admin.php')), __('All materials in the list →', 'taxmod-stock')) . '</p>' : '')
+                . '</section>';
+        }
+
+        return Bar::buttons([$form]) . ($html === '' ? '<p>' . esc_html__('Nothing found.', 'taxmod-stock') . '</p>' : $html);
+    }
+
     /**
      * N8 (2.0, Idealbild «Monatsbericht»): the stock's value now, the losses of a month and the slow movers — each list with the
      * modeller's «Als CSV exportieren» in its columns menu, which is the export for the tax adviser.

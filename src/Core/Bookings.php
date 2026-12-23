@@ -123,6 +123,9 @@ final class Bookings
 
             // D-1178: «Der Wareneingang bucht ganze Leisten» — packs bought, pieces in stock, the price per piece.
             $pack = isset($counted[$purchase]) ? null : $packs[(int) $thing] ?? null;
+            // Etappe 1.2 Weg A: where «Wert je Stück» is calculated, a plain receipt writes no «Wert eingegeben» — the value comes from
+            // the purchase, so a later price change there still counts. Only a price of its own (per piece of a pack) is written.
+            $written = $s->hasField('lot_value_entered') ? null : $price;
 
             if ($pack !== null && ctype_digit($thing)) {
                 $quantity = QuantityParts::text((float) $quantity * $pack->content);
@@ -130,11 +133,12 @@ final class Bookings
                 $amount   = $part === null ? null : ($part[(string) $s->field('money_amount')] ?? null);
 
                 if ($part !== null && is_numeric($amount)) {
-                    $price = ['neu' => [(string) $s->field('money_amount') => self::signed((float) $amount / $pack->content)] + $part];
+                    $price   = ['neu' => [(string) $s->field('money_amount') => self::signed((float) $amount / $pack->content)] + $part];
+                    $written = $price;
                 }
             }
 
-            $lot = $this->lot($name, $thing, (string) $purchase, $price, $counted[$purchase] ?? '', $choice->location);
+            $lot = $this->lot($name, $thing, (string) $purchase, $written, $counted[$purchase] ?? '', $choice->location);
 
             $this->line($name, $lot, $quantity, null, $this->homeOf($lot));
         }
@@ -670,6 +674,42 @@ final class Bookings
         }
 
         return [...$cut, ...$this->finish($title, $s->hasValue('kind_scrap') ? 'kind_scrap' : 'kind_consumption', $extra)];
+    }
+
+    /**
+     * Plan 1.2 «Vereinzeln im Bestand als Buchung» (provisional): `$take` of a lot leave its place and come back there as
+     * new lots of other materials — a set or an assortment box taken apart. The new lots keep the source's Bestellposition
+     * (its Herkunft) and name the lot they came from; the Bezug is the source material. Kind «Verbrauch» like «Zerlegen»
+     * (D-1596) until the model has a kind «Vereinzelung» of its own (a model act).
+     *
+     * 2.0 item 36 (provisional): «Demontage» books the same way with the kind `kind_dismantle` (act 894660).
+     *
+     * @param list<array{thing: int, quantity: float, name: string, value: array{amount: string, unit: string|null}|null}> $parts
+     * @return list<array<string, mixed>>
+     */
+    public function separate(int $lot, int $place, float $take, ?int $purchase, array $parts, int $reference, string $title, string $note, string $kind = 'kind_consumption'): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('transaction_reference')) {
+            throw StockError::notConfigured('fields.transaction_reference');
+        }
+
+        $this->start();
+        $this->line($title, (string) $lot, self::signed(-$take), null, $place);
+
+        foreach ($parts as $part) {
+            $new = $this->lot($part['name'], (string) $part['thing'], $purchase === null ? null : (string) $purchase, $this->valueOf($part['value']), $note, $place);
+            $this->line($part['name'], $new, self::signed($part['quantity']), null, $place);
+        }
+
+        $head = [(string) $s->field('transaction_reference') => (string) $reference];
+
+        if ($s->hasField('description')) {
+            $head[(string) $s->field('description')] = $note;
+        }
+
+        return $this->finish($title, $kind !== 'kind_consumption' && $s->hasValue($kind) ? $kind : 'kind_consumption', $head);
     }
 
     /**

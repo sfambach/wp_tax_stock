@@ -197,7 +197,18 @@
         "firm_cart_head": 149000111755,
         "firm_cart_line": 149000111756,
         "firm_cart_link": 149000111757,
-        "retired": 149000111899
+        "retired": 149000111899,
+        "source_lead_days": 149000112082,
+        "source_min_quantity": 149000112081,
+        "lager_discontinued": 149000112083,
+        "lager_successor": 149000112084,
+        "location_counted_on": 149000112085,
+        "location_type_category": 149000110253,
+        "lager_alt_unit": 149000112121,
+        "lager_unit_factor": 149000112120,
+        "lager_batch_required": 149000112122,
+        "lager_serial_required": 149000112123,
+        "lot_serial": 149000112124
     },
     "values": {
         "kind_receipt": 149000110122,
@@ -237,6 +248,8 @@
         "unit_second": 4040,
         "operator_equals": 149000110817,
         "unit_piece": 4062,
-        "function_sale": 149000111774
+        "function_sale": 149000111774,
+        "function_workplace": 149000112139,
+        "kind_dismantle": 149000112168
     }
 }

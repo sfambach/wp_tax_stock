@@ -5269,18 +5269,29 @@ final class StockService
      */
     private function otherUnitPacks(array $records): array
     {
-        $s      = $this->structure();
-        $lager  = $this->table('lager');
-        $words  = $this->fieldWords(array_values(array_unique($records)), ['lager_alt_unit'])['lager_alt_unit'] ?? [];
-        $out    = [];
+        $s       = $this->structure();
+        $lager   = $this->table('lager');
+        $factors = [];
 
+        // Zwischenlauf 4 («Eingebucht» +300 ms with the act's fields): the factor comes from the Lager table already read; only
+        // the few records with a whole factor ask the model for their unit's name — not every material of the page.
         foreach ($records as $thing => $record) {
             $factor = (float) ($lager->first($record, $s->field('lager_unit_factor')) ?? 0);
-            $name   = trim((string) ($words[$record] ?? ''));
 
             if ($factor >= 2.0 && abs($factor - round($factor)) < 1e-9) {
-                $out[$thing] = new Pack($name, (int) round($factor));
+                $factors[$thing] = (int) round($factor);
             }
+        }
+
+        if ($factors === []) {
+            return [];
+        }
+
+        $words = $this->fieldWords(array_values(array_unique(array_intersect_key($records, $factors))), ['lager_alt_unit'])['lager_alt_unit'] ?? [];
+        $out   = [];
+
+        foreach ($factors as $thing => $factor) {
+            $out[$thing] = new Pack(trim((string) ($words[$records[$thing]] ?? '')), $factor);
         }
 
         return $out;

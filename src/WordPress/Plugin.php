@@ -283,6 +283,8 @@ final class Plugin
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
         Notify\HomeAssistant::boot();
+        // Abhakliste 79 (2.0): the logistics on the phone's home screen.
+        WebApp::boot();
         NightOffers::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());

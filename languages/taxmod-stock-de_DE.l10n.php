@@ -26,6 +26,7 @@ return [
         'Lines' => 'Zeilen',
         'In' => 'Zugang',
         'Out' => 'Abgang',
+        'Logistics' => 'Logistik',
         'Open order' => 'Bestellung öffnen',
         'Suggest material' => 'Material vorschlagen',
         'Material suggestions' => 'Material-Vorschläge',

@@ -11702,6 +11702,62 @@ final class StockService
     }
 
     /**
+     * 2.0 item 36 «Demontage» (provisional): `$pieces` of a device lot at one place are taken apart; what is won comes in
+     * at the same place as new lots, with the device's Bestellposition as Herkunft and the device as Bezug — one Vorgang of
+     * the kind «Demontage» (act 894660). Without parts named, an own board gives the parts list of its revision. Won parts
+     * carry no value: what they are worth is not known.
+     *
+     * @param array<int, float> $parts thing → pieces won from all devices together
+     * @return int the Vorgang
+     */
+    public function dismantleLot(int $lot, int $place, int $pieces, array $parts, string $today, string $title = ''): int
+    {
+        $s = $this->structureWithKinds();
+
+        if (! $s->hasValue('kind_dismantle')) {
+            throw StockError::notConfigured('values.kind_dismantle');
+        }
+
+        $ledger = $this->ledger();
+        $source = $ledger->thingOf($lot) ?? throw StockError::cutNoLot($lot);
+
+        if ($pieces < 1) {
+            throw StockError::nothingToBook();
+        }
+
+        if ((float) ($ledger->placesOf($lot)[$place] ?? 0.0) + 1e-9 < $pieces) {
+            throw StockError::cutTooShort($lot, $pieces);
+        }
+
+        $parts = array_filter($parts, static fn (float $q): bool => $q > 0.0);
+
+        if ($parts === []) {
+            $kit   = $this->kitOf($source);
+            $parts = array_map(static fn (float $q): float => $q * $pieces, $kit['content'] ?? []);
+        }
+
+        if ($parts === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $this->checkThings(array_keys($parts));
+        $things   = $this->things();
+        $purchase = $s->hasField('lot_purchase') ? (int) ($this->table('lot')->first($lot, $s->field('lot_purchase')) ?? 0) : 0;
+        $name     = $things->word($source);
+        $won      = [];
+
+        foreach ($parts as $thing => $quantity) {
+            $won[] = ['thing' => $thing, 'quantity' => $quantity, 'name' => $things->word($thing), 'value' => null];
+        }
+
+        /* translators: 1: pieces, 2: the device, 3: the lot */
+        $note  = sprintf(__('Dismantled: %1$d × «%2$s» from lot #%3$d.', 'taxmod-stock'), $pieces, $name, $lot);
+        $title = trim($title) !== '' ? trim($title) : sprintf(/* translators: %s: the device */ __('Dismantling %s', 'taxmod-stock'), $name);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->separate($lot, $place, (float) $pieces, $purchase > 0 ? $purchase : null, $won, $source, $title, $note, 'kind_dismantle')));
+    }
+
+    /**
      * D-1597: the lots a Vorgang brought in (its lines with a positive quantity) — after «Zerlegen» the pieces and the rest.
      *
      * @return list<int>
@@ -13607,7 +13663,7 @@ final class StockService
             $is('kind_transfer'), $is('kind_relocation')               => 'transfer',
             $is('kind_reservation')                                    => 'reservation',
             $is('kind_count')                                          => 'count',
-            $s->isConsumption($kind), $is('kind_loss'), $is('kind_scrap'), $is('kind_build') => 'consumption',
+            $s->isConsumption($kind), $is('kind_loss'), $is('kind_scrap'), $is('kind_build'), $is('kind_dismantle') => 'consumption',
             default                                                    => throw StockError::notCancellable($deal),
         };
 

@@ -682,10 +682,12 @@ final class Bookings
      * (its Herkunft) and name the lot they came from; the Bezug is the source material. Kind «Verbrauch» like «Zerlegen»
      * (D-1596) until the model has a kind «Vereinzelung» of its own (a model act).
      *
+     * 2.0 item 36 (provisional): «Demontage» books the same way with the kind `kind_dismantle` (act 894660).
+     *
      * @param list<array{thing: int, quantity: float, name: string, value: array{amount: string, unit: string|null}|null}> $parts
      * @return list<array<string, mixed>>
      */
-    public function separate(int $lot, int $place, float $take, ?int $purchase, array $parts, int $reference, string $title, string $note): array
+    public function separate(int $lot, int $place, float $take, ?int $purchase, array $parts, int $reference, string $title, string $note, string $kind = 'kind_consumption'): array
     {
         $s = $this->structure;
 
@@ -707,7 +709,7 @@ final class Bookings
             $head[(string) $s->field('description')] = $note;
         }
 
-        return $this->finish($title, 'kind_consumption', $head);
+        return $this->finish($title, $kind !== 'kind_consumption' && $s->hasValue($kind) ? $kind : 'kind_consumption', $head);
     }
 
     /**

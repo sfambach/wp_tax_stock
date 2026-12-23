@@ -1184,12 +1184,21 @@ final class Plugin
         }
 
         $key = match (sanitize_key((string) (is_array($args) ? ($args['function'] ?? '') : ''))) {
-            'outbound' => PlaceFunctions::OUTBOUND,
-            'inbound'  => PlaceFunctions::INBOUND,
-            default    => null,
+            'outbound'  => PlaceFunctions::OUTBOUND,
+            'inbound'   => PlaceFunctions::INBOUND,
+            'workplace' => PlaceFunctions::WORKPLACE,
+            default     => null,
         };
 
         try {
+            // N10: the workplaces themselves, not the drawers inside them.
+            if ($key === PlaceFunctions::WORKPLACE) {
+                $places = self::reading()->placesFor($key);
+                $tree   = self::reading()->locationTree();
+
+                return array_values(array_filter($places, static fn (int $place): bool => ! in_array($tree->parentOf($place), $places, true)));
+            }
+
             return $key === null ? [] : self::reading()->placesFor($key);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));

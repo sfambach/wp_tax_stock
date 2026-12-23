@@ -220,6 +220,8 @@ final class Structure
         'function_storage', 'function_inbound', 'function_outbound', 'function_test', 'function_clarify', 'function_pack',
         // D-1721: «Verkauf» — a place reserved for selling; what comes in there is reserved for a sale.
         'function_sale',
+        // N10 (2.0, value = model act): «Arbeitsplatz» — where a build order is worked on.
+        'function_workplace',
         // D-1541: the one operator of a test filter built so far, «gleich».
         'operator_equals',
         // D-1425: where a part's price came from, and the unit the calculation's times are kept in.

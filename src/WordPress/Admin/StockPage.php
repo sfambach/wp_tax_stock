@@ -3835,8 +3835,9 @@ final class StockPage
             $parts = explode(':', $one);
             $thing = absint((string) end($parts));
             $lot   = count($parts) === 3 ? absint($parts[0]) : 0;
+            $place = count($parts) === 3 ? absint($parts[1]) : 0;
             if ($thing > 0) {
-                $items[$lot > 0 ? 'p' . $lot : 'm' . $thing] = [$thing, $lot];
+                $items[$lot > 0 ? 'p' . $lot . ':' . $place : 'm' . $thing] = [$thing, $lot, $place];
             }
         }
 
@@ -3845,9 +3846,10 @@ final class StockPage
 
     /**
      * The labels of the ticked materials or lots: queued for the print service, or one PDF with a page each. Ends the request.
-     * D-1225: a lot prints as P-<lot> with its «Charge» (D-1223).
+     * D-1225: a lot prints as P-<lot> with its «Charge» (D-1223). Plan 2.0 B9 (provisional): a lot ticked at a place whose
+     * stored place stock row is kept prints as S-<row> — the scan then names material, lot and place; the place is never text.
      *
-     * @param list<array{0: int, 1: int}> $items material, lot (0 for a material label)
+     * @param list<array{0: int, 1: int, 2?: int}> $items material, lot (0 for a material label), place (0: the lot as a whole)
      */
     private function printMaterialLabels(array $items, int $chosen, int $printer, int $asked, bool $toService): void
     {
@@ -3885,15 +3887,17 @@ final class StockPage
 
         $charges = $this->charges(array_values(array_filter(array_map(static fn (array $item): int => $item[1], $items))));
 
-        foreach ($items as [$thing, $lot]) {
+        foreach ($items as $item) {
+            [$thing, $lot] = $item;
             $asLot  = $lot > 0;
+            $row    = $asLot ? $this->stock->placeStockRowAt($lot, (int) ($item[2] ?? 0)) : 0;
             $dialog = $templates->dialog($chosen, ['record' => $thing] + ($asLot ? ['values' => [self::CHARGE_FIELD => sprintf(/* translators: %s: batch number */ __('Batch: %s', 'taxmod-stock'), $charges[$lot] ?? LabelKind::Lot->code($lot))]] : []));
             if ($printer > 0) {
                 $dialog['printer'] = array_diff_key($printers[$printer], ['allows' => 1, 'roll_name' => 1]);
             }
             // D-1162: the copies of one material travel together, as one job with that many pages.
             $labels[] = [
-                'code'     => LabelKind::from($asLot ? 'P' : 'M')->code($asLot ? $lot : $thing),
+                'code'     => $row > 0 ? LabelKind::PlaceStock->code($row) : LabelKind::from($asLot ? 'P' : 'M')->code($asLot ? $lot : $thing),
                 'title'    => (string) ($names[$thing] ?? '#' . $thing),
                 'copies'   => $count,
                 'template' => array_diff_key($dialog, ['choices' => 1, 'chosen' => 1, 'printers' => 1]),

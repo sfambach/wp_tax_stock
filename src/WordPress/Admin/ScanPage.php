@@ -95,6 +95,16 @@ final class ScanPage
             return $this->box($things->word($thing) . ' · #' . $record, '<ul class="taxmod-stock-scan-places">' . $this->lotRows($record, $places) . '</ul>', 'P', $record);
         }
 
+        // Plan 2.0 B9: a place stock label names one row — its material, lot and place with what lies there.
+        $row = $this->stock->placeStockRow($record);
+
+        if ($row !== null) {
+            $body = '<ul class="taxmod-stock-scan-places"><li><span class="taxmod-stock-scan-qty">' . esc_html(ListPage::number($row['quantity'])) . '</span> '
+                . esc_html($places[$row['place']] ?? __('without place', 'taxmod-stock')) . '</li></ul>';
+
+            return $this->box($things->word($row['thing']) . ' · #' . $row['lot'], $body, 'S', $record);
+        }
+
         if (isset($places[$record])) {
             return $this->box($places[$record], '', 'O', $record);
         }

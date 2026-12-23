@@ -19,6 +19,7 @@ final class LabelKindTest extends TestCase
             self::assertMatchesRegularExpression('/^[A-Z]-53221$/', $kind->code(53221));
         }
         // D-1703 (Nummernkreise): order and purchase carry their letter too, shown and scanned, not printed.
-        self::assertSame(['O', 'M', 'E', 'K', 'P', 'W', 'B'], array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()));
+        // Plan 2.0 B9: a stored place stock row prints as S-<row>.
+        self::assertSame(['O', 'M', 'E', 'K', 'P', 'W', 'B', 'S'], array_map(static fn (LabelKind $kind): string => $kind->value, LabelKind::cases()));
     }
 }

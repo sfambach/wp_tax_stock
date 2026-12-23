@@ -16333,6 +16333,40 @@ final class StockService
     }
 
     /**
+     * Plan 2.0 B9: one stored place stock row by its id — what its label code «S-<row>» names; null when the id is no such row.
+     *
+     * @return array{row: int, lot: int, place: int, thing: int, reference: int, quantity: float}|null
+     */
+    public function placeStockRow(int $row): ?array
+    {
+        $s = $this->structure();
+
+        if ($row <= 0 || ! self::placeStockKept($s)) {
+            return null;
+        }
+
+        foreach (\TaxmodStock\Core\PlaceStock::stored($s, $this->recordsOf('place_stock', [$row])) as $found) {
+            if ($found['row'] === $row && $found['lot'] > 0 && $found['thing'] > 0) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The stored row of this lot at this place without a Bezug — the row a place stock label names; 0 when none is kept.
+     */
+    public function placeStockRowAt(int $lot, int $place): int
+    {
+        if ($lot <= 0 || $place <= 0 || ! self::placeStockKept($this->structure())) {
+            return 0;
+        }
+
+        return (int) ($this->storedPlaceStock([$lot])[$lot . ':' . $place . ':0']['row'] ?? 0);
+    }
+
+    /**
      * Stage 1.2 step 1: stored against computed for the whole book — the nightly comparison and the migration's dry run.
      *
      * @return list<array{kind: string, lot: int, place: int, thing: int, row: int, stored: float, computed: float}>

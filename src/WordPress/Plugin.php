@@ -807,6 +807,7 @@ final class Plugin
             LabelKind::Lot->value      => __('Lot', 'taxmod-stock'),
             LabelKind::Order->value    => __('Goods in', 'taxmod-stock'),
             LabelKind::Purchase->value => __('Order item', 'taxmod-stock'),
+            LabelKind::PlaceStock->value => __('Place stock', 'taxmod-stock'),
         ];
     }
 
@@ -817,6 +818,8 @@ final class Plugin
             'M'      => [__('Open material in stock', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
             // D-1223: a lot label opens the stock of its material, where the lot stands with its places.
             'P'      => self::lotLink($record),
+            // Plan 2.0 B9: a place stock label opens its material's stock, as its lot's label does.
+            'S'      => self::placeStockLink($record),
             // D-1703: an order opens its own view in the Wareneingang, a purchase that view at its row.
             'W'      => [__('Open goods in', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
             'B'      => self::purchaseLink($record),
@@ -863,6 +866,14 @@ final class Plugin
     }
 
     /** @return array<string, string> */
+    /** @return array<string, string> Plan 2.0 B9: the links of a place stock row — those of its lot. */
+    private static function placeStockLink(int $row): array
+    {
+        $found = (new StockService())->placeStockRow($row);
+
+        return $found === null ? [] : self::lotLink($found['lot']);
+    }
+
     private static function lotLink(int $lot): array
     {
         $stock = self::reading();

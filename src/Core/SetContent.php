@@ -11,6 +11,24 @@ namespace TaxmodStock\Core;
 final class SetContent
 {
     /**
+     * L1 (Stefan 12.12. «OK»): a kit is complete only while every wanted part is there in full — checked against what its lot
+     * holds now, not once at the test, so a part taken out later makes it incomplete. More than wanted or a part outside the
+     * set does not.
+     *
+     * @param list<array{state: string}> $rows from {@see rows()}
+     */
+    public static function complete(array $rows): bool
+    {
+        foreach ($rows as $row) {
+            if (in_array($row['state'], ['fehlt', 'weniger'], true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * One row per material, wanted first in their order, then what is held but not wanted. «fehlt» has no sub-lot,
      * «nicht im Set» no wanted quantity; «weniger» and «mehr» compare the held rest with the wanted quantity.
      *

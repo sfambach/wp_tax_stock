@@ -3069,9 +3069,15 @@ final class StockPage
         $words  = ['ok' => __('complete', 'taxmod-stock'), 'weniger' => __('less', 'taxmod-stock'), 'mehr' => __('more', 'taxmod-stock'),
             'fehlt' => __('missing', 'taxmod-stock'), 'nicht im Set' => __('not in the set', 'taxmod-stock')];
         $html   = '';
+        $broken = [];
 
         foreach ($mine === [] ? [0] : $mine as $head) {
             $held   = $holdings[$head] ?? [];
+
+            // L1: checked against what the lot holds now — a part taken out later makes the kit incomplete.
+            if ($head > 0 && $wanted !== [] && ! \TaxmodStock\Core\SetContent::complete(\TaxmodStock\Core\SetContent::rows($wanted, array_map(static fn (array $one): array => ['lot' => $one['lot'], 'thing' => $one['thing'], 'quantity' => $one['quantity']], $held)))) {
+                $broken[] = \Taxmod\WordPress\Admin\ObjectNumber::link('P', $head, self::lotUrl($thing, $head));
+            }
             $where  = array_column($held, 'places', 'lot');
 
             $rows = '';
@@ -3100,7 +3106,9 @@ final class StockPage
             ], $rows) . '</section>';
         }
 
-        return $html;
+        return ($broken === [] ? '' : '<p class="taxmod-warning taxmod-semibold">'
+            /* translators: %s: links to the incomplete set lots */
+            . sprintf(esc_html(_n('Incomplete: %s — a part is missing or short against the target.', 'Incomplete: %s — parts are missing or short against the target.', count($broken), 'taxmod-stock')), implode(', ', $broken)) . '</p>') . $html;
     }
 
     /** The lots an «Umbuchen» names: the line's lots (D-1181) or its one lot. @return list<int> */

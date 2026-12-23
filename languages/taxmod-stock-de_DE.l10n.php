@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Incomplete: %s — a part is missing or short against the target.' => "Unvollständig: %s – ein Teil fehlt oder ist weniger als im Soll.\0Unvollständig: %s – Teile fehlen oder sind weniger als im Soll.",
         'Discontinued by the manufacturer. Successor: %s' => 'Vom Hersteller abgekündigt. Nachfolger: %s',
         'Discontinued by the manufacturer; no successor named yet.' => 'Vom Hersteller abgekündigt; noch kein Nachfolger eingetragen.',
         'discontinued, successor: %s' => 'abgekündigt, Nachfolger: %s',

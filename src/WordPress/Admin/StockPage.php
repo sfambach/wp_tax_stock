@@ -4786,7 +4786,7 @@ final class StockPage
         // one it is 1 set, the pieces typed make the rest; with one, pieces ÷ pieces per set where they divide, the purchase's count
         // where it is below one set's pieces (it counts the sets, «1 St» = 1 set), else 1.
         $sets    = $draft !== null && $draft['sets'] !== '' ? $draft['sets'] : ListPage::number(self::proposedSets($count, $perSet));
-        $setsNum = (float) str_replace(',', '.', $sets) ?: 1.0;
+        $setsNum = (float) (DecimalText::typed((string) $sets) ?? '') ?: 1.0;
         // A kept form comes back row by row as it was left; else the set material's «Set-Inhalt» times the sets bought.
         $prefill = $draft !== null
             ? $draft['rows']

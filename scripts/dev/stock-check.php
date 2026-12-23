@@ -432,6 +432,22 @@ try {
 }
 $pruefe($ohne > 0 && str_contains($seite, 'id="taxmod-stock-value-' . $ohne) && str_contains($seite, 'value="wertuebernehmen"') && $s->priceSuggestion($bc)?->lots === 2 && ! $zweimal,
     'D-1649: «Wert übernehmen» on a lot without a value offers the mean, writes it once, refuses a lot that has one');
+// Stefan 23.12. «gibt schon inventur position wie kann ich preis eintragen kein kauf»: no other lot of the material has a value —
+// the dialog is there all the same, empty, and the typed value is written; an empty field is refused.
+$einzeln = (new StockService())->createThing('__ohne Wert', (int) $r['teile']);
+$solo    = (int) ((new StockService())->bookInventory([new InventoryRow($einzeln, null, '__ohne Wert', '3', null, '')], '2026-12-23', 'Inventur ohne Wert')['refs']['l1'] ?? 0);
+$_GET    = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $einzeln, 'view' => 'bestand'];
+$soloSeite = (new StockPage())->render();
+try {
+    (new StockService())->giveLotValue($solo, ['amount' => '', 'unit' => null]);
+    $leer = false;
+} catch (\TaxmodStock\Core\StockError $e) {
+    $leer = true;
+}
+(new StockService())->giveLotValue($solo, ['amount' => '1.20', 'unit' => null]);
+$pruefe($solo > 0 && (new StockService())->priceSuggestion($einzeln) !== null && str_contains($soloSeite, 'id="taxmod-stock-value-' . $solo) && $leer,
+    'Stefan 23.12.: a lot without a value and no mean still gets «Enter value»; empty is refused, 1.20 is written');
+$_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => $r['t1'], 'view' => 'bestand'];
 $angehakt = preg_match('/name="selected\[\]" form="taxmod-stock-lot-bulk" value="(\d+):(\d+):' . $r['t1'] . '"/', $html, $wert) === 1;
 $pruefe($angehakt && str_contains($html, 'value="postenumbuchen"') && str_contains($html, 'value="postenheim"') && str_contains($html, 'value="postenausbuchen"') && str_contains($html, 'value="postenreservieren"')
     && ! str_contains($html, 'taxmod-stock-reserve-' . $r['t1'] . '-0-bestand') && ! str_contains($html, 'notice-error')

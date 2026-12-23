@@ -6046,22 +6046,20 @@ final class StockPage
     private function valueDialog(int $thing, int $lot): string
     {
         $suggestion = $this->stock->priceSuggestion($thing);
-
-        if ($suggestion === null) {
-            return '';
-        }
-
-        $control = $this->offeredValue[$thing] ??= $this->stock->countControls(self::VALUE_PREFIX, $suggestion->stored())['value'];
+        // Stefan 23.12.: a counted lot without an order item and no other lot of the material with a value — the value is typed.
+        $control = $this->offeredValue[$thing] ??= $this->stock->countControls(self::VALUE_PREFIX, $suggestion?->stored())['value'];
         /* translators: 1: number of lots, 2: the mean per piece */
-        $hint    = sprintf(_n('Value of the one lot with value (%2$s).', 'Mean of %1$d lots with value (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::number($suggestion->stored()));
+        $hint    = $suggestion === null
+            ? __('No other lot of this material has a value; type the value per piece.', 'taxmod-stock')
+            : sprintf(_n('Value of the one lot with value (%2$s).', 'Mean of %1$d lots with value (%2$s).', $suggestion->lots, 'taxmod-stock'), $suggestion->lots, ListPage::number($suggestion->stored()));
         $body    = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . self::actForm([['label' => __('Value per piece', 'taxmod-stock'), 'control' => $control, 'hint' => $hint . ' ' . __('Back via the list of recent changes.', 'taxmod-stock')]]);
         $icon    = self::icon('ICON_MONEY');
 
         return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline" novalidate>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . ListPage::dialogAction('taxmod-stock-value-' . $lot, $icon === '' ? __('Take over € value', 'taxmod-stock') : __('Take value from mean', 'taxmod-stock'),
-                $this->dialogTitle(__('Take over value', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Apply', 'taxmod-stock'), '', $icon)
+            . ListPage::dialogAction('taxmod-stock-value-' . $lot, $suggestion === null ? __('Enter value', 'taxmod-stock') : ($icon === '' ? __('Take over € value', 'taxmod-stock') : __('Take value from mean', 'taxmod-stock')),
+                $this->dialogTitle($suggestion === null ? __('Enter value', 'taxmod-stock') : __('Take over value', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'wertuebernehmen', __('Apply', 'taxmod-stock'), '', $icon)
             . '</form>';
     }
 

@@ -12226,6 +12226,65 @@ final class StockService
     }
 
     /**
+     * Plan 2.0 B12 «Satz packen» (provisional): `$sets` sets of a set or kit material packed at one place from what lies free
+     * there — per part its target from «Set-Inhalt» or the kit's revision, oldest lot first; what reservations name stays.
+     * One Vorgang: the parts out, one new lot of the set in at the same place, worth what its parts were worth.
+     *
+     * @return int the Vorgang
+     */
+    public function packSet(int $set, int $sets, int $place, string $today, string $title = ''): int
+    {
+        $kit = $this->kitOf($set);
+
+        if ($sets < 1 || $place <= 0 || $kit === null || $kit['content'] === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $ledger = $this->ledger();
+        $named  = $this->reservations()->boundLots();
+        $takes  = [];
+
+        foreach ($kit['content'] as $thing => $each) {
+            $needed = $each * $sets;
+            $lots   = $ledger->lotsOf($thing);
+            sort($lots);
+
+            foreach ($lots as $lot) {
+                $there = (float) ($ledger->placesOf($lot)[$place] ?? 0.0);
+                $free  = max(0.0, $there - (float) ($named[$lot] ?? 0.0));
+                $take  = min($free, $needed);
+
+                if ($take > 1e-9) {
+                    $takes[] = ['lot' => $lot, 'take' => $take];
+                    $needed -= $take;
+                }
+
+                if ($needed <= 1e-9) {
+                    break;
+                }
+            }
+
+            if ($needed > 1e-9) {
+                throw StockError::notEnoughToPack($thing, $place);
+            }
+        }
+
+        // The set is worth what its parts were worth — known only when every part carries a value in one unit.
+        $values = $this->valuesPerPiece(array_column($takes, 'lot'));
+        $units  = array_unique(array_map(static fn (array $v): ?string => $v['unit'], $values));
+        $value  = count($values) === count(array_unique(array_column($takes, 'lot'))) && count($units) === 1
+            ? self::scaled(['amount' => array_sum(array_map(static fn (array $t): float => $values[$t['lot']]['amount'] * $t['take'], $takes)), 'unit' => reset($units)], 1.0 / $sets)
+            : null;
+
+        $name  = $this->things()->word($set);
+        /* translators: 1: sets, 2: the set material */
+        $note  = sprintf(__('Packed: %1$d × «%2$s» from its parts.', 'taxmod-stock'), $sets, $name);
+        $title = trim($title) !== '' ? trim($title) : sprintf(/* translators: %s: the set material */ __('Packing %s', 'taxmod-stock'), $name);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->pack($takes, $set, (float) $sets, $name, $value, $place, $title, $note)));
+    }
+
+    /**
      * 2.0 item 36 «Demontage» (provisional): `$pieces` of a device lot at one place are taken apart; what is won comes in
      * at the same place as new lots, with the device's Bestellposition as Herkunft and the device as Bezug — one Vorgang of
      * the kind «Demontage» (act 894660). Without parts named, an own board gives the parts list of its revision. Won parts

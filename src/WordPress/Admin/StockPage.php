@@ -672,6 +672,7 @@ final class StockPage
                     $this->title(__('Split', 'taxmod-stock'), $today)
                 ),
                 'vereinzeln'   => $this->stock->separateLot(absint($_POST['lot'] ?? 0), absint($_POST['place'] ?? 0), absint($_POST['sets'] ?? 0), $today),
+                'satzpacken'   => $this->stock->packSet($thing, absint($_POST['sets'] ?? 0), absint($_POST['location'] ?? 0), $today),
                 'demontieren'  => $this->stock->dismantleLot(absint($_POST['lot'] ?? 0), absint($_POST['place'] ?? 0), absint($_POST['pieces'] ?? 0), self::wonParts(), $today),
                 'verbrauch'    => $this->stock->bookConsumption(
                     $thing,
@@ -756,6 +757,7 @@ final class StockPage
                 'einlagern'      => __('Undone: the order item can be booked in again.', 'taxmod-stock'),
                 'zerlegen'  => __('Split: the pieces lie as their own lots at the same place, one material per length.', 'taxmod-stock'),
                 'vereinzeln' => __('Separated: the content lies as its own lots at the same place, with the order item of the set. Back: «Storno» of the transaction.', 'taxmod-stock'),
+                'satzpacken' => __('Packed: the parts left their lots, the sets lie as a new lot at the same place. Back: «Storno» of the transaction.', 'taxmod-stock'),
                 'seriennummer' => __('Serial number saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'charge'       => __('Batch saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'demontieren' => __('Dismantled: the parts won lie as their own lots at the same place, without value. Back: «Storno» of the transaction.', 'taxmod-stock'),
@@ -783,7 +785,7 @@ final class StockPage
             }
 
             // D-1597: the new lots' labels are offered on the next Bestand page, never printed by themselves.
-            if (in_array($kind, ['zerlegen', 'vereinzeln', 'demontieren'], true) && is_int($result)) {
+            if (in_array($kind, ['zerlegen', 'vereinzeln', 'demontieren', 'satzpacken'], true) && is_int($result)) {
                 set_transient(self::SPLIT_LOTS . get_current_user_id(), $this->stock->lotsBroughtInBy($result), 10 * MINUTE_IN_SECONDS);
             }
 
@@ -858,7 +860,7 @@ final class StockPage
                 'lager'        => ['material', ['thing' => $thing, 'view' => 'lager']],
                 'extras'       => ['material', ['thing' => $thing, 'view' => 'extras']],
                 'quellen'      => ['material', ['thing' => $thing, 'view' => 'einkauf']],
-                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'vereinzeln', 'demontieren' => ['material', ['thing' => $thing, 'view' => 'bestand']],
+                'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'vereinzeln', 'demontieren', 'satzpacken' => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => absint($_POST['material'] ?? 0), 'view' => 'bestand']],
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
@@ -919,7 +921,7 @@ final class StockPage
                 'setaendern'        => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 'quellen'           => ['material', ['thing' => $thing, 'view' => 'einkauf']],
                 'extras'            => ['material', ['thing' => $thing, 'view' => 'extras']],
-                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'vereinzeln', 'demontieren', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
+                'lager', 'umbuchen', 'storno', 'verbrauchstorno', 'inventurstorno', 'sammelstorno', 'zerlegen', 'vereinzeln', 'demontieren', 'satzpacken', 'materialwechsel', 'sammelmaterialwechsel' => ['material', ['thing' => $thing, 'view' => $kind === 'lager' ? 'lager' : 'bestand']],
                 'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
@@ -3204,7 +3206,7 @@ final class StockPage
             ], $rows) . '</section>';
         }
 
-        return ($broken === [] ? '' : '<p class="taxmod-warning taxmod-semibold">'
+        return $this->packDialog($thing, $wanted, $names) . ($broken === [] ? '' : '<p class="taxmod-warning taxmod-semibold">'
             /* translators: %s: links to the incomplete set lots */
             . sprintf(esc_html(_n('Incomplete: %s — a part is missing or short against the target.', 'Incomplete: %s — parts are missing or short against the target.', count($broken), 'taxmod-stock')), implode(', ', $broken)) . '</p>') . $html;
     }
@@ -5086,6 +5088,39 @@ final class StockPage
         return ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction($switch, __('Separate', 'taxmod-stock'), $this->dialogTitle(__('Separate', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'vereinzeln', __('Separate now', 'taxmod-stock'), '', 'screenoptions', true)
+            . '</form>';
+    }
+
+    /**
+     * Plan 2.0 B12 «Satz packen» (provisional): sets of this set or kit material packed from their parts at one place — the
+     * dialog names the parts per set and asks how many sets and where; the parts must lie free there.
+     *
+     * @param array<int, float>  $wanted part → pieces per set
+     * @param array<int, string> $names
+     */
+    private function packDialog(int $thing, array $wanted, array $names): string
+    {
+        if ($wanted === [] || ! current_user_can(StockRights::BOOK)) {
+            return '';
+        }
+
+        $items = '';
+
+        foreach ($wanted as $part => $count) {
+            $items .= '<li>' . esc_html(ListPage::number($count) . ' × ' . (($names[$part] ?? '') !== '' ? $names[$part] : '#' . $part)) . '</li>';
+        }
+
+        $rows = [
+            ['label' => __('Number of sets', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'sets', '1', ['min' => 1, 'step' => 1, 'required' => true])],
+            ['label' => __('Place', 'taxmod-stock'), 'control' => $this->stock->placeChooser('location', 0, '', [], title: __('Where the parts lie and the sets go', 'taxmod-stock')),
+                'hint' => __('The parts are taken from what lies free there, oldest lot first; the sets come in there as one new lot.', 'taxmod-stock')],
+            ['label' => __('Each set takes', 'taxmod-stock'), 'control' => '<ul class="taxmod-stock-separate-parts">' . $items . '</ul>'],
+        ];
+        $body = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '">' . self::actForm($rows);
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
+            . ListPage::dialogAction('taxmod-stock-pack-' . $thing, __('Pack sets', 'taxmod-stock'), $this->dialogTitle(__('Pack sets', 'taxmod-stock'), $thing, 0), $body, 'booking', 'satzpacken', __('Pack now', 'taxmod-stock'), '', 'screenoptions', true)
             . '</form>';
     }
 

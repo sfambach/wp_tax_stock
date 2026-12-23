@@ -713,6 +713,41 @@ final class Bookings
     }
 
     /**
+     * Plan 2.0 B12 «Satz packen» (provisional), the way back of {@see separate()}: the parts of `$sets` sets leave their lots
+     * at one place and come back there as one new lot of the set material — one Vorgang, its Bezug the set material, kind
+     * «Verbrauch» like «Vereinzeln». The set's value is what its parts were worth.
+     *
+     * @param list<array{lot: int, take: float}> $takes
+     * @param array{amount: string, unit: string|null}|null $value per set
+     * @return list<array<string, mixed>>
+     */
+    public function pack(array $takes, int $thing, float $sets, string $name, ?array $value, int $place, string $title, string $note): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('transaction_reference')) {
+            throw StockError::notConfigured('fields.transaction_reference');
+        }
+
+        $this->start();
+
+        foreach ($takes as $take) {
+            $this->line($title, (string) $take['lot'], self::signed(-$take['take']), null, $place);
+        }
+
+        $set = $this->lot($name, (string) $thing, null, $this->valueOf($value), $note, $place);
+        $this->line($name, $set, self::signed($sets), null, $place);
+
+        $head = [(string) $s->field('transaction_reference') => (string) $thing];
+
+        if ($s->hasField('description')) {
+            $head[(string) $s->field('description')] = $note;
+        }
+
+        return $this->finish($title, 'kind_consumption', $head);
+    }
+
+    /**
      * D-1143: the finished things of a build order as one Vorgang «Zugang» with the order as its Bezug — new lots at the
      * place, and cancelled pieces taken back from this order's lots.
      *

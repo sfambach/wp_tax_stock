@@ -126,6 +126,7 @@ final class Messages
             /* translators: %s: record id of the thing */
             'not_enough_for_build'      => sprintf(__('Material #%s is not in the container in the quantity needed — nothing booked.', 'taxmod-stock'), $error->detail),
             /* translators: %s: thing@place */
+            'not_enough_to_pack'        => sprintf(__('%s: not enough of this part lies free at the place — no set packed.', 'taxmod-stock'), $error->detail),
             'not_enough_to_pick'        => sprintf(__('%s: not that much free material lies at the named place — nothing transferred.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the thing */
             'not_taken_for_build'       => sprintf(__('This order did not take as much of material #%s as is to be returned — nothing booked.', 'taxmod-stock'), $error->detail),

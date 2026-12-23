@@ -6,6 +6,11 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Reserved: what lies in the box and below now belongs to the reference; the stock stays where it is.' => 'Reserviert: Was im Gebinde und darunter liegt, gehört jetzt zum Bezug; der Bestand bleibt, wo er ist.',
+        'Nothing free lies in the box, or it is reserved as a whole already.' => 'Im Gebinde liegt nichts Freies, oder es ist schon als Ganzes reserviert.',
+        'Reserve box for …' => 'Gebinde reservieren für …',
+        'Reserve box for a reference' => 'Gebinde für einen Bezug reservieren',
+        '%d stock lot in the box and below is reserved for the reference, each where it lies. Lots reserved already stay as they are; what comes in later is not included.' => "%d Bestandsposten im Gebinde und darunter wird für den Bezug reserviert, dort wo er liegt. Schon reservierte Posten bleiben, wie sie sind; was später dazukommt, ist nicht dabei.\0%d Bestandsposten im Gebinde und darunter werden für den Bezug reserviert, dort wo sie liegen. Schon reservierte Posten bleiben, wie sie sind; was später dazukommt, ist nicht dabei.",
         'Booked empty' => 'Leer gebucht',
         'Places whose stock was booked down to nothing. Count them once to confirm they are really empty; a count without differences is enough.' => 'Plätze, deren Bestand auf null gebucht wurde. Einmal zählen, um zu bestätigen, dass sie wirklich leer sind; eine Zählung ohne Abweichung reicht.',
         'Empty since' => 'Leer seit',

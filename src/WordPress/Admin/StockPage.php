@@ -342,7 +342,7 @@ final class StockPage
         }
 
         // D-1058: the row buttons carry their purchase in the value, «nichteinlagern-<id>» and «einlagern-<id>».
-        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $rowPurchase = preg_match('/^(setaendern|positioneinlagern|eingangumbuchen|angekommen|nichtangekommen|wareneingangzurueck|nichteinlagern|einlagern|bilduebernehmen|umhaengen|reservieren|freigeben|inventurzu|inventurauf|ortkopieren|ortloeschen|artkopieren|artloeschen|unterplaetze|artwechsel|kurzzeichen|gebindereservieren)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
         $kind        = $rowPurchase > 0 ? $m[1] : $kind;
         // Review 12.12.2026: «reservieren-<Ort>» (D-1082, the flag of a place) and «reservieren» (a reservation of material) met in one
         // arm of the matches below, and the first arm won: the flag was never set, the booking refused it for want of a subject. The
@@ -555,6 +555,13 @@ final class StockPage
                 ),
                 // D-1082: the flag «reserviert für Produktion», set and taken off from the row's dialog.
                 'ortreservieren', 'freigeben' => $this->stock->reservePlace($rowPurchase, $kind === 'ortreservieren'),
+                'gebindereservieren' => $this->stock->reserveBox(
+                    $rowPurchase,
+                    absint($_POST['subject'] ?? 0),
+                    sanitize_text_field(wp_unslash((string) ($_POST['deadline'] ?? ''))),
+                    $today,
+                    $this->title(__('Reservation', 'taxmod-stock'), $today)
+                ),
                 // Stefan 07.12.2026: «Inventur abgeschlossen» and its way back «Inventur wieder öffnen» (D-1611), per place or ticked.
                 'inventurzu', 'inventurauf' => $this->stock->setInventoryOpen([$rowPurchase], $kind === 'inventurauf'),
                 'inventurensammelzu' => $this->stock->setInventoryOpen(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), false),
@@ -691,6 +698,7 @@ final class StockPage
                 'artloeschen'    => __('Deleted: the place type is in the bin; back via the list of recent changes.', 'taxmod-stock'),
                 'kopieren'       => __('Copied: the new material carries the old one\'s data and stock view, but no stock; please enter order numbers again.', 'taxmod-stock'),
                 'ortreservieren' => __('Reserved for production: everything that lies there and below is reserved.', 'taxmod-stock'),
+                'gebindereservieren' => __('Reserved: what lies in the box and below now belongs to the reference; the stock stays where it is.', 'taxmod-stock'),
                 'freigeben'      => __('Mark removed: whatever lies there is no longer reserved.', 'taxmod-stock'),
                 'inventurzu', 'inventurensammelzu' => __('Stocktaking closed: the flag «Stocktaking open» is gone. Back: «Reopen stocktaking» at the storage place.', 'taxmod-stock'),
                 'inventurauf', 'inventurensammelauf' => __('Stocktaking open again: the storage place is back in the list «Stocktaking open».', 'taxmod-stock'),
@@ -809,7 +817,7 @@ final class StockPage
                 'artloeschen'  => ['platzarten', []],
                 'materialloeschen' => ['material', []],
                 'gruppeanlegen' => ['gruppenbestand', array_filter(['group' => $copy])],
-                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben' => ['lagerstruktur', []],
+                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'gebindereservieren' => ['lagerstruktur', []],
                 'reihenfolge'  => ['lagerstruktur', ['ort' => absint($_POST['place'] ?? 0)]],
                 'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
@@ -850,7 +858,7 @@ final class StockPage
                 'sammelstilllegen', 'sammelaktivieren' => ['material', []],
                 'gruppeanlegen'     => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
                 'materialanlegen'   => ['gruppenbestand', array_filter(['group' => absint($_POST['group'] ?? 0)])],
-                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge' => ['lagerstruktur', []],
+                'umhaengen', 'orteverschieben', 'ort', 'ortreservieren', 'freigeben', 'reihenfolge', 'gebindereservieren' => ['lagerstruktur', []],
                 'inventurzu', 'inventurauf', 'inventurensammelzu', 'inventurensammelauf' => ['inventuroffen', []],
                 'aufteilen'         => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'split' => absint($_POST['purchase'] ?? 0)]],
                 'seteinlagern'      => ['wareneingang', ['order' => absint($_POST['order'] ?? 0), 'set' => absint($_POST['purchase'] ?? 0)]],
@@ -6878,7 +6886,8 @@ final class StockPage
             [$this->newPlaceDialog($place, 'lagerstruktur'), ...($this->stock->canCreateSubPlaces($place) ? [$this->subPlacesButton($place)] : []), $this->kindChangeDialog($place, $tree),
                 ...($proposals === [] ? [] : [$this->formStart('kurzzeichen-' . $place) . $this->returnFields('lagerstruktur', $place) . ListPage::button(__('Create short codes', 'taxmod-stock'), attributes: ['title'
                     => sprintf(/* translators: %d: number of places */ _n('%d place without short code gets its own', '%d places without short code get theirs', count($proposals), 'taxmod-stock'), count($proposals))]) . '</form>']), $this->copyPlaceDialog($place, $tree, count($below) - 1), $this->movePlaceDialog($place, $tree), $this->deletePlaceDialog($place, $tree)],
-            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isFlagged($place), $all) . '</form>'],
+            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isFlagged($place), $all) . '</form>',
+                ...($tree->isMovable($place) ? [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveBoxDialog($place) . '</form>'] : [])],
             [$label],
         ];
         $form = (string) apply_filters('taxmod_record_editor', '', $place, $back, $groups);
@@ -8167,6 +8176,39 @@ final class StockPage
 
         return ' <span class="taxmod-stock-reserved taxmod-reserved-badge">'
             . esc_html($holder === $place ? __('reserved for production', 'taxmod-stock') : __('reserved', 'taxmod-stock')) . '</span>';
+    }
+
+    /**
+     * B8 (2.0, provisional): a box reserved for a Bezug with a deadline — the dialog says how many lots it takes; greyed with the
+     * reason when nothing free lies there.
+     */
+    private function reserveBoxDialog(int $box): string
+    {
+        $rows = $this->stock->boxReservationRows($box);
+
+        if ($rows === []) {
+            $why = __('Nothing free lies in the box, or it is reserved as a whole already.', 'taxmod-stock');
+
+            return ListPage::button(__('Reserve box for …', 'taxmod-stock'), attributes: ['type' => 'button', 'disabled' => '', 'title' => $why]);
+        }
+
+        $choices = [];
+
+        foreach ($this->stock->subjects() as $group => $records) {
+            foreach ($records as $id => $word) {
+                $choices[$id] = $group . ' · ' . $word;
+            }
+        }
+
+        $body = '<label class="taxmod-block">' . esc_html__('Reference', 'taxmod-stock') . '<br>' . SelectMarkup::of('subject', $choices, attributes: ['class' => 'taxmod-full-width', 'required' => 'required'], nothingWord: '—') . '</label>'
+            . ($this->stock->structure()->hasField('transaction_deadline') ? '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Deadline (optional)', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::Moment, 'deadline', '', ['note' => 'date']) . '</label>' : '')
+            . '<p class="description">' . esc_html(sprintf(
+                /* translators: %d: number of stock lots */
+                _n('%d stock lot in the box and below is reserved for the reference, each where it lies. Lots reserved already stay as they are; what comes in later is not included.', '%d stock lots in the box and below are reserved for the reference, each where they lie. Lots reserved already stay as they are; what comes in later is not included.', count($rows), 'taxmod-stock'),
+                count($rows)
+            )) . '</p>';
+
+        return ListPage::dialogAction('taxmod-stock-reserve-box-' . $box, __('Reserve box for …', 'taxmod-stock'), __('Reserve box for a reference', 'taxmod-stock'), $body, 'booking', 'gebindereservieren-' . $box, __('Reserve', 'taxmod-stock'));
     }
 
     /**

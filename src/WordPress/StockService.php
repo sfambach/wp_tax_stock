@@ -6657,6 +6657,58 @@ final class StockService
     }
 
     /**
+     * B8 (2.0, provisional): a box reserved for a Bezug — everything that lies in it and in the places inside it, each lot where
+     * it lies, as one reservation of the subject (one act). Lots already bound to a reservation stay as they are; what comes into
+     * the box later is not reserved by this. Refused when nothing free lies there.
+     *
+     * @return array<string, mixed> the modeller's answer
+     */
+    public function reserveBox(int $box, int $subject, string $deadline, string $today, string $title): array
+    {
+        $rows = $this->boxReservationRows($box);
+
+        if ($rows === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->reserveRows($subject, $deadline, $rows, $today, $title);
+    }
+
+    /**
+     * B8: what {@see reserveBox()} would reserve — per lot and place inside the box, the free rest; lots bound already and places
+     * reserved as a whole are left out.
+     *
+     * @return list<ReservationRow>
+     */
+    public function boxReservationRows(int $box): array
+    {
+        $inside = array_flip($this->locationTree()->withAllBelow($box));
+        $bound  = $this->boundLots();
+        $ledger = $this->ledger();
+        $areas  = $this->reservedPlaces();
+        $rows   = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $at) {
+            $thing = $ledger->thingOf($lot);
+
+            if ($thing === null || isset($bound[$lot])) {
+                continue;
+            }
+
+            foreach (array_intersect_key($at, $inside) as $place => $quantity) {
+                // A place reserved as a whole (production, a project's or the sales box, D-1082/D-1720) keeps its own Bezug.
+                if ($areas->reservingPlaceOf((int) $place) !== null) {
+                    continue;
+                }
+
+                $rows[] = new ReservationRow($thing, DecimalText::stored($quantity), $lot, null, (int) $place);
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * D-1301: several positions for one subject's reservation in one act — a project, a sale or a production order alike,
      * by the Bezug that may name any record.
      *

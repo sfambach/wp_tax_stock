@@ -9995,7 +9995,7 @@ final class StockService
      * «Alternative Bezeichnungen» and the shop with its number and price becomes the first source of supply. Without an
      * answer the material is made as typed and the number stands as its source number alone.
      *
-     * @return array{thing: int, offer: ?array<string, mixed>, number: string}
+     * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string}
      */
     public function createThingFromPart(string $name, int $group, string $typed): array
     {
@@ -10016,9 +10016,7 @@ final class StockService
         $s      = $this->structure();
         $alias  = $text('maker_number') !== '' ? $text('maker_number') : $number;
 
-        $changes = $s->hasField('thing_aliases') && $alias !== ''
-            ? [['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('thing_aliases') => ['values' => [$alias]]]]]
-            : [];
+        $changes = $s->hasField('thing_aliases') && $alias !== '' ? [$this->aliasChange($thing, $alias)] : [];
 
         if ($s->hasNode('source') && $s->hasField('lager_sources')) {
             $firms = array_replace([], ...array_values($this->firms()));
@@ -10032,16 +10030,35 @@ final class StockService
             $changes = [...$changes, ...(new LagerChanges($s))->sourceLines($thing, $this->lagerRecordOf($thing), ['new0' => $line], [])];
         }
 
-        // The material stands already; what the shop gave follows in one act — refused, the material stays as typed.
+        // The material stands already; what the shop gave follows in one act — refused, the material stays as typed and the
+        // refusal is named (Zwischenlauf 4: it was swallowed).
         try {
             if ($changes !== []) {
                 $this->modelWrite($changes);
             }
-        } catch (StockError) {
-            return ['thing' => $thing, 'offer' => null, 'number' => $number];
+        } catch (StockError $refused) {
+            return ['thing' => $thing, 'offer' => null, 'number' => $number, 'refused' => $refused->getMessage()];
         }
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => ''];
+    }
+
+    /**
+     * Zwischenlauf 4: «Alternative Bezeichnungen» is live a composition 0..* on «Alternative Bezeichnung» (one text field per
+     * part), in the seed a plain list of texts — the alias is written in the form the field has.
+     *
+     * @return array<string, mixed>
+     */
+    private function aliasChange(int $thing, string $alias): array
+    {
+        $field = $this->structure()->field('thing_aliases');
+        $door  = new ModelDoor();
+        $inner = $door->fields($door->targetOf($field));
+        $texts = array_filter($inner, static fn (array $f): bool => $f['kind'] === 'composition' && $f['type'] !== null && ! $f['records'] && ! str_contains($f['multiplicity'], '*'));
+        $named = array_filter($texts, static fn (array $f): bool => preg_match('/bezeichnung|name|text/i', $f['name']) === 1);
+        $text  = array_key_first($named !== [] ? $named : $texts);
+
+        return ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => $text === null ? ['values' => [$alias]] : ['new0' => [(string) $text => $alias]]]];
     }
 
     /**

@@ -19,5 +19,8 @@ final class PartNumberTest extends TestCase
         self::assertSame('SN74HCT125N', PartNumber::of('https://www.digikey.de/de/products/detail/texas-instruments/SN74HCT125N/277233'));
         self::assertSame('74HCT125', PartNumber::of('https://www.reichelt.de/index.html?q=74HCT125'));
         self::assertSame('', PartNumber::of(''));
+        // Zwischenlauf 4: Reichelt's article link and a bare LCSC number.
+        self::assertSame('119117', PartNumber::of('https://www.reichelt.de/index.html?ACTION=3&ARTICLE=119117'));
+        self::assertSame('C145837', PartNumber::of('C145837'));
     }
 }

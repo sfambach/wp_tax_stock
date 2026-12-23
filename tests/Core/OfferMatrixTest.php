@@ -30,6 +30,27 @@ final class OfferMatrixTest extends TestCase
         self::assertSame([], $m['rows'][3]);
     }
 
+    /** Stage 1.3, Frage 3 (provisional): the shipping is weighed — a lone cheap line goes where the rest is. */
+    #[Test]
+    public function with_shipping_known_a_lone_line_goes_to_the_shop_the_rest_is_bought_at(): void
+    {
+        $lines = [
+            ['purchase' => 1, 'quantity' => 1.0, 'offers' => [['merchant' => 'LCSC', 'price' => '5.00'], ['merchant' => 'Mouser', 'price' => '4.00']]],
+            ['purchase' => 2, 'quantity' => 1.0, 'offers' => [['merchant' => 'LCSC', 'price' => '1.00'], ['merchant' => 'Mouser', 'price' => '1.20']]],
+            ['purchase' => 3, 'quantity' => 1.0, 'offers' => [['merchant' => 'LCSC', 'price' => '2.00']]],
+        ];
+
+        self::assertSame([1 => 'Mouser', 2 => 'LCSC', 3 => 'LCSC'], OfferMatrix::build($lines)['pick']);
+
+        $m = OfferMatrix::build($lines, ['Mouser' => ['cost' => 20.0, 'free_from' => 50.0], 'LCSC' => ['cost' => 3.0]]);
+        self::assertSame([1 => 'LCSC', 2 => 'LCSC', 3 => 'LCSC'], $m['pick']);
+        self::assertEqualsWithDelta(8.0, $m['sums']['LCSC']['total'], 1e-9);
+        self::assertEqualsWithDelta(3.0, $m['sums']['LCSC']['shipping'], 1e-9);
+
+        // Free shipping from a goods value keeps the line where it is cheapest.
+        self::assertSame('Mouser', OfferMatrix::build($lines, ['Mouser' => ['cost' => 20.0, 'free_from' => 1.0], 'LCSC' => ['cost' => 3.0]])['pick'][1]);
+    }
+
     #[Test]
     public function a_cell_keeps_the_shops_page_of_its_offer(): void
     {

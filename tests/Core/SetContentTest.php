@@ -22,6 +22,13 @@ final class SetContentTest extends TestCase
         self::assertNull($rows[3]['wanted']);
     }
 
+    public function testCompleteOnlyWithEveryPartInFull(): void
+    {
+        self::assertTrue(SetContent::complete(SetContent::rows([10 => 5.0], [['lot' => 1, 'thing' => 10, 'quantity' => 6.0], ['lot' => 2, 'thing' => 13, 'quantity' => 1.0]])));
+        self::assertFalse(SetContent::complete(SetContent::rows([10 => 5.0, 11 => 1.0], [['lot' => 1, 'thing' => 10, 'quantity' => 5.0]])));
+        self::assertFalse(SetContent::complete(SetContent::rows([10 => 5.0], [['lot' => 1, 'thing' => 10, 'quantity' => 4.0]])));
+    }
+
     public function testMoreThanWanted(): void
     {
         self::assertSame('mehr', SetContent::rows([10 => 5.0], [['lot' => 1, 'thing' => 10, 'quantity' => 6.0]])[0]['state']);

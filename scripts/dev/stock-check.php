@@ -1966,6 +1966,19 @@ $pruefe(is_array($ein = $frage?->execute(['materials' => [$bc]])) && abs(($ein['
 $pruefe(is_wp_error($frage?->execute(['limit' => 0]) ?? new WP_Error()), 'a wrong limit is refused');
 $pruefe(is_array($seite = $frage?->execute(['limit' => 1])) && count($seite['materials']) <= 1 && $seite['total_materials'] >= count($seite['materials']), 'D-1324: the totals per material are paged by limit, total_materials counts them all');
 
+$pruefe(is_array($ein) && str_contains((string) ($ein['materials'][0]['link'] ?? ''), 'thing=' . $bc), 'each material row of the stock ability carries its stock page');
+
+// Agent abilities (2.0): the order item a delivery belongs to in one call, and the Logistik page of each record.
+$suche = wp_get_ability('taxmod-stock/find-position');
+$pruefe($suche !== null && ($suche->get_meta()['annotations']['readonly'] ?? false) === true, 'taxmod-stock/find-position is registered and only reads');
+$fund  = $suche?->execute(['material' => $r['lm']]);
+$zeile = is_array($fund) ? (array_column($fund['items'], null, 'purchase')[$r['kaufB']] ?? null) : null;
+$pruefe(is_array($zeile) && $zeile['order'] === $r['best'] && $zeile['lots'] !== [] && str_contains((string) ($zeile['links']['purchase'] ?? ''), '#taxmod-stock-purchase-' . $r['kaufB']), 'find-position names the received order item with its order, its lots and its link');
+$pruefe(is_wp_error($suche?->execute([]) ?? new WP_Error()), 'find-position without any criterion is refused');
+$knoten = (int) ($nun->things()->nodeOf($r['lm']) ?? 0);
+$links  = apply_filters('taxmod_agent_links', [], [$r['lm'] => $knoten, $r['kaufB'] => 0]);
+$pruefe(str_contains((string) ($links[$r['lm']] ?? ''), 'view=bestand') && str_contains((string) ($links[$r['kaufB']] ?? ''), '#taxmod-stock-purchase-' . $r['kaufB']), 'an agent gets the stock page of a material and the goods-in row of an order item');
+
 // D-1297, his choice: «Verbrauch» holds kinds below it; a consumption names a leaf, the Ersatzversand books «Verlust/Schwund».
 $vorBau = (new StockService())->ledger()->stockOf($r['t1']);
 $alt    = ConsumptionByKind::from((new StockService())->structureWithKinds(), (new StockService())->table('transaction'), (new StockService())->table('line'), (new StockService())->table('lot'), (new StockService())->table('money'))->cells();

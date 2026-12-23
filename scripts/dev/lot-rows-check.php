@@ -20,8 +20,9 @@ foreach ([
     'an opened row does not link its place'       => str_contains($page, "'ort' => \$line['place']], admin_url('admin.php')), \$places[\$line['place']]"),
     'the lot table does not link its place'       => str_contains($page, "'ort' => \$place], admin_url('admin.php')), \$places[\$place])"),
     // Stefan 21.11.2026: 1056 lots at one place killed «Platzbestand» — it draws one page of rows.
-    'a place draws all its lots at once'           => str_contains($page, "\$rows  = ListView::page(\$rows, \$paged, self::PER_PAGE);")
-        && str_contains($page, "ListPage::pagination(\$count, \$paged, self::PER_PAGE, static fn (array \$args): string => add_query_arg(\$args + ['page' => self::PAGE, 'tab' => 'lagerorte'"),
+    // Earth 23.12.: one page of visible rows; a set's folded parts stay with their head (SetFold).
+    'a place draws all its lots at once'           => str_contains($page, "\$rows   = array_merge([], ...ListView::page(\$blocks, \$paged, self::PER_PAGE));")
+        && str_contains($page, "ListPage::pagination(count(\$blocks), \$paged, self::PER_PAGE, static fn (array \$args): string => add_query_arg(\$args + ['page' => self::PAGE, 'tab' => 'lagerorte'"),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";

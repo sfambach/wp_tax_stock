@@ -53,7 +53,7 @@ final class StockRights
     /** Kinds of the booking form by right; every kind not named books stock (assumption C3). */
     private const KINDS = [
         self::CANCEL => ['storno', 'verbrauchstorno', 'inventurstorno', 'reservierungstorno', 'reservierungensammelstorno'],
-        Rights::CONFIGURE => ['inventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'artloeschen', 'ortkopieren', 'orteverschieben', 'gruppeanlegen'],
+        Rights::CONFIGURE => ['inventur', 'platzinventur', 'ort', 'platzart', 'ortloeschen', 'unterplaetze', 'kurzzeichen', 'reihenfolge', 'artwechsel', 'artkopieren', 'artloeschen', 'ortkopieren', 'orteverschieben', 'gruppeanlegen', 'ortarchivieren', 'ortaktivieren'],
         Rights::WRITE_DATA => ['lager', 'extras', 'verschieben', 'sammelverschieben', 'sammelvarianten', 'neuevariante', 'variantegruppe', 'varianteloesen', 'sammelvariantenloesen', 'sammelgruppe', 'sammelgruppeaufloesen', 'gruppeaufloesen', 'uebernehmen', 'kopieren', 'materialloeschen', 'materialstilllegen', 'materialaktivieren', 'sammelstilllegen', 'sammelaktivieren', 'materialanlegen', 'bilduebernehmen', 'quellen', 'kopiezuweisen'],
         self::INBOUND => ['positioneinlagern', 'wareneingang', 'aufteilen', 'seteinlagern', 'setaendern', 'bestellungprivat', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'umhaengen', 'eingangetiketten'],
     ];

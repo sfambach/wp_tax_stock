@@ -288,6 +288,13 @@ $pruefe($vorschlag5 === '1' && abs($s5->ledger()->stockOf((int) $m['set5']) - 1.
 $pruefe(StockPage::proposedSets(55, 0) === 1.0 && StockPage::proposedSets(110, 55) === 2.0 && StockPage::proposedSets(2, 55) === 2.0 && StockPage::proposedSets(60, 55) === 1.0,
     'the proposed number of sets: no content 1, 110 of 55 → 2, «2 St» → 2, 60 of 55 → 1');
 
+// Design-Nachtcheck 23.12. (G21): the number of sets read by the shared reader — the number field sends «1000», a plain «1.000»
+// is one, «1.000,5» German, empty or nonsense one set; the proposal is written plain, never as «1.000».
+$pruefe(StockPage::setsTyped('1000') === 1000.0 && StockPage::setsTyped('1.000') === 1.0 && StockPage::setsTyped('1.000,5') === 1000.5
+    && StockPage::setsTyped('') === 1.0 && StockPage::setsTyped('x') === 1.0 && StockPage::setsTyped('2,5') === 2.5,
+    'G21: the number of sets read by DecimalText::typed («1000», «1.000», «1.000,5», empty, «x», «2,5»)');
+$pruefe(\TaxmodStock\Core\QuantityParts::text(StockPage::proposedSets(55000, 55)) === '1000', 'a proposal of 1000 sets is written as «1000», not «1.000»');
+
 $_POST = [];
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

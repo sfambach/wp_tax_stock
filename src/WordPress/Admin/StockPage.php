@@ -4785,8 +4785,10 @@ final class StockPage
         // Beta 1.0.1 (S08, Stefan 22.12. the same): without a set content the purchase's 55 pieces were proposed as 55 sets. Without
         // one it is 1 set, the pieces typed make the rest; with one, pieces ÷ pieces per set where they divide, the purchase's count
         // where it is below one set's pieces (it counts the sets, «1 St» = 1 set), else 1.
-        $sets    = $draft !== null && $draft['sets'] !== '' ? $draft['sets'] : ListPage::number(self::proposedSets($count, $perSet));
-        $setsNum = (float) str_replace(',', '.', $sets) ?: 1.0;
+        // Design-Nachtcheck 23.12. (G21, D-1501): the number field holds a plain number (a German «1.000» would read as 1 there),
+        // and what it holds is read by the shared reader — empty or not a number is 1 set.
+        $sets    = $draft !== null && $draft['sets'] !== '' ? $draft['sets'] : QuantityParts::text(self::proposedSets($count, $perSet));
+        $setsNum = self::setsTyped($sets);
         // A kept form comes back row by row as it was left; else the set material's «Set-Inhalt» times the sets bought.
         $prefill = $draft !== null
             ? $draft['rows']
@@ -4858,6 +4860,14 @@ final class StockPage
             $intro . $fields . $content,
             []
         ) . '</form>';
+    }
+
+    /** Design-Nachtcheck 23.12. (G21, D-1501): the number of sets as typed, read by the shared reader; empty or not positive is 1. */
+    public static function setsTyped(string $typed): float
+    {
+        $number = (float) (DecimalText::typed($typed) ?? 0);
+
+        return $number > 0.0 ? $number : 1.0;
     }
 
     /**

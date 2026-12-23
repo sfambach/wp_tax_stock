@@ -2366,7 +2366,8 @@ final class Plugin
 
     /**
      * D-1260: `apply_filters('taxmod_stock_lots_of', null, ['materials' => [ids]])` answers material → lot → rest, only lots
-     * with something left, oldest first; read only.
+     * with something left, oldest first; read only. Ablauf-Test 23.12.: lots lying only on places reserved for another Bezug
+     * come after all others ({@see StockService::lotsWithRestFreeFirst()}), so a sale takes free stock first.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -2385,7 +2386,7 @@ final class Plugin
         $args = is_array($args) ? $args : [];
 
         try {
-            return self::reading()->lotsWithRest(array_values(array_filter(array_map('absint', is_array($args['materials'] ?? null) ? $args['materials'] : []))));
+            return self::reading()->lotsWithRestFreeFirst(array_values(array_filter(array_map('absint', is_array($args['materials'] ?? null) ? $args['materials'] : []))));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

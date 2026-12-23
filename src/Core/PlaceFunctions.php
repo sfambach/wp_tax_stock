@@ -28,8 +28,11 @@ final class PlaceFunctions
     /** N10 (2.0, Koordinator 23.12. nach Empfehlung): a workplace is a place with this function, no object of its own (value = model act). */
     public const WORKPLACE = 'function_workplace';
 
+    /** Plan 2.0 B3 (couch 11.12. «Ressource statt Unterwegs»): a moving place — person, cart, terminal — between take and put down. */
+    public const RESOURCE = 'function_resource';
+
     /** Every function key this class reads, in the order of the list «Platzfunktionen». */
-    public const KEYS = ['function_storage', self::INBOUND, self::OUTBOUND, self::TEST, self::CLARIFY, self::PACK, self::SALE, self::WORKPLACE];
+    public const KEYS = ['function_storage', self::INBOUND, self::OUTBOUND, self::TEST, self::CLARIFY, self::PACK, self::SALE, self::WORKPLACE, self::RESOURCE];
 
     /** @param array<string, list<int>> $places function key → the places with it, those below included */
     private function __construct(private readonly array $places)

@@ -2666,12 +2666,84 @@ final class StockService
         $found = (new \TaxmodStock\Core\Consistency($this->structure(), $this->table('lot'), $this->table('line'), $this->table('transaction'), $this->table('purchase'),
             $this->table('order'), $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::INBOUND)))->findings($since);
         $found['overbooked'] = $this->withoutPacksInPieces($found['overbooked']);
+        // Plan 2.0 B3: taken onto a resource and not put down for a week.
+        $old = gmdate('Y-m-d', time() - self::UNDERWAY_DAYS * DAY_IN_SECONDS);
+        $found['underway'] = array_values(array_filter($this->underway(), static fn (array $row): bool => $row['since'] !== '' && strcmp($row['since'], $old) < 0));
+
         // Stage 1.2 step 1: the stored place stock against the book — a finding, never corrected silently.
         if ($this->structure()->hasNode('place_stock') && $this->structure()->hasField('place_stock_lot')) {
             $found['place_stock'] = $this->placeStockDifferences();
         }
 
         return $found;
+    }
+
+    /** Plan 2.0 B3: what lies on a resource longer than this is a finding — it was taken and not put down. */
+    public const UNDERWAY_DAYS = 7;
+
+    /**
+     * Plan 2.0 B3 «Zweistufig umbuchen» (provisional): what lies on the resources (place function «Ressource») — per lot and
+     * resource the quantity and the day it came there, oldest first. Taking is an «Umbuchen» onto the resource; putting down
+     * is {@see putDown()}.
+     *
+     * @return list<array{lot: int, thing: int, place: int, quantity: float, since: string}>
+     */
+    public function underway(): array
+    {
+        $resources = $this->placeFunctions()->with(\TaxmodStock\Core\PlaceFunctions::RESOURCE);
+
+        if ($resources === []) {
+            return [];
+        }
+
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $held   = array_flip($resources);
+        $lines  = $this->table('line');
+        $deals  = $this->table('transaction');
+        $dayOf  = [];
+
+        foreach ($deals->ids() as $deal) {
+            $day = substr((string) ($deals->first($deal, $s->field('transaction_date')) ?? ''), 0, 10);
+
+            foreach (array_map('intval', $deals->all($deal, $s->field('transaction_lines'))) as $line) {
+                $at  = (int) $lines->first($line, $s->field('line_location'));
+                $lot = (int) $lines->first($line, $s->field('line_lot'));
+
+                if (isset($held[$at]) && (float) $lines->first($line, $s->field('line_quantity')) > 0.0 && strcmp($day, $dayOf[$lot . ':' . $at] ?? '') > 0) {
+                    $dayOf[$lot . ':' . $at] = $day;
+                }
+            }
+        }
+
+        $out = [];
+
+        foreach ($ledger->stockByPlace() as $lot => $at) {
+            foreach ($at as $place => $quantity) {
+                if (isset($held[$place]) && $quantity > 1e-9) {
+                    $out[] = ['lot' => (int) $lot, 'thing' => (int) $ledger->thingOf((int) $lot), 'place' => (int) $place, 'quantity' => (float) $quantity, 'since' => $dayOf[$lot . ':' . $place] ?? ''];
+                }
+            }
+        }
+
+        usort($out, static fn (array $a, array $b): int => [$a['since'], $a['lot']] <=> [$b['since'], $b['lot']]);
+
+        return $out;
+    }
+
+    /**
+     * Plan 2.0 B3: the second step — what a resource carries of a lot put down at its target place, one Vorgang «Umbuchung»;
+     * a reservation at the lot goes with it as with every «Umbuchen».
+     *
+     * @return array<string, mixed>
+     */
+    public function putDown(int $lot, int $resource, int $target, string $quantity, string $today, string $title): array
+    {
+        if (! $this->placeFunctions()->is($resource, \TaxmodStock\Core\PlaceFunctions::RESOURCE) || $target <= 0 || $target === $resource) {
+            throw StockError::nothingToBook();
+        }
+
+        return $this->moveLots([$lot], $resource, $target, $quantity, $today, $title);
     }
 
     /**

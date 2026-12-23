@@ -240,6 +240,8 @@ final class Structure
         'function_sale',
         // N10 (2.0, value = model act): «Arbeitsplatz» — where a build order is worked on.
         'function_workplace',
+        // Plan 2.0 B3 (value = model act): «Ressource» — a person, cart or terminal that carries what is taken until it is put down.
+        'function_resource',
         // D-1541: the one operator of a test filter built so far, «gleich».
         'operator_equals',
         // D-1425: where a part's price came from, and the unit the calculation's times are kept in.

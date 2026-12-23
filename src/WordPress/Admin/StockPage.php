@@ -162,7 +162,7 @@ final class StockPage
     private const PRICE_REFUSED = 'taxmod_stock_price_refused_';
 
     private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
-    private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern'];
+    private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern', 'ablegen'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'suche', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
     private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
@@ -673,6 +673,7 @@ final class StockPage
                 ),
                 'vereinzeln'   => $this->stock->separateLot(absint($_POST['lot'] ?? 0), absint($_POST['place'] ?? 0), absint($_POST['sets'] ?? 0), $today),
                 'satzpacken'   => $this->stock->packSet($thing, absint($_POST['sets'] ?? 0), absint($_POST['location'] ?? 0), $today),
+                'ablegen'      => $this->stock->putDown(absint($_POST['lot'] ?? 0), absint($_POST['from'] ?? 0), absint($_POST['location'] ?? 0), DecimalText::typed((string) wp_unslash($_POST['quantity'] ?? '')), $today, $this->title(__('Put down', 'taxmod-stock'), $today)),
                 'demontieren'  => $this->stock->dismantleLot(absint($_POST['lot'] ?? 0), absint($_POST['place'] ?? 0), absint($_POST['pieces'] ?? 0), self::wonParts(), $today),
                 'verbrauch'    => $this->stock->bookConsumption(
                     $thing,
@@ -758,6 +759,7 @@ final class StockPage
                 'zerlegen'  => __('Split: the pieces lie as their own lots at the same place, one material per length.', 'taxmod-stock'),
                 'vereinzeln' => __('Separated: the content lies as its own lots at the same place, with the order item of the set. Back: «Storno» of the transaction.', 'taxmod-stock'),
                 'satzpacken' => __('Packed: the parts left their lots, the sets lie as a new lot at the same place. Back: «Storno» of the transaction.', 'taxmod-stock'),
+                'ablegen'    => __('Put down: the lot lies at its target place, its reservation with it. Back: «Storno» of the transfer.', 'taxmod-stock'),
                 'seriennummer' => __('Serial number saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'charge'       => __('Batch saved at the lot. Back via the list of recent changes.', 'taxmod-stock'),
                 'demontieren' => __('Dismantled: the parts won lie as their own lots at the same place, without value. Back: «Storno» of the transaction.', 'taxmod-stock'),
@@ -994,6 +996,12 @@ final class StockPage
             $stay = sanitize_key((string) ($_POST['stage'] ?? ''));
             $to   = InboundPage::orderUrl(absint($_POST['order'] ?? 0), \TaxmodStock\Core\InboundStage::tryFrom($stay) !== null ? $stay : \TaxmodStock\Core\InboundStage::Arrived->value);
             wp_safe_redirect(($open > 0 ? add_query_arg('material', $open, $to) : $to) . ($jump ?? ''));
+            exit;
+        }
+
+        // Plan 2.0 B3: «Ablegen» stays on «Unterwegs», success or refusal.
+        if ($kind === 'ablegen') {
+            wp_safe_redirect(UnderwayPage::url());
             exit;
         }
 

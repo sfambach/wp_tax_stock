@@ -32,9 +32,10 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 
 $stock = new StockService();
 $s     = $stock->structure();
-$held  = $stock->reservedPlaces();
-$place = (int) (array_values(array_filter($stock->table('location')->ids(), static fn (int $p): bool => $held->reservingPlaceOf($p) === null))[0] ?? 0);
 $door  = new \Taxmod\WordPress\ModelDoor();
+// A place of its own: a test site may hold none that reserves nothing.
+$place = (int) ($door->write([['op' => 'create_record', 'node' => $s->node('location'), 'values' => [(string) $s->field('label') => '__scan place']]])['applied'][0]['id'] ?? 0);
+$stock = new StockService();
 $thing = (int) ($door->write([['op' => 'create_record', 'node' => $door->targetOf($s->field('lot_thing')), 'values' => [(string) $s->field('label') => '__scan Buzzer 3V']]])['applied'][0]['id'] ?? 0);
 $stock->bookCorrection([['thing' => $thing, 'place' => $place, 'quantity' => '7']], '__scan stock for the scan check', '2026-12-23');
 $stock = new StockService();

@@ -45,15 +45,20 @@ $option['fields'] = (array) ($option['fields'] ?? []) + ['lot_block_reason' => (
 update_option(StockService::OPTION, $option);
 
 $stock  = new StockService();
-$held  = $stock->reservedPlaces();
-$place = (int) (array_values(array_filter($stock->table('location')->ids(), static fn (int $p): bool => $held->reservingPlaceOf($p) === null))[0] ?? 0);
 $door  = new \Taxmod\WordPress\ModelDoor();
+// Two places of its own: a test site may hold no place that reserves nothing, or only one place (CI 23.12.).
+$made  = $door->write([
+    ['op' => 'create_record', 'node' => $s->node('location'), 'values' => [(string) $s->field('label') => '__br place A']],
+    ['op' => 'create_record', 'node' => $s->node('location'), 'values' => [(string) $s->field('label') => '__br place B']],
+]);
+$place = (int) ($made['applied'][0]['id'] ?? 0);
+$other = (int) ($made['applied'][1]['id'] ?? 0);
+$stock = new StockService();
 $thing = (int) ($door->write([['op' => 'create_record', 'node' => $door->targetOf($s->field('lot_thing'))]])['applied'][0]['id'] ?? 0);
 $stock->bookCorrection([['thing' => $thing, 'place' => $place, 'quantity' => '2']], '__br stock for the block check', '2026-12-23');
 $stock  = new StockService();
 $ledger = $stock->ledger();
 $lot    = (int) ($ledger->lotsOf($thing)[0] ?? 0);
-$other = (int) (array_values(array_diff($stock->table('location')->ids(), [$place]))[0] ?? 0);
 $check($lot > 0 && $other > 0, 'a lot of its own at a place that reserves nothing, and another place');
 $before = (float) ($stock->blockedByThing()[$thing] ?? 0.0);
 

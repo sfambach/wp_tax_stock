@@ -677,6 +677,40 @@ final class Bookings
     }
 
     /**
+     * Plan 1.2 «Vereinzeln im Bestand als Buchung» (provisional): `$take` of a lot leave its place and come back there as
+     * new lots of other materials — a set or an assortment box taken apart. The new lots keep the source's Bestellposition
+     * (its Herkunft) and name the lot they came from; the Bezug is the source material. Kind «Verbrauch» like «Zerlegen»
+     * (D-1596) until the model has a kind «Vereinzelung» of its own (a model act).
+     *
+     * @param list<array{thing: int, quantity: float, name: string, value: array{amount: string, unit: string|null}|null}> $parts
+     * @return list<array<string, mixed>>
+     */
+    public function separate(int $lot, int $place, float $take, ?int $purchase, array $parts, int $reference, string $title, string $note): array
+    {
+        $s = $this->structure;
+
+        if (! $s->hasField('transaction_reference')) {
+            throw StockError::notConfigured('fields.transaction_reference');
+        }
+
+        $this->start();
+        $this->line($title, (string) $lot, self::signed(-$take), null, $place);
+
+        foreach ($parts as $part) {
+            $new = $this->lot($part['name'], (string) $part['thing'], $purchase === null ? null : (string) $purchase, $this->valueOf($part['value']), $note, $place);
+            $this->line($part['name'], $new, self::signed($part['quantity']), null, $place);
+        }
+
+        $head = [(string) $s->field('transaction_reference') => (string) $reference];
+
+        if ($s->hasField('description')) {
+            $head[(string) $s->field('description')] = $note;
+        }
+
+        return $this->finish($title, 'kind_consumption', $head);
+    }
+
+    /**
      * D-1143: the finished things of a build order as one Vorgang «Zugang» with the order as its Bezug — new lots at the
      * place, and cancelled pieces taken back from this order's lots.
      *

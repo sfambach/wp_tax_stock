@@ -10904,6 +10904,48 @@ final class StockService
     }
 
     /**
+     * Plan 1.2 «Vereinzeln» (provisional; Idealbild «Sortimentskasten auflösen»): `$sets` of a set or kit lot at one place
+     * are taken apart into their content (D-1381 «Set-Inhalt», or the revision of a kit) — one Vorgang, the parts as new lots
+     * at the same place with the source's Bestellposition as Herkunft. The value of a set is split evenly over its pieces
+     * (D-1381 «Gesamt ÷ Teile»).
+     *
+     * @return int the Vorgang
+     */
+    public function separateLot(int $lot, int $place, int $sets, string $today, string $title = ''): int
+    {
+        $s      = $this->structure();
+        $ledger = $this->ledger();
+        $source = $ledger->thingOf($lot) ?? throw StockError::cutNoLot($lot);
+        $kit    = $this->kitOf($source);
+
+        if ($sets < 1 || $kit === null || $kit['content'] === []) {
+            throw StockError::nothingToBook();
+        }
+
+        if ((float) ($ledger->placesOf($lot)[$place] ?? 0.0) + 1e-9 < $sets) {
+            throw StockError::cutTooShort($lot, $sets);
+        }
+
+        $things   = $this->things();
+        $perSet   = $this->valuesPerPiece([$lot])[$lot] ?? null;
+        $pieces   = array_sum($kit['content']);
+        $perPiece = $perSet === null || $pieces <= 0.0 ? null : ['amount' => $perSet['amount'] / $pieces, 'unit' => $perSet['unit']];
+        $purchase = $s->hasField('lot_purchase') ? (int) ($this->table('lot')->first($lot, $s->field('lot_purchase')) ?? 0) : 0;
+        $name     = $things->word($source);
+        $parts    = [];
+
+        foreach ($kit['content'] as $thing => $quantity) {
+            $parts[] = ['thing' => $thing, 'quantity' => $quantity * $sets, 'name' => $things->word($thing), 'value' => self::scaled($perPiece, 1.0)];
+        }
+
+        /* translators: 1: sets, 2: the set material, 3: the lot */
+        $note  = sprintf(__('Separated: %1$d × «%2$s» from lot #%3$d.', 'taxmod-stock'), $sets, $name, $lot);
+        $title = trim($title) !== '' ? trim($title) : sprintf(/* translators: %s: the set material */ __('Separation %s', 'taxmod-stock'), $name);
+
+        return $this->dealOf($this->modelWrite(($this->bookings($today))->separate($lot, $place, (float) $sets, $purchase > 0 ? $purchase : null, $parts, $source, $title, $note)));
+    }
+
+    /**
      * D-1597: the lots a Vorgang brought in (its lines with a positive quantity) — after «Zerlegen» the pieces and the rest.
      *
      * @return list<int>

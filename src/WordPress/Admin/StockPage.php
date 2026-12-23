@@ -2279,6 +2279,18 @@ final class StockPage
         $refIds = array_values(array_unique($refs));
         $labels = $refIds === [] ? [] : $this->stock->recordLabels($refIds);
         $nodes  = $refIds === [] ? [] : $this->stock->nodesOf($refIds);
+        // Stage 1.3 (Stefan 23.12. «Ja, Bestellposition»): the item is the Vorgang — its stage beside it.
+        $lotRows  = $this->stock->table('lot');
+        $received = [];
+
+        foreach ($lotRows->ids() as $lot) {
+            $received[(int) $lotRows->first($lot, $s->field('lot_purchase'))] = true;
+        }
+
+        $stageWord = [
+            'demand' => __('Demand', 'taxmod-stock'), 'offer' => __('Offer chosen', 'taxmod-stock'), 'list' => __('Shopping list', 'taxmod-stock'),
+            'ordered' => __('Ordered', 'taxmod-stock'), 'received' => __('Received', 'taxmod-stock'), 'cancelled' => __('Cancelled', 'taxmod-stock'),
+        ];
         $forOf  = static function (int $id) use ($refs, $labels, $nodes): string {
             if (! isset($refs[$id])) {
                 return '';
@@ -2327,6 +2339,7 @@ final class StockPage
                 . $forOf($id),
                 ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
                 . ($shop === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop)),
+                esc_html($stageWord[$p->stageOf($id, $order, $orders, $purchases, $received)] ?? '—'),
                 esc_html($merchant === '' ? '—' : $merchant),
                 // Nacht-Review 12.12. (Datum/Zahl): date and quantity as the site writes them.
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : (ListPage::date($date) ?: $date)),
@@ -2337,7 +2350,7 @@ final class StockPage
         }
 
         return $this->sourcesSection($thing, $priced) . '<h3>' . esc_html__('Order items', 'taxmod-stock') . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Vendor', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Stage', 'taxmod-stock')], [__('Vendor', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
                 [__('Quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Cost price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total price', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 

@@ -145,6 +145,12 @@ final class Plugin
     public const LOT_LABEL_BUTTON = 'taxmod_stock_lot_label_button';
     /** F49 (Stefan 19.12.): «Neue Projektbox» for a project's page — `['project' => id, 'name' => proposal, 'origin' => url back]`. */
     public const PROJECT_BOX_DIALOG = 'taxmod_stock_project_box_dialog';
+
+    /**
+     * Stage 2.0 item 61 (provisional): `apply_filters('taxmod_stock_place_picker', '', ['name' => …, 'chosen' => id, 'form' => …,
+     * 'preferred' => [id, …], 'title' => …])` → the stock's place chooser (tree dialog over every storage place), '' without the stock.
+     */
+    public const PLACE_PICKER = 'taxmod_stock_place_picker';
     /** D-1425: the prices of what a build takes, and the calculation a finished lot carries. */
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
@@ -487,6 +493,7 @@ final class Plugin
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::PROJECT_BOX_DIALOG, [self::class, 'projectBoxDialog'], 10, 2);
+        add_filter(self::PLACE_PICKER, [self::class, 'placePicker'], 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
         add_filter(self::LOT_PRICES, [self::class, 'lotPrices'], 10, 2);
@@ -1501,6 +1508,29 @@ final class Plugin
 
         try {
             return (new StockPage())->projectBoxDialog(absint($args['project'] ?? 0), (string) ($args['name'] ?? ''), (string) ($args['origin'] ?? ''));
+        } catch (StockError) {
+            return '';
+        }
+    }
+
+    /** Stage 2.0 item 61: see {@see self::PLACE_PICKER}. */
+    public static function placePicker(mixed $previous, mixed $args): string
+    {
+        if (is_string($previous) && $previous !== '') {
+            return $previous;
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            $service = new StockService();
+            // Without places the caller keeps its own choice — an empty, greyed chooser would only hide it.
+            if ($service->places() === []) {
+                return '';
+            }
+
+            return $service->placeChooser((string) ($args['name'] ?? 'place'), absint($args['chosen'] ?? 0), (string) ($args['form'] ?? ''),
+                preferred: array_values(array_map('absint', (array) ($args['preferred'] ?? []))), title: (string) ($args['title'] ?? ''));
         } catch (StockError) {
             return '';
         }

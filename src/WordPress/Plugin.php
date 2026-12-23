@@ -270,6 +270,8 @@ final class Plugin
         }, 20, 2);
         // D-1209: the stock for a reader over MCP, in the modeller's category (registered by the modeller beforehand).
         add_action('wp_abilities_api_init', static fn () => (new StockAbility())->register());
+        // The first step of a goods receipt in one call: which order item a delivery belongs to.
+        add_action('wp_abilities_api_init', static fn () => (new FindPositionAbility())->register());
         // D-1558, INF-137: the open proposals of the old ways as one data job, read only.
         add_action('wp_abilities_api_init', static fn () => (new RuleProposalsAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
@@ -505,6 +507,8 @@ final class Plugin
             ));
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
+        // The modeller's abilities hand an agent the page each record opens on; for this module's records that is its own page.
+        add_filter('taxmod_agent_links', [self::class, 'agentLinks'], 10, 2);
         // D-1666, Design-Crawl 09.12.: a node a tile names opens its logistics overview, never the modeller's node page.
         add_filter('taxmod_node_home', [self::class, 'nodeHome'], 10, 3);
         // D-1666, Design-Crawl 09.12.: «Hier neu anlegen» in a record dialog opened the modeller; here a record is made on the Gesamtbaum.
@@ -602,6 +606,79 @@ final class Plugin
             'record'   => RecordPage::url($record),
             default    => $url,
         };
+    }
+
+    /**
+     * The page an agent hands the owner for each record (his rule: material, lot, place, order and order item always in
+     * Logistik, never in the modeller): unlike {@see recordHome()}, a material opens on its stock page from anywhere.
+     * One read of the order items for the whole list (CD-7); records this module does not keep are left to the next filter.
+     *
+     * @param mixed $links record → URL other callbacks gave; `mixed`: whatever they handed on
+     * @param mixed $nodes record → node of the answer; `mixed`: checked here
+     * @return array<int, string>
+     */
+    public static function agentLinks(mixed $links, mixed $nodes): array
+    {
+        $links = is_array($links) ? $links : [];
+
+        if (! is_array($nodes) || $nodes === []) {
+            return $links;
+        }
+
+        try {
+            $stock   = self::reading();
+            $things  = $stock->things();
+            $orderOf = null;
+
+            foreach ($nodes as $record => $node) {
+                $record = (int) $record;
+
+                if ($record <= 0 || isset($links[$record])) {
+                    continue;
+                }
+
+                // A material is what the stock calls one, wherever in the model its group hangs.
+                if ($things->has($record)) {
+                    $links[$record] = StockPage::thingUrl($record, 'bestand');
+                    continue;
+                }
+
+                $key = self::homeOf((int) $node, $stock);
+
+                if ($key === 'order' || $key === null) {
+                    $orderOf ??= (new InboundService($stock))->orderOfPurchase();
+
+                    if (isset($orderOf[$record])) {
+                        $links[$record] = InboundPage::url(['order' => $orderOf[$record]]) . '#taxmod-stock-purchase-' . $record;
+                        continue;
+                    }
+                }
+
+                $url = match ($key) {
+                    'lot'      => self::lotUrl($record, $stock),
+                    'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
+                    'order'    => InboundPage::orderUrl($record, ''),
+                    default    => '',
+                };
+
+                if ($url !== '') {
+                    $links[$record] = $url;
+                }
+            }
+        } catch (StockError) {
+            // A stock not set up yet keeps nothing to link; the modeller's own link stands.
+        }
+
+        return $links;
+    }
+
+    /** A lot on the stock page of its material, scrolled to its row (empty lots shown, since a booked-out lot is still asked about). */
+    private static function lotUrl(int $lot, StockService $stock): string
+    {
+        $s     = $stock->structure();
+        $thing = $s->hasField('lot_thing') ? (int) $stock->table('lot')->first($lot, $s->field('lot_thing')) : 0;
+
+        return $thing > 0 ? add_query_arg('leere', '1', StockPage::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot : '';
     }
 
     /**

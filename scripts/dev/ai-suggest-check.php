@@ -35,8 +35,9 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 delete_option(Assistant::KEY_OPTION);
 delete_option(Assistant::USAGE_OPTION);
 $check(! Assistant::ready() && Assistant::ask('t', 's', 'd', ['type' => 'object']) instanceof WP_Error, 'without key the AI is off and asks nothing');
+$check(Assistant::settings()['model'] === 'claude-haiku-5-5', 'the cheap model is the default', Assistant::settings()['model']);
 
-Assistant::save(['limit' => '2,50', 'model' => 'claude-opus-5-6'], 'sk-test-123');
+Assistant::save(['limit' => '2,50', 'model' => 'claude-opus-5-6', 'price_in' => '4', 'price_out' => '20'], 'sk-test-123');
 $sealed = (string) get_option(Assistant::KEY_OPTION, '');
 $check($sealed !== '' && ! str_contains($sealed, 'sk-test-123') && Assistant::ready(), 'the key is stored sealed, with a limit the AI is on');
 
@@ -62,6 +63,12 @@ $check(($sent['headers']['x-api-key'] ?? '') === 'sk-test-123' && ($sent['body']
 $check(abs(Assistant::budget()->spent() - 0.008) < 1e-9, 'its cost is booked into the month (1000 in × 4 € + 200 out × 20 € per million)', (string) Assistant::budget()->spent());
 Assistant::ask('check', 'Compare.', 'Buzzer 3V', $schema);
 $check($calls === 1, 'the same question again is answered from the store, no second call');
+
+$check(($sent['body']['fallbacks'] ?? '') === 'default', 'an Opus asks with the server-side fallback');
+Assistant::save(['model' => 'claude-haiku-5-5', 'price_in' => '0,10', 'price_out' => '0,50'], '');
+Assistant::ask('check', 'Compare.', 'Buzzer 5V', $schema);
+$check(($sent['body']['model'] ?? '') === 'claude-haiku-5-5' && ! isset($sent['body']['fallbacks']) && ! isset($sent['headers']['anthropic-beta']), 'a Haiku asks without the fallback it has not');
+Assistant::save(['model' => 'claude-opus-5-6', 'price_in' => '4', 'price_out' => '20'], '');
 
 $reply = 'not json';
 $check(Assistant::ask('check', 'Compare.', 'other', $schema) instanceof WP_Error, 'an answer that is not the structure is refused');

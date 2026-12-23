@@ -53,6 +53,26 @@ $check(str_contains($dialog(), esc_html__('Complaint open', 'taxmod-stock')), 't
 $stock->setComplaint($purchase, '');
 $check((new StockService())->complaintOf($purchase) === '', 'an empty text closes it');
 
+// Zwischenlauf 4 (#761): «Übernehmen» in the dialog says what became of the complaint — the handler, as the button sends it.
+$press = static function (string $text) use ($purchase): string {
+    $_POST = $_REQUEST = ['action' => \TaxmodStock\WordPress\Admin\PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(\TaxmodStock\WordPress\Admin\PurchasePage::ACTION), 'op' => 'complain', 'purchase' => (string) $purchase, 'complaint' => $text];
+    $stop = static function (): never { throw new \RuntimeException('redirect'); };
+    add_filter('wp_redirect', $stop, PHP_INT_MAX);
+    try {
+        (new \TaxmodStock\WordPress\Admin\PurchasePage())->handle();
+    } catch (\RuntimeException) {
+    }
+    remove_filter('wp_redirect', $stop, PHP_INT_MAX);
+    $notice = get_transient(\TaxmodStock\WordPress\Admin\StockPage::NOTICE . get_current_user_id());
+    delete_transient(\TaxmodStock\WordPress\Admin\StockPage::NOTICE . get_current_user_id());
+
+    return is_array($notice) ? (string) $notice['type'] . ': ' . (string) $notice['text'] : '';
+};
+$said = $press('2 missing');
+$check(str_starts_with($said, 'success: ') && str_contains($said, __('Complaint open', 'taxmod-stock')), 'saving says the complaint is open', $said);
+$said = $press('');
+$check(str_starts_with($said, 'success: ') && (new StockService())->complaintOf($purchase) === '', 'emptying says it is closed', $said);
+
 try {
     $stock->setComplaint(999999999, 'x');
     $check(false, 'an unknown order item is refused');

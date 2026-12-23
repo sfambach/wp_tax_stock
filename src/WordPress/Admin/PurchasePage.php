@@ -213,8 +213,14 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if (! in_array($op, ['askadd', 'askall', 'apicart', 'apiorder'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+            if (! in_array($op, ['askadd', 'askall', 'apicart', 'apiorder', 'complain'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Saved: %d changes in one step.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            }
+            // Zwischenlauf 4 (#761): the complaint says what became of it, not «1 change».
+            if ($op === 'complain') {
+                Notice::remember('success', $text('complaint') === ''
+                    ? __('Complaint closed. Back: «Undo» under Logistics › Changes.', 'taxmod-stock')
+                    : __('Complaint saved: the button now reads «Complaint open». Empty text closes it.', 'taxmod-stock'));
             }
             if ($op === 'cartsources' && (int) ($result['offers'] ?? 0) > 0) {
                 /* translators: %d: lines with a price */

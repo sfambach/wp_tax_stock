@@ -279,6 +279,7 @@ final class Plugin
         ConsistencyWatch::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new SetValueRepairAbility())->register());
         // Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a link to an order in «Wareneingang» (material page,
         // Bestellposition) may name a demand or a supplier's draft — nothing to receive there; it opens in «Einkauf» instead.
         add_action('admin_init', static function (): void {

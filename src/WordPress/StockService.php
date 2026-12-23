@@ -3709,6 +3709,106 @@ final class StockService
     }
 
     /**
+     * Etappe 1.2 Weg A, data step: the set lots get the values D-1381 meant — head 0, each piece the purchase's total over all pieces
+     * of the set — in «Wert eingegeben», as one act (undo_act takes it back). dry_run writes nothing and lists what would change.
+     * Found 22.12.: the purchase's price of «1 St» (one set) reached every piece. Mind the order: it only shows in «Wert je Stück»
+     * once the model reads «Wert eingegeben» first (Weg A step 1, Stefan's card).
+     *
+     * @return array{fits: bool, written: bool, changes: list<array{lot: int, head: int, role: string, old: ?float, new: float}>, act?: mixed}
+     */
+    public function repairSetValues(bool $dryRun = true): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('lot_from_set') || ! $s->hasField('lot_value_entered')) {
+            throw StockError::fromModel('The model names no «aus Set» or no «Wert eingegeben» on the lot.');
+        }
+
+        $lots      = $this->table('lot');
+        $lines     = $this->table('line');
+        $purchases = $this->table('purchase');
+        $entered   = $s->lotValueInput();
+        $parts     = [];
+        $heads     = [];
+
+        foreach ($lots->ids() as $lot) {
+            $head = (int) ($lots->first($lot, $s->field('lot_from_set')) ?? 0);
+
+            if ($head > 0 && $head !== $lot) {
+                $parts[$lot] = ['head' => $head, 'pieces' => 0.0, 'entered' => null];
+                $heads[$head] = ['purchase' => (int) ($lots->first($head, $s->field('lot_purchase')) ?? 0), 'entered' => null];
+            }
+        }
+
+        $first = [];
+
+        foreach ($lines->ids() as $line) {
+            $lot = (int) $lines->first($line, $s->field('line_lot'));
+
+            if (isset($parts[$lot]) && (! isset($first[$lot]) || $line < $first[$lot])) {
+                $first[$lot]           = $line;
+                $parts[$lot]['pieces'] = max(0.0, (float) $lines->first($line, $s->field('line_quantity')));
+            }
+        }
+
+        $moneyIds = [];
+
+        foreach (array_keys($parts + $heads) as $lot) {
+            $moneyIds[$lot] = (int) ($lots->first($lot, $entered) ?? 0);
+        }
+
+        $totals = [];
+        $price  = [];
+
+        foreach ($heads as $row) {
+            $part = $purchases->first($row['purchase'], $s->field('purchase_landed_price')) ?? $purchases->first($row['purchase'], $s->field('purchase_unit_price'));
+            $price[$row['purchase']] = (int) ($part ?? 0);
+        }
+
+        $money = $this->moneyParts(array_values(array_filter([...$moneyIds, ...$price])));
+        $read  = static function (int $part) use ($money, $s): ?float {
+            $amount = $part > 0 ? $money->first($part, $s->field('money_amount')) : null;
+
+            return is_numeric($amount) ? (float) $amount : null;
+        };
+
+        foreach ($heads as $head => $row) {
+            $heads[$head]['entered'] = $read($moneyIds[$head] ?? 0);
+            $amount                  = $read($price[$row['purchase']] ?? 0);
+            $count                   = (float) ($purchases->first($row['purchase'], $s->field('purchase_quantity')) ?? 0);
+
+            if ($amount !== null) {
+                $totals[$row['purchase']] = $amount * ($count > 0 ? $count : 1.0);
+            }
+        }
+
+        foreach ($parts as $lot => $row) {
+            $parts[$lot]['entered'] = $read($moneyIds[$lot] ?? 0);
+        }
+
+        $changes = \TaxmodStock\Core\SetValueRepair::changes($heads, $parts, $totals);
+
+        if ($dryRun || $changes === []) {
+            return ['fits' => true, 'written' => false, 'changes' => $changes];
+        }
+
+        $write = [];
+
+        foreach ($changes as $change) {
+            $text = rtrim(rtrim(number_format($change['new'], 6, '.', ''), '0'), '.');
+            $held = ($moneyIds[$change['lot']] ?? 0) > 0;
+            $unit = $held ? null : (string) ($money->first($price[$heads[$change['head']]['purchase']] ?? 0, $s->field('money_unit')) ?? '');
+            $part = [(string) $s->field('money_amount') => $text === '' ? '0' : $text] + ($unit === null || $unit === '' ? [] : [(string) $s->field('money_unit') => $unit]);
+
+            $write[] = ['op' => 'set_values', 'record' => (string) $change['lot'], 'values' => [(string) $entered => [$held ? '0' : 'neu' => $part]]];
+        }
+
+        $answer = $this->modelWrite($write);
+
+        return ['fits' => true, 'written' => true, 'changes' => $changes, 'act' => $answer['act'] ?? null];
+    }
+
+    /**
      * D-1649, his word 2026-12-02 «Icon mit Dollar- oder Eurozeichen … errechnet einen Mittelwert»: a lot without a value per
      * piece gets one, as a new money part of the field the count writes; one write, taken back by Undo (D-1410).
      *

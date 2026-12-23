@@ -38,11 +38,27 @@ $firm  = (string) (reset($firms) ?: 'Probe shop');
 
 add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
     if ($term === 'SN74HCT125N') {
-        $answer['list'][] = ['merchant' => $firm, 'number' => '595-SN74HCT125N', 'maker' => 'Texas Instruments', 'maker_number' => 'SN74HCT125N', 'description' => '__mfp Buffer 4x DIP-14', 'price' => '0.52', 'currency' => 'EUR'];
+        $answer['list'][] = ['merchant' => $firm, 'number' => '595-SN74HCT125N', 'maker' => 'Texas Instruments', 'maker_number' => 'SN74HCT125N', 'description' => '__mfp Buffer 4x DIP-14', 'price' => '0.52', 'currency' => 'EUR',
+            'image' => 'https://shop.example/images/__mfp-sn74hct125n.png', 'datasheet' => 'https://shop.example/datasheets/sn74hct125n.pdf'];
     }
 
     return $answer;
 }, 10, 2);
+
+// Plan 2.0 item 75: the shop's picture is fetched without the net — a small PNG answers its address.
+add_filter('pre_http_request', static function ($pre, array $args, string $url) {
+    if (! str_starts_with($url, 'https://shop.example/images/')) {
+        return $pre;
+    }
+
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+    if (! empty($args['filename'])) {
+        file_put_contents((string) $args['filename'], $png);
+    }
+
+    return ['headers' => ['content-type' => 'image/png'], 'body' => '', 'response' => ['code' => 200, 'message' => 'OK'], 'cookies' => [], 'filename' => $args['filename'] ?? null];
+}, 10, 3);
 
 $made = $stock->createThingFromPart('SN74HCT125N', $group, 'https://www.mouser.de/ProductDetail/Texas-Instruments/SN74HCT125N?qs=x');
 $thing = $made['thing'];
@@ -55,6 +71,18 @@ if ($s->hasField('thing_aliases')) {
     $aliases = $stock->fieldWords([$thing], ['thing_aliases'])['thing_aliases'] ?? [];
     $check(in_array('SN74HCT125N', $aliases, true), 'the maker number is an alternative designation', wp_json_encode($aliases));
     $check(($made['refused'] ?? '') === '', 'the shop data is written in one act, not refused', (string) ($made['refused'] ?? ''));
+}
+
+$fetched = (int) (new ReflectionMethod(StockService::class, 'sideloadPicture'))->invoke($stock, 'https://shop.example/images/__mfp-probe.png', '__mfp probe');
+$check($fetched > 0 && get_post_type($fetched) === 'attachment', 'a shop picture is fetched into the media library', (string) $fetched);
+$check((int) (new ReflectionMethod(StockService::class, 'sideloadPicture'))->invoke($stock, 'not a link', '__mfp') === 0, 'no address, no picture');
+// The clamp takes back the rows, not the file: it goes here.
+wp_delete_file((string) get_attached_file($fetched));
+
+if ($s->hasField('images')) {
+    $pictures = $stock->picturesOf([$thing])[$thing]['pictures'] ?? [];
+    $first    = (int) substr((string) ($pictures[0] ?? ''), strlen('media:'));
+    $check($first > 0 && get_post_type($first) === 'attachment', 'the shop\'s picture is the material\'s first picture', wp_json_encode($pictures));
 }
 
 if ($s->hasNode('source') && $s->hasField('lager_sources')) {

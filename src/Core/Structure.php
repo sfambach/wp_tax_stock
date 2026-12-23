@@ -77,6 +77,8 @@ final class Structure
         'description', 'title_image', 'lager_use',
         // D-1205: the ordered picture list; its first picture is the title picture.
         'images', 'lager_location', 'transaction_project',
+        // Plan 2.0 item 75 (provisional, field act with the material names): the datasheet's address a shop gave.
+        'thing_datasheet',
         // D-1002: the test after the goods receipt; its result is the lot's condition.
         'lot_condition', 'lot_tested_on', 'lot_test_note',
         // D-1018: «Bezugsquellen» of the Lager view — firm and number — and the name of a firm.

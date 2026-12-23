@@ -10203,6 +10203,28 @@ final class StockService
         return (int) (((array) ($answer['refs'] ?? []))['d'] ?? 0) ?: throw StockError::nothingToBook();
     }
 
+    /** Plan 2.0 item 75: a shop's picture fetched into the media library; 0 when there is none or it cannot be fetched. */
+    private function sideloadPicture(string $url, string $title): int
+    {
+        if (! self::webAddress($url)) {
+            return 0;
+        }
+
+        require_once ABSPATH . 'wp-admin/includes/media.php';
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+
+        $id = media_sideload_image(esc_url_raw($url), 0, $title, 'id');
+
+        return is_int($id) ? $id : 0;
+    }
+
+    /** A shop's address as given: http(s) and well formed; the fetch itself stays WordPress's safe request. */
+    private static function webAddress(string $url): bool
+    {
+        return preg_match('#^https?://#i', $url) === 1 && filter_var($url, FILTER_VALIDATE_URL) !== false;
+    }
+
     /**
      * Stage 2.0 items 75/77 (provisional): «Neues Material aus Teilenummer oder Link» — the shops are asked for the number
      * (`taxmod_supplier_offers`), the matching offer gives the designation where none was typed, the maker number goes to
@@ -10244,6 +10266,18 @@ final class StockService
             }
 
             $changes = [...$changes, ...(new LagerChanges($s))->sourceLines($thing, $this->lagerRecordOf($thing), ['new0' => $line], [])];
+        }
+
+        // Plan 2.0 item 75 (provisional): the shop's picture becomes the material's first picture, its datasheet address the
+        // field «Datenblatt» where the model has it.
+        $picture = $s->hasField('images') ? $this->sideloadPicture($text('image'), $name !== '' ? $name : $number) : 0;
+
+        if ($picture > 0) {
+            $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('images') => ['values' => ['media:' . $picture]]]];
+        }
+
+        if ($s->hasField('thing_datasheet') && self::webAddress($text('datasheet'))) {
+            $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('thing_datasheet') => ['values' => [esc_url_raw($text('datasheet'))]]]];
         }
 
         // The material stands already; what the shop gave follows in one act — refused, the material stays as typed and the

@@ -56,6 +56,9 @@ final class Plugin
     /** Stefan 21.11. 15:08 «Mengenfeld schon wieder ohne Einheit»: the unit each material is counted in, for a module's quantity field. */
     public const UNITS_OF = 'taxmod_stock_units_of';
 
+    /** N21 (2.0): `apply_filters('taxmod_stock_piece_unit', 0)` answers the id of the unit «Stück» (D-1298), 0 where none is known. */
+    public const PIECE_UNIT = 'taxmod_stock_piece_unit';
+
     /** D-1146: the ticked lines of a pick list go into the box. */
     public const BOOK_PICK = 'taxmod_stock_book_pick';
 
@@ -451,6 +454,8 @@ final class Plugin
         add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
+        // N21 (2.0): the unit «Stück» for a module writing a unit value of pieces (Fertigung «Menge» of a fitting).
+        add_filter(self::PIECE_UNIT, [self::class, 'pieceUnit']);
         // D-1387: the material search as a building block for other modules' dialogs.
         add_filter(MaterialPicker::FILTER, [MaterialPicker::class, 'filter'], 10, 2);
         add_filter(self::BOOK_PICK, self::booked([self::class, 'bookPick']), 10, 2);
@@ -2206,6 +2211,20 @@ final class Plugin
             --self::$lockDepth;
         }
     }
+
+    /** N21 (2.0): the id of the unit «Stück» for {@see self::PIECE_UNIT}; `mixed`: an answer another callback gave. */
+    public static function pieceUnit(mixed $previous): int
+    {
+        if (is_int($previous) && $previous > 0) {
+            return $previous;
+        }
+
+        $s = self::reading()->structure();
+
+        return $s->hasValue('unit_piece') ? $s->value('unit_piece') : 0;
+    }
+
+
 
     /**
      * `apply_filters('taxmod_stock_units_of', null, ['things' => [ids]])` answers thing → the word of the unit the Lager counts it

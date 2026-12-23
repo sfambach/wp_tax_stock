@@ -270,7 +270,7 @@ final class StockPage
                 'material'  => $thing > 0 ? $this->openThing($thing) : $this->materialList($list),
                 'gruppenbestand' => $this->groupStock($list),
                 'abfrage'   => $this->stockQuery(),
-                'inventur'  => $this->inventoryForm(),
+                'inventur'  => $this->placeCountForm(absint($_GET['platz'] ?? 0)) . $this->inventoryForm(),
                 'verbrauch' => $this->consumptionForm($thing, absint($_GET['lot'] ?? 0), absint($_GET['place'] ?? 0)),
                 'lagerorte' => $this->locationSplit(false),
                 'reservierungen' => $this->reservationList(),
@@ -419,6 +419,8 @@ final class StockPage
             $result = match ($kind) {
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
                 'wertuebernehmen' => $this->stock->giveLotValue(absint($_POST['lot'] ?? 0), $this->offeredTyped()),
+                // Stage 1.2: the count of one place — Ist per lot, the differences as one correction.
+                'platzinventur' => $this->stock->bookPlaceCount(absint($_POST['place'] ?? 0), array_map('strval', array_map('wp_unslash', array_filter((array) ($_POST['counted'] ?? []), 'is_scalar'))), $today, wp_get_current_user()->display_name),
                 'inventur'     => $this->stock->bookInventory(isset($_POST[self::COUNT_PREFIX]) ? [$this->countRow($thing)] : $this->inventoryRows(), $today, $this->title(__('Stocktaking', 'taxmod-stock'), $today)),
                 'lager'        => $this->saveLagerTab($thing),
                 'extras'       => $this->stock->saveExtras($thing, is_array($_POST[self::EXTRAS_PREFIX] ?? null) ? wp_unslash($_POST[self::EXTRAS_PREFIX]) : []),
@@ -799,6 +801,7 @@ final class StockPage
                 // D-1650, his word 2026-12-02 «guck mal da landet er nach der inventur buchung»: the head's count stays on its
                 // material, the mass count on its own form.
                 'inventur'     => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
+                'platzinventur' => ['inventur', ['platz' => absint($_POST['place'] ?? 0)]],
                 default        => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
             };
         } catch (\Taxmod\Core\Exception\ConcurrentChange $conflict) {
@@ -851,6 +854,7 @@ final class StockPage
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
                 'inventur'          => $thing > 0 ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['inventur', []],
+                'platzinventur'     => ['inventur', ['platz' => absint($_POST['place'] ?? 0)]],
                 'wertuebernehmen'   => ['material', ['thing' => $thing, 'view' => 'bestand']],
                 default             => [$kind, []],
             };
@@ -5057,6 +5061,39 @@ final class StockPage
      * and note; a new material through «+ Neues Material» in the row, created when the count is booked. The value is per
      * piece or, his word, «als Gesamtwert … Es wird dann umgerechnet».
      */
+    /**
+     * Stage 1.2 «Inventurseite»: choose a place, see what lies there per lot (Soll), type what is counted (Ist). An empty Ist
+     * leaves the lot as it is; the differences are one correction Vorgang ({@see StockService::bookPlaceCount()}).
+     */
+    private function placeCountForm(int $place): string
+    {
+        $pick = '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
+            . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="inventur">'
+            . Bar::buttons([[$this->stock->placeChooser('platz', $place, '', [], [], true), ListPage::button(__('Count this place', 'taxmod-stock'), '', false, 'submit')]])
+            . '</form>';
+
+        if ($place <= 0) {
+            return '<h2>' . esc_html__('Count a place', 'taxmod-stock') . '</h2>' . $pick;
+        }
+
+        $rows = '';
+
+        foreach ($this->stock->placeCountSheet($place) as $row) {
+            $rows .= '<tr><th scope="row" class="check-column"></th><td>' . \Taxmod\WordPress\Admin\Link::to(self::thingUrl($row['thing'], 'bestand'), $row['name']) . '</td>'
+                . '<td class="' . esc_attr(GridMarkup::NUMBER) . '">' . esc_html(ListPage::number($row['quantity'])) . '</td>'
+                . '<td>' . ListPage::field(InputKind::Number, 'counted[' . $row['lot'] . ']', '', ['min' => 0, 'step' => 'any']) . '</td><td></td></tr>';
+        }
+
+        $table = $rows === ''
+            ? '<p>' . esc_html__('Nothing lies at this place.', 'taxmod-stock') . '</p>'
+            : \Taxmod\WordPress\Admin\Table::list([[__('Stock lot', 'taxmod-stock'), ''], [__('Expected', 'taxmod-stock'), '7em'], [__('Counted', 'taxmod-stock'), '9em']], $rows);
+        $form  = $rows === '' ? '' : $this->formStart('platzinventur') . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
+            . Bar::buttons([[ListPage::button(__('Book the differences', 'taxmod-stock'), '', false, 'submit')]])
+            . '<p>' . esc_html__('Empty: the lot stays as it is. A different number books the difference as a correction.', 'taxmod-stock') . '</p>' . $table . '</form>';
+
+        return '<h2>' . esc_html__('Count a place', 'taxmod-stock') . '</h2>' . $pick . ($form === '' ? $table : $form);
+    }
+
     private function inventoryForm(): string
     {
         $rows   = '';

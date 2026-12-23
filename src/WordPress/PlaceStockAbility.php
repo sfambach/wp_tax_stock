@@ -1,0 +1,96 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodStock\WordPress;
+
+/**
+ * Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored place stock built from the bookings, once — the migration.
+ * Dry run by default: it only counts what would be written. The bookings stay the truth; a run again writes only what differs.
+ */
+final class PlaceStockAbility
+{
+    public const NAME = 'taxmod-stock/place-stock';
+
+    public function register(): void
+    {
+        if (! function_exists('wp_register_ability')) {
+            return;
+        }
+
+        wp_register_ability(self::NAME, [
+            'label'               => __('Build the stored place stock', 'taxmod-stock'),
+            'description'         => 'Stage 1.2 step 1. Compares the stored place stock rows (node «Platzbestand»: lot, place, material, quantity) with what the bookings say and, with dry_run=false, writes the difference in acts of at most 400 rows: missing rows are created, rows with another quantity set, rows without stock removed. dry_run (default true) only counts: missing, extra, quantity. Needs the node «Platzbestand» (data act first). The bookings stay the truth; nothing else changes.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['dry_run' => ['type' => 'boolean', 'default' => true]],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $service = new StockService();
+
+                if (! $service->structure()->hasNode('place_stock')) {
+                    return new \WP_Error('taxmod_stock_no_place_stock', 'The node «Platzbestand» is not there yet: run its data act first.');
+                }
+
+                try {
+                    return $service->buildPlaceStock(! is_array($input) || ($input['dry_run'] ?? true) !== false);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => true]],
+        ]);
+
+        // Stage 1.2 step 2 (Stefan 23.12. «Ja, am Platzbestand»; the move gets its own card with a dry run).
+        wp_register_ability(self::MOVE, [
+            'label'               => __('Move reservations to their place stock', 'taxmod-stock'),
+            'description'         => 'Stage 1.2 step 2. Every open reservation position without lot or without place gets lot and place: its own lot where it names one, else the material\'s lots oldest first; per lot the places outside reserved places first (INF-158), only what is not reserved there yet. dry_run (default true): the proposal per position (rows lot/place/quantity, left = what finds no stock). dry_run=false: per position one act — the old position cancelled (Storno), the same Bezug and deadline reserved at the proposed rows; refused names why. Way back: undo_act per act.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['dry_run' => ['type' => 'boolean', 'default' => true]],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                try {
+                    $user = wp_get_current_user();
+
+                    return (new StockService())->moveReservationsToPlaces(! is_array($input) || ($input['dry_run'] ?? true) !== false, current_time('mysql'), $user->display_name);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
+
+        // Stage 1.2: one Storno building block for every kind of booking.
+        wp_register_ability(self::CANCEL, [
+            'label'               => __('Cancel a Vorgang', 'taxmod-stock'),
+            'description'         => 'Stage 1.2, one Storno for every kind of Vorgang: transaction (the Vorgang id), line (optional, one position of a reservation or count). The kind decides the way back — transfer/relocation, reservation, count, consumption with loss, scrap and build. A sale goes back only with its sale, a receipt only by «Wareneingang rückgängig»: refused (not_cancellable). dry_run (default true) answers kind only; dry_run=false books the Storno (counter-booking with line_reverses) and answers its id.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => ['transaction' => ['type' => 'integer', 'minimum' => 1], 'line' => ['type' => 'integer', 'minimum' => 1], 'dry_run' => ['type' => 'boolean', 'default' => true]],
+                'required'             => ['transaction'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static fn (mixed $input = null): mixed => Plugin::booking(static function () use ($input): array|\WP_Error {
+                $input = is_array($input) ? $input : [];
+
+                try {
+                    return (new StockService())->cancelDeal((int) ($input['transaction'] ?? 0), isset($input['line']) ? (int) $input['line'] : null, current_time('mysql'), wp_get_current_user()->display_name, ($input['dry_run'] ?? true) === false);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return new \WP_Error('taxmod_stock_refused', $e->getMessage());
+                }
+            }),
+            'permission_callback' => static fn (): bool => current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
+    }
+
+    public const MOVE = 'taxmod-stock/reservations-to-places';
+
+    public const CANCEL = 'taxmod-stock/cancel';
+}

@@ -909,6 +909,13 @@ final class PurchasePage
             [__('Ordered on', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
             [__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
         ];
+        // 2.0 item 50a (Stefan 2026-12-23): a later payment's amount sits in the fees and so in the total; it shows here once
+        // more with its day and the payment's receipt code.
+        $later = $this->laterPayments($number);
+
+        if ($later !== '') {
+            $facts[] = [__('Later payments', 'taxmod-stock'), $later];
+        }
         // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
         // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
         $recordHead = [
@@ -918,7 +925,8 @@ final class PurchasePage
             'pictures' => [...($firm === null ? [] : [(int) $firm['record']]), ...$this->linePictures($lines, $purchases)],
         ];
         // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
-        $summary = ($head === [] ? '' : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head))))
+        $summary = ($head === [] ? '' : ListPage::form([...array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head)),
+            ...($later === '' ? [] : [['label' => __('Later payments', 'taxmod-stock'), 'control' => $later]])]))
             . $saveForm;
 
         return [
@@ -938,6 +946,29 @@ final class PurchasePage
             ]),
             'details'   => $cart['notice'] . $hold . $this->details($tab, $order, $lines, [], $orders, $purchases, $form),
         ];
+    }
+
+    /**
+     * The order's later payments as the Modeller's inbox took them (filter taxmod_order_later_payments): «20.12.2026 · 12,40 € ·
+     * PayPal 1AB…» one below the other; empty without any or with an older Modeller.
+     */
+    private function laterPayments(string $number): string
+    {
+        $rows = $number === '' ? [] : apply_filters('taxmod_order_later_payments', [], $number);
+        $lines = [];
+
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $parts = [ListPage::date((string) ($row['day'] ?? '')), ListPage::money((string) ($row['total'] ?? '0'), (string) (($row['currency'] ?? '') ?: 'EUR'))];
+            $code = trim((string) ($row['code'] ?? ''));
+
+            if ($code !== '') {
+                $parts[] = sprintf(/* translators: %s: PayPal transaction code */ __('PayPal %s', 'taxmod-stock'), $code);
+            }
+
+            $lines[] = esc_html(implode(' · ', $parts));
+        }
+
+        return implode('<br>', $lines);
     }
 
     /**

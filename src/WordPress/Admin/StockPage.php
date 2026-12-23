@@ -110,6 +110,9 @@ final class StockPage
     private const TAKE_OVER = 'uebernehmen';
     /** The address word of a search begun on the page «Bestand» ({@see self::asksStock()}). */
     public const ASKS_STOCK = 'bestand';
+
+    /** The pages of the area «Bestand» besides the material list asked from there. */
+    private const STOCK_AREA_TABS = ['gruppenbestand', 'abfrage', 'verbrauch', 'reservierungen', 'platzbestand'];
     /** The address word of «Auch leere Posten zeigen» in a material's «Bestand» — without it, empty lots stay out. */
     private const SHOWS_EMPTY = 'leere';
 
@@ -928,7 +931,9 @@ final class StockPage
             exit;
         }
 
-        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => $back[0]] + $back[1] + ($open > 0 ? ['material' => $open] : []), admin_url('admin.php')) . ($jump ?? ''));
+        // Stefan 23.12. 12:18: an act on a material opened from «Bestand» comes back with the menu still on «Bestand».
+        $stayInStock = $back[0] === 'material' && str_contains((string) wp_get_referer(), self::ASKS_STOCK . '=1') ? [self::ASKS_STOCK => '1'] : [];
+        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'tab' => $back[0]] + $back[1] + $stayInStock + ($open > 0 ? ['material' => $open] : []), admin_url('admin.php')) . ($jump ?? ''));
         exit;
     }
 
@@ -984,8 +989,11 @@ final class StockPage
         // Live-Check 7 (21.11.2026, 706 px beside the navigation): the picture gives way first where the list is narrow; under
         // «Spalten» it can be kept. The flag exists from Modeller 0.2.226 on.
         $narrow    = property_exists(ListColumn::class, 'secondary') ? ['secondary' => true] : [];
-        $columns   = [...($images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['width' => '56px', 'filterable' => false] + $narrow)] : []),
-            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === [])];
+        // Plan 2.0: beside the naming columns the picture starts under «Spalten», so the values fit; the group stands between number
+        // and name (Stefan 23.12. «Zwischen Nummer und Art»), by its last name, the whole path on pointing.
+        $columns   = [...($images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['default' => $parts === [], 'width' => '56px', 'filterable' => false] + $narrow)] : []),
+            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('group', __('Group', 'taxmod-stock')),
+            new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === [])];
 
         foreach ($parts as $relation => $name) {
             $columns[] = new ListColumn('p' . $relation, $name);
@@ -994,14 +1002,16 @@ final class StockPage
         // Plan 2.0: the mixed list shows what every material has — Bauform, free/reserved/ordered, place, value per piece;
         // the group and the minimum stand under «Spalten».
         $forms     = $parts === [] && $s->hasField('thing_form');
-        $columns[] = new ListColumn('group', __('Group', 'taxmod-stock'), false);
 
         if ($forms) {
             $columns[] = new ListColumn('form', __('Package', 'taxmod-stock'));
         }
         // D-1030: where it lies, by path and project — so a search for a project finds the parts in its box.
         // Live-Check 7: name, group and place share what the fixed columns leave — a share of their own overran 706 px.
-        $columns[] = new ListColumn('places', __('Storage place', 'taxmod-stock'));
+        // Stefan 23.12. 12:17: under Stammdaten › Material the stock columns start hidden; reached from «Bestand» (and on
+        // «Gruppenbestand») they show — each way with its own choice of columns.
+        $stockView = $branch || self::asksStock();
+        $columns[] = new ListColumn('places', __('Storage place', 'taxmod-stock'), $stockView);
         $position  = 0;
 
         foreach ($technical as $relation => $name) {
@@ -1011,13 +1021,13 @@ final class StockPage
 
         // Plan 2.0: «Bestand» is free plus reserved — under «Spalten»; «Frei» takes its red mark below the minimum.
         $columns[] = new ListColumn('stock', __('Stock', 'taxmod-stock'), false, width: '5.5em', number: true);
-        $columns[] = new ListColumn('free', __('Free', 'taxmod-stock'), width: '5em', number: true);
-        $columns[] = new ListColumn('reserved', __('Reserved', 'taxmod-stock'), width: '5.5em', number: true);
-        $columns[] = new ListColumn('ordered', __('Ordered', 'taxmod-stock'), width: '5.5em', number: true);
-        $columns[] = new ListColumn('value', __('Value per piece', 'taxmod-stock'), width: '6em', number: true);
+        $columns[] = new ListColumn('free', __('Free', 'taxmod-stock'), $stockView, width: '5em', number: true);
+        $columns[] = new ListColumn('reserved', __('Reserved', 'taxmod-stock'), $stockView, width: '5.5em', number: true);
+        $columns[] = new ListColumn('ordered', __('Ordered', 'taxmod-stock'), $stockView, width: '5.5em', number: true);
+        $columns[] = new ListColumn('value', __('Value per piece', 'taxmod-stock'), $stockView, width: '6em', number: true);
         // The head breaks «Mindest-bestand» at its syllables (modeller list style).
         $columns[] = new ListColumn('min', __('Minimum stock', 'taxmod-stock'), false, width: '6.5em', number: true);
-        $listId    = ($branch ? 'stock-groupstock' : 'stock-material') . ($group > 0 ? '-' . $group : '');
+        $listId    = ($branch ? 'stock-groupstock' : 'stock-material' . (self::asksStock() ? '-stock' : '')) . ($group > 0 ? '-' . $group : '');
         $view      = ListPage::view($listId, $columns, 'name');
         $groups    = [];
         $rows      = [];
@@ -1177,7 +1187,9 @@ final class StockPage
 
         foreach ($page as $row) {
             $id    = $row['id'];
-            $link  = esc_url($this->thingUrl($id, 'daten'));
+            // Stefan 23.12. 12:17 («für Bestand 'ne Bestandseinzelansicht»): from «Bestand» a row opens its material on the tab
+            // «Bestand» — the same view, no second one.
+            $link  = esc_url(self::thingUrl($id, $stockView ? 'bestand' : 'daten'));
             $cells = [];
             $typed = $carrier !== '' && array_filter(array_keys($parts), static fn (int $relation): bool => ($row['cells']['p' . $relation] ?? '') !== '') === [];
 
@@ -1194,9 +1206,10 @@ final class StockPage
                     'nr'    => '<a id="taxmod-stock-row-' . esc_attr((string) $id) . '" href="' . $link . '">' . esc_html($text) . '</a>',
                     // Plan 2.0 (Stefan 23.12.: «der bricht ja um in den ersten Feld»): the name keeps one line, the whole of it on pointing.
                     'name'  => '<strong><a href="' . $link . '" class="taxmod-list-name" title="' . esc_attr($text) . '">' . esc_html($text === '' ? '—' : $text) . '</a></strong>',
-                    'stock', 'free' => '<span' . ($row['low'] ? ' class="taxmod-error taxmod-semibold"' : '') . '>' . esc_html($text) . '</span>',
+                    'stock', 'free' => '<span class="taxmod-key-number' . ($row['low'] ? ' taxmod-error taxmod-semibold' : '') . '">' . esc_html($text) . '</span>',
+                    'reserved', 'ordered', 'value' => '<span class="taxmod-key-number">' . esc_html($text === '' ? '—' : $text) . '</span>',
                     // His word 2026-11-20 20:23: «ich kann nicht zu dem Platz springen. Oder … zu der Gruppe».
-                    'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php')), $text) : esc_html($text === '' ? '—' : $text),
+                    'group'  => ($row['groupId'] ?? 0) > 0 && $text !== '' ? '<span class="taxmod-nowrap" title="' . esc_attr($text) . '">' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'group' => $row['groupId']], admin_url('admin.php')), self::lastOfPath($text)) . '</span>' : esc_html($text === '' ? '—' : $text),
                     'places' => ($row['placeIds'] ?? []) === [] ? esc_html($text === '' ? '—' : $text) : implode('; ', array_map(
                         static fn (int $place, string $path): string => \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $path),
                         array_keys($row['placeIds']), $row['placeIds'])),
@@ -1231,6 +1244,14 @@ final class StockPage
         // Live-Check 7: all four are squares now, 10.5em holds them.
         return $html . \Taxmod\WordPress\Admin\Table::list(ListPage::heads($view, $url), $body, ListPage::filterRow(self::FILTER_FORM, $view), ! $waits && ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)
             . ListPage::pagination(count($units), $paged, self::PER_PAGE, $url);
+    }
+
+    /** Plan 2.0 (Material-Liste): the last name of a group's path — «Kondensatoren» of «Electronic Parts › Kondensatoren». */
+    private static function lastOfPath(string $path): string
+    {
+        $parts = preg_split('/\s*[›▸>]\s*/u', $path) ?: [$path];
+
+        return (string) end($parts);
     }
 
     /**
@@ -4486,7 +4507,12 @@ final class StockPage
 
     public static function thingUrl(int $thing, string $view): string
     {
-        return add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => $view], admin_url('admin.php'));
+        // Stefan 23.12. 12:18 («die gleiche Ansicht … aber der nicht auf Material springt»): a material opened from a page of
+        // «Bestand» is the same view, but it keeps the menu on «Bestand» (D-1581) — and so do its tabs, which come back here.
+        $page      = sanitize_key((string) ($_GET['page'] ?? ''));
+        $fromStock = $page === self::PAGE && (self::asksStock() || in_array(sanitize_key((string) ($_GET['tab'] ?? '')), self::STOCK_AREA_TABS, true));
+
+        return add_query_arg(['page' => self::PAGE, 'tab' => 'material', 'thing' => $thing, 'view' => $view] + ($fromStock ? [self::ASKS_STOCK => '1'] : []), admin_url('admin.php'));
     }
 
     /**

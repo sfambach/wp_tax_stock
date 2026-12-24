@@ -258,6 +258,12 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1342: the lot waits for its test; it is not moved, used, sold or reserved before. */
+    /** Stage 1.2: a lot blocked with a reason — at the lot or at the place it lies at. */
+    public static function lotBlockedFor(int $lot, string $reason): self
+    {
+        return new self('lot_blocked_for', $lot . ': ' . $reason);
+    }
+
     public static function lotBlocked(int $lot): self
     {
         return new self('lot_blocked', (string) $lot);
@@ -316,6 +322,18 @@ final class StockError extends \RuntimeException
     }
 
     /** D-1649: the € action only gives a value to a lot that has none. */
+    /** 2.0 item B6: a serial number names one piece — the lot must hold exactly one. */
+    public static function serialNeedsOnePiece(int $lot): self
+    {
+        return new self('serial_needs_one_piece', (string) $lot);
+    }
+
+    /** 2.0 item B6 (Q4): a serial number is never given twice. */
+    public static function serialTaken(string $serial): self
+    {
+        return new self('serial_taken', $serial);
+    }
+
     public static function lotHasValue(int $lot): self
     {
         return new self('lot_has_value', (string) $lot);
@@ -334,6 +352,12 @@ final class StockError extends \RuntimeException
     public static function nothingToBook(): self
     {
         return new self('nothing_to_book', '');
+    }
+
+    /** Stage 1.6: no order item with this id. */
+    public static function noPurchase(int $purchase): self
+    {
+        return new self('no_purchase', (string) $purchase);
     }
 
     public static function noLot(int $thingId): self
@@ -591,6 +615,12 @@ final class StockError extends \RuntimeException
     public static function notEnoughToPick(int $thing, int $place): self
     {
         return new self('not_enough_to_pick', $thing . '@' . $place);
+    }
+
+    /** Plan 2.0 B12: a set is packed only from what lies free at its place; the detail is «thing@place». */
+    public static function notEnoughToPack(int $thing, int $place, string $name = '', string $placeName = ''): self
+    {
+        return new self('not_enough_to_pack', $name !== '' ? $name . ' (' . ($placeName !== '' ? $placeName : '#' . $place) . ')' : $thing . '@' . $place);
     }
 
     /** D-1146: a build gives back at most what it took; the detail is the thing. */

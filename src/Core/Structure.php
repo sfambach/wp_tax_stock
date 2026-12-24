@@ -37,6 +37,10 @@ final class Structure
         'location_type', 'location_type_part',
         // D-1381: the lines of a set's wanted content.
         'set_content',
+        // Stage 2.0 item B1: the sub-lines of a purchase (a set's rows while it is not put away yet).
+        'sub_line',
+        // Stage 2.0 item B5 (live act 895659): «Chargen» — a batch as a record of its own, with material and expiry date.
+        'batch',
         // D-1139: a project's boards, their revisions and the revisions' positions — the parts list of a project box.
         'board', 'board_revision', 'bom_position',
         // D-1153, D-1159: the labels; D-1160: the category a material prints from.
@@ -55,13 +59,17 @@ final class Structure
         // D-1425: the frozen price calculation of a completion, its parts and its scrap.
         'calculation', 'calculation_part', 'calculation_scrap',
         // D-1541: the test rules and their filters «Feld · Operator · Wert»; D-1558: the root of every rule type.
-        'test_rule', 'test_rule_filter', 'rules_root'];
+        'test_rule', 'test_rule_filter', 'rules_root',
+        // Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored place stock — material × place × lot × quantity.
+        'place_stock'];
 
     /** Fields the module uses when they are there and leaves out when they are not. */
     /** D-1303: the stages a lot from production runs through, in this order; «In Reparatur» and «Verschrottet» step aside. */
     public const STAGES = ['stage_from_production', 'stage_in_test', 'stage_packed', 'stage_booked', 'stage_repair', 'stage_scrapped'];
 
     private const OPTIONAL_FIELDS = [
+        // Stage 1.2 «Sperren mit Grund» (provisional, model act with its card): a lot or a place blocked with a reason.
+        'lot_block_reason', 'location_block_reason',
         // D-1627: the value per piece typed or booked (stock count, production); «Wert je Stück» is calculated from it and the purchase.
         'lot_value_entered',
         // «Aus Bestand zuweisen» (his choice 2026-11-13): the bill-of-materials position a reservation line stands in for.
@@ -69,18 +77,28 @@ final class Structure
         'description', 'title_image', 'lager_use',
         // D-1205: the ordered picture list; its first picture is the title picture.
         'images', 'lager_location', 'transaction_project',
+        // Plan 2.0 item 75 (provisional, field act with the material names): the datasheet's address a shop gave.
+        'thing_datasheet',
         // D-1002: the test after the goods receipt; its result is the lot's condition.
         'lot_condition', 'lot_tested_on', 'lot_test_note',
         // D-1018: «Bezugsquellen» of the Lager view — firm and number — and the name of a firm.
         'lager_sources', 'source_firm', 'source_number', 'firm_name',
         // D-1568: the other names of a material («DB9», «Sub-D 9»), which the material search also finds.
         'thing_aliases',
+        // B18 (2.0, model act pending): «Abgekündigt» (yes/no) and «Nachfolger» (a material) of a Lager record.
+        'lager_discontinued', 'lager_successor',
+        // 2.0 act 894660: an other unit with its factor (item 15), batch and serial number duty per material (B5, B6), a lot's serial number.
+        'lager_alt_unit', 'lager_unit_factor', 'lager_batch_required', 'lager_serial_required', 'lot_serial',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
+        // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
+        'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.
         'source_price', 'source_price_quantity', 'source_price_date',
+        // N1 (2.0, model act pending): a source's lead time in days and its minimum order quantity, for the reorder point.
+        'source_lead_days', 'source_min_quantity',
         // D-1022: shipping and fees of a purchase, from which the model calculates the landed price.
         'purchase_shipping_share', 'purchase_fees_share',
         // The purchase tab of a material: who sold it, when, and what it cost in all.
@@ -88,7 +106,7 @@ final class Structure
         // D-1027, purchasing: the supplier's order number, the article number of a purchase, and the demand it came from.
         'order_number', 'purchase_number', 'purchase_demand',
         // Stefan 07.12. «Bestellprozess»: the Bezug a position is wanted for — a production order, project or sale; empty for stock.
-        'purchase_reference',
+        'purchase_reference', 'purchase_complaint',
         // Stefan 10.12. «Angebot angefragt»: the shops a demand's cart files were fetched for (firms 0..n).
         'order_asked',
         // D-1058: why a purchase was closed without going into stock.
@@ -157,6 +175,10 @@ final class Structure
         'place_function',
         // Stefan 07.12.2026 «Inventur-Flag an Platz»: the content of the place and below it is not counted yet.
         'location_inventory_open',
+        // N5 (2.0, Idealbild, model act pending): the day a place was last counted, for rolling stocktaking.
+        'location_counted_on',
+        // B20 (2.0, model act pending): the category of a place type (Boxen, Regale, Fächer …), a choice list.
+        'location_type_category',
         // D-1541: a test rule's position, node and filters; a filter's field, operator and value.
         'test_rule_position', 'test_rule_node', 'test_rule_filters', 'test_filter_kind', 'test_filter_field', 'test_filter_operator', 'test_filter_value',
         // D-1178: a material handled in packs — the pack's name, how many pieces it holds, and the pieces lost per cut.
@@ -173,6 +195,10 @@ final class Structure
         'lot_loose_rests',
         // D-1381: a bought set — the set material's wanted content (material and quantity per line), and the set lot a lot came from.
         'lager_set_content', 'set_content_thing', 'set_content_quantity', 'lot_from_set',
+        // Stage 2.0 item B1 (live act 895659): «Unterpositionen» of a purchase — material and quantity per line.
+        'purchase_sub_lines', 'sub_line_thing', 'sub_line_count',
+        // Stage 2.0 item B5 (live act 895659): a batch's material and expiry date, a lot's batch («Charge (Objekt)»).
+        'batch_thing', 'batch_expiry', 'lot_batch',
         // D-1425: the calculation at the receipt of a completion.
         'transaction_calculation', 'calc_wage', 'calc_setup_hours', 'calc_setup_divisor', 'calc_minutes', 'calc_parts', 'calc_scrap',
         'calc_part_thing', 'calc_part_lot', 'calc_part_quantity', 'calc_part_price', 'calc_part_source', 'calc_scrap_thing', 'calc_scrap_quantity',
@@ -200,6 +226,8 @@ final class Structure
         'kind_loss',
         // D-1302: «Defekt/Ausschuss» under «Verbrauch», booked for scrap from a build.
         'kind_scrap',
+        // 2.0 act 894660 (item 36): a receipt from taking a device apart.
+        'kind_dismantle',
         // D-1330: «Projekt» under «Verbrauch», booked for what a build takes.
         'kind_build',
         // D-1303: the stages of a lot from production, in their order.
@@ -210,6 +238,10 @@ final class Structure
         'function_storage', 'function_inbound', 'function_outbound', 'function_test', 'function_clarify', 'function_pack',
         // D-1721: «Verkauf» — a place reserved for selling; what comes in there is reserved for a sale.
         'function_sale',
+        // N10 (2.0, value = model act): «Arbeitsplatz» — where a build order is worked on.
+        'function_workplace',
+        // Plan 2.0 B3 (value = model act): «Ressource» — a person, cart or terminal that carries what is taken until it is put down.
+        'function_resource',
         // D-1541: the one operator of a test filter built so far, «gleich».
         'operator_equals',
         // D-1425: where a part's price came from, and the unit the calculation's times are kept in.

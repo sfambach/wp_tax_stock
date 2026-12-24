@@ -399,6 +399,36 @@ final class InboundService
     }
 
     /**
+     * Abhakliste 74 (2.0): «Material vorschlagen» for many — the order items of the ticked orders that have no material yet,
+     * each with {@see StockService::suggestMaterial()}. Nothing is written; at most `$limit` items (the AI asks once per item).
+     *
+     * @param list<int> $orders
+     * @return list<array{order: int, purchase: int, text: string, candidates: list<array{record: int, title: string, reason: string}>, ai: array<string, mixed>|null, ai_note: string}>
+     */
+    public function suggestionsFor(array $orders, int $limit = 20): array
+    {
+        $s         = $this->stock->structure();
+        $purchases = $this->stock->table('purchase');
+        $out       = [];
+
+        foreach ($orders as $order) {
+            foreach (array_map('intval', $this->orderTable($order)->all($order, $s->field('order_lines'))) as $purchase) {
+                if ((int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0) > 0) {
+                    continue;
+                }
+
+                if (count($out) >= $limit) {
+                    return $out;
+                }
+
+                $out[] = ['order' => $order] + $this->stock->suggestMaterial($purchase);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Per order: its purchases, how many are not yet determined (R1) and how many are in stock.
      *
      * @return array{total: int, undetermined: int, booked: int}
@@ -1054,6 +1084,34 @@ final class InboundService
             $byDeal[$deal] ??= CostRecalculation::outdated($frozen['parts'], CostRecalculation::parts($frozen['parts'], BuildPrices::of($completion['taken'], ...$pricing)))
                 || $this->refillMissing($completion) !== [];
             $out[$lot] = $byDeal[$deal];
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1624, Stefan 23.12. «der Fehler wurde beim Fertigstellen trotzdem angezeigt … scheint das nicht neu zu laden»: the
+     * frozen parts of these lots' completions priced with today's value of the lots their builds took — what «Preis neu
+     * berechnen» and «Bestanden» would write ({@see recalculateCost()}), only read. One read of the Vorgänge and one pricing
+     * of all lots taken (CD-7); a lot whose build is not found unambiguously is left out.
+     *
+     * @param list<int> $lots
+     * @return array<int, list<array{thing: int, lot: int, quantity: float, unit_price: float|null, source: string}>> lot → parts
+     */
+    public function partsTodayOf(array $lots): array
+    {
+        $completions = $this->stock->completionsOf($lots);
+        $taken       = array_merge([], ...array_map(static fn (array $c): array => array_column($c['taken'], 'lot'), array_values($completions)));
+
+        if ($taken === []) {
+            return [];
+        }
+
+        $pricing = $this->lotPricing($taken);
+        $out     = [];
+
+        foreach ($completions as $lot => $completion) {
+            $out[$lot] = CostRecalculation::parts($completion['breakdown']['parts'], BuildPrices::of($completion['taken'], ...$pricing));
         }
 
         return $out;

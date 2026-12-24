@@ -153,8 +153,8 @@ $o2Vorher = get_option(StockService::MATERIAL_IN, null);
 update_option(StockService::MATERIAL_IN, [$o2Gruppe]);
 $o2Back   = add_query_arg(['page' => \TaxmodStock\WordPress\Admin\Pages::MATERIAL_GROUPS, 'taxmod_node' => (string) $o2Gruppe], admin_url('admin.php'));
 $o2Tab    = static fn (array $tabs): array => array_values(array_filter($tabs, static fn (mixed $t): bool => is_array($t) && ($t['key'] ?? '') === 'materials'))[0] ?? [];
-// Each drawing numbers its dialogs and lists anew within the request («-group-2», «taxmod-list-2») and says its own time: the same list, compared without them.
-$o2Gleich = static fn (string $html): string => (string) preg_replace(['/(id|for)="(taxmod-dialog-[^"]*?)(-\d+)?"/', '/taxmod-list-\d+/', '/\d+ ms\b/'], ['$1="$2"', 'taxmod-list-n', 'n ms'], $html);
+// Each drawing numbers its dialogs and lists anew within the request («-group-2», «taxmod-list-2») and says its own time (form fields are counted too): the same list, compared without them.
+$o2Gleich = static fn (string $html): string => (string) preg_replace(['/(id|for)="(taxmod-dialog-[^"]*?)(-\d+)?"/', '/taxmod-list-\d+/', '/taxmod-form-field-\d+/', '/\d+ ms\b/'], ['$1="$2"', 'taxmod-list-n', 'taxmod-form-field-n', 'n ms'], $html);
 $o2Html   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back));
 $o2Faul   = $o2Tab((array) apply_filters('taxmod_scoped_tabs', [], $o2Gruppe, $o2Gruppe, $o2Back, true));
 $o2Bild   = ($o2Faul['html'] ?? null) instanceof \Closure ? (string) ($o2Faul['html'])() : null;
@@ -237,7 +237,7 @@ $pruefe(str_contains($seite, ".taxmod-shell-side .taxmod-record-tree{max-height:
 // D-1128, his word «auf dem hauptknoten eine übersicht zu bekommen mit abstprung»: an area and a group open an overview of tiles.
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'stock'];
 $uebersicht = LogisticsShell::wrap(CockpitPage::PAGE, (new CockpitPage())->render());
-$pruefe(str_contains($uebersicht, 'taxmod-shell-area is-open"><a href="' . esc_url(add_query_arg(LogisticsShell::VIA_MENU, '1', CockpitPage::overviewUrl('stock'))) . '" class="is-current" aria-current="page">Bestand</a>') && substr_count($uebersicht, 'taxmod-tile-label"') === 5 && str_contains($uebersicht, '<span class="taxmod-tile-label">Platzbestand</span>') && str_contains($uebersicht, '<span class="taxmod-tile-label">Abfrage</span>'), 'Bestand opens an overview with a tile for each of its five items (D-1472: Material moved to Stammdaten; D-1650: Inventur to Einstellungen › Massenbuchungen; Stefan 19.12.: Abfrage), the area open and marked in the navigation (F44)');
+$pruefe(str_contains($uebersicht, 'taxmod-shell-area is-open"><a href="' . esc_url(add_query_arg(LogisticsShell::VIA_MENU, '1', CockpitPage::overviewUrl('stock'))) . '" class="is-current" aria-current="page">Bestand</a>') && substr_count($uebersicht, 'taxmod-tile-label"') === 7 && str_contains($uebersicht, '<span class="taxmod-tile-label">Platzbestand</span>') && str_contains($uebersicht, '<span class="taxmod-tile-label">Abfrage</span>') && str_contains($uebersicht, '<span class="taxmod-tile-label">Suchen</span>') && str_contains($uebersicht, '<span class="taxmod-tile-label">Monatsbericht</span>'), 'Bestand opens an overview with a tile for each of its seven items (D-1472: Material moved to Stammdaten; D-1650: Inventur to Einstellungen › Massenbuchungen; Stefan 19.12.: Abfrage; 2.0: Suchen, Monatsbericht), the area open and marked in the navigation (F44)');
 $massen = array_values(array_filter($settings, static fn (array $item): bool => $item['key'] === 'count'))[0] ?? [];
 $pruefe(($massen['path'] ?? []) === ['Massenbuchungen'] && ($massen['tab'] ?? '') === 'inventur', 'D-1650: the mass count stands under Einstellungen › Massenbuchungen, its address unchanged');
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'masterdata'];

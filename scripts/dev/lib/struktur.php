@@ -201,6 +201,11 @@ if (getenv('TAXMOD_STOCK_QUANTITY') === 'unit') {
 $anzahlWert = static fn (string $zahl): string|array => isset($r['stueck']) ? ['neu' => ['4234' => $zahl, '4236' => (string) $r['stueck']]] : $zahl;
 
 update_option(StockService::OPTION, $struktur);
+// Gesamttest 2.0 run 7: on a copy of the live data «Material steht in» and «kein Material» name the live branches, so __Teile
+// would be no group (not_a_group); inside the clamp __Teile joins them. A fresh install has neither and stays as it was.
+if (is_array(get_option(StockService::MATERIAL_IN, null))) {
+    update_option(StockService::MATERIAL_IN, [...(array) get_option(StockService::MATERIAL_IN), (int) $r['teile']]);
+}
 // D-1296: the labels are the labels module's — point it at the same label node and fields, else it reads the live ids.
 update_option('taxmod_label_structure', [
     'nodes'  => ['label_template' => $r['etk']],

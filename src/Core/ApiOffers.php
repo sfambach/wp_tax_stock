@@ -57,6 +57,33 @@ final class ApiOffers
         return $merchant !== '' && ($firm === $merchant || str_starts_with($firm, $merchant . ' '));
     }
 
+    /**
+     * Zwischenlauf 5: the shops name themselves short («Mouser», «LCSC», «Reichelt»), the firms in the register long («Mouser
+     * Electronics», «LCSC Electronics», «Reichelt Elektronik») — a fixed assignment, not a guess by similar names.
+     */
+    public const SHOP_FIRMS = ['mouser' => 'Mouser Electronics', 'lcsc' => 'LCSC Electronics', 'reichelt' => 'Reichelt Elektronik'];
+
+    /**
+     * The firm a shop's offer belongs to: the firm of exactly the shop's name, else the firm `$assigned` names for the shop; null
+     * when neither is in the register.
+     *
+     * @param array<int, string>    $firms    firm id → name
+     * @param array<string, string> $assigned shop name (lower case) → firm name, as {@see self::SHOP_FIRMS}
+     */
+    public static function firmOf(array $firms, string $merchant, array $assigned): ?int
+    {
+        $merchant = mb_strtolower(trim($merchant));
+
+        if ($merchant === '') {
+            return null;
+        }
+
+        $byName = array_flip(array_map(static fn (string $name): string => mb_strtolower(trim($name)), $firms));
+        $named  = isset($assigned[$merchant]) ? mb_strtolower(trim($assigned[$merchant])) : '';
+
+        return $byName[$merchant] ?? ($named !== '' ? ($byName[$named] ?? null) : null);
+    }
+
     /** @param array<string, mixed> $row */
     private static function short(array $row): bool
     {

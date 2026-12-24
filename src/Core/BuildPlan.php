@@ -6,7 +6,7 @@ namespace TaxmodStock\Core;
  * Which lot a build takes from its box, or gives back to it (D-1146: «Beim Speichern bucht das Lager den Verbrauch der
  * Differenz … aus dem Gebinde, eine Rücknahme bucht zurück»).
  *
- * Taking: the oldest lot first (FIFO, as {@see Ledger::lotsOf()} orders them), at any place of the box or inside it; then,
+ * Taking: the batch expiring first, then the oldest lot (FEFO/FIFO, as {@see Ledger::lotsToTake()} orders them), at any place of the box or inside it; then,
  * D-1301 with D-1088, from what the order's reservation holds elsewhere, at most its open quantity. What neither covers is
  * refused, never booked in part. Giving back: onto the box, to the lots this order took, the newest
  * first, at most what it took — so the value that comes back is the value that went out.
@@ -83,7 +83,7 @@ final class BuildPlan
         $rows = [];
         $left = $quantity;
 
-        foreach ($ledger->lotsOf($thing) as $lot) {
+        foreach ($ledger->lotsToTake($thing) as $lot) {
             foreach ($places as $place) {
                 $kept           = min($others[$lot] ?? 0.0, $ledger->restAt($lot, $place));
                 $others[$lot]   = ($others[$lot] ?? 0.0) - $kept;

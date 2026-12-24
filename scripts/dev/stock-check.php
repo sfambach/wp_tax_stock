@@ -1251,12 +1251,12 @@ if ($kind !== 'composition') {
     ]]);
     [$pw, $pf, $ow] = [(int) ($pp['refs']['pw'] ?? 0), (int) ($pp['refs']['pf'] ?? 0), (int) ($pp['refs']['ow'] ?? 0)];
     update_option(StockService::RECEIPT_INBOUND, $r['platz'], false);
-    $preisSammel = static function (array $ticked) use ($pw, $pf, $ow, $bc): array {
+    $preisSammel = static function (array $ticked, array $more = []) use ($pw, $pf, $ow, $bc): array {
         delete_transient(StockPage::NOTICE . get_current_user_id());
         delete_transient(StockPage::NOTICE . 'report_' . get_current_user_id());
         $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'wareneingang', 'multi' => '1', 'stage' => 'arrived',
             'purchases' => array_map('strval', $ticked), 'order_of' => [$pw => (string) $ow, $pf => (string) $ow],
-            'thing' => [$pw => (string) $bc, $pf => (string) $bc], 'model' => [$pw => (string) $bc, $pf => (string) $bc], 'quantity' => [$pw => '1', $pf => '1']];
+            'thing' => [$pw => (string) $bc, $pf => (string) $bc], 'model' => [$pw => (string) $bc, $pf => (string) $bc], 'quantity' => [$pw => '1', $pf => '1']] + $more;
         $weg = static function (string $to): never {
             throw new RuntimeException('price redirect ' . $to);
         };
@@ -1283,6 +1283,11 @@ if ($kind !== 'composition') {
     $pruefe($ow > 0 && $allein['type'] === 'error' && str_contains((string) $allein['text'], '#' . $pw) && (new StockService())->receivedAmong([$pw, $pf]) === []
         && array_column((array) $alleinLog['rows'], 'label') !== [] && str_contains((string) ((array) $alleinLog['rows'])[0]['label'], '#' . $pw),
         'price check: the warned order item ticked alone — refused, nothing booked, named in the error log (' . $allein['text'] . ')');
+    // Stefan 24.12. «abbruch möglichkeit alles nicht buchen»: with «Alles oder nichts» ticked, the warned row stops both.
+    [$ganz, $ganzLog] = $preisSammel([$pw, $pf], ['all_or_nothing' => '1']);
+    $pruefe($ganz['type'] === 'error' && (new StockService())->receivedAmong([$pw, $pf]) === [] && count((array) $ganzLog['rows']) === 1
+        && str_contains((string) ((array) $ganzLog['rows'])[0]['label'], '#' . $pw) && str_contains((string) ($ganzLog['summary'] ?? ''), '0 von 2'),
+        'all or nothing: the warned row stops the whole put-away — nothing booked, the log names it (' . $ganz['text'] . ' | ' . (string) ($ganzLog['summary'] ?? '') . ')');
     [$zwei, $zweiLog] = $preisSammel([$pw, $pf]);
     $drin = (new StockService())->receivedAmong([$pw, $pf]);
     $zeilen = (array) $zweiLog['rows'];

@@ -9419,9 +9419,10 @@ final class StockPage
 
         // Stefan 22.12. «popup mit fehlerprotokoll»: like F59, a row whose price waits for «Price is right» is left out and named in
         // the error log; the rest is booked. With nothing else ticked the refusal stands as before.
-        $choices             = $this->receiptChoices();
+        $choices            = $this->receiptChoices();
+        $this->priceLeftOut = $this->unconfirmedPrices(array_keys($choices));
+        // «n of m» counts every ticked row, also the ones an all-or-nothing stop keeps back.
         $this->receiptTicked = count($choices) + count($this->leftOut);
-        $this->priceLeftOut  = $this->unconfirmedPrices(array_keys($choices));
         $choices            = array_diff_key($choices, array_flip($this->priceLeftOut));
 
         if ($choices === [] && $this->priceLeftOut !== []) {

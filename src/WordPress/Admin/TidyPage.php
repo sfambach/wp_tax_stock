@@ -5,7 +5,6 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
-use Taxmod\WordPress\Admin\Table;
 use TaxmodStock\Core\Tidy;
 use TaxmodStock\WordPress\StockService;
 
@@ -58,18 +57,15 @@ final class TidyPage
      */
     private function doubles(array $groups, array $labels): string
     {
-        if ($groups === []) {
-            return '<div class="notice notice-success inline"><p>' . esc_html__('No two materials are named alike.', 'taxmod-stock') . '</p></div>';
-        }
-
-        $rows = '';
+        $rows = [];
 
         foreach ($groups as $group) {
-            $rows .= '<tr><td>' . esc_html($labels[$group[0]] ?? '') . '</td><td>' . implode(' · ', array_map(static fn (int $thing): string => Link::to(StockPage::thingUrl($thing, 'bestand'), '#' . $thing), $group)) . '</td></tr>';
+            $rows[] = [esc_html($labels[$group[0]] ?? ''), implode(' · ', array_map(static fn (int $thing): string => Link::to(StockPage::thingUrl($thing, 'bestand'), '#' . $thing), $group))];
         }
 
-        return '<p class="description">' . esc_html__('Same name apart from case, spaces and punctuation: perhaps one material recorded twice. Open them and merge or retire one there.', 'taxmod-stock') . '</p>'
-            . Table::list([[__('Name', 'taxmod-stock')], [__('Materials', 'taxmod-stock'), '40%']], $rows);
+        // D-1203/D-1500: «nothing found» is the grid's empty row, not a success bar; the grid is the shared one.
+        return ($rows === [] ? '' : '<p class="description">' . esc_html__('Same name apart from case, spaces and punctuation: perhaps one material recorded twice. Open them and merge or retire one there.', 'taxmod-stock') . '</p>')
+            . ListPage::grid([[__('Name', 'taxmod-stock')], [__('Materials', 'taxmod-stock')]], $rows, __('No two materials are named alike.', 'taxmod-stock'));
     }
 
     /** @param array<int, string> $labels */
@@ -84,18 +80,14 @@ final class TidyPage
 
         $missing = Tidy::incomplete($labels, $this->stock->titleImages(array_keys($labels)), $stocked);
         $words   = [Tidy::NO_PICTURE => __('no picture', 'taxmod-stock'), Tidy::NEVER_STOCKED => __('never in stock', 'taxmod-stock')];
-        $rows    = '';
+        $rows    = [];
 
         foreach (array_slice($missing, 0, self::MAX, true) as $thing => $what) {
-            $rows .= '<tr><td>' . Link::to(StockPage::thingUrl($thing, 'bestand'), ($labels[$thing] ?? '') !== '' ? $labels[$thing] : '#' . $thing) . '</td><td>'
-                . esc_html(implode(', ', array_map(static fn (string $w): string => $words[$w] ?? $w, $what))) . '</td></tr>';
+            $rows[] = [Link::to(StockPage::thingUrl($thing, 'bestand'), ($labels[$thing] ?? '') !== '' ? $labels[$thing] : '#' . $thing),
+                esc_html(implode(', ', array_map(static fn (string $w): string => $words[$w] ?? $w, $what)))];
         }
 
-        if ($rows === '') {
-            return '<div class="notice notice-success inline"><p>' . esc_html__('Every material has a picture and has been in stock.', 'taxmod-stock') . '</p></div>';
-        }
-
-        return '<p class="description">' . esc_html(sprintf(/* translators: 1: shown, 2: all */ __('%1$d of %2$d materials missing something.', 'taxmod-stock'), min(self::MAX, count($missing)), count($missing))) . '</p>'
-            . Table::list([[__('Material', 'taxmod-stock')], [__('Missing', 'taxmod-stock'), '40%']], $rows);
+        return ($rows === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: 1: shown, 2: all */ __('%1$d of %2$d materials missing something.', 'taxmod-stock'), min(self::MAX, count($missing)), count($missing))) . '</p>')
+            . ListPage::grid([[__('Material', 'taxmod-stock')], [__('Missing', 'taxmod-stock')]], $rows, __('Every material has a picture and has been in stock.', 'taxmod-stock'));
     }
 }

@@ -10546,7 +10546,7 @@ final class StockService
     {
         $door = ModelDoor::shared();
 
-        if ($group <= 0 || ! method_exists($door, 'nameParts')) {
+        if ($group <= 0) {
             return ['parts' => [], 'values' => []];
         }
 

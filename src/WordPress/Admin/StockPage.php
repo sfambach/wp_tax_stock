@@ -6305,13 +6305,11 @@ final class StockPage
             . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="material">'
             . '<input type="hidden" name="' . self::MASS . '" value="' . esc_attr(implode(',', $things)) . '">'
             . '<label for="taxmod-stock-mass-field">' . esc_html__('Field', 'taxmod-stock') . '</label> '
-            . '<select name="mass_field" id="taxmod-stock-mass-field"><option value="">' . esc_html__('— choose —', 'taxmod-stock') . '</option>';
+            // D-1654/D-1658: the shared choice, alphabetical like every other.
+            . \Taxmod\WordPress\Draw\SelectMarkup::of('mass_field', \Taxmod\WordPress\Draw\SelectMarkup::ordered($fields), $field > 0 ? (string) $field : null,
+                attributes: ['id' => 'taxmod-stock-mass-field'], nothingWord: __('— choose —', 'taxmod-stock'));
 
-        foreach ($fields as $relation => $name) {
-            $html .= '<option value="' . esc_attr((string) $relation) . '"' . selected($relation, $field, false) . '>' . esc_html($name) . '</option>';
-        }
-
-        $html .= '</select> ' . get_submit_button(__('Choose field', 'taxmod-stock'), 'secondary', '', false) . '</form>';
+        $html .= ' ' . get_submit_button(__('Choose field', 'taxmod-stock'), 'secondary', '', false) . '</form>';
 
         if ($field === 0) {
             return $html . $back;

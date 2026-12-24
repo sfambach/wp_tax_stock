@@ -35,6 +35,9 @@ final class Ledger
     /** @var array<int, list<int>>|null thing → its lots, oldest first; see {@see self::lotsByThing()} */
     private ?array $lotsByThing = null;
 
+    /** @var array<int, string> lot id → the expiry date of its batch (2.0 item B5), only lots that have one */
+    private array $expiryOf = [];
+
     /** @var array<int, int> lot id → the place it came in, 0 when it names none */
     private array $homeOf = [];
 
@@ -89,6 +92,28 @@ final class Ledger
 
         // W1-01: a lot whose first line a Storno cancels was taken back whole; it stays in the book, not in the lists.
         $this->takenBack = array_fill_keys(array_keys(array_filter($first, static fn (int $line): bool => isset($named[$line]))), true);
+    }
+
+    /**
+     * Stage 1.2 step 1: the book of these lots as the stored place stock says it — no line read. Used where the switch says
+     * «read»; the rows are what the bookings said when they were written ({@see PlaceStock}), compared every night.
+     *
+     * @param iterable<array{lot: int, place: int, quantity: float}> $rows
+     */
+    public static function fromStored(Structure $structure, Table $lots, iterable $rows): self
+    {
+        $ledger = new self($structure, $lots, new Table([]));
+
+        foreach ($rows as $row) {
+            if (! isset($ledger->rest[$row['lot']])) {
+                continue;
+            }
+
+            $ledger->at[$row['lot']][$row['place']] = ($ledger->at[$row['lot']][$row['place']] ?? 0.0) + $row['quantity'];
+            $ledger->rest[$row['lot']] += $row['quantity'];
+        }
+
+        return $ledger;
     }
 
     /**
@@ -259,12 +284,50 @@ final class Ledger
     }
 
     /**
-     * The lot a consumption takes from unless the user picks another: the oldest with something left (FIFO).
+     * 2.0 item B5 (provisional): the expiry dates of the lots' batches — given, taking goes «first expired, first out» (FEFO).
+     *
+     * @param array<int, string> $expiryOf lot → Y-m-d
+     */
+    public function expiring(array $expiryOf): self
+    {
+        $this->expiryOf = array_filter(array_map(static fn (mixed $d): string => substr(trim((string) $d), 0, 10), $expiryOf));
+
+        return $this;
+    }
+
+    /**
+     * The lots of a thing in the order they are taken: FEFO — a lot whose batch expires sooner first, lots without an expiry
+     * after them — and within that oldest first (FIFO). Without any expiry exactly {@see self::lotsOf()}.
+     *
+     * @return list<int>
+     */
+    public function lotsToTake(int $thing): array
+    {
+        $lots = $this->lotsOf($thing);
+
+        if ($this->expiryOf === [] || count($lots) < 2) {
+            return $lots;
+        }
+
+        $rank = array_flip($lots);
+        usort($lots, fn (int $a, int $b): int => [$this->expiryOf[$a] ?? '9999-99-99', $rank[$a]] <=> [$this->expiryOf[$b] ?? '9999-99-99', $rank[$b]]);
+
+        return $lots;
+    }
+
+    /** 2.0 item B5: the expiry date of a lot's batch, '' without one. */
+    public function expiryOf(int $lot): string
+    {
+        return $this->expiryOf[$lot] ?? '';
+    }
+
+    /**
+     * The lot a consumption takes from unless the user picks another: the first to take with something left (FEFO, then FIFO).
      * Without any such lot the oldest lot overall — a consumption may push the stock below zero (concept §11).
      */
     public function proposedLot(int $thing): int
     {
-        $lots = $this->lotsOf($thing);
+        $lots = $this->lotsToTake($thing);
 
         foreach ($lots as $lot) {
             if ($this->rest[$lot] > 0) {

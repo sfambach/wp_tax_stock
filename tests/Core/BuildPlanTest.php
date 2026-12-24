@@ -53,6 +53,18 @@ final class BuildPlanTest extends TestCase
         BuildPlan::rows($this->ledger(), 3, [3, 4], [30 => 6.0], [], [], [60 => 2.0]);
     }
 
+    /** Stage 1.4 «Bauen ohne Projektgebinde» (Variante A): without a box only the order's reservation is taken, where it lies. */
+    #[Test]
+    public function without_a_box_only_the_reservation_is_taken_where_it_lies(): void
+    {
+        $rows = BuildPlan::rows($this->ledger(), 0, [], [30 => 3.0], [], [30 => [['lot' => 61, 'quantity' => 3.0]]]);
+
+        self::assertSame([['lot' => 61, 'place' => 4, 'quantity' => -3.0]], $rows);
+
+        $this->expectException(StockError::class);
+        BuildPlan::rows($this->ledger(), 0, [], [30 => 3.0], []);
+    }
+
     #[Test]
     public function giving_back_returns_to_the_box_what_the_order_took_newest_lot_first(): void
     {

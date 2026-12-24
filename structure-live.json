@@ -36,6 +36,8 @@
         "test_rule": 149000110814,
         "test_rule_filter": 149000110815,
         "offer": 149000111754,
+        "sub_line": 149000112192,
+        "batch": 149000112193,
         "split_by_element": 149000111601,
         "cut_loss_element": 149000111600
     },
@@ -197,7 +199,25 @@
         "firm_cart_head": 149000111755,
         "firm_cart_line": 149000111756,
         "firm_cart_link": 149000111757,
-        "retired": 149000111899
+        "retired": 149000111899,
+        "source_lead_days": 149000112082,
+        "source_min_quantity": 149000112081,
+        "lager_discontinued": 149000112083,
+        "lager_successor": 149000112084,
+        "location_counted_on": 149000112085,
+        "location_type_category": 149000110253,
+        "lager_alt_unit": 149000112121,
+        "lager_unit_factor": 149000112120,
+        "lager_batch_required": 149000112122,
+        "lager_serial_required": 149000112123,
+        "lot_serial": 149000112124,
+        "purchase_complaint": 149000112137,
+        "purchase_sub_lines": 149000112147,
+        "sub_line_thing": 149000112145,
+        "sub_line_count": 149000112146,
+        "batch_thing": 149000112148,
+        "batch_expiry": 149000112149,
+        "lot_batch": 149000112150
     },
     "values": {
         "kind_receipt": 149000110122,
@@ -237,6 +257,8 @@
         "unit_second": 4040,
         "operator_equals": 149000110817,
         "unit_piece": 4062,
-        "function_sale": 149000111774
+        "function_sale": 149000111774,
+        "function_workplace": 149000112139,
+        "kind_dismantle": 149000112168
     }
 }

@@ -21,6 +21,8 @@ enum LabelKind: string
     case Order = 'W';
     /** D-1703: a purchase, one line of an order. */
     case Purchase = 'B';
+    /** Plan 2.0 B9 (provisional): one stored place stock row — material at one place, of one lot; the place stays out of the text. */
+    case PlaceStock = 'S';
 
     public function code(int $id): string
     {

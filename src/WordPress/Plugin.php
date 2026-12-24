@@ -12,6 +12,7 @@ use TaxmodStock\Core\TestTime;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\TestSettings;
 use TaxmodStock\WordPress\Admin\Acts;
+use TaxmodStock\WordPress\Admin\Notice;
 use TaxmodStock\WordPress\Admin\CockpitPage;
 use TaxmodStock\WordPress\Admin\ChoiceListsPage;
 use TaxmodStock\WordPress\Admin\ContactsPage;
@@ -56,6 +57,9 @@ final class Plugin
 
     /** Stefan 21.11. 15:08 «Mengenfeld schon wieder ohne Einheit»: the unit each material is counted in, for a module's quantity field. */
     public const UNITS_OF = 'taxmod_stock_units_of';
+
+    /** N21 (2.0): `apply_filters('taxmod_stock_piece_unit', 0)` answers the id of the unit «Stück» (D-1298), 0 where none is known. */
+    public const PIECE_UNIT = 'taxmod_stock_piece_unit';
 
     /** D-1146: the ticked lines of a pick list go into the box. */
     public const BOOK_PICK = 'taxmod_stock_book_pick';
@@ -130,6 +134,8 @@ final class Plugin
 
     /** D-1301: «Box leer räumen» — back to where it came from. */
     public const BOOK_RETURN = 'taxmod_stock_book_return';
+    /** Stage 1.2: what BOOK_RETURN would move, read only — each lot with its quantity, where it lies and where it goes. */
+    public const RETURN_PLAN = 'taxmod_stock_return_plan';
 
     /** D-1302: scrap from a build, as «Defekt/Ausschuss». */
     public const BOOK_SCRAP = 'taxmod_stock_book_scrap';
@@ -145,6 +151,15 @@ final class Plugin
     public const LOT_LABEL_BUTTON = 'taxmod_stock_lot_label_button';
     /** F49 (Stefan 19.12.): «Neue Projektbox» for a project's page — `['project' => id, 'name' => proposal, 'origin' => url back]`. */
     public const PROJECT_BOX_DIALOG = 'taxmod_stock_project_box_dialog';
+
+    /**
+     * Stage 2.0 item 61 (provisional): `apply_filters('taxmod_stock_place_picker', '', ['name' => …, 'chosen' => id, 'form' => …,
+     * 'preferred' => [id, …], 'title' => …])` → the stock's place chooser (tree dialog over every storage place), '' without the stock.
+     */
+    public const PLACE_PICKER = 'taxmod_stock_place_picker';
+
+    /** Stage 2.0 items 66/68: `apply_filters('taxmod_stock_is_kit', null, $thing)` → true for a kit or set (StockService::kitOf), else false. */
+    public const IS_KIT = 'taxmod_stock_is_kit';
     /** D-1425: the prices of what a build takes, and the calculation a finished lot carries. */
     public const BUILD_PRICES   = 'taxmod_stock_build_prices';
     public const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
@@ -172,7 +187,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '1.0.1'; // ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
+    public const MIN_MODELLER = '1.9.0'; // ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
@@ -189,7 +204,7 @@ final class Plugin
     public const JOURNAL_SKIP_FILTER = 'taxmod_settings_journal_skip';
 
     /** @var list<string> */
-    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
+    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, NightOffers::LAST, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
 
     public static function boot(): void
     {
@@ -272,15 +287,25 @@ final class Plugin
         }, 20, 2);
         // D-1209: the stock for a reader over MCP, in the modeller's category (registered by the modeller beforehand).
         add_action('wp_abilities_api_init', static fn () => (new StockAbility())->register());
+        // The first step of a goods receipt in one call: which order item a delivery belongs to.
+        add_action('wp_abilities_api_init', static fn () => (new FindPositionAbility())->register());
         // D-1558, INF-137: the open proposals of the old ways as one data job, read only.
         add_action('wp_abilities_api_init', static fn () => (new RuleProposalsAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new CorrectionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new TransferAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new ConsistencyAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new PlaceStockAbility())->register());
+        // Plan 2.0 72/B4: the AI queue's door for the service on Earth.
+        add_action('wp_abilities_api_init', static fn () => (new \TaxmodStock\WordPress\Ai\QueueAbility())->register());
         // W1-06: the same check every night and after an update, its last answer kept for the cockpit.
         ConsistencyWatch::boot();
+        Notify\HomeAssistant::boot();
+        // Abhakliste 79 (2.0): the logistics on the phone's home screen.
+        WebApp::boot();
+        NightOffers::boot();
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new SetValueRepairAbility())->register());
         // Stefan 12.12. (Bild «Angekommen» mit Bedarf 68480 ohne Haken): a link to an order in «Wareneingang» (material page,
         // Bestellposition) may name a demand or a supplier's draft — nothing to receive there; it opens in «Einkauf» instead.
         add_action('admin_init', static function (): void {
@@ -424,10 +449,18 @@ final class Plugin
         ]);
         // D-1546, D-1548: where material lies, as «Material steht in» says (D-1522) — the roots of a rule's node in other modules.
         add_filter(StockService::MATERIAL_ROOTS, static fn (mixed $roots): array => (new StockService())->materialRoots());
+        // N14 (2.0): the shipping he entered per default shop joins what shop modules answer; his numbers win.
+        add_filter(StockService::SHOP_SHIPPING_FILTER, static fn (mixed $given): array => (new StockService())->shippingByName($given), 20);
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
+        // Stage 1.4: the manufacturing asks whether a build without a box (place 0) is understood.
+        add_filter('taxmod_stock_builds_without_box', '__return_true');
         add_filter(self::BOOK_BUILD, self::booked([self::class, 'bookBuild']), 10, 2);
         add_filter(self::PLACES_OF, [self::class, 'placesOf'], 10, 2);
         add_filter(self::BLOCKED_PLACES_OF, [self::class, 'blockedPlacesOf'], 10, 2);
         add_filter(self::UNITS_OF, [self::class, 'unitsOf'], 10, 2);
+        // N21 (2.0): the unit «Stück» for a module writing a unit value of pieces (Fertigung «Menge» of a fitting).
+        add_filter(self::PIECE_UNIT, [self::class, 'pieceUnit']);
         // D-1387: the material search as a building block for other modules' dialogs.
         add_filter(MaterialPicker::FILTER, [MaterialPicker::class, 'filter'], 10, 2);
         add_filter(self::BOOK_PICK, self::booked([self::class, 'bookPick']), 10, 2);
@@ -465,6 +498,7 @@ final class Plugin
         add_filter(self::RESERVATIONS_OF, [self::class, 'reservationsOf'], 10, 2);
         add_filter(self::RELEASE, self::booked([self::class, 'release']), 10, 2);
         add_filter(self::BOOK_RETURN, self::booked([self::class, 'bookReturn']), 10, 2);
+        add_filter(self::RETURN_PLAN, [self::class, 'returnPlan'], 10, 2);
         add_filter(self::BOOK_SCRAP, self::booked([self::class, 'bookScrap']), 10, 2);
         add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
         add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
@@ -473,6 +507,18 @@ final class Plugin
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::PROJECT_BOX_DIALOG, [self::class, 'projectBoxDialog'], 10, 2);
+        add_filter(self::PLACE_PICKER, [self::class, 'placePicker'], 10, 2);
+        add_filter(self::IS_KIT, static function (mixed $previous, mixed $thing): bool {
+            if (is_bool($previous)) {
+                return $previous;
+            }
+
+            try {
+                return (new StockService())->kitOf(absint($thing)) !== null;
+            } catch (StockError) {
+                return false;
+            }
+        }, 10, 2);
         add_filter(self::BUILD_PRICES, [self::class, 'buildPrices'], 10, 2);
         add_filter(self::COST_BREAKDOWN, [self::class, 'costBreakdown'], 10, 2);
         add_filter(self::LOT_PRICES, [self::class, 'lotPrices'], 10, 2);
@@ -508,6 +554,8 @@ final class Plugin
             ));
         // D-1483: a record this module keeps opens on its page wherever the modeller links to it.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
+        // The modeller's abilities hand an agent the page each record opens on; for this module's records that is its own page.
+        add_filter('taxmod_agent_links', [self::class, 'agentLinks'], 10, 2);
         // D-1666, Design-Crawl 09.12.: a node a tile names opens its logistics overview, never the modeller's node page.
         add_filter('taxmod_node_home', [self::class, 'nodeHome'], 10, 3);
         // D-1666, Design-Crawl 09.12.: «Hier neu anlegen» in a record dialog opened the modeller; here a record is made on the Gesamtbaum.
@@ -608,6 +656,90 @@ final class Plugin
     }
 
     /**
+     * The page an agent hands the owner for each record (his rule: material, lot, place, order and order item always in
+     * Logistik, never in the modeller): unlike {@see recordHome()}, a material opens on its stock page from anywhere.
+     * One read of the order items for the whole list (CD-7); records this module does not keep are left to the next filter.
+     *
+     * @param mixed $links record → URL other callbacks gave; `mixed`: whatever they handed on
+     * @param mixed $nodes record → node of the answer; `mixed`: checked here
+     * @return array<int, string>
+     */
+    public static function agentLinks(mixed $links, mixed $nodes): array
+    {
+        $links = is_array($links) ? $links : [];
+
+        if (! is_array($nodes) || $nodes === []) {
+            return $links;
+        }
+
+        try {
+            $stock   = self::reading();
+            $orderOf = null;
+            // An agent asks after records made since the branches were read in this request: read them afresh once per answer.
+            self::$homes = null;
+
+            foreach ($nodes as $record => $node) {
+                $record = (int) $record;
+
+                if ($record <= 0 || isset($links[$record])) {
+                    continue;
+                }
+
+                $key = self::homeOf((int) $node, $stock);
+
+                if ($key === 'order' || $key === null) {
+                    $orderOf ??= (new InboundService($stock))->orderOfPurchase();
+
+                    if (isset($orderOf[$record])) {
+                        $links[$record] = InboundPage::url(['order' => $orderOf[$record]]) . '#taxmod-stock-purchase-' . $record;
+                        continue;
+                    }
+                }
+
+                $key ??= self::materialOf((int) $node, $stock);
+                $url   = match ($key) {
+                    'thing'    => StockPage::thingUrl($record, 'bestand'),
+                    'lot'      => self::lotUrl($record, $stock),
+                    'location' => add_query_arg(['page' => Pages::STOCK, 'tab' => 'lagerstruktur', 'ort' => $record], admin_url('admin.php')),
+                    'order'    => InboundPage::orderUrl($record, ''),
+                    default    => '',
+                };
+
+                if ($url !== '') {
+                    $links[$record] = $url;
+                }
+            }
+        } catch (StockError) {
+            // A stock not set up yet keeps nothing to link; the modeller's own link stands.
+        }
+
+        return $links;
+    }
+
+    /** Without «Material steht in» and a material root, a node under the target of the Lager's material field holds materials. */
+    private static function materialOf(int $node, StockService $stock): ?string
+    {
+        $s = $stock->structure();
+
+        if ($node <= 0 || $stock->materialRoots() !== [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
+            return null;
+        }
+
+        $target = (int) (\Taxmod\WordPress\ModelDoor::shared()->fields($s->node('lager'))[$s->field('lager_thing')]['target'] ?? 0);
+
+        return $target > 0 && isset(\Taxmod\WordPress\ModelDoor::shared()->tree($target)[$node]) ? 'thing' : null;
+    }
+
+    /** A lot on the stock page of its material, scrolled to its row (empty lots shown, since a booked-out lot is still asked about). */
+    private static function lotUrl(int $lot, StockService $stock): string
+    {
+        $s     = $stock->structure();
+        $thing = $s->hasField('lot_thing') ? (int) $stock->table('lot')->first($lot, $s->field('lot_thing')) : 0;
+
+        return $thing > 0 ? add_query_arg('leere', '1', StockPage::thingUrl($thing, 'bestand')) . '#taxmod-stock-lot-' . $lot : '';
+    }
+
+    /**
      * D-1666: a record no branch here keeps opens on this module's record page only from this module's pages — in the modeller it
      * stays the modeller's. An AJAX request (a lazy section, a dialog) is asked from the page it was sent from.
      */
@@ -680,6 +812,7 @@ final class Plugin
             LabelKind::Lot->value      => __('Lot', 'taxmod-stock'),
             LabelKind::Order->value    => __('Goods in', 'taxmod-stock'),
             LabelKind::Purchase->value => __('Order item', 'taxmod-stock'),
+            LabelKind::PlaceStock->value => __('Place stock', 'taxmod-stock'),
         ];
     }
 
@@ -690,6 +823,8 @@ final class Plugin
             'M'      => [__('Open material in stock', 'taxmod-stock') => StockPage::thingUrl($record, 'bestand')],
             // D-1223: a lot label opens the stock of its material, where the lot stands with its places.
             'P'      => self::lotLink($record),
+            // Plan 2.0 B9: a place stock label opens its material's stock, as its lot's label does.
+            'S'      => self::placeStockLink($record),
             // D-1703: an order opens its own view in the Wareneingang, a purchase that view at its row.
             'W'      => [__('Open goods in', 'taxmod-stock') => InboundPage::orderUrl($record, '')],
             'B'      => self::purchaseLink($record),
@@ -736,6 +871,14 @@ final class Plugin
     }
 
     /** @return array<string, string> */
+    /** @return array<string, string> Plan 2.0 B9: the links of a place stock row — those of its lot. */
+    private static function placeStockLink(int $row): array
+    {
+        $found = (new StockService())->placeStockRow($row);
+
+        return $found === null ? [] : self::lotLink($found['lot']);
+    }
+
     private static function lotLink(int $lot): array
     {
         $stock = self::reading();
@@ -747,7 +890,7 @@ final class Plugin
 
     /**
      * D-1146 for wp_tax_manufacturing (D-1142): `apply_filters('taxmod_stock_book_build', null, $args)` books what a build
-     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box), lines (thing →
+     * order takes from its box or gives back. `$args`: reference (the order's record), place (the box; 0 = no box, stage 1.4: only the order's own reservation, where it lies), lines (thing →
      * pieces, more than 0 taken, less than 0 given back), title, date (Y-m-d), optionally position (D-1652: the parts-list
      * position a refill is for, written on each line). Answers the Vorgang's id or a WP_Error.
      *
@@ -1066,6 +1209,33 @@ final class Plugin
     }
 
     /**
+     * Stage 1.2: `apply_filters('taxmod_stock_return_plan', null, ['box' => place, 'reference' => order])` → what
+     * {@see self::bookReturn()} would move, nothing booked: list of lot, name, quantity, from, to.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     `mixed`: checked here
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>|\WP_Error
+     */
+    public static function returnPlan(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! (current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK) || current_user_can(\TaxmodStock\WordPress\Admin\StockRights::MANUFACTURE))) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new StockService())->returnPlan(absint($args['box'] ?? 0), absint($args['reference'] ?? 0));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
      * D-1528: `apply_filters('taxmod_stock_cancel_pick', null, ['box' => place, 'reference' => subject, 'title' => …, 'date' =>
      * Y-m-d])` → the Vorgang's id: what the subject's picks brought into the box and still lies there goes back.
      *
@@ -1147,12 +1317,21 @@ final class Plugin
         }
 
         $key = match (sanitize_key((string) (is_array($args) ? ($args['function'] ?? '') : ''))) {
-            'outbound' => PlaceFunctions::OUTBOUND,
-            'inbound'  => PlaceFunctions::INBOUND,
-            default    => null,
+            'outbound'  => PlaceFunctions::OUTBOUND,
+            'inbound'   => PlaceFunctions::INBOUND,
+            'workplace' => PlaceFunctions::WORKPLACE,
+            default     => null,
         };
 
         try {
+            // N10: the workplaces themselves, not the drawers inside them.
+            if ($key === PlaceFunctions::WORKPLACE) {
+                $places = self::reading()->placesFor($key);
+                $tree   = self::reading()->locationTree();
+
+                return array_values(array_filter($places, static fn (int $place): bool => ! in_array($tree->parentOf($place), $places, true)));
+            }
+
             return $key === null ? [] : self::reading()->placesFor($key);
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
@@ -1370,6 +1549,29 @@ final class Plugin
         }
     }
 
+    /** Stage 2.0 item 61: see {@see self::PLACE_PICKER}. */
+    public static function placePicker(mixed $previous, mixed $args): string
+    {
+        if (is_string($previous) && $previous !== '') {
+            return $previous;
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            $service = new StockService();
+            // Without places the caller keeps its own choice — an empty, greyed chooser would only hide it.
+            if ($service->places() === []) {
+                return '';
+            }
+
+            return $service->placeChooser((string) ($args['name'] ?? 'place'), absint($args['chosen'] ?? 0), (string) ($args['form'] ?? ''),
+                preferred: array_values(array_map('absint', (array) ($args['preferred'] ?? []))), title: (string) ($args['title'] ?? ''));
+        } catch (StockError) {
+            return '';
+        }
+    }
+
     public static function lotLabelButton(mixed $previous, mixed $args): string
     {
         if (is_string($previous) && $previous !== '') {
@@ -1561,7 +1763,8 @@ final class Plugin
      * D-1425: `apply_filters('taxmod_stock_cost_breakdown', null, ['lots' => [id, …]])` → lot → breakdown|null, or with
      * `['thing' => id]` the newest breakdown of that material|null. A breakdown: parts [{thing, lot, quantity, unit_price|null,
      * source}], parts_total, complete, setup {hours, wage, divisor, amount}, work {minutes|null, wage, amount}, scrap
-     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt); by lots also outdated (D-1645).
+     * [{thing, quantity}], total — per board in euro — and order, date, deal (the receipt); by lots also outdated (D-1645),
+     * and for an incomplete price parts_today: its parts priced with today's values (D-1624, read only).
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -1593,9 +1796,17 @@ final class Plugin
             $outdated = [];
         }
 
+        // D-1624, Stefan 23.12.: an incomplete price also says which parts today's values would price — a value entered since.
+        $incomplete = array_keys(array_filter($found, static fn (?array $b): bool => $b !== null && ($b['complete'] ?? true) === false));
+        try {
+            $today = $incomplete === [] ? [] : (new InboundService(self::reading()))->partsTodayOf($incomplete);
+        } catch (StockError $e) {
+            $today = [];
+        }
+
         foreach ($found as $lot => $breakdown) {
             if ($breakdown !== null) {
-                $found[$lot] = $breakdown + ['outdated' => $outdated[$lot] ?? false];
+                $found[$lot] = $breakdown + ['outdated' => $outdated[$lot] ?? false] + (isset($today[$lot]) ? ['parts_today' => $today[$lot]] : []);
             }
         }
 
@@ -1856,12 +2067,62 @@ final class Plugin
         try {
             self::locked($work);
         } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
+            $said = self::busyText($e);
+
             if ($answers) {
-                throw $e;
+                throw new \RuntimeException($said, 409, $e);
             }
 
-            Acts::deny($e->getMessage(), 409);
+            // B10 (Stefan 23.12.: concurrent bookings in 3.0): back to the page, drawn anew with the place stock as it stands now.
+            $back = wp_get_referer();
+
+            if ($back !== false && $back !== '') {
+                Notice::remember('warning', $said);
+                wp_safe_redirect($back);
+                exit;
+            }
+
+            Acts::deny($said, 409);
         }
+    }
+
+    /** B10: who is booking right now, kept while the stock's lock is held — for the refusal of the one waiting. */
+    private const RUNNING = 'taxmod_stock_running_booking';
+
+    /**
+     * B10 (2.0; concurrent bookings themselves come with 3.0, Stefan 23.12.): a booking that waited in vain says which booking
+     * is running — kind, by whom, since when — and that the page shows the place stock as it stands now. A refusal that is no
+     * busy lock (A22, a changed record) keeps its own words.
+     */
+    public static function busyText(\Taxmod\Core\Exception\ConcurrentChange $e): string
+    {
+        $running = get_transient(self::RUNNING);
+
+        if (! is_array($running) || ! str_contains($e->getMessage(), 'still being written')) {
+            return $e->getMessage();
+        }
+
+        return sprintf(
+            /* translators: 1: booking kind, 2: user, 3: time */
+            __('Nothing booked: another booking is running («%1$s» by %2$s since %3$s). The page shows the place stock as it stands now — check it, then book again.', 'taxmod-stock'),
+            (string) ($running['kind'] ?? '?'),
+            (string) ($running['user'] ?? '?'),
+            (string) ($running['since'] ?? '?')
+        );
+    }
+
+    /** B10: what this request books, as its form names it. */
+    private static function runningKind(): string
+    {
+        foreach (['booking', 'act', 'op', 'bulk', 'action'] as $key) {
+            $kind = sanitize_key((string) ($_POST[$key] ?? ''));
+
+            if ($kind !== '') {
+                return $kind;
+            }
+        }
+
+        return wp_doing_ajax() ? 'ajax' : (defined('REST_REQUEST') && REST_REQUEST ? 'mcp' : 'booking');
     }
 
     /** How deep this request is inside the stock's lock: a booking inside a booking does not wait for itself. */
@@ -1909,7 +2170,7 @@ final class Plugin
         try {
             return self::locked($whole);
         } catch (\Taxmod\Core\Exception\ConcurrentChange $e) {
-            return new \WP_Error('taxmod_stock_busy', $e->getMessage(), ['status' => 409]);
+            return new \WP_Error('taxmod_stock_busy', self::busyText($e), ['status' => 409]);
         }
     }
 
@@ -1961,11 +2222,34 @@ final class Plugin
         try {
             // D-1692 (booking ≤ 500 ms): what a booking reads of the model before and after its write is asked once — measured
             // 03.12. on Earth, one «Umbuchen» read single nodes 349 times outside any memory. Any write still makes it forget.
-            return \Taxmod\WordPress\ModelDoor::serially('stock', static fn (): mixed => \Taxmod\WordPress\ModelDoor::remembering($work));
+            return \Taxmod\WordPress\ModelDoor::serially('stock', static function () use ($work): mixed {
+                // B10: named while it runs, for a booking that has to wait for it.
+                set_transient(self::RUNNING, ['kind' => self::runningKind(), 'user' => wp_get_current_user()->display_name ?: '#' . get_current_user_id(), 'since' => wp_date('H:i:s')], 2 * MINUTE_IN_SECONDS);
+
+                try {
+                    return \Taxmod\WordPress\ModelDoor::remembering($work);
+                } finally {
+                    delete_transient(self::RUNNING);
+                }
+            });
         } finally {
             --self::$lockDepth;
         }
     }
+
+    /** N21 (2.0): the id of the unit «Stück» for {@see self::PIECE_UNIT}; `mixed`: an answer another callback gave. */
+    public static function pieceUnit(mixed $previous): int
+    {
+        if (is_int($previous) && $previous > 0) {
+            return $previous;
+        }
+
+        $s = self::reading()->structure();
+
+        return $s->hasValue('unit_piece') ? $s->value('unit_piece') : 0;
+    }
+
+
 
     /**
      * `apply_filters('taxmod_stock_units_of', null, ['things' => [ids]])` answers thing → the word of the unit the Lager counts it
@@ -2025,7 +2309,7 @@ final class Plugin
     /**
      * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei»: `apply_filters('taxmod_stock_blocked_places_of', null,
      * ['things' => [ids], 'except' => box, 'within' => project])` → thing → place → `[['lot' => id, 'quantity' => n,
-     * 'reason' => 'untested'|'test'], …]`, the blocked lots (D-1342) that `taxmod_stock_places_of` leaves out. Read only.
+     * 'reason' => 'untested'|'test'|'blocked', 'note'?: reason text], …]`, the blocked lots (D-1342) that `taxmod_stock_places_of` leaves out. Read only.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     the request as the caller sends it; `mixed`: checked here
@@ -2655,6 +2939,13 @@ final class Plugin
         add_action('admin_enqueue_scripts', static function (): void {
             if (str_starts_with(sanitize_key((string) ($_GET['page'] ?? '')), 'taxmod')) {
                 wp_enqueue_style('taxmod-stock-shell', plugins_url('assets/logistics-shell.css', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION);
+
+                // Plan 2.0 item 80 (provisional): a hand scanner's burst outside a field opens the scan page with its code; a site
+                // that does not want it turns it off with the filter.
+                if ((bool) apply_filters('taxmod_stock_scan_listener', true)) {
+                    wp_enqueue_script('taxmod-stock-scan-listener', plugins_url('assets/scan-listener.js', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+                    wp_localize_script('taxmod-stock-scan-listener', 'taxmodStockScan', ['url' => \TaxmodStock\WordPress\Admin\ScanPage::url() . '&' . \TaxmodStock\WordPress\Admin\ScanPage::FIELD . '=']);
+                }
             }
         });
 

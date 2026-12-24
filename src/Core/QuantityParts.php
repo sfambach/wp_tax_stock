@@ -24,7 +24,7 @@ namespace TaxmodStock\Core;
 final class QuantityParts
 {
     /** The fields that hold a quantity the Lager calculates with. */
-    public const KEYS = ['line_quantity', 'set_content_quantity', 'calc_scrap_quantity', 'purchase_quantity', 'position_count', 'source_price_quantity'];
+    public const KEYS = ['line_quantity', 'set_content_quantity', 'calc_scrap_quantity', 'purchase_quantity', 'position_count', 'source_price_quantity', 'sub_line_count'];
 
     /**
      * @param array<int, true>                                                          $amountFields the quantity fields that hold unit values

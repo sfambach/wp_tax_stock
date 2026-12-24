@@ -56,7 +56,11 @@ $apply([['op' => 'set_values', 'record' => (string) $ort, 'values' => [(string) 
 $zwei = (int) ((new StockService())->createPlace('__Warenausgang 2', 0, false, 0, false, 0)['refs']['ort'] ?? 0);
 $apply([['op' => 'set_values', 'record' => (string) $zwei, 'values' => [(string) $pf['lo_fn'] => (string) $pf['pf_wa']]]]);
 
-ModelDoor::adoptRoles(['fields' => ['place_function' => (int) $pf['lo_fn']], 'values' => ['function_outbound' => (int) $pf['pf_wa']]]);
+// The module reads a role kept only in the modeller's table where that table names the module's ids (Structure::completed).
+// Whatever the database held before (another site's roles, an earlier check) would make it look like another site: start
+// the table from this structure, inside the clamp.
+update_option('taxmod_roles', [], true);
+ModelDoor::adoptRoles(array_replace_recursive($struktur, ['fields' => ['place_function' => (int) $pf['lo_fn']], 'values' => ['function_outbound' => (int) $pf['pf_wa']]]));
 
 $frage = static fn (): mixed => apply_filters('taxmod_stock_places_with_function', null, ['function' => 'outbound']);
 $beide = $frage();

@@ -59,7 +59,7 @@ final class HomeAssistant
         update_option(self::OPTION, ['events' => array_values(array_intersect(array_keys(self::EVENTS), array_map('strval', $events)))], false);
         $url = trim((string) $url);
 
-        if ($url !== '' && in_array(wp_parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true) && class_exists(\Taxmod\WordPress\Import\Vault::class)) {
+        if ($url !== '' && in_array(wp_parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)) {
             update_option(self::URL_OPTION, \Taxmod\WordPress\Import\Vault::for(self::VAULT)->seal($url), false);
         }
     }
@@ -101,7 +101,7 @@ final class HomeAssistant
     {
         $sealed = (string) get_option(self::URL_OPTION, '');
 
-        if ($sealed === '' || ! class_exists(\Taxmod\WordPress\Import\Vault::class)) {
+        if ($sealed === '') {
             return '';
         }
 

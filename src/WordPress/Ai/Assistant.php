@@ -50,7 +50,7 @@ final class Assistant
             'route'     => in_array($settings['route'] ?? '', self::ROUTES, true) ? (string) $settings['route'] : $now['route'],
         ], false);
 
-        if ($key !== null && trim($key) !== '' && class_exists(\Taxmod\WordPress\Import\Vault::class)) {
+        if ($key !== null && trim($key) !== '') {
             update_option(self::KEY_OPTION, \Taxmod\WordPress\Import\Vault::for(self::VAULT)->seal(trim($key)), false);
         }
     }

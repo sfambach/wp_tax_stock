@@ -57,6 +57,9 @@ final class ConsistencyPage
             'overbooked'        => __('More received than bought', 'taxmod-stock'),
             'import_and_stored' => __('Still in goods in and already put away', 'taxmod-stock'),
             'same_purchase'     => __('Order item recorded twice (suspected)', 'taxmod-stock'),
+            'place_stock'       => __('Stored place stock differs from the bookings', 'taxmod-stock'),
+            'underway'          => __('Taken and not put down for a week', 'taxmod-stock'),
+            'stale_roles'       => __('Role on a node no longer in the model', 'taxmod-stock'),
         ];
     }
 
@@ -71,7 +74,8 @@ final class ConsistencyPage
 
         $html .= '<form id="' . esc_attr(self::FORM) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
-            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Check now', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM) . '</p>';
+            . '<p>' . esc_html($head) . ' ' . ListPage::button(__('Check now', 'taxmod-stock'), '', false, 'booking', 'pruefen', self::FORM)
+            . ' · ' . \Taxmod\WordPress\Admin\Link::to(TidyPage::url(), __('Tidy up the materials', 'taxmod-stock')) . '</p>';
 
         if (isset($last['error'])) {
             $html .= '<div class="notice notice-error"><p>' . esc_html((string) $last['error']) . '</p></div>';
@@ -131,6 +135,12 @@ final class ConsistencyPage
                 'overbooked'        => [sprintf(/* translators: 1: link to the purchase, 2: received, 3: bought, 4: links to the lots */ __('Order item %1$s: %2$s received, %3$s bought · lot %4$s', 'taxmod-stock'), self::record((int) $row['purchase']), esc_html(ListPage::number((float) $row['received'])), esc_html(ListPage::number((float) $row['bought'])), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['lots'])))), (int) $row['thing'], '', ''],
                 'import_and_stored' => $this->importRow($row, $places),
                 'same_purchase'     => [sprintf(/* translators: 1: links to the purchases, 2: day, 3: quantity */ __('Order items %1$s on %2$s, each %3$s', 'taxmod-stock'), implode(', ', array_map(self::record(...), array_map('intval', (array) $row['purchases']))), esc_html(ListPage::date((string) $row['date'])), esc_html(ListPage::number((float) $row['quantity']))), (int) $row['thing'], '', ''],
+                // Stage 1.2 step 1: the stored row against the bookings; the bookings win, «Platzbestand aufbauen» writes them again.
+                'place_stock'       => [sprintf(/* translators: 1: link to the lot, 2: link to the place, 3: stored, 4: from the bookings */ __('Lot %1$s at %2$s: stored %3$s, bookings %4$s', 'taxmod-stock'), self::record((int) $row['lot']), self::record((int) $row['place']), esc_html(ListPage::number((float) $row['stored'])), esc_html(ListPage::number((float) $row['computed']))), (int) $row['thing'], '', ''],
+                // Plan 2.0 B3: on a resource since that day; «Unterwegs» puts it down.
+                'underway'          => [sprintf(/* translators: 1: link to the lot, 2: link to the resource, 3: quantity, 4: day */ __('Lot %1$s on %2$s: %3$s since %4$s', 'taxmod-stock'), self::record((int) $row['lot']), self::record((int) $row['place']), esc_html(ListPage::number((float) $row['quantity'])), esc_html(ListPage::date((string) $row['since']))), (int) $row['thing'], \Taxmod\WordPress\Admin\Link::to(UnderwayPage::url(), __('Put down', 'taxmod-stock')), ''],
+                // Lauf 8: the role stays in the structure after the node went; removed under Settings › Structure.
+                'stale_roles'       => [sprintf(/* translators: 1: role, 2: node id */ __('Role «%1$s»: node %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'), esc_html((string) $row['role']), (int) $row['node']), 0, '', ''],
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';

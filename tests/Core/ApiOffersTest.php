@@ -58,4 +58,17 @@ final class ApiOffersTest extends TestCase
         self::assertFalse(ApiOffers::sameShop('Mousertronic', 'Mouser'));
         self::assertFalse(ApiOffers::sameShop('Mouser', ''));
     }
+
+    public function testShopIsAssignedToItsFirmByAFixedTableNotBySimilarNames(): void
+    {
+        $firms = [11 => 'Mouser Electronics', 12 => 'LCSC Electronics', 13 => 'Reichelt Elektronik', 14 => 'AliExpress'];
+
+        self::assertSame(11, ApiOffers::firmOf($firms, 'Mouser', ApiOffers::SHOP_FIRMS));
+        self::assertSame(12, ApiOffers::firmOf($firms, 'LCSC', ApiOffers::SHOP_FIRMS));
+        self::assertSame(13, ApiOffers::firmOf($firms, 'reichelt', ApiOffers::SHOP_FIRMS));
+        self::assertSame(14, ApiOffers::firmOf($firms, 'AliExpress', ApiOffers::SHOP_FIRMS), 'the same name needs no assignment');
+        self::assertNull(ApiOffers::firmOf($firms, 'Mous', ApiOffers::SHOP_FIRMS), 'no guess by a beginning');
+        self::assertNull(ApiOffers::firmOf([12 => 'LCSC Electronics'], 'Mouser', ApiOffers::SHOP_FIRMS), 'an assigned firm not in the register');
+        self::assertNull(ApiOffers::firmOf($firms, '', ApiOffers::SHOP_FIRMS));
+    }
 }

@@ -41,6 +41,18 @@ final class LedgerTest extends TestCase
     }
 
     #[Test]
+    public function a_batch_expiring_first_is_taken_first_and_lists_stay_oldest_first(): void
+    {
+        $ledger = $this->ledger()->expiring([12 => '2027-03-31 00:00:00', 13 => '2026-01-01']);
+
+        self::assertSame(12, $ledger->proposedLot(50), 'FEFO: the younger lot expires first');
+        self::assertSame([12, 11], $ledger->lotsToTake(50), 'a lot without an expiry after those with one');
+        self::assertSame([11, 12], $ledger->lotsOf(50), 'the list order stays oldest first');
+        self::assertSame('2027-03-31', $ledger->expiryOf(12));
+        self::assertSame([11, 12], $this->ledger()->lotsToTake(50), 'without expiries FIFO as before');
+    }
+
+    #[Test]
     public function without_any_rest_the_oldest_lot_is_proposed_and_without_a_lot_nothing(): void
     {
         self::assertSame(11, $this->ledger([11 => ['1', '-1'], 12 => ['2', '-2']])->proposedLot(50));

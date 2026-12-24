@@ -127,7 +127,10 @@ final class Storno
             throw StockError::notConfigured('fields.line_reverses');
         }
 
-        if (! $transactions->has($deal) || ! in_array((int) $transactions->first($deal, $s->field('transaction_kind')), $s->consumptionKinds(), true)) {
+        // 2.0 item 36: a «Demontage» goes back the same way — the device returns, the parts won leave again.
+        $kinds = [...$s->consumptionKinds(), ...($s->hasValue('kind_dismantle') ? [$s->value('kind_dismantle')] : [])];
+
+        if (! $transactions->has($deal) || ! in_array((int) $transactions->first($deal, $s->field('transaction_kind')), $kinds, true)) {
             throw StockError::notCancellable($deal);
         }
 

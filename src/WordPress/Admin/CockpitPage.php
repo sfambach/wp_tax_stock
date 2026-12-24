@@ -47,6 +47,20 @@ final class CockpitPage
             return (new ConsistencyPage())->render();
         }
 
+        // Stage 1.6: the tidy-up list (doubles, incomplete) behind its own link.
+        if (isset($_GET[TidyPage::VIEW])) {
+            return (new TidyPage())->render();
+        }
+
+        // Stage 1.7: the scan page for the phone and the hand scanner.
+        if (isset($_GET[UnderwayPage::VIEW])) {
+            return (new UnderwayPage())->render();
+        }
+
+        if (isset($_GET[ScanPage::VIEW])) {
+            return (new ScanPage())->render();
+        }
+
         $area  = sanitize_key((string) ($_GET[self::AREA] ?? ''));
         $group = sanitize_text_field(wp_unslash((string) ($_GET[self::GROUP] ?? '')));
         $found = $area === '' || $area === 'cockpit' ? null : self::areaOf($area);
@@ -59,7 +73,7 @@ final class CockpitPage
             // *The cockpit adds the key figures chosen on any node of the model (D-1149); an overview keeps to its items.*
             // D-1241: the period (D-1167) stands below what is due, on the same page; it is no longer an item of its own.
             $html .= $found === null
-                ? $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
+                ? '<p class="taxmod-stock-scan-open">' . \Taxmod\WordPress\Admin\Link::to(ScanPage::url(), __('Scan', 'taxmod-stock'), 'button button-large') . UnderwayPage::button() . '</p>' . $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
                     . Screen::title(__('Period', 'taxmod-stock'), 'taxmod-tiles-heading', PeriodPage::ANCHOR)
                     . (new PeriodPage($this->inbound->stock()))->render()
                 // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.

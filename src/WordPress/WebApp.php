@@ -29,7 +29,8 @@ final class WebApp
     public static function serve(): void
     {
         if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::BOOK)) {
-            wp_die(esc_html__('No permission.', 'taxmod-stock'), '', ['response' => 403]);
+            // D-1254: the browser fetches the manifest, nobody reads a page here — a JSON answer, not an error page.
+            wp_send_json(['error' => __('No permission.', 'taxmod-stock')], 403);
         }
 
         nocache_headers();

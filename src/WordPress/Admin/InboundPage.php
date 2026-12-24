@@ -142,20 +142,20 @@ final class InboundPage
 
         delete_transient(self::SUGGESTED . get_current_user_id());
         $reasons = ['same_title' => __('same title bought before', 'taxmod-stock'), 'board_revision' => __('board of this revision', 'taxmod-stock')];
-        $body    = '';
+        $body    = [];
 
         foreach ($rows as $row) {
             $hits = array_map(static fn (array $hit): string => \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl((int) $hit['record'], 'daten'), (string) $hit['title'])
                 . ' <span class="description">' . esc_html($reasons[$hit['reason']] ?? (string) $hit['reason']) . '</span>', (array) ($row['candidates'] ?? []));
             $ai   = is_array($row['ai'] ?? null) ? trim((string) ($row['ai']['case'] ?? '') . ': ' . (string) ($row['ai']['note'] ?? ''), ': ') : (string) ($row['ai_note'] ?? '');
-            $body .= '<tr><td>' . esc_html((string) $row['text']) . '</td>'
-                . '<td>' . ($hits === [] ? '—' : implode('<br>', $hits)) . '</td><td>' . esc_html($ai === '' ? '—' : $ai) . '</td>'
-                . '<td>' . \Taxmod\WordPress\Admin\Link::to(self::orderUrl((int) $row['order'], InboundStage::Arrived->value), __('Open order', 'taxmod-stock')) . '</td></tr>';
+            $body[] = [esc_html((string) $row['text']), $hits === [] ? '—' : implode('<br>', $hits), esc_html($ai === '' ? '—' : $ai),
+                \Taxmod\WordPress\Admin\Link::to(self::orderUrl((int) $row['order'], InboundStage::Arrived->value), __('Open order', 'taxmod-stock'))];
         }
 
         return '<section class="taxmod-record-section"><h3>' . esc_html__('Material suggestions', 'taxmod-stock') . '</h3>'
             . '<p class="description">' . esc_html__('Nothing is assigned: open the order item and choose the material in «Zuordnen».', 'taxmod-stock') . '</p>'
-            . \Taxmod\WordPress\Admin\Table::list([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock'), '16em']], $body, '', true, '', false) . '</section>';
+            // D-1500: a hint list without bulk actions — the shared grid, not a list without its bar.
+            . \Taxmod\WordPress\Admin\ListPage::grid([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock')], ['']], $body) . '</section>';
     }
 
     public function render(): string

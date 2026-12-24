@@ -5,6 +5,7 @@ namespace TaxmodStock\WordPress\Admin;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Tiles;
+use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\WordPress\InboundService;
@@ -216,6 +217,14 @@ final class CockpitPage
         // F46: «Alle» counts the orders not archived, each once.
         $counts['all'] = count(array_filter($map, static fn (array $at): bool => $at[0] !== InboundStage::Archived));
 
+        // Stefan 2026-12-24 «Lieferungen, die zu lange brauchen … getrennt nach Ein- und Ausgang»: the orders the list marks
+        // «overdue» (InboundOrder::ORDERED_DAYS / SHIPPED_DAYS), read only among those still on their way.
+        $today   = current_time('Y-m-d');
+        $s       = $this->inbound->stock()->structure();
+        $archive = $this->inbound->stock()->inboundArchive($today);
+        $waiting = array_keys(array_filter($map, static fn (array $at): bool => in_array($at[0], [InboundStage::Ordered, InboundStage::Shipped], true)));
+        $counts['overdue'] = count(array_filter($this->inbound->ordersOf($waiting), static fn (InboundOrder $order): bool => $order->overdue($s, $today, $archive)));
+
         if ($this->inbound->tests()->isConfigured()) {
             $counts['test'] = $this->inbound->toTestCount();
         }
@@ -235,6 +244,11 @@ final class CockpitPage
 
         if (isset($counts['test'])) {
             $tiles[] = [__('Test', 'taxmod-stock'), $counts['test'], InboundPage::url(['tab' => 'test'])];
+        }
+
+        if (($counts['overdue'] ?? 0) > 0) {
+            $tiles[] = [__('Inbound overdue', 'taxmod-stock'), $counts['overdue'], InboundPage::url(['tab' => 'all', 'filter' => 'overdue']),
+                [sprintf(/* translators: 1: days without shipping, 2: days without arrival */ __('Not shipped after %1$d days or not arrived after %2$d days', 'taxmod-stock'), InboundOrder::ORDERED_DAYS, InboundOrder::SHIPPED_DAYS)], true];
         }
 
         $tiles = [...$tiles, $this->consistencyTile()];

@@ -56,7 +56,10 @@ $apply([['op' => 'set_values', 'record' => (string) $ort, 'values' => [(string) 
 
 $pruefe(! isset(get_option(StockService::OPTION)['fields']['place_function']), 'the module\'s own option does not name place_function');
 
-ModelDoor::adoptRoles(['fields' => ['place_function' => (int) $pf['lo_fn']], 'values' => ['function_outbound' => (int) $pf['pf_wa']]]);
+// Structure::completed reads the shared table only where it names the module's ids; a table left from another site or an
+// earlier check would look like another site. Start it from this structure, inside the clamp.
+update_option('taxmod_roles', [], true);
+ModelDoor::adoptRoles(array_replace_recursive($struktur, ['fields' => ['place_function' => (int) $pf['lo_fn']], 'values' => ['function_outbound' => (int) $pf['pf_wa']]]));
 
 $s = (new StockService())->structure();
 $pruefe($s->hasField('place_function') && $s->field('place_function') === (int) $pf['lo_fn'], 'place_function is read from the shared role table');

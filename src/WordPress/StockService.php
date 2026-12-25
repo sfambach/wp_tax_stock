@@ -16656,8 +16656,8 @@ final class StockService
         }
 
         $values = array_values(array_filter(array_map('intval', (array) ($roles['values'] ?? [])), static fn (int $id): bool => $id > 0));
-        // A value is a node of the constants (a choice), not a record: known when the model still has the node.
-        $known  = $values === [] ? [] : $door->pathsOf($values);
+        // A value is mostly a node of the constants (a choice), some are records (location_default): known as either, two reads.
+        $known  = $values === [] ? [] : $door->pathsOf($values) + $door->nodesOf($values);
 
         foreach ((array) ($roles['values'] ?? []) as $role => $value) {
             if ((int) $value > 0 && ! isset($known[(int) $value])) {

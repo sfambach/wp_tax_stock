@@ -3,8 +3,8 @@
 namespace TaxmodStock\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Link;
-use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
+use Taxmod\WordPress\Admin\Table;
 use TaxmodStock\Core\Tidy;
 use TaxmodStock\WordPress\StockService;
 
@@ -65,7 +65,7 @@ final class TidyPage
 
         // D-1203/D-1500: «nothing found» is the grid's empty row, not a success bar; the grid is the shared one.
         return ($rows === [] ? '' : '<p class="description">' . esc_html__('Same name apart from case, spaces and punctuation: perhaps one material recorded twice. Open them and merge or retire one there.', 'taxmod-stock') . '</p>')
-            . ListPage::grid([[__('Name', 'taxmod-stock')], [__('Materials', 'taxmod-stock')]], $rows, __('No two materials are named alike.', 'taxmod-stock'));
+            . Table::plain([[__('Name', 'taxmod-stock')], [__('Materials', 'taxmod-stock')]], $rows, __('No two materials are named alike.', 'taxmod-stock'));
     }
 
     /** @param array<int, string> $labels */
@@ -88,6 +88,6 @@ final class TidyPage
         }
 
         return ($rows === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: 1: shown, 2: all */ __('%1$d of %2$d materials missing something.', 'taxmod-stock'), min(self::MAX, count($missing)), count($missing))) . '</p>')
-            . ListPage::grid([[__('Material', 'taxmod-stock')], [__('Missing', 'taxmod-stock')]], $rows, __('Every material has a picture and has been in stock.', 'taxmod-stock'));
+            . Table::plain([[__('Material', 'taxmod-stock')], [__('Missing', 'taxmod-stock')]], $rows, __('Every material has a picture and has been in stock.', 'taxmod-stock'));
     }
 }

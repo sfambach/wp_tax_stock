@@ -4363,21 +4363,22 @@ final class StockPage
             . '<label>' . esc_html__('Month', 'taxmod-stock') . ' ' . SelectMarkup::of('monat', $months, $month, false) . '</label> '
             . ListPage::button(__('Show', 'taxmod-stock')) . '</form>';
 
-        $losses = '';
+        $losses = [];
 
         foreach ($report['losses']['rows'] as $row) {
-            $losses .= '<tr><th scope="row" class="check-column"></th><td>' . $name($row['thing']) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['pieces'])) . '</td>'
-                . '<td class="taxmod-right">' . esc_html(ListPage::money($row['value'])) . ($row['unpriced'] > 0 ? ' <span class="taxmod-warning">' . esc_html__('price missing', 'taxmod-stock') . '</span>' : '') . '</td></tr>';
+            $losses[] = [$name($row['thing']), esc_html(ListPage::number($row['pieces'])),
+                esc_html(ListPage::money($row['value'])) . ($row['unpriced'] > 0 ? ' <span class="taxmod-warning">' . esc_html__('price missing', 'taxmod-stock') . '</span>' : '')];
         }
 
-        $slow = '';
+        $slow = [];
 
         foreach (array_slice($report['slow'], 0, 200) as $row) {
-            $slow .= '<tr><th scope="row" class="check-column"></th><td>' . $name($row['thing']) . '</td><td class="taxmod-right">' . esc_html(ListPage::number($row['pieces'])) . '</td>'
-                . '<td class="taxmod-right">' . esc_html(ListPage::money($row['value'])) . '</td><td>' . esc_html($row['last'] === '' ? __('never', 'taxmod-stock') : ListPage::date($row['last'])) . '</td></tr>';
+            $slow[] = [$name($row['thing']), esc_html(ListPage::number($row['pieces'])), esc_html(ListPage::money($row['value'])),
+                esc_html($row['last'] === '' ? __('never', 'taxmod-stock') : ListPage::date($row['last']))];
         }
 
-        $none = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('None.', 'taxmod-stock') . '</td></tr>';
+        // Design-Nachtcheck 25.12. (G17): sections of a report, no list to tick — the plain grid, not a list without its bar.
+        $number = \Taxmod\WordPress\Draw\GridMarkup::NUMBER;
 
         return Bar::buttons([$form])
             . '<ul>'
@@ -4388,9 +4389,9 @@ final class StockPage
             /* translators: 1: materials, 2: amount */
             . '<li>' . esc_html(sprintf(__('Slow movers (nothing taken out for a year): %1$d, worth %2$s', 'taxmod-stock'), count($report['slow']), ListPage::money(array_sum(array_column($report['slow'], 'value'))))) . '</li></ul>'
             . '<section class="taxmod-record-section"><h3>' . esc_html(sprintf(/* translators: %s: month */ __('Losses and scrap in %s', 'taxmod-stock'), $month)) . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em']], $losses === '' ? $none : $losses) . '</section>'
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), $number], [__('Value', 'taxmod-stock'), $number]], $losses, __('None.', 'taxmod-stock')) . '</section>'
             . '<section class="taxmod-record-section"><h3>' . esc_html__('Slow movers', 'taxmod-stock') . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::list([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), '7em'], [__('Value', 'taxmod-stock'), '10em'], [__('Last taken out', 'taxmod-stock'), '9em']], $slow === '' ? $none : $slow) . '</section>'
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Pieces', 'taxmod-stock'), $number], [__('Value', 'taxmod-stock'), $number], [__('Last taken out', 'taxmod-stock')]], $slow, __('None.', 'taxmod-stock')) . '</section>'
             . $this->documentJournal($month);
     }
 
@@ -6311,7 +6312,7 @@ final class StockPage
         $field  = isset($fields[$field]) ? $field : 0;
         $words  = $this->stock->things();
         $names  = array_map(static fn (int $thing): string => \Taxmod\WordPress\Admin\Link::to(self::thingUrl($thing, 'daten'), $words->word($thing)), array_slice($things, 0, 30));
-        $html   = '<h2>' . esc_html(sprintf(/* translators: %d: materials */ _n('Set a field in %d material', 'Set a field in %d materials', count($things), 'taxmod-stock'), count($things))) . '</h2>'
+        $html   = Screen::title(sprintf(/* translators: %d: materials */ _n('Set a field in %d material', 'Set a field in %d materials', count($things), 'taxmod-stock'), count($things)))
             . '<p>' . implode(', ', $names) . (count($things) > 30 ? ' …' : '') . '</p>'
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
             . '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="material">'
@@ -6321,7 +6322,7 @@ final class StockPage
             . \Taxmod\WordPress\Draw\SelectMarkup::of('mass_field', \Taxmod\WordPress\Draw\SelectMarkup::ordered($fields), $field > 0 ? (string) $field : null,
                 attributes: ['id' => 'taxmod-stock-mass-field'], nothingWord: __('— choose —', 'taxmod-stock'));
 
-        $html .= ' ' . get_submit_button(__('Choose field', 'taxmod-stock'), 'secondary', '', false) . '</form>';
+        $html .= ' ' . ListPage::button(__('Choose field', 'taxmod-stock')) . '</form>';
 
         if ($field === 0) {
             return $html . $back;

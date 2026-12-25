@@ -178,12 +178,22 @@ update_option(StockService::OPTION, array_replace_recursive((array) $struktur, [
 $s = (new StockService())->structure();
 try {
     $befund = (new StockService())->consistency('2026-12-01');
-    $pruefe(! StockService::placeStockKept($s) && ! isset($befund['place_stock']) && in_array(['role' => 'place_stock', 'node' => 999999999], $befund['stale_roles'] ?? [], true),
+    $pruefe(! StockService::placeStockKept($s) && ! isset($befund['place_stock']) && in_array(['role' => 'place_stock', 'node' => 999999999, 'kind' => 'node'], $befund['stale_roles'] ?? [], true),
         'a role on a node no longer in the model is a finding, the consistency runs (' . json_encode($befund['stale_roles'] ?? null) . ')');
 } catch (\Throwable $e) {
     $pruefe(false, 'a role on a missing node breaks the consistency: ' . $e->getMessage());
 }
 update_option(StockService::OPTION, $struktur);
+
+// Nachtcheck 25.12.: a field role and a value role that went with the act are findings too, each named with its kind.
+$feld = array_key_first((array) ($struktur['fields'] ?? []));
+$wert = array_key_first((array) ($struktur['values'] ?? []));
+update_option(StockService::OPTION, array_replace_recursive((array) $struktur, ['fields' => [$feld => 999999998], 'values' => [$wert => 999999997]]));
+$alt = (new StockService())->staleRoles();
+$pruefe(in_array(['role' => (string) $feld, 'node' => 999999998, 'kind' => 'field'], $alt, true) && in_array(['role' => (string) $wert, 'node' => 999999997, 'kind' => 'value'], $alt, true),
+    'a field role and a value role no longer in the model are findings (' . json_encode($alt) . ')');
+update_option(StockService::OPTION, $struktur);
+$pruefe((new StockService())->staleRoles() === [], 'the structure as installed has no stale role (' . json_encode((new StockService())->staleRoles()) . ')');
 
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

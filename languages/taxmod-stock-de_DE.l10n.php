@@ -10,6 +10,8 @@ return [
         'Enter value' => 'Wert eintragen',
         'Role on a node no longer in the model' => 'Rolle auf einen Knoten, den es im Modell nicht mehr gibt',
         'Role «%1$s»: node %2$d is no longer in the model — remove the role under Settings › Structure' => 'Rolle «%1$s»: Knoten %2$d gibt es im Modell nicht mehr – Rolle unter Einstellungen › Struktur entfernen',
+        'Role «%1$s»: field %2$d is no longer in the model — remove the role under Settings › Structure' => 'Rolle «%1$s»: Feld %2$d gibt es im Modell nicht mehr – Rolle unter Einstellungen › Struktur entfernen',
+        'Role «%1$s»: value %2$d is no longer in the model — remove the role under Settings › Structure' => 'Rolle «%1$s»: Wert %2$d gibt es im Modell nicht mehr – Rolle unter Einstellungen › Struktur entfernen',
         'Packed' => 'Gepackt',
         'Asked the AI service on Earth; its answer shows here once it is there (try again in a few minutes).' => 'Beim KI-Dienst auf Earth angefragt; die Antwort steht hier, sobald sie da ist (in ein paar Minuten noch einmal versuchen).',
         'The AI queue is full: the service on Earth has not answered for a while.' => 'Die KI-Warteschlange ist voll: Der Dienst auf Earth hat länger nicht geantwortet.',

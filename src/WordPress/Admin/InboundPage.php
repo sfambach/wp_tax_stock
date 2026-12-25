@@ -155,7 +155,7 @@ final class InboundPage
         return '<section class="taxmod-record-section"><h3>' . esc_html__('Material suggestions', 'taxmod-stock') . '</h3>'
             . '<p class="description">' . esc_html__('Nothing is assigned: open the order item and choose the material in «Zuordnen».', 'taxmod-stock') . '</p>'
             // D-1500: a hint list without bulk actions — the shared grid, not a list without its bar.
-            . \Taxmod\WordPress\Admin\ListPage::grid([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock')], ['']], $body) . '</section>';
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Candidates', 'taxmod-stock')], [__('AI', 'taxmod-stock')], ['']], $body) . '</section>';
     }
 
     public function render(): string

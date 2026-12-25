@@ -16646,8 +16646,11 @@ final class StockService
 
         $door = ModelDoor::shared();
 
-        foreach ((array) ($roles['fields'] ?? []) as $role => $field) {
-            if ((int) $field > 0 && $door->targetOf((int) $field) === 0) {
+        $fields  = (array) ($roles['fields'] ?? []);
+        $targets = $door->targetsOf(array_values(array_map('intval', $fields)));
+
+        foreach ($fields as $role => $field) {
+            if ((int) $field > 0 && ! isset($targets[(int) $field])) {
                 $out[] = ['role' => (string) $role, 'node' => (int) $field, 'kind' => 'field'];
             }
         }

@@ -223,6 +223,9 @@ final class StockPage
     /** How many order items «Put away ticked» booked — the error log says it beside the ones left out. */
     private int $receiptBooked = 0;
 
+    /** How many order items «Put away ticked» was asked for — «n of m» counts the rows an all-or-nothing stop kept back too. */
+    private int $receiptTicked = 0;
+
     /** The page title above an opened record: «Material», or «Warehouse» for a place, a place type or a stock query. */
     private string $openedScreen = '';
 
@@ -904,7 +907,9 @@ final class StockPage
             }
             // Stefan 22.12.: «Put away ticked» refused as a whole shows its error log too — nothing booked, each row with its reason.
             if ($kind === 'wareneingang' && in_array($e->reason, ['price_unconfirmed', 'purchase_without_thing'], true)) {
-                $this->priceLeftOut = $e->reason === 'price_unconfirmed' ? array_map('intval', $refused[1] ?? []) : [];
+                if ($e->reason === 'price_unconfirmed' && $this->priceLeftOut === []) {
+                    $this->priceLeftOut = array_map('intval', $refused[1] ?? []);
+                }
                 $this->reportReceipt(0);
             }
             $back = match ($kind) {
@@ -3919,6 +3924,13 @@ final class StockPage
     }
 
     /** F33: «Etikett drucken» in the booking dialog, off unless ticked — nothing prints unasked. */
+    /** Stefan 24.12. «abbruch möglichkeit alles nicht buchen»: put away only if every ticked row can go in, else nothing. */
+    private static function allOrNothingTick(string $formId): string
+    {
+        return self::actForm([['label' => __('All or nothing', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'all_or_nothing', '1', ['form' => $formId]) . ' '
+            . esc_html__('Book nothing if one row cannot go in', 'taxmod-stock') . '</label>', 'hint' => __('Ticked, a row without a material or with a price still to confirm stops the whole booking; the error log names the rows. Unticked, the other rows go in.', 'taxmod-stock')]]);
+    }
+
     private function printTick(string $formId): string
     {
         if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
@@ -6658,9 +6670,9 @@ final class StockPage
             // D-1440: on «Angekommen» the purchases of all orders; one without a place goes to «Lagerort Wareneingang».
             $asks['taxmod-stock-book-' . $order] = $order > 0
                 ? $ask('taxmod-stock-book-' . $order, __('Book goods in …', 'taxmod-stock'), __('Book in ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>' . $skip . $this->printTick($formId), 'wareneingang', __('Book in', 'taxmod-stock'))
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place.', 'taxmod-stock') . '</p>' . $skip . self::allOrNothingTick($formId) . $this->printTick($formId), 'wareneingang', __('Book in', 'taxmod-stock'))
                 : $ask('taxmod-stock-book-' . $order, __('Put away ticked …', 'taxmod-stock'), __('Put away ticked', 'taxmod-stock'),
-                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $skip . $this->printTick($formId), 'wareneingang', __('Put away', 'taxmod-stock'));
+                    '<p>' . esc_html__('The ticked order items are booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $skip . self::allOrNothingTick($formId) . $this->printTick($formId), 'wareneingang', __('Put away', 'taxmod-stock'));
         }
 
         if (! $unbookOnly) {
@@ -9409,10 +9421,18 @@ final class StockPage
         // the error log; the rest is booked. With nothing else ticked the refusal stands as before.
         $choices            = $this->receiptChoices();
         $this->priceLeftOut = $this->unconfirmedPrices(array_keys($choices));
+        // «n of m» counts every ticked row, also the ones an all-or-nothing stop keeps back.
+        $this->receiptTicked = count($choices) + count($this->leftOut);
         $choices            = array_diff_key($choices, array_flip($this->priceLeftOut));
 
         if ($choices === [] && $this->priceLeftOut !== []) {
             throw StockError::priceUnconfirmed($this->priceLeftOut);
+        }
+
+        // Stefan 24.12. «abbruch möglichkeit alles nicht buchen»: ticked in the dialog, one row that cannot go in stops the whole
+        // put-away — nothing booked, the error log names every row left behind.
+        if (! empty($_POST['all_or_nothing']) && ($this->leftOut !== [] || $this->priceLeftOut !== [])) {
+            throw $this->priceLeftOut !== [] ? StockError::priceUnconfirmed($this->priceLeftOut) : StockError::purchaseWithoutThing((int) $this->leftOut[0]);
         }
 
         $quantities          = array_intersect_key($this->receiptQuantities(), $choices);
@@ -9462,7 +9482,7 @@ final class StockPage
         Notice::report(
             __('Put away ticked: not everything went in', 'taxmod-stock'),
             /* translators: 1: order items put away, 2: order items ticked */
-            sprintf(__('%1$d of %2$d order items put away. Not put away:', 'taxmod-stock'), $booked, $booked + count($rows)),
+            sprintf(__('%1$d of %2$d order items put away. Not put away:', 'taxmod-stock'), $booked, max($this->receiptTicked, $booked + count($rows))),
             $rows
         );
     }

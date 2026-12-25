@@ -283,7 +283,7 @@ final class LogisticsShell
             // Kästchen drüber in der Größe der Überschrift», «Tax Logistik … diesen oberen Punkt im Menü Logistik einfach weglassen» —
             // the module's name in a box as high as the page head beside it, and no title inside the menu any more.
             ['class' => 'taxmod-shell-column', 'width' => '300px',
-                'html' => '<div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
+                'html' => '<div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" id="taxmod-shell-nav" data-taxmod-morph aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
                     . self::menu($navigation, $active) . '</nav>' . ($side === '' ? '' : '<div class="taxmod-shell-side" id="taxmod-shell-side" data-taxmod-morph>' . $side . '</div>')],
             ['class' => 'taxmod-shell-main', 'html' => self::backLink() . $html],
         ], 'taxmod-shell' . (self::isFullscreen() ? ' is-fullscreen' : '') . ($side === '' ? '' : ' has-side'));

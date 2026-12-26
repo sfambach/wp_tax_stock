@@ -199,9 +199,9 @@ final class Plugin
 
     /**
      * Stage 2.0 item B2: from this modeller on ModelDoor::quantitiesOf reads key values in their base unit (modeller PR #993);
-     * before, the plausibility rules on key values stay quiet. ⚠️ *Placeholder: the Prüftor sets the version #993 is released in.*
+     * before, the plausibility rules on key values stay quiet. Released with modeller 1.9.5 (Prüftor 26.12.).
      */
-    public const QUANTITIES_MODELLER = '1.9.4';
+    public const QUANTITIES_MODELLER = '1.9.5';
 
     /** The modeller's filter for options that say nothing about the model (ShapeSnapshots::QUIET_FILTER). */
     public const QUIET_OPTIONS_FILTER = 'taxmod_quiet_options';

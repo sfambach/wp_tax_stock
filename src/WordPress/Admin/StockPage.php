@@ -8058,7 +8058,7 @@ final class StockPage
             $tree[] = ['depth' => 0, 'name' => $group, 'records' => $records];
         }
 
-        $rows = [['label' => __('Reference', 'taxmod-stock'), 'control' => \Taxmod\WordPress\Admin\RecordPick::field('subject', $tree, null, $form),
+        $rows = [['label' => __('Reference', 'taxmod-stock'), 'control' => \Taxmod\WordPress\Admin\RecordPick::field('subject', $tree, null, $form, true, __('Reference', 'taxmod-stock')),
             'hint' => __('What is reserved for: a project or a sale. If it already has an open reservation, the lots go there.', 'taxmod-stock')]];
 
         if ($this->stock->structure()->hasField('transaction_deadline')) {

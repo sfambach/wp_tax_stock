@@ -241,6 +241,9 @@ final class StockPage
      */
     public function render(): string
     {
+        // Gesamttest 1.9.2 (W4.1): a page fetched live keeps the scripts it has; the question «Platz leer?» comes after an act and
+        // needs this one, so every stock page brings it and the answer is put in place instead of loaded again.
+        self::enqueueDialogAlone();
         $parts = $this->parts();
 
         return $parts['side'] . $parts['main'];

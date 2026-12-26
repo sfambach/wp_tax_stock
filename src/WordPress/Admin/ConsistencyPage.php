@@ -6,7 +6,6 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
-use TaxmodStock\Core\Consistency;
 use TaxmodStock\WordPress\ConsistencyWatch;
 use TaxmodStock\WordPress\Plugin;
 use TaxmodStock\WordPress\StockService;
@@ -106,7 +105,8 @@ final class ConsistencyPage
         $counts = [];
 
         // D-1545: one list, every kind a column of it, drawn page by page.
-        foreach (Consistency::KINDS as $kind) {
+        // Gesamttest 1.9.2: every kind the check finds, the ones of the service (place stock, underway, stale roles) too.
+        foreach (array_keys(self::kindNames()) as $kind) {
             $count = (int) ($last['counts'][$kind] ?? 0);
 
             if ($count === 0) {

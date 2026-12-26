@@ -24,5 +24,7 @@
 	}
 
 	document.addEventListener( 'DOMContentLoaded', only );
+	// *Gesamttest 1.9.2 (W4.1): an act's answer is put in place without a page load; the question then opens the same way.*
+	document.addEventListener( 'taxmod:replaced', only );
 	window.addEventListener( 'pageshow', only );
 }() );

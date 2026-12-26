@@ -892,8 +892,12 @@ final class InboundPage
         }
 
         $last = end($asked);
-        /* translators: 1: shop, 2: date the mail came in */
-        $title = sprintf(__('%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.', 'taxmod-stock'), $last['platform'], ListPage::date($last['received']));
+        // Stefan 2026-12-26: an order held back for a later payment is marked as well (kind «surcharge», modeller 1.9.1 on).
+        $title = ($last['kind'] ?? '') === 'surcharge'
+            /* translators: 1: shop, 2: date paid */
+            ? sprintf(__('Later payment to %1$s (%2$s) waits in the inbox. Take it there so it counts in the order.', 'taxmod-stock'), $last['platform'], ListPage::date($last['received']))
+            /* translators: 1: shop, 2: date the mail came in */
+            : sprintf(__('%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.', 'taxmod-stock'), $last['platform'], ListPage::date($last['received']));
 
         return ' ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => \Taxmod\WordPress\Plugin::INBOX_PAGE], admin_url('admin.php')), '!', 'taxmod-error taxmod-semibold', $title);
     }

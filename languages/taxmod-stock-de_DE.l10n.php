@@ -1095,6 +1095,7 @@ return [
         'Otherwise the list with the one row stays. Everyone can choose differently for themselves in the user settings.' => 'Sonst bleibt die Liste mit der einen Zeile stehen. Jede Person kann das in den Benutzereinstellungen für sich anders wählen.',
         'Inbound overdue' => 'Wareneingang überfällig',
         'Not shipped after %1$d days or not arrived after %2$d days' => 'Nach %1$d Tagen nicht versandt oder nach %2$d Tagen nicht angekommen',
+        'Later payment to %1$s (%2$s) waits in the inbox. Take it there so it counts in the order.' => 'Nachzahlung an %1$s (%2$s) wartet im Eingang. Dort übernehmen, damit sie in die Bestellung zählt.',
         'Overdue'                                                                        => 'Überfällig',
         'overdue'                                                                        => 'überfällig',
         'Pack'                                                                           => 'Packung',

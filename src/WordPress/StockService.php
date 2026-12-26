@@ -13507,7 +13507,7 @@ final class StockService
 
         foreach (['thing_revision', 'revision_tests', 'test_instruction'] as $key) {
             if (! $s->hasField($key)) {
-                return $this->moreTestSteps([], $lots);
+                return $this->withUnitSymbols($this->moreTestSteps([], $lots));
             }
         }
 
@@ -13582,7 +13582,64 @@ final class StockService
             }
         }
 
-        return $this->moreTestSteps($out, $lots, $things);
+        return $this->withUnitSymbols($this->moreTestSteps($out, $lots, $things));
+    }
+
+    /**
+     * 2.0 R2 (Earth 196: «V» missing in the pass dialog and the measurement columns): each step with a unit also carries its
+     * symbol («V»), read once from the unit catalogue; a unit without symbol gives its name, an unknown unit nothing.
+     *
+     * @param array<int, list<array<string, mixed>>> $out
+     * @return array<int, list<array<string, mixed>>>
+     */
+    private function withUnitSymbols(array $out): array
+    {
+        $ids = [];
+
+        foreach ($out as $list) {
+            foreach ($list as $step) {
+                if ((int) ($step['unit'] ?? 0) > 0) {
+                    $ids[] = (int) $step['unit'];
+                }
+            }
+        }
+
+        $symbols = $this->unitSymbols($ids);
+
+        foreach ($out as $lot => $list) {
+            foreach ($list as $n => $step) {
+                $out[$lot][$n]['symbol'] = $symbols[(int) ($step['unit'] ?? 0)] ?? '';
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Unit node → its symbol («V»), or its name where it has none; only the units asked for, nothing when none is asked.
+     *
+     * @param list<int> $units
+     * @return array<int, string>
+     */
+    public function unitSymbols(array $units): array
+    {
+        $units = array_flip(array_filter($units));
+
+        if ($units === []) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach ($this->unitCatalogue()['quantities'] as $quantity) {
+            foreach ($quantity['units'] as $id => $unit) {
+                if (isset($units[(int) $id])) {
+                    $out[(int) $id] = trim((string) $unit['symbol']) !== '' ? trim((string) $unit['symbol']) : (string) $unit['name'];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

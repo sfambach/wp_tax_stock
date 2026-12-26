@@ -99,6 +99,9 @@ $pruefe(str_contains((string) $b['details'], 'taxmod-record-block') && str_conta
 $d = $open($mit, 'daten');
 $pruefe(str_contains((string) $d['details'], '51 × 21 mm') && str_contains((string) $d['details'], '3 g'), '«Materialdaten» shows dimensions and weight along');
 $pruefe(! str_contains((string) $d['details'], '133 MHz'), '… but no other technical data');
+// Earth 196: the link field itself stays out of «Materialdaten» (it showed «Technische Daten #id» in red), its tab has it.
+$pruefe(! str_contains((string) $d['details'], 'rowFields=' ) || ! preg_match('/rowFields[^>]*\b' . (int) $f['link'] . '\b/', (string) $d['details']), '«Materialdaten» leaves out the link «Technische Daten»');
+$pruefe(! str_contains((string) $d['details'], '#' . $ts), '… and shows no bare record id of the technical data');
 $table = (new StockService())->tableOf($teile);
 $pruefe($table->all($mit, (int) $f['t_dim']) === [], 'dimensions are kept once, at the record of technical data');
 

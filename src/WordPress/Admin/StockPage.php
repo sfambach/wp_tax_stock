@@ -1811,6 +1811,12 @@ final class StockPage
         // Stefan 20.12.: the «Extras» fields have their own tab.
         $skip += $this->extrasFields($node);
 
+        // 2.0 R3 (Earth 196): the link to the technical data has its own tab «Technical data»; in «Material data» it only
+        // showed the bare record id in red, as that record has no name of its own.
+        if ($s->hasField('thing_tech_data')) {
+            $skip[$s->field('thing_tech_data')] = true;
+        }
+
         return array_filter(
             $this->stock->fieldsOf($node),
             static fn (array $field, int $relation): bool => ! isset($skip[$relation]) && $field['name'] !== 'position',
@@ -3258,7 +3264,8 @@ final class StockPage
             }
         }
 
-        $names  = $this->stock->recordLabels(array_values(array_unique(array_filter([...$refs, ...$units]))));
+        // Units are nodes of the unit catalogue, not records: their symbol («V») comes from there (Earth 196).
+        $names  = $this->stock->recordLabels(array_values(array_unique(array_filter($refs)))) + $this->stock->unitSymbols(array_values(array_unique($units)));
         $link   = static fn (int $id): string => $id > 0 ? \Taxmod\WordPress\Admin\Link::to(RecordPage::url($id), ($names[$id] ?? '') !== '' ? $names[$id] : '#' . $id) : '';
         $kinds  = ['receipt' => __('Goods in', 'taxmod-stock'), 'build' => __('Built in', 'taxmod-stock'), 'consumption' => __('Used', 'taxmod-stock'), 'sale' => __('Sold', 'taxmod-stock'),
             'loss' => __('Lost', 'taxmod-stock'), 'scrap' => __('Scrapped', 'taxmod-stock'), 'transfer' => __('Transfer', 'taxmod-stock'), 'relocation' => __('Relocation', 'taxmod-stock'),
@@ -3313,7 +3320,7 @@ final class StockPage
             return '';
         }
 
-        $names = $this->stock->recordLabels(array_values(array_unique(array_filter(array_column($series['columns'], 'unit')))));
+        $names = $this->stock->unitSymbols(array_values(array_unique(array_map('intval', array_column($series['columns'], 'unit')))));
         $head  = [[__('Lot', 'taxmod-stock')]];
 
         foreach ($series['columns'] as $column) {

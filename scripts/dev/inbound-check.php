@@ -53,6 +53,7 @@ use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\StockError;
 use Taxmod\WordPress\Printing\PrintService;
 use TaxmodStock\WordPress\Admin\InboundPage;
+use TaxmodStock\WordPress\Admin\PurchasePage;
 use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\Admin\Messages;
@@ -321,6 +322,26 @@ $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
 $seite = (new InboundPage())->render();
 $pruefe(str_contains($seite, 'page=taxmod-inbox'), 'F32: the «!» stands at the order in the list «Bestellt» too, not only in its cell on «Angekommen»');
 $fragen = [];
+
+// Stefan 2026-12-26: an open later payment marks the order too, with its own title; an older modeller sends no kind.
+$fragen = ['12-345' => [['id' => 8, 'platform' => 'JLCPCB', 'received' => '2026-12-23', 'kind' => 'surcharge']]];
+$zeichen = (string) $privat(new InboundPage(), 'questionMark', $r['o1']);
+$pruefe(str_contains($zeichen, '>!') && str_contains($zeichen, 'Later payment to JLCPCB') && ! str_contains($zeichen, 'asked something'), 'an open later payment marks the order with «!» and the later-payment title');
+$fragen = ['12-345' => [['id' => 7, 'platform' => 'Mouser', 'received' => '2026-12-16']]];
+$pruefe(str_contains((string) $privat(new InboundPage(), 'questionMark', $r['o1']), 'asked something'), 'without a kind (older modeller) the question title stays');
+$fragen = [];
+
+// Stefan 2026-12-26 «dass der Request dafür irgendwo erscheint»: the order page lists the shop's questions, whatever became of them.
+$gefragt = [];
+add_filter('taxmod_order_questions', static function () use (&$gefragt): array { return $gefragt; }, 99, 2);
+$pruefe($privat(new PurchasePage(), 'questions', '12-345') === '', 'no question from the filter: the order page shows none');
+$gefragt = [['day' => '2026-12-05', 'total' => '7.94', 'currency' => 'USD', 'status' => 'imported'], ['day' => '2026-12-23', 'total' => '', 'currency' => '', 'status' => 'open']];
+$liste = (string) $privat(new PurchasePage(), 'questions', '12-345');
+[$abgelegt, $offen] = array_pad(explode('<br>', $liste), 2, '');
+$pruefe(! str_contains($abgelegt, '<a') && str_contains($abgelegt, '7,94') && $abgelegt !== '', 'a filed question is plain text with its amount');
+$pruefe(str_contains($offen, '<a') && str_contains($offen, 'page=taxmod-inbox'), 'an open question links to the inbox');
+$pruefe($privat(new PurchasePage(), 'questions', '') === '', 'an order without number asks nothing');
+$gefragt = [];
 
 // F33 «ein Häkchen setzen, Etikett drucken»: the tick only with a print service, off unless ticked; ticked, the new lots go out.
 $druckdienst = get_option(PrintService::OPTION, []);

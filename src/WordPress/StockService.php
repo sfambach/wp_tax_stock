@@ -14122,7 +14122,7 @@ final class StockService
             // D-1433: no result is «back to test» — untested and blocked again.
             $changes = [...$changes, ...($result === null ? $queue->reopen($lot, $note) : $queue->record($lot, $result, $note, $today))];
             // B25/INF-128: each test a protocol of its own beside the current state, where the model keeps them.
-            $changes = [...$changes, ...$protocol->changes($lot, $result, $note, $today, $order, $steps[$lot] ?? [])];
+            $changes = [...$changes, ...$protocol->changes($lot, $result, $note, $today, $order, $steps[$lot] ?? [], $protocol->isConfigured() ? $table->all($lot, $this->structure()->field('lot_protocols')) : [])];
         }
 
         return $changes;

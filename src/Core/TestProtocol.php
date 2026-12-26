@@ -43,10 +43,15 @@ final class TestProtocol
     /**
      * The changes that add one protocol to the lot; [] while the model keeps none, or for «back to test» (no result, no test).
      *
+     * The protocol and its step results are records of their own, the lot and the protocol point at them (aggregation): a list
+     * of parts written whole would need {part key: {inner field: value}}, nested twice (CI check 26.12.). An aggregation is
+     * written whole, so the lot's earlier protocols go first.
+     *
      * @param list<ProtocolStep> $steps
+     * @param list<int>          $held  the protocols the lot holds already
      * @return list<array<string, mixed>>
      */
-    public function changes(int $lot, ?TestResult $result, string $note, string $date, int $order = 0, array $steps = []): array
+    public function changes(int $lot, ?TestResult $result, string $note, string $date, int $order = 0, array $steps = [], array $held = []): array
     {
         $s = $this->structure;
 
@@ -82,11 +87,12 @@ final class TestProtocol
         }
 
         if ($parts !== []) {
-            $changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $s->field('protocol_steps') => $parts]];
+            $changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $s->field('protocol_steps') => ['values' => $parts]]];
         }
 
-        // A composition list given new parts adds them; the lot's earlier protocols stay (as the order lines, D-1097).
-        $changes[] = ['op' => 'set_values', 'record' => (string) $lot, 'values' => [(string) $s->field('lot_protocols') => ['@' . $ref]]];
+        $changes[] = ['op' => 'set_values', 'record' => (string) $lot, 'values' => [
+            (string) $s->field('lot_protocols') => ['values' => [...array_map('strval', $held), '@' . $ref]],
+        ]];
 
         return $changes;
     }

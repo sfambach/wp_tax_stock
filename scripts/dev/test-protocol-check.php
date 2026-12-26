@@ -99,8 +99,8 @@ $built   = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'add_field', 'ref' => 'si', 'node' => '@ps', 'target' => (string) $text, 'name' => '__tp Anweisung', 'kind' => 'composition', 'multiplicity' => '0..1'],
     ['op' => 'add_field', 'ref' => 'so', 'node' => '@ps', 'target' => (string) $results, 'name' => '__tp Ergebnis', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
     ['op' => 'add_field', 'ref' => 'sv', 'node' => '@ps', 'target' => (string) $decimal, 'name' => '__tp Messwert', 'kind' => 'composition', 'multiplicity' => '0..1'],
-    ['op' => 'add_field', 'ref' => 'pst', 'node' => '@pp', 'target' => '@ps', 'name' => '__tp Prüfergebnisse', 'kind' => 'composition', 'multiplicity' => '0..*'],
-    ['op' => 'add_field', 'ref' => 'lp', 'node' => (string) $s->node('lot'), 'target' => '@pp', 'name' => '__tp Prüfprotokolle', 'kind' => 'composition', 'multiplicity' => '0..*'],
+    ['op' => 'add_field', 'ref' => 'pst', 'node' => '@pp', 'target' => '@ps', 'name' => '__tp Prüfergebnisse', 'kind' => 'aggregation', 'multiplicity' => '0..*'],
+    ['op' => 'add_field', 'ref' => 'lp', 'node' => (string) $s->node('lot'), 'target' => '@pp', 'name' => '__tp Prüfprotokolle', 'kind' => 'aggregation', 'multiplicity' => '0..*'],
 ]]);
 $r = is_array($built) ? (array) $built['refs'] : [];
 $check(count(array_filter($r)) === 10, 'the probe model: protocol and step nodes with their fields', is_wp_error($built) ? $built->get_error_message() : wp_json_encode($r));

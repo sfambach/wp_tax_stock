@@ -37,14 +37,14 @@ final class TestProtocolTest extends TestCase
     {
         $s       = self::structure();
         $steps   = [(new ProtocolStep('5 V an J1', ProtocolStep::POINT, 5.0, 0.25, 7))->found(null, 5.1, ''), (new ProtocolStep('Firmware', ProtocolStep::FIRMWARE))->found(null, null, 'v1.2')];
-        $changes = (new TestProtocol($s))->changes(42, TestResult::Ok, ' gut ', '2026-12-26 10:00', 900, $steps);
+        $changes = (new TestProtocol($s))->changes(42, TestResult::Ok, ' gut ', '2026-12-26 10:00', 900, $steps, [81]);
 
         self::assertSame(['op' => 'create_record', 'ref' => 'tp42_1', 'node' => 700], $changes[0]);
         self::assertSame(['701' => '2026-12-26', '702' => '301', '703' => 'gut', '704' => '900'], $changes[1]['values']);
         self::assertSame(['711' => '5 V an J1', '712' => '301', '713' => '5.1', '714' => '7'], $changes[3]['values']);
         self::assertSame(['711' => 'Firmware', '712' => '301', '715' => 'v1.2'], $changes[5]['values']);
-        self::assertSame(['705' => ['@tp42_1s0', '@tp42_1s1']], $changes[6]['values']);
-        self::assertSame(['op' => 'set_values', 'record' => '42', 'values' => ['720' => ['@tp42_1']]], $changes[7], 'added to the lot, earlier ones stay');
+        self::assertSame(['705' => ['values' => ['@tp42_1s0', '@tp42_1s1']]], $changes[6]['values']);
+        self::assertSame(['op' => 'set_values', 'record' => '42', 'values' => ['720' => ['values' => ['81', '@tp42_1']]]], $changes[7], 'added to the lot, earlier ones stay');
         self::assertSame([], (new TestProtocol($s))->changes(42, null, '', '2026-12-26', 0), '«back to test» is no test');
         self::assertSame([], (new TestProtocol(Fixture::structure()))->changes(42, TestResult::Ok, '', '2026-12-26'), 'without the model: as before');
     }

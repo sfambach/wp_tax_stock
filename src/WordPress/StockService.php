@@ -5903,14 +5903,28 @@ final class StockService
      * D-1301: every project box with its project, its path and the pieces lying in it and in every place below it, for the
      * manufacturing module. One ledger and one tree for all boxes (CD-7).
      *
-     * @return array<int, array{project: int, label: string, pieces: float}> place → its box
+     * Without pieces (D-1582 reserve asks only whose box it is) the book is not read: profiled 26.12. live, a reserve read the
+     * whole book (≈ 100 000 rows, 22 MB) for the one project number it passes on.
+     *
+     * @return array<int, array{project: int, label: string, pieces?: float}> place → its box
      */
-    public function projectBoxSummary(): array
+    public function projectBoxSummary(bool $pieces = true): array
     {
         $boxes = $this->projectBoxes();
 
         if ($boxes === []) {
             return [];
+        }
+
+        if (! $pieces) {
+            $tree = $this->locationTree();
+            $out  = [];
+
+            foreach ($boxes as $place => $project) {
+                $out[$place] = ['project' => $project, 'label' => $tree->pathOf($place)];
+            }
+
+            return $out;
         }
 
         $ledger = $this->ledger();
@@ -7369,10 +7383,15 @@ final class StockService
 
         $this->checkThings(array_values(array_unique(array_map(static fn (ReservationRow $row): int => $row->thing, $rows))));
         $this->guardUnblocked(array_values(array_filter(array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows))));
-        $reservations = $this->reservations();
-        $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within, $forSale);
+        // Profiled 26.12. live: each reserve built the whole book and every reservation (≈ 100 000 rows); the check needs only
+        // the lots it reserves, the booking only the subject's own reservation. Rows without a lot still check against all.
+        $named = array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows);
+        [$reservations, $ledger] = in_array(0, $named, true) ? [$this->reservations(), $this->ledger()] : $this->reservationsOfLots($named);
+        $reservations->check($rows, $ledger, $this->reservedPlaces(), $within, $forSale);
+        $own  = in_array(0, $named, true) ? $reservations : $this->reservationsAbout([$subject])[0];
+        $open = $own->forSubject($subject);
 
-        return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
+        return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $open, $this->recordsOf('transaction', $open === null ? [] : [$open]), $title));
     }
 
     /**
@@ -7382,9 +7401,10 @@ final class StockService
      */
     private function lotsAtPlaces(array $rows, array $places, int $within = 0): array
     {
-        $ledger = $this->ledger();
-        $bound  = $this->boundLots();
-        $named  = $this->reservations()->boundLots();
+        // Profiled 26.12. live: the lots lying at the places asked and their reservations, not the whole book.
+        $ledger = $this->ledgerAt(array_values(array_unique(array_filter(array_map('intval', $places)))));
+        $named  = $this->reservationsOfLots(array_merge(array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows), ...array_map(static fn (ReservationRow $row): array => $ledger->lotsOf($row->thing), $rows)))[0]->boundLots();
+        $bound  = array_fill_keys(array_keys($named), true);
         $out    = [];
         // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342) — decided once for all rows (CD-7).
         $locked = array_flip($this->lockedLots(array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (ReservationRow $row): array => $ledger->lotsOf($row->thing), $rows)))))));
@@ -7495,6 +7515,45 @@ final class StockService
         $ledger = $this->ledgerOf(array_values(array_unique(array_filter($lots))));
 
         return [Reservations::from($this->structureWithKinds(), $dealTable, $lines, $ledger), $lines, $ledger];
+    }
+
+    /**
+     * The reservations as far as they touch these lots, and the ledger of the lots — the lines naming them (with their
+     * Stornos) and the Vorgänge of those lines, read along the references. A position on another lot is not read, so what
+     * a reservation binds of these lots is as over the whole book. Profiled 26.12. live: each reserve built the whole book and
+     * every reservation (≈ 100 000 rows, 22 MB) to learn what of a handful of lots is free.
+     *
+     * @param list<int> $lots
+     * @return array{0: Reservations, 1: Ledger}
+     */
+    private function reservationsOfLots(array $lots): array
+    {
+        $s     = $this->structure();
+        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $whole = fn (): array => [$this->reservations(), $this->ledger()];
+
+        if ($lots === [] || isset($this->tables[$s->node('lot')]) || isset($this->tables[$s->node('line')])) {
+            return $whole();
+        }
+
+        $lineIds = $this->referringTo($lots, 'line_lot', 'line');
+
+        if ($lineIds === null) {
+            return $whole();
+        }
+
+        $lines = $this->withStornoLines($this->withStornoLines($this->recordsOf('line', $lineIds)));
+        $deals = $this->referringTo($lines->ids(), 'transaction_lines', 'transaction');
+
+        if ($deals === null) {
+            return $whole();
+        }
+
+        $dealTable = $this->recordsOf('transaction', $deals);
+        $lotTable  = $this->recordsOf('lot', $lots);
+        $ledger    = (new Ledger($s, $lotTable, $lines, $dealTable))->expiring($this->expiriesOf($lotTable));
+
+        return [Reservations::from($this->structureWithKinds(), $dealTable, $lines, $ledger), $ledger];
     }
 
     /**

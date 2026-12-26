@@ -39,6 +39,8 @@
         "sub_line": 149000112192,
         "batch": 149000112193,
         "split_by_element": 149000111601,
+        "dimensions_element": 149000111479,
+        "weight_element": 149000111480,
         "cut_loss_element": 149000111600
     },
     "fields": {

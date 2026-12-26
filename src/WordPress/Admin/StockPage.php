@@ -165,7 +165,7 @@ final class StockPage
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern', 'ablegen'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'suche', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
-    private const VIEWS     = ['daten', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
+    private const VIEWS     = ['daten', 'technik', 'bearbeiten', 'einkauf', 'lager', 'extras', 'bestand', 'verkauf'];
 
     /** Stefan 20.12.: the prefix the «Extras» controls post under. */
     private const EXTRAS_PREFIX = 'extras';
@@ -2276,12 +2276,22 @@ final class StockPage
         $label  = (string) $table->first($thing, $s->field('label'));
         $about  = $s->hasField('description') ? (string) $table->first($thing, $s->field('description')) : '';
         $tabs   = [
-            ['daten', __('Technical data', 'taxmod-stock')],
+            ['daten', __('Material data', 'taxmod-stock')],
             ['einkauf', __('Purchasing', 'taxmod-stock')],
             ['lager', __('Warehouse', 'taxmod-stock')],
             ['bestand', __('Stock', 'taxmod-stock')],
             ['verkauf', __('Sale', 'taxmod-stock')],
         ];
+
+        // Stefan 19.12. (plan «Material und technische Daten trennen»): «Technische Daten» only where the material points at a
+        // record of technical data; that record is kept once and shown here, read only.
+        $tech = $this->techRecordOf($thing, $node);
+
+        if ($tech > 0) {
+            array_splice($tabs, 1, 0, [['technik', __('Technical data', 'taxmod-stock')]]);
+        } elseif ($view === 'technik') {
+            $view = 'daten';
+        }
 
         // Stefan 20.12.: «Extras» only where the material's group carries such fields (e.g. «Teilbar nach» at Stift-/Buchsenleiste).
         if ($this->extrasFields($node) !== []) {
@@ -2321,6 +2331,7 @@ final class StockPage
             'einkauf' => $this->purchaseView($thing),
             'lager'   => $this->lagerView($thing),
             'extras'  => $this->extrasView($thing, $node),
+            'technik' => $this->techView($tech),
             'bestand' => $stock['details'],
             'verkauf' => '<p>' . esc_html__('The sales view (sales price, offers) comes later.', 'taxmod-stock') . '</p>',
             default   => $this->dataView($thing, $node),
@@ -2421,7 +2432,80 @@ final class StockPage
     {
         // His finding 2026-11-19 20:56 «bearbeiten button bei material details immer noch unten»: «Bearbeiten» stands in the
         // record's one bar on top (D-1373, D-1403, D-1677), not here a second time.
-        return $this->recordFieldsView($thing, $node, $this->technicalFields($node));
+        return $this->recordFieldsView($thing, $node, $this->technicalFields($node)) . $this->techAlong($thing, $node);
+    }
+
+    /**
+     * Stefan 19.12. 09:32: «Abmessungen» and «Gewicht» are technical data, and the material shows them along — read from the
+     * linked record of technical data, the one place they are kept.
+     */
+    private function techAlong(int $thing, int $node): string
+    {
+        $tech = $this->techRecordOf($thing, $node);
+        $s    = $this->stock->structure();
+
+        if ($tech <= 0 || ! \WP_Block_Type_Registry::get_instance()->is_registered('taxmod/record')) {
+            return '';
+        }
+
+        $wanted = [];
+
+        foreach (['dimensions_element', 'weight_element'] as $role) {
+            if ($s->hasNode($role)) {
+                $wanted[$s->node($role)] = true;
+            }
+        }
+
+        $techNode = (int) ($this->stock->nodesOf([$tech])[$tech] ?? 0);
+        $fields   = [];
+
+        foreach ($wanted === [] || $techNode <= 0 ? [] : $this->stock->fieldsOf($techNode) as $relation => $field) {
+            if (isset($wanted[(int) ($field['target'] ?? 0)])) {
+                $fields[] = $relation;
+            }
+        }
+
+        if ($fields === []) {
+            return '';
+        }
+
+        wp_enqueue_style('taxmod-record-block');
+
+        return render_block(['blockName' => 'taxmod/record', 'attrs' => ['record' => $tech, 'rowFields' => implode(',', $fields)], 'innerBlocks' => []]);
+    }
+
+    /**
+     * The record of technical data the material points at through the field with the role `thing_tech_data`; 0 without the
+     * role, without such a field at the material's group, or without a value.
+     */
+    private function techRecordOf(int $thing, int $node): int
+    {
+        $s = $this->stock->structure();
+
+        if (! $s->hasField('thing_tech_data') || ! isset($this->stock->fieldsOf($node)[$s->field('thing_tech_data')])) {
+            return 0;
+        }
+
+        return absint($this->stock->tableOf($node)->first($thing, $s->field('thing_tech_data')) ?? 0);
+    }
+
+    /**
+     * Stefan 19.12.: the linked technical data, drawn by the modeller as readers see them; changing them happens on the record
+     * of technical data itself, which lists under «Verwendet von» every material pointing at it.
+     */
+    private function techView(int $tech): string
+    {
+        $name = (string) ($this->stock->recordLabels([$tech])[$tech] ?? '');
+        $link = '<p>' . esc_html__('Kept once for every material that points at it:', 'taxmod-stock') . ' '
+            . \Taxmod\WordPress\Admin\Link::to(RecordPage::url($tech), $name === '' ? '#' . $tech : $name) . '</p>';
+
+        if (! \WP_Block_Type_Registry::get_instance()->is_registered('taxmod/record')) {
+            return $link . '<div class="notice notice-warning inline"><p>' . esc_html__('This record does not exist, or the Taxonomy Modeller is too old for the record view.', 'taxmod-stock') . '</p></div>';
+        }
+
+        wp_enqueue_style('taxmod-record-block');
+
+        return $link . render_block(['blockName' => 'taxmod/record', 'attrs' => ['record' => $tech], 'innerBlocks' => []]);
     }
 
     /**

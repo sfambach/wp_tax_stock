@@ -38,10 +38,29 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$ba
 $stock = new StockService();
 $s     = $stock->structure();
 
+$saved = (array) get_option(StockService::OPTION, []);
+
+// A test site whose lot has no test fields gets probe ones first (CI 26.12.: the check ended early without them).
 if (! (new TestQueue($s))->isConfigured()) {
-    $check(! (new TestProtocol($s))->isConfigured(), 'without the test fields there are no protocols');
-    echo $bad === 0 ? "all green (model without test fields)\n" : "$bad FAIL\n";
-    exit($bad === 0 ? 0 : 1);
+    $made = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_node', 'ref' => 'z', 'name' => '__tp Zustände', 'parent' => 410, 'class' => 'Choice'],
+        ['op' => 'create_node', 'ref' => 'ok', 'name' => 'funktioniert', 'parent' => '@z'],
+        ['op' => 'create_node', 'ref' => 'pa', 'name' => 'teilweise OK', 'parent' => '@z'],
+        ['op' => 'create_node', 'ref' => 'ma', 'name' => 'Wartung nötig', 'parent' => '@z'],
+        ['op' => 'create_node', 'ref' => 'de', 'name' => 'defekt', 'parent' => '@z'],
+        ['op' => 'add_field', 'ref' => 'lc', 'node' => (string) $s->node('lot'), 'target' => '@z', 'name' => '__tp Zustand', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
+        ['op' => 'add_field', 'ref' => 'lt', 'node' => (string) $s->node('lot'), 'target' => 1183, 'name' => '__tp Getestet am', 'kind' => 'composition', 'multiplicity' => '0..1'],
+        ['op' => 'add_field', 'ref' => 'ln', 'node' => (string) $s->node('lot'), 'target' => 1175, 'name' => '__tp Testbefund', 'kind' => 'composition', 'multiplicity' => '0..1'],
+    ]]);
+    $q = is_array($made) ? (array) $made['refs'] : [];
+    $check(count(array_filter($q)) === 8, 'probe test fields at the lot', is_wp_error($made) ? $made->get_error_message() : wp_json_encode($q));
+    $option = $saved;
+    $option['fields'] = ['lot_condition' => (int) $q['lc'], 'lot_tested_on' => (int) $q['lt'], 'lot_test_note' => (int) $q['ln']] + (array) ($option['fields'] ?? []);
+    $option['values'] = ['test_ok' => (int) $q['ok'], 'test_partial' => (int) $q['pa'], 'test_maintenance' => (int) $q['ma'], 'test_defect' => (int) $q['de']] + (array) ($option['values'] ?? []);
+    update_option(StockService::OPTION, $option);
+    $stock = new StockService();
+    $s     = $stock->structure();
+    $check((new TestQueue($s))->isConfigured(), 'the probe test fields configure the test queue');
 }
 
 $door   = new \Taxmod\WordPress\ModelDoor();
@@ -86,7 +105,6 @@ $built   = wp_get_ability('taxmod/apply')->execute(['changes' => [
 $r = is_array($built) ? (array) $built['refs'] : [];
 $check(count(array_filter($r)) === 10, 'the probe model: protocol and step nodes with their fields', is_wp_error($built) ? $built->get_error_message() : wp_json_encode($r));
 $option = (array) get_option(StockService::OPTION, []);
-$saved  = $option;
 $option['nodes']  = (array) ($option['nodes'] ?? []) + ['test_protocol' => (int) $r['pp'], 'test_protocol_step' => (int) $r['ps']];
 $option['fields'] = (array) ($option['fields'] ?? []) + ['lot_protocols' => (int) $r['lp'], 'protocol_date' => (int) $r['pd'], 'protocol_result' => (int) $r['pr'],
     'protocol_note' => (int) $r['pn'], 'protocol_steps' => (int) $r['pst'], 'step_instruction' => (int) $r['si'], 'step_ok' => (int) $r['so'], 'step_value' => (int) $r['sv']];

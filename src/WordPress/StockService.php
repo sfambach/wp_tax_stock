@@ -13591,10 +13591,26 @@ final class StockService
             return [];
         }
 
-        $lotsOf = [];
+        $things = array_values(array_unique(array_map('intval', $things)));
+        $lotsOf = array_fill_keys($things, []);
+        $found  = $this->referringTo($things, 'lot_thing', 'lot');
 
-        foreach (array_values(array_unique(array_map('intval', $things))) as $thing) {
-            $lotsOf[$thing] = $this->lotsOfThing($thing);
+        // CD-7: one query for all materials, the lots sorted to theirs by «Material»; the whole book only where the lot table is read whole.
+        if ($found === null) {
+            foreach ($things as $thing) {
+                $lotsOf[$thing] = $this->ledger()->lotsOf($thing);
+            }
+        } else {
+            $table = $this->recordsOf('lot', $found);
+            $field = $this->structure()->field('lot_thing');
+
+            foreach ($found as $lot) {
+                $thing = (int) $table->first($lot, $field);
+
+                if (isset($lotsOf[$thing])) {
+                    $lotsOf[$thing][] = $lot;
+                }
+            }
         }
 
         $protocols = $this->protocolsOf(array_merge([], ...array_values($lotsOf)));

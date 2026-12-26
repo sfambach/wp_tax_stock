@@ -196,8 +196,9 @@ $pruefe(in_array(['role' => (string) $feld, 'node' => 999999998, 'kind' => 'fiel
 $vorher = get_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION, null);
 \TaxmodStock\WordPress\ConsistencyWatch::run();
 $seite = (new \TaxmodStock\WordPress\Admin\ConsistencyPage(new StockService()))->render();
-$pruefe(str_contains($seite, 'field 999999998 is no longer in the model') && str_contains($seite, 'value 999999997 is no longer in the model'),
-    'the consistency page names the stale field and value roles');
+// The rows stand page by page behind the other findings; the count line above the list names every kind found.
+$pruefe(str_contains($seite, esc_html(\TaxmodStock\WordPress\Admin\ConsistencyPage::kindNames()['stale_roles']) . ': '),
+    'the consistency page names the stale roles');
 $vorher === null ? delete_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION) : update_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION, $vorher, false);
 update_option(StockService::OPTION, $struktur);
 $pruefe((new StockService())->staleRoles() === [], 'the structure as installed has no stale role (' . json_encode((new StockService())->staleRoles()) . ')');

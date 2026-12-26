@@ -17,7 +17,8 @@ foreach ([
     'the question is drawn before the page, under its dialogs' => str_contains($page, "'', '', \$html . \$question . \$this->script("),
     'the question is still added at the top'                   => ! str_contains($page, '$html .= $this->sourceEmptyQuestion();'),
     // Design-Nachtcheck 20.12. (G3): the closing lives in assets/dialog-alone.js; the question's form names its switch.
-    'other open dialogs stay open behind the question'         => substr_count($page, 'data-taxmod-stock-alone="') === 2 && substr_count($page, 'self::enqueueDialogAlone();') === 2
+    // Gesamttest 1.9.2: render() brings it on every stock page as well (third call).
+    'other open dialogs stay open behind the question'         => substr_count($page, 'data-taxmod-stock-alone="') === 2 && substr_count($page, 'self::enqueueDialogAlone();') === 3
         && str_contains((string) file_get_contents($root . '/assets/dialog-alone.js'), "if ( sw !== me ) {"),
     'a question dialog still carries its own script'          => ! str_contains($page, '<script>(function(){function only()'),
 ] as $what => $green) {

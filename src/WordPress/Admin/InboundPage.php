@@ -1332,6 +1332,67 @@ final class InboundPage
         return '<span class="taxmod-stock-price-warning-line"' . ($hidden ? ' hidden' : '') . '><br><span class="taxmod-stock-price-warning taxmod-error taxmod-nowrap" title="' . esc_attr__('Please check: pack price instead of unit price, or price slipped?', 'taxmod-stock') . '">⚠ ' . $shown . '</span></span>';
     }
 
+    /**
+     * Stage 2.0 item B2 (provisional): the plausibility hints of one order item beside its name — a hint only, in the colour of
+     * a warning, never a lock; each says why ({@see \TaxmodStock\Core\Plausibility}).
+     *
+     * @param list<array<string, mixed>> $hints
+     */
+    public static function plausibilityHints(array $hints): string
+    {
+        $lines = '';
+
+        foreach ($hints as $hint) {
+            $text = match ($hint['kind'] ?? '') {
+                \TaxmodStock\Core\Plausibility::LIMIT => sprintf(
+                    /* translators: 1: the key value with its unit, 2: the form, 3: the most that form usually carries */
+                    __('%1$s is unusual for %2$s (usually at most %3$s)', 'taxmod-stock'),
+                    self::inUnit((float) $hint['value'], (string) $hint['symbol']),
+                    (string) $hint['form'],
+                    self::inUnit((float) $hint['max'], (string) $hint['symbol'])
+                ),
+                \TaxmodStock\Core\Plausibility::TEXT_FACTOR => sprintf(
+                    /* translators: 1: the value the order item's text names, 2: the material's value */
+                    __('The text names %1$s, the material holds %2$s: nF/µF mixed up?', 'taxmod-stock'),
+                    self::inUnit((float) $hint['text'], (string) $hint['symbol']),
+                    self::inUnit((float) $hint['value'], (string) $hint['symbol'])
+                ),
+                \TaxmodStock\Core\Plausibility::PACK => sprintf(
+                    /* translators: 1: pieces the text names, 2: the quantity bought */
+                    __('The text names %1$s pieces, the order item counts %2$s: pack content missing?', 'taxmod-stock'),
+                    ListPage::number((int) $hint['pieces'], 0),
+                    ListPage::number((float) $hint['value'])
+                ),
+                \TaxmodStock\Core\Plausibility::DATES => isset($hint['ordered'])
+                    /* translators: 1: arrival date, 2: order date */
+                    ? sprintf(__('Arrived on %1$s, before it was ordered (%2$s)', 'taxmod-stock'), ListPage::date((string) $hint['arrived']), ListPage::date((string) $hint['ordered']))
+                    /* translators: %s: arrival date */
+                    : sprintf(__('Arrival date %s lies in the future', 'taxmod-stock'), ListPage::date((string) $hint['arrived'])),
+                default => '',
+            };
+
+            if ($text !== '') {
+                $lines .= '<br><span class="taxmod-stock-plausibility taxmod-error" title="' . esc_attr__('Plausibility hint: please check, nothing is blocked.', 'taxmod-stock') . '">⚠ ' . esc_html($text) . '</span>';
+            }
+        }
+
+        return $lines;
+    }
+
+    /** A number in its base unit with the prefix that reads best — 1.0E-7 F as «100 nF». */
+    private static function inUnit(float $base, string $symbol): string
+    {
+        $prefixes = [1e9 => 'G', 1e6 => 'M', 1e3 => 'k', 1.0 => '', 1e-3 => 'm', 1e-6 => 'µ', 1e-9 => 'n', 1e-12 => 'p'];
+
+        foreach ([1e9, 1e6, 1e3, 1.0, 1e-3, 1e-6, 1e-9, 1e-12] as $factor) {
+            if (abs($base) >= $factor * 0.9995 || $factor === 1e-12) {
+                return ListPage::number($base / $factor) . "\u{00A0}" . $prefixes[$factor] . $symbol;
+            }
+        }
+
+        return ListPage::number($base) . "\u{00A0}" . $symbol;
+    }
+
     /** @param bool $every F46: every purchase of the order, each with its own status (the view «Alle») */
     private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open, bool $every = false): string
     {
@@ -1385,6 +1446,8 @@ final class InboundPage
         $words = $stock->fieldWords($ids, ['purchase_unit_price', 'purchase_total_price']);
         // D-1375: a unit price far above the last purchase of the same material is marked, before anything is booked.
         $warned = $done || $merged ? [] : $this->inbound->priceWarnings($ids);
+        // Stage 2.0 item B2 (provisional): what looks implausible, as a hint beside the name — before anything is booked.
+        $hinted = $done || $merged ? [] : $this->inbound->plausibilityHints($ids);
 
         foreach ($merged ? [] : $purchases as $purchase) {
             $purchase = (int) $purchase;
@@ -1416,7 +1479,7 @@ final class InboundPage
             $went  = $done ? $this->whereItWent($purchase) : null;
             // D-1310: a link to one purchase jumps to its row.
             $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td class="taxmod-normal-wrap">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
-                . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . '</td>'
+                . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
                 . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
                 . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
                 . '<td class="taxmod-right">' . esc_html($count > 0.0 ? ListPage::number($count) : '—') . '</td>'

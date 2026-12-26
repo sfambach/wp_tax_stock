@@ -12,6 +12,7 @@ use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\Ledger;
 use TaxmodStock\Core\NotStocked;
 use TaxmodStock\Core\PlatformLink;
+use TaxmodStock\Core\Plausibility;
 use TaxmodStock\Core\PriceCheck;
 use TaxmodStock\Core\PurchaseStatus;
 use TaxmodStock\Core\ReceiptReversal;
@@ -858,6 +859,84 @@ final class InboundService
         }
 
         return $out;
+    }
+
+    /** D-1422: whether the modeller reads key values in their base unit ({@see Plugin::QUANTITIES_MODELLER}). */
+    public static function readsQuantities(): bool
+    {
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, Plugin::QUANTITIES_MODELLER, '>=');
+    }
+
+    /** Stage 2.0 item B2: the filter that replaces the plausibility rules ({@see Plausibility::DEFAULT_RULES}) — rules as data. */
+    public const PLAUSIBILITY_RULES_FILTER = 'taxmod_stock_plausibility_rules';
+
+    /**
+     * Stage 2.0 item B2 (provisional, hint only — never blocks a booking): what looks wrong in these order items, weighed by
+     * {@see Plausibility} — a key value above the most its form carries, a text naming the value × 1000, pieces in the text
+     * without a pack, an arrival before the order or in the future. One read of the materials' forms and key values (CD-7);
+     * a refused or missing model read leaves those rules quiet, never the page empty.
+     *
+     * @param list<int> $checked
+     * @return array<int, list<array<string, mixed>>> order item → its hints ({@see Plausibility::hints()})
+     */
+    public function plausibilityHints(array $checked): array
+    {
+        $checked = array_values(array_unique(array_filter(array_map('intval', $checked))));
+
+        if ($checked === []) {
+            return [];
+        }
+
+        $stock     = $this->stock;
+        $s         = $stock->structure();
+        $purchases = $stock->table('purchase');
+        $orders    = $stock->table('order');
+        $labels    = $stock->labels('purchase');
+        $orderOf   = $this->orderOfPurchase();
+        $materialOf = [];
+
+        foreach ($checked as $id) {
+            $material = (int) ($purchases->first($id, $s->field('purchase_model')) ?? 0);
+
+            if ($material > 0) {
+                $materialOf[$id] = $material;
+            }
+        }
+
+        $materials = array_values(array_unique($materialOf));
+        $forms     = [];
+        $values    = [];
+
+        try {
+            $door   = \Taxmod\WordPress\ModelDoor::shared();
+            $forms  = $materials !== [] && $s->hasField('thing_form') ? $door->firstValuesOf($materials, [$s->field('thing_form')]) : [];
+            // D-1422: gated by the modeller's version — its read of key values in their base unit comes with stage 2.0 (B2).
+            $values = $materials !== [] && self::readsQuantities() ? $door->quantitiesOf($materials) : [];
+        } catch (\Taxmod\Core\Exception\ModelDoorRefused) {
+            $forms  = [];
+            $values = [];
+        }
+
+        $facts = [];
+
+        foreach ($checked as $id) {
+            $material = $materialOf[$id] ?? 0;
+            $order    = $orderOf[$id] ?? 0;
+            $pack     = $stock->receiptPack($id, $order, $material > 0 ? $material : null);
+            $facts[$id] = [
+                'text'     => (string) ($labels[$id] ?? ''),
+                'form'     => $material > 0 && $s->hasField('thing_form') ? (string) ($forms[$material][$s->field('thing_form')] ?? '') : '',
+                'values'   => $material > 0 ? ($values[$material] ?? []) : [],
+                'quantity' => (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0),
+                'pack'     => $pack->converts() ? $pack->factor : 1,
+                'ordered'  => $order > 0 && $s->hasField('order_date') ? (string) ($orders->first($order, $s->field('order_date')) ?? '') : null,
+                'arrived'  => $s->hasField('purchase_arrived_on') ? (string) ($purchases->first($id, $s->field('purchase_arrived_on')) ?? '') : null,
+            ];
+        }
+
+        $rules = apply_filters(self::PLAUSIBILITY_RULES_FILTER, Plausibility::DEFAULT_RULES);
+
+        return Plausibility::hints($facts, is_array($rules) ? array_values(array_filter($rules, 'is_array')) : Plausibility::DEFAULT_RULES, current_time('Y-m-d'));
     }
 
     /**

@@ -7299,6 +7299,8 @@ final class StockPage
             // D-1375 changed by his choice 2026-12-03: the warning also stands where a purchase is booked, and booking waits for «Preis stimmt».
             'warned'    => $inbound->priceComparisons(array_keys($plan)),
             'limit'     => (float) $this->stock->priceWarnPercent(),
+            // Stage 2.0 item B2 (provisional): hints only, the booking never waits for them.
+            'hints'     => $inbound->plausibilityHints(array_keys($plan)),
             // e2e 10.12.: the purchases whose booking just waited for «Preis stimmt».
             'refused'   => array_flip((array) (get_transient(self::PRICE_REFUSED . get_current_user_id()) ?: [])),
             'takable'   => $assign ? $this->takablePictures(array_keys($plan), $plan) : [],
@@ -7342,7 +7344,8 @@ final class StockPage
             . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
             . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
-                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit'], isset($look['refused'][$purchase])) : '')) . '</td>';
+                    . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit'], isset($look['refused'][$purchase])) : ''))
+            . ($lock === null ? InboundPage::plausibilityHints($look['hints'][$purchase] ?? []) : '') . '</td>';
 
         if ($lock !== null) {
             // Concept R3: a lot purchase is told apart first; its parts are then received like any purchase.

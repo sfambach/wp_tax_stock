@@ -1491,6 +1491,8 @@ return [
         'Taxmod: Purchasing'                                                             => 'Taxmod: Einkauf',
         'Taxmod: Stock'                                                                  => 'Taxmod: Lager',
         'Technical data'                                                                 => 'Technische Daten',
+        'Material data'                                                                  => 'Materialdaten',
+        'Kept once for every material that points at it:'                                => 'Einmal geführt für alle Materialien, die darauf verweisen:',
         'Test'                                                                           => 'Test',
         'Test after goods in'                                                            => 'Test nach dem Wareneingang',
         'Test after receipt'                                                             => 'Nach Wareneingang testen',

@@ -87,6 +87,8 @@ final class Structure
         'thing_aliases',
         // B18 (2.0, model act pending): «Abgekündigt» (yes/no) and «Nachfolger» (a material) of a Lager record.
         'lager_discontinued', 'lager_successor',
+        // Stefan 19.12. (B19/N18, model act pending): a material's «Technische Daten» — one record in the branch «Hardware».
+        'thing_tech_data',
         // 2.0 act 894660: an other unit with its factor (item 15), batch and serial number duty per material (B5, B6), a lot's serial number.
         'lager_alt_unit', 'lager_unit_factor', 'lager_batch_required', 'lager_serial_required', 'lot_serial',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.

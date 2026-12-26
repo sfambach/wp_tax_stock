@@ -2432,7 +2432,34 @@ final class StockPage
     {
         // His finding 2026-11-19 20:56 «bearbeiten button bei material details immer noch unten»: «Bearbeiten» stands in the
         // record's one bar on top (D-1373, D-1403, D-1677), not here a second time.
-        return $this->recordFieldsView($thing, $node, $this->technicalFields($node)) . $this->techAlong($thing, $node);
+        return $this->recordFieldsView($thing, $node, $this->technicalFields($node)) . $this->techAlong($thing, $node) . $this->conformitySection($thing, $node);
+    }
+
+    /**
+     * Plan 2.0 N7 (Koordinator 26.12., Earth-Test: a CE source did not show): the conformity documents — CE, RoHS, FCC with document,
+     * version and date — on the material page, only when one is entered; no empty section.
+     */
+    private function conformitySection(int $thing, int $node): string
+    {
+        $rows = [];
+
+        foreach ($this->stock->conformityOf($thing, $node) as $doc) {
+            $name   = $doc['label'] === '' ? '#' . $doc['id'] : $doc['label'];
+            $rows[] = [
+                esc_html($doc['kind']),
+                $doc['url'] === '' ? esc_html($name) : \Taxmod\WordPress\Admin\Link::to($doc['url'], $name),
+                esc_html($doc['version'] === '' ? '—' : $doc['version']),
+                $doc['issued'] === '' ? '—' : ListPage::dateCell($doc['issued']),
+            ];
+        }
+
+        if ($rows === []) {
+            return '';
+        }
+
+        $head = [[__('Kind', 'taxmod-stock')], [__('Document', 'taxmod-stock')], [__('Version', 'taxmod-stock')], [__('Date of issue', 'taxmod-stock')]];
+
+        return '<section class="taxmod-record-section taxmod-stock-conformity"><h3>' . esc_html__('Conformity', 'taxmod-stock') . '</h3>' . \Taxmod\WordPress\Admin\Table::plain($head, $rows) . '</section>';
     }
 
     /**

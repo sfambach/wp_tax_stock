@@ -8,6 +8,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\WordPress\ModelDoor;
 use TaxmodStock\Core\LabelQuestion;
+use TaxmodStock\Core\Conformity;
 use TaxmodStock\Core\Contacts;
 use TaxmodStock\Core\CutPlan;
 use TaxmodStock\Core\CartFile;
@@ -1581,6 +1582,61 @@ final class StockService
         }
 
         return $this->modelCreateChild($parent, $name);
+    }
+
+    /**
+     * Plan 2.0 N7: the material's conformity documents (CE, RoHS, FCC) from its sources, by the category values the structure names;
+     * empty without them. A file wins over the web address as the document's link.
+     *
+     * @return list<array{id: int, kind: string, label: string, url: string, version: string, issued: string}>
+     */
+    public function conformityOf(int $thing, int $node): array
+    {
+        $s      = $this->structure();
+        $kindOf = [];
+
+        foreach (array_keys(Conformity::KINDS) as $key) {
+            if ($s->hasValue($key)) {
+                $kindOf[$s->value($key)] = $key;
+            }
+        }
+
+        if ($kindOf === [] || ! $s->hasField('thing_documents') || ! $s->hasField('document_category') || ! isset($this->fieldsOf($node)[$s->field('thing_documents')])) {
+            return [];
+        }
+
+        $ids = array_values(array_filter(array_map('intval', $this->tableOf($node)->all($thing, $s->field('thing_documents')))));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $byNode  = $this->modelNodesOf($ids);
+        $labels  = $this->recordLabels($ids);
+        $text    = static fn (Table $table, int $id, string $key): string => $s->hasField($key) ? trim((string) ($table->first($id, $s->field($key)) ?? '')) : '';
+        $sources = [];
+
+        foreach ($ids as $id) {
+            if (! isset($byNode[$id])) {
+                continue;
+            }
+
+            $table = $this->tableOf($byNode[$id]);
+            $file  = \TaxmodStock\Core\TitlePicture::of($text($table, $id, 'document_file'), []);
+            $url   = $file > 0 ? (string) wp_get_attachment_url($file) : '';
+            $web   = $text($table, $id, 'document_web');
+
+            $sources[] = [
+                'id'       => $id,
+                'category' => (int) $text($table, $id, 'document_category'),
+                'label'    => (string) ($labels[$id] ?? ''),
+                'url'      => $url !== '' ? $url : (self::webAddress($web) ? $web : ''),
+                'version'  => $text($table, $id, 'document_version'),
+                'issued'   => $text($table, $id, 'document_issued'),
+            ];
+        }
+
+        return Conformity::rows($sources, $kindOf);
     }
 
     /**

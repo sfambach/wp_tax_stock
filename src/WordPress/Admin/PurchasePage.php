@@ -916,6 +916,12 @@ final class PurchasePage
         if ($later !== '') {
             $facts[] = [__('Later payments', 'taxmod-stock'), $later];
         }
+        // Stefan 2026-12-26 «dass der Request dafür irgendwo erscheint»: every question the shop sent, whatever became of its mail.
+        $asked = $this->questions($number);
+
+        if ($asked !== '') {
+            $facts[] = [__('Questions from the shop', 'taxmod-stock'), $asked];
+        }
         // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
         // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
         $recordHead = [
@@ -926,7 +932,8 @@ final class PurchasePage
         ];
         // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
         $summary = ($head === [] ? '' : ListPage::form([...array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head)),
-            ...($later === '' ? [] : [['label' => __('Later payments', 'taxmod-stock'), 'control' => $later]])]))
+            ...($later === '' ? [] : [['label' => __('Later payments', 'taxmod-stock'), 'control' => $later]]),
+            ...($asked === '' ? [] : [['label' => __('Questions from the shop', 'taxmod-stock'), 'control' => $asked]])]))
             . $saveForm;
 
         return [
@@ -946,6 +953,34 @@ final class PurchasePage
             ]),
             'details'   => $cart['notice'] . $hold . $this->details($tab, $order, $lines, [], $orders, $purchases, $form),
         ];
+    }
+
+    /**
+     * The shop's questions about the order (filter taxmod_order_questions): «05.12.2026 · 7,94 $ · filed» one below the other, an
+     * open one linked to the inbox; empty without any or with an older Modeller.
+     */
+    private function questions(string $number): string
+    {
+        $rows = $number === '' ? [] : apply_filters('taxmod_order_questions', [], $number);
+        $states = ['open' => __('open in the inbox', 'taxmod-stock'), 'discarded' => __('discarded', 'taxmod-stock'), 'imported' => __('filed', 'taxmod-stock')];
+        $lines = [];
+
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $parts = [ListPage::date((string) ($row['day'] ?? ''))];
+            $total = trim((string) ($row['total'] ?? ''));
+
+            if ($total !== '' && (float) $total > 0.0) {
+                $parts[] = ListPage::money($total, (string) (($row['currency'] ?? '') ?: 'EUR'));
+            }
+
+            $status = (string) ($row['status'] ?? '');
+            $text = esc_html(implode(' · ', [...$parts, $states[$status] ?? $status]));
+            $lines[] = $status === 'open'
+                ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => \Taxmod\WordPress\Plugin::INBOX_PAGE], admin_url('admin.php')), implode(' · ', [...$parts, $states['open']]), 'taxmod-error')
+                : $text;
+        }
+
+        return implode('<br>', $lines);
     }
 
     /**

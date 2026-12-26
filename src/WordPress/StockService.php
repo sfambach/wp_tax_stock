@@ -1615,6 +1615,18 @@ final class StockService
         $labels  = $this->recordLabels($ids);
         $text    = static fn (Table $table, int $id, string $key): string => $s->hasField($key) ? trim((string) ($table->first($id, $s->field($key)) ?? '')) : '';
         $sources = [];
+        $fileOf  = [];
+
+        foreach ($ids as $id) {
+            if (isset($byNode[$id])) {
+                $fileOf[$id] = \TaxmodStock\Core\TitlePicture::of($text($this->tableOf($byNode[$id]), $id, 'document_file'), []);
+            }
+        }
+
+        // CD-7: the attachments of every file in one read, not one post read per document.
+        if (array_filter($fileOf) !== []) {
+            _prime_post_caches(array_values(array_unique(array_filter($fileOf))), false, true);
+        }
 
         foreach ($ids as $id) {
             if (! isset($byNode[$id])) {
@@ -1622,7 +1634,7 @@ final class StockService
             }
 
             $table = $this->tableOf($byNode[$id]);
-            $file  = \TaxmodStock\Core\TitlePicture::of($text($table, $id, 'document_file'), []);
+            $file  = $fileOf[$id] ?? 0;
             $url   = $file > 0 ? (string) wp_get_attachment_url($file) : '';
             $web   = $text($table, $id, 'document_web');
 

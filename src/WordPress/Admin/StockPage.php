@@ -2432,7 +2432,46 @@ final class StockPage
     {
         // His finding 2026-11-19 20:56 «bearbeiten button bei material details immer noch unten»: «Bearbeiten» stands in the
         // record's one bar on top (D-1373, D-1403, D-1677), not here a second time.
-        return $this->recordFieldsView($thing, $node, $this->technicalFields($node));
+        return $this->recordFieldsView($thing, $node, $this->technicalFields($node)) . $this->techAlong($thing, $node);
+    }
+
+    /**
+     * Stefan 19.12. 09:32: «Abmessungen» and «Gewicht» are technical data, and the material shows them along — read from the
+     * linked record of technical data, the one place they are kept.
+     */
+    private function techAlong(int $thing, int $node): string
+    {
+        $tech = $this->techRecordOf($thing, $node);
+        $s    = $this->stock->structure();
+
+        if ($tech <= 0 || ! \WP_Block_Type_Registry::get_instance()->is_registered('taxmod/record')) {
+            return '';
+        }
+
+        $wanted = [];
+
+        foreach (['dimensions_element', 'weight_element'] as $role) {
+            if ($s->hasNode($role)) {
+                $wanted[$s->node($role)] = true;
+            }
+        }
+
+        $techNode = (int) ($this->stock->nodesOf([$tech])[$tech] ?? 0);
+        $fields   = [];
+
+        foreach ($wanted === [] || $techNode <= 0 ? [] : $this->stock->fieldsOf($techNode) as $relation => $field) {
+            if (isset($wanted[(int) ($field['target'] ?? 0)])) {
+                $fields[] = $relation;
+            }
+        }
+
+        if ($fields === []) {
+            return '';
+        }
+
+        wp_enqueue_style('taxmod-record-block');
+
+        return render_block(['blockName' => 'taxmod/record', 'attrs' => ['record' => $tech, 'rowFields' => implode(',', $fields)], 'innerBlocks' => []]);
     }
 
     /**

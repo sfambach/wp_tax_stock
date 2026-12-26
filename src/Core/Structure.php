@@ -33,6 +33,8 @@ final class Structure
         // Stefan 20.12.: the data elements «Teilbar nach» and «Verlust je Schnitt»; the fields pointing at them hang at the groups
         // that need them (Stift-/Buchsenleiste) and win over the former ones in the Lager record.
         'split_by_element', 'cut_loss_element',
+        // Stefan 19.12. 09:32: the data elements «Abmessungen» and «Gewicht» — technical data the material shows along, never stores twice.
+        'dimensions_element', 'weight_element',
         // D-1123: the kinds of place and the parts a kind brings along.
         'location_type', 'location_type_part',
         // D-1381: the lines of a set's wanted content.

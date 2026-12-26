@@ -3027,7 +3027,9 @@ final class StockPage
                 . $this->setSection($thing, $ledger->lotsOf($thing))
                 . $this->costSection($ledger->lotsOf($thing))
                 . $this->whereUsedSection($thing)
-                . $this->traceSection($thing, $ledger->lotsOf($thing)),
+                . $this->traceSection($thing, $ledger->lotsOf($thing))
+                . $this->measureSection($thing)
+                . $this->lifeSection($thing, $ledger->lotsOf($thing)),
             'sections' => [],
         ];
     }
@@ -3222,6 +3224,119 @@ final class StockPage
 
         return '<section class="taxmod-record-section"><h3>' . esc_html__('Traceability', 'taxmod-stock') . '</h3>'
             . \Taxmod\WordPress\Admin\Table::list([[__('Lot', 'taxmod-stock'), '6em'], [__('Went into', 'taxmod-stock'), ''], [__('Contains', 'taxmod-stock'), '']], $rows) . '</section>';
+    }
+
+    /**
+     * N6 (2.0, Idealbild «Lebenslauf je Einzelstück»): per lot what happened to it — bookings and tests with their step results —
+     * oldest first, each lot folded. Shown for a material whose pieces are tested (a protocol exists) or need a serial number;
+     * the Erstmuster (B25) is marked.
+     *
+     * @param list<int> $lots
+     */
+    private function lifeSection(int $thing, array $lots): string
+    {
+        $protocols = $this->stock->protocolsOf($lots);
+        $tested    = array_filter($protocols) !== [];
+
+        if ($lots === [] || ! ($tested || $this->stock->serialRequired($thing))) {
+            return '';
+        }
+
+        $first  = $this->stock->firstArticles([$thing])[$thing] ?? null;
+        $life   = $this->stock->lifeOfLots($lots, $first);
+        $refs   = [];
+        $units  = [];
+
+        foreach ($life as $events) {
+            foreach ($events as $event) {
+                $refs[] = (int) $event['reference'];
+                $refs[] = (int) $event['place'];
+
+                foreach ($event['steps'] as $step) {
+                    $units[] = (int) $step['unit'];
+                }
+            }
+        }
+
+        $names  = $this->stock->recordLabels(array_values(array_unique(array_filter([...$refs, ...$units]))));
+        $link   = static fn (int $id): string => $id > 0 ? \Taxmod\WordPress\Admin\Link::to(RecordPage::url($id), ($names[$id] ?? '') !== '' ? $names[$id] : '#' . $id) : '';
+        $kinds  = ['receipt' => __('Goods in', 'taxmod-stock'), 'build' => __('Built in', 'taxmod-stock'), 'consumption' => __('Used', 'taxmod-stock'), 'sale' => __('Sold', 'taxmod-stock'),
+            'loss' => __('Lost', 'taxmod-stock'), 'scrap' => __('Scrapped', 'taxmod-stock'), 'transfer' => __('Transfer', 'taxmod-stock'), 'relocation' => __('Relocation', 'taxmod-stock'),
+            'count' => __('Stocktaking', 'taxmod-stock'), 'dismantle' => __('Dismantled', 'taxmod-stock'), 'other' => __('Booking', 'taxmod-stock')];
+        $result = static fn (?\TaxmodStock\Core\TestResult $r): string => match ($r) {
+            \TaxmodStock\Core\TestResult::Ok          => __('passed', 'taxmod-stock'),
+            \TaxmodStock\Core\TestResult::Defect      => __('failed', 'taxmod-stock'),
+            \TaxmodStock\Core\TestResult::Partial     => __('partly OK', 'taxmod-stock'),
+            \TaxmodStock\Core\TestResult::Maintenance => __('needs maintenance', 'taxmod-stock'),
+            default                                     => '—',
+        };
+        $html   = '';
+
+        foreach ($life as $lot => $events) {
+            if ($events === []) {
+                continue;
+            }
+
+            $rows = [];
+
+            foreach ($events as $event) {
+                if ($event['what'] === 'test') {
+                    $steps = implode('<br>', array_map(static fn (array $step): string => esc_html(($step['ok'] === null ? '○' : ($step['ok'] ? '✓' : '✗')) . ' ' . $step['instruction']
+                        . ($step['value'] === null ? '' : ' · ' . ListPage::number($step['value']) . (($names[$step['unit']] ?? '') !== '' ? ' ' . $names[$step['unit']] : ''))
+                        . ($step['firmware'] === '' ? '' : ' · ' . $step['firmware'])), $event['steps']));
+                    $what  = esc_html__('Test', 'taxmod-stock') . ($event['first'] ? ' <strong>' . esc_html__('First article', 'taxmod-stock') . '</strong>' : '');
+                    $rows[] = [esc_html(ListPage::date($event['date'])), $what, esc_html($result($event['result'])) . ($event['note'] === '' ? '' : '<br>' . esc_html($event['note'])) . ($steps === '' ? '' : '<br>' . $steps), $link((int) $event['reference'])];
+                    continue;
+                }
+
+                $rows[] = [esc_html(ListPage::date($event['date'])), esc_html($kinds[$event['kind']] ?? $event['kind']),
+                    esc_html(ListPage::number($event['quantity'])) . ($event['place'] > 0 ? ' · ' . $link((int) $event['place']) : ''), $link((int) $event['reference'])];
+            }
+
+            $serial = $this->stock->serialOf($lot);
+            $title  = \Taxmod\WordPress\Admin\ObjectNumber::link('P', $lot, self::lotUrl($thing, $lot)) . ($serial === '' ? '' : ' · ' . esc_html($serial)) . ($first === $lot ? ' · ' . esc_html__('First article', 'taxmod-stock') : '');
+            $html  .= '<details><summary>' . $title . '</summary>' . \Taxmod\WordPress\Admin\Table::plain([[__('Date', 'taxmod-stock')], [__('What', 'taxmod-stock')], [__('Result / quantity', 'taxmod-stock')], [__('Reference', 'taxmod-stock')]], $rows) . '</details>';
+        }
+
+        return $html === '' ? '' : '<section class="taxmod-record-section"><h3>' . esc_html__('Life history per piece', 'taxmod-stock') . '</h3>' . $html . '</section>';
+    }
+
+    /**
+     * N6 (2.0, Idealbild «Messreihen»): the measured values of the material's pieces side by side — a column per measured step with
+     * its unit, the latest value per lot, and smallest, largest and mean below. Nothing while no test measured anything.
+     */
+    private function measureSection(int $thing): string
+    {
+        $series = $this->stock->measureSeriesOf($thing);
+
+        if ($series['columns'] === []) {
+            return '';
+        }
+
+        $names = $this->stock->recordLabels(array_values(array_unique(array_filter(array_column($series['columns'], 'unit')))));
+        $head  = [[__('Lot', 'taxmod-stock')]];
+
+        foreach ($series['columns'] as $column) {
+            $head[] = [$column['instruction'] . (($names[$column['unit']] ?? '') !== '' ? ' (' . $names[$column['unit']] . ')' : ''), \Taxmod\WordPress\Draw\GridMarkup::NUMBER];
+        }
+
+        $rows = [];
+
+        foreach ($series['rows'] as $lot => $values) {
+            $row = [\Taxmod\WordPress\Admin\ObjectNumber::link('P', $lot, self::lotUrl($thing, $lot))];
+
+            foreach (array_keys($series['columns']) as $col) {
+                $row[] = isset($values[$col]) ? esc_html(ListPage::number($values[$col]['value'])) . ($values[$col]['tests'] > 1 ? ' <span class="description">(' . esc_html(sprintf(/* translators: %d: how many tests measured it */ __('%d tests', 'taxmod-stock'), $values[$col]['tests'])) . ')</span>' : '') : '—';
+            }
+
+            $rows[] = $row;
+        }
+
+        foreach (['min' => __('Smallest', 'taxmod-stock'), 'max' => __('Largest', 'taxmod-stock'), 'mean' => __('Mean', 'taxmod-stock')] as $key => $label) {
+            $rows[] = ['<strong>' . esc_html($label) . '</strong>', ...array_map(static fn (array $c): string => esc_html(ListPage::number($c[$key])), $series['columns'])];
+        }
+
+        return '<section class="taxmod-record-section"><h3>' . esc_html__('Measurement series', 'taxmod-stock') . '</h3>' . \Taxmod\WordPress\Admin\Table::plain($head, $rows) . '</section>';
     }
 
     private function whereUsedSection(int $thing): string

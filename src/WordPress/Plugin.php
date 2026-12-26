@@ -143,6 +143,8 @@ final class Plugin
     public const TEST_RESULT = 'taxmod_stock_test_result';
     public const SCRAP_LOTS  = 'taxmod_stock_scrap_lots';
     public const TEST_LOTS   = 'taxmod_stock_test_lots';
+    /** B25/N6 (2.0): the test plan, protocols, first article and serial numbers of lots — the production's test report. */
+    public const TEST_PROTOCOLS = 'taxmod_stock_test_protocols';
     /** Stefan 30.11.: what an order booked — `apply_filters('taxmod_stock_bookings_of', null, ['reference' => order])`. */
     public const BOOKINGS_OF = 'taxmod_stock_bookings_of';
     /** D-1433: whole lots to a place, with their test result in the same act. */
@@ -503,6 +505,7 @@ final class Plugin
         add_filter(self::TEST_RESULT, self::booked([self::class, 'testResult']), 10, 2);
         add_filter(self::SCRAP_LOTS, self::booked([self::class, 'scrapLots']), 10, 2);
         add_filter(self::TEST_LOTS, [self::class, 'testLots'], 10, 2);
+        add_filter(self::TEST_PROTOCOLS, [self::class, 'testProtocols'], 10, 2);
         add_filter(self::BOOKINGS_OF, [self::class, 'bookingsOf'], 10, 2);
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
@@ -1519,7 +1522,7 @@ final class Plugin
         }
 
         try {
-            $answer = self::writing()->recordTests(array_values(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])), $result, sanitize_textarea_field((string) ($args['note'] ?? '')), $date);
+            $answer = self::writing()->recordTests(array_values(array_map('absint', is_array($args['lots'] ?? null) ? $args['lots'] : [])), $result, sanitize_textarea_field((string) ($args['note'] ?? '')), $date, self::stepsOf($args['steps'] ?? []), absint($args['reference'] ?? 0));
 
             return (int) ($answer['act'] ?? 0);
         } catch (StockError $e) {
@@ -1639,10 +1642,93 @@ final class Plugin
                 sanitize_text_field((string) ($args['title'] ?? __('Transfer', 'taxmod-stock'))),
                 absint($args['reference'] ?? 0),
                 $result,
-                sanitize_textarea_field((string) ($args['note'] ?? ''))
+                sanitize_textarea_field((string) ($args['note'] ?? '')),
+                self::stepsOf($args['steps'] ?? [])
             );
 
             return (int) ($answer['act'] ?? 0);
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
+        }
+    }
+
+    /**
+     * B25 (2.0): the step results a caller sends — lot → [['instruction', 'kind', 'target', 'tolerance', 'unit', 'firmware',
+     * 'ok' => true|false|null, 'value' => number|null, 'version'], …] — as {@see ProtocolStep}s; anything else is dropped.
+     *
+     * @param mixed $given `mixed`: as the caller sends it, checked here
+     * @return array<int, list<\TaxmodStock\Core\ProtocolStep>>
+     */
+    private static function stepsOf(mixed $given): array
+    {
+        $out = [];
+
+        foreach (is_array($given) ? $given : [] as $lot => $steps) {
+            foreach (is_array($steps) ? $steps : [] as $step) {
+                $instruction = is_array($step) ? sanitize_text_field((string) ($step['instruction'] ?? '')) : '';
+
+                if ($instruction === '') {
+                    continue;
+                }
+
+                $number = static fn (mixed $v): ?float => is_numeric($v) ? (float) $v : null;
+                $kind   = sanitize_key((string) ($step['kind'] ?? ''));
+                $out[absint($lot)][] = new \TaxmodStock\Core\ProtocolStep(
+                    $instruction,
+                    in_array($kind, \TaxmodStock\Core\ProtocolStep::KINDS, true) ? $kind : \TaxmodStock\Core\ProtocolStep::CHECK,
+                    $number($step['target'] ?? null),
+                    $number($step['tolerance'] ?? null),
+                    absint($step['unit'] ?? 0),
+                    sanitize_text_field((string) ($step['firmware'] ?? '')),
+                    is_bool($step['ok'] ?? null) ? $step['ok'] : null,
+                    $number($step['value'] ?? null),
+                    sanitize_text_field((string) ($step['version'] ?? '')),
+                );
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * B25/N6 (2.0): `apply_filters('taxmod_stock_test_protocols', null, ['lots' => [id, …]])` → ['plan' => lot → test steps of its
+     * revision, 'protocols' => lot → [['date', 'result' => passed|failed|partial|maintenance|'', 'note', 'order', 'steps'], …]
+     * oldest first, 'first' => [lot, …] the first articles among them, 'serials' => lot → serial number ('' none),
+     * 'keeps' => whether the model keeps protocols] or a WP_Error. Read only.
+     *
+     * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
+     * @param mixed $args     the question as the caller sends it; `mixed`: checked here
+     */
+    public static function testProtocols(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::VIEW)) {
+            return new \WP_Error('taxmod_stock_forbidden', __('No permission for stock bookings.', 'taxmod-stock'));
+        }
+
+        $lots  = array_values(array_unique(array_filter(array_map('absint', is_array((is_array($args) ? $args : [])['lots'] ?? null) ? $args['lots'] : []))));
+        $words = [TestResult::Ok->value => 'passed', TestResult::Defect->value => 'failed', TestResult::Partial->value => 'partial', TestResult::Maintenance->value => 'maintenance'];
+
+        try {
+            $stock     = self::reading();
+            $protocols = array_map(static fn (array $rows): array => array_map(static fn (array $row): array => ['result' => $row['result'] === null ? '' : $words[$row['result']->value]] + $row, $rows), $stock->protocolsOf($lots));
+            $things    = array_values(array_unique(array_filter(array_map(static fn (int $lot): int => $stock->thingOfLot($lot), $lots))));
+            $serials   = [];
+
+            foreach ($lots as $lot) {
+                $serials[$lot] = $stock->serialOf($lot);
+            }
+
+            return [
+                'plan'      => $stock->testStepsOf($lots),
+                'protocols' => $protocols,
+                'first'     => array_values(array_intersect(array_values($stock->firstArticles($things)), $lots)),
+                'serials'   => $serials,
+                'keeps'     => (new \TaxmodStock\Core\TestProtocol($stock->structure()))->isConfigured(),
+            ];
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

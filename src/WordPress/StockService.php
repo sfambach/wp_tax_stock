@@ -13591,11 +13591,10 @@ final class StockService
             return [];
         }
 
-        $ledger = $this->ledger();
         $lotsOf = [];
 
         foreach (array_values(array_unique(array_map('intval', $things))) as $thing) {
-            $lotsOf[$thing] = $ledger->lotsOf($thing);
+            $lotsOf[$thing] = $this->lotsOfThing($thing);
         }
 
         $protocols = $this->protocolsOf(array_merge([], ...array_values($lotsOf)));
@@ -13637,8 +13636,11 @@ final class StockService
         }
 
         $mine   = array_flip($lots);
-        $deals  = $this->table('transaction');
-        $lines  = $this->table('line');
+        // #807: only the lines of these lots and their Vorgänge, read along the references — never the whole book.
+        $lineIds = $this->referringTo($lots, 'line_lot', 'line');
+        $dealIds = $lineIds === null ? null : $this->referringTo($lineIds, 'transaction_lines', 'transaction');
+        $lines   = $lineIds === null || $dealIds === null ? $this->table('line') : $this->recordsOf('line', $lineIds);
+        $deals   = $lineIds === null || $dealIds === null ? $this->table('transaction') : $this->recordsOf('transaction', $dealIds);
         $place  = $s->hasField('line_location') ? $s->field('line_location') : 0;
         $ref    = $s->hasField('transaction_reference') ? $s->field('transaction_reference') : 0;
         $moves  = [];
@@ -13678,7 +13680,17 @@ final class StockService
      */
     public function measureSeriesOf(int $thing): array
     {
-        return \TaxmodStock\Core\MeasureSeries::of($this->protocolsOf($this->ledger()->lotsOf($thing)));
+        return \TaxmodStock\Core\MeasureSeries::of($this->protocolsOf($this->lotsOfThing($thing)));
+    }
+
+    /**
+     * The lots of a material, read along «Material» of the lots (#807: not the whole book); the ledger only on an older modeller.
+     *
+     * @return list<int>
+     */
+    private function lotsOfThing(int $thing): array
+    {
+        return $this->referringTo([$thing], 'lot_thing', 'lot') ?? $this->ledger()->lotsOf($thing);
     }
 
     /**
@@ -14087,10 +14099,8 @@ final class StockService
 
     /**
      * @param list<int> $lots
-     * @return list<array<string, mixed>>
-     */
-    /**
      * @param array<int, list<\TaxmodStock\Core\ProtocolStep>> $steps lot → the step results of this test (B25), [] for none
+     * @return list<array<string, mixed>>
      */
     private function testChanges(TestQueue $queue, array $lots, ?TestResult $result, string $note, string $today, array $steps = [], int $order = 0): array
     {

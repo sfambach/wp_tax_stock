@@ -7532,8 +7532,14 @@ final class StockService
         $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
         $whole = fn (): array => [$this->reservations(), $this->ledger()];
 
-        if ($lots === [] || isset($this->tables[$s->node('lot')]) || isset($this->tables[$s->node('line')])) {
+        if (isset($this->tables[$s->node('lot')]) || isset($this->tables[$s->node('line')])) {
             return $whole();
+        }
+
+        if ($lots === []) {
+            $ledger = new Ledger($s, new Table([]), new Table([]), new Table([]));
+
+            return [Reservations::from($this->structureWithKinds(), new Table([]), new Table([]), $ledger), $ledger];
         }
 
         $lineIds = $this->referringTo($lots, 'line_lot', 'line');
@@ -10773,15 +10779,17 @@ final class StockService
         $wanted   = array_flip($things);
         // D-1528 (W6): what lies on a Warenausgang place is provided for a sale, not free to pick.
         $skip     = ($except > 0 ? array_flip($this->locationTree()->withAllBelow($except)) : []) + array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
-        $ledger   = $this->ledger();
+        // Profiled 26.12. live (order page 2–3 s): the lots of these things and their reservations, not the whole book.
+        $lotIds   = $things === [] ? [] : $this->referringTo($things, 'lot_thing', 'lot');
+        [$reservations, $ledger] = $lotIds === null ? [$this->reservations(), $this->ledger()] : $this->reservationsOfLots($lotIds);
         $reserved = $this->reservedPlaces();
         // E6 (e2e 11.12.): what reservations name of a lot is kept back, the rest of the lot is free — before, a lot with a single
         // reserved piece vanished from every place (live: 13 DIN sockets shown as missing, 100 of 200 resistors shown).
-        $named    = $this->reservations()->boundLots();
+        $named    = $reservations->boundLots();
         $out      = [];
 
         // E45: the asking order's own reservations hold nothing back from it.
-        foreach ($for > 0 ? $this->reservations()->boundLotsOf($for) : [] as $lot => $quantity) {
+        foreach ($for > 0 ? $reservations->boundLotsOf($for) : [] as $lot => $quantity) {
             $named[$lot] = max(0.0, ($named[$lot] ?? 0.0) - $quantity);
         }
 

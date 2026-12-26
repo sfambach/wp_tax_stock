@@ -2874,6 +2874,38 @@ final class StockService
     }
 
     /**
+     * The ledger of these lots read along the references — also where the book was read whole for another answer: building the
+     * whole ledger costs more than a few reads. Null where the modeller cannot read single records or follow references.
+     *
+     * @param list<int> $lots
+     * @return array{0: Table, 1: Ledger}|null the lots (ascending, as in the whole node) and their ledger
+     */
+    private function ledgerOnlyOf(array $lots): ?array
+    {
+        $s    = $this->structure();
+        $at   = $s->node('lot');
+        $lots = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $lots = $lots === [] ? [] : array_keys(array_filter($this->modelNodesOf($lots), static fn (int|string $of): bool => (int) $of === $at));
+        sort($lots);
+
+        if ($lots === []) {
+            return [new Table([]), new Ledger($s, new Table([]), new Table([]), new Table([]))];
+        }
+
+        $lines = $this->modelReferrers($lots, $s->field('line_lot'));
+        $deals = $lines === null || $lines === [] ? [] : $this->modelReferrers($lines, $s->field('transaction_lines'));
+        $table = $this->modelRecords($lots);
+        $lined = $lines === null ? null : ($lines === [] ? new Table([]) : $this->modelRecords($lines));
+        $dealt = $deals === null ? null : ($deals === [] ? new Table([]) : $this->modelRecords($deals));
+
+        if ($table === null || $lined === null || $dealt === null) {
+            return null;
+        }
+
+        return [$table, (new Ledger($s, $table, $lined, $dealt))->expiring($this->expiriesOf($table))];
+    }
+
+    /**
      * D-1644 S3: the material of these lots only — one read of their records, not the whole book. Profiled 02.12. on an order
      * page: pricing a handful of lots built the whole ledger for {@see Ledger::thingOf()}.
      *
@@ -3245,8 +3277,19 @@ final class StockService
     public function placesOfPurchases(array $purchases): array
     {
         $s      = $this->structure();
-        $lots   = $this->table('lot');
-        $ledger = $this->ledger();
+        // R8 load time (G7, Slot 4 26.12.: «Eingebucht» ≈ 0,9 s): the lots of these purchases and their book only, read along the
+        // references — not every lot and the whole ledger, also where the book was read whole for another answer of the page:
+        // building the whole ledger costs more. Whole where the modeller cannot follow references.
+        $named  = $purchases === [] ? [] : $this->modelReferrers(array_values(array_unique(array_map('intval', $purchases))), $s->field('lot_purchase'));
+        $scoped = $named === null ? null : $this->ledgerOnlyOf($named);
+
+        if ($scoped !== null) {
+            [$lots, $ledger] = $scoped;
+        } else {
+            $lots   = $this->table('lot');
+            $ledger = $this->ledger();
+        }
+
         $paths  = $this->places();
         $wanted = array_flip($purchases);
         $out    = [];
@@ -13465,19 +13508,42 @@ final class StockService
      */
     public function cancelConsumption(int $deal, string $now, string $who): array
     {
-        $s     = $this->structureWithKinds();
-        $deals = $this->table('transaction');
+        $s = $this->structureWithKinds();
+        // R8 load time (G7, Slot 4 26.12.: «Zurück in Bau» ≈ 1 s): the Vorgang, its lines and the Storno lines naming them — not the
+        // whole book; {@see Storno::pairedLines()} pairs them as over the whole book ({@see withStornoLines()}).
+        [$deals, $lines] = $this->dealWithLines($deal);
         // Earth-e2e 19.12.: a sale's goods out goes back only with its sale (cancelSale), never on its own.
         if ($s->hasValue('kind_sale') && (int) $deals->first($deal, $s->field('transaction_kind')) === $s->value('kind_sale')) {
             throw StockError::notCancellable($deal);
         }
 
-        $rows  = (new Storno($s))->consumptionRows($deal, $deals, $this->table('line'));
+        $rows  = (new Storno($s))->consumptionRows($deal, $deals, $lines);
         /* translators: %s: the name of the Vorgang taken back */
         $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($deals->first($deal, $s->field('label')) ?? '#' . $deal));
         $this->guardPiecesStillThere($rows);
 
         return $this->modelWrite(($this->bookings($now))->cancelConsumption($rows, $title, $who . ', ' . $now));
+    }
+
+    /**
+     * One Vorgang and its lines with the Storno lines that cancel one of them — the whole nodes where they were read whole already.
+     * A record of another node is absent, as in the whole node.
+     *
+     * @return array{0: Table, 1: Table}
+     */
+    private function dealWithLines(int $deal): array
+    {
+        $s = $this->structure();
+
+        if (isset($this->tables[$s->node('transaction')], $this->tables[$s->node('line')])) {
+            return [$this->table('transaction'), $this->table('line')];
+        }
+
+        $node  = $s->node('transaction');
+        $deals = (int) ($this->modelNodesOf([$deal])[$deal] ?? 0) === $node ? $this->recordsOf('transaction', [$deal]) : new Table([]);
+        $lines = $deals->has($deal) ? array_values(array_unique(array_map('intval', $deals->all($deal, $s->field('transaction_lines'))))) : [];
+
+        return [$deals, $this->withStornoLines($this->recordsOf('line', $lines))];
     }
 
     /**
@@ -13487,9 +13553,16 @@ final class StockService
      */
     private function guardPiecesStillThere(array $rows): void
     {
-        $ledger = $this->ledger();
+        $taking = array_values(array_filter($rows, static fn (array $row): bool => str_starts_with($row['quantity'], '-')));
 
-        foreach ($rows as $row) {
+        // R8 load time: only a Storno that takes goods out again asks, and only the book of those lots.
+        if ($taking === []) {
+            return;
+        }
+
+        $ledger = $this->ledgerOf(array_values(array_unique(array_map(static fn (array $row): int => (int) $row['lot'], $taking))));
+
+        foreach ($taking as $row) {
             if (str_starts_with($row['quantity'], '-') && $ledger->restAt($row['lot'], (int) ($row['place'] ?? $ledger->homeOf($row['lot']))) + 1e-9 < (float) substr($row['quantity'], 1)) {
                 throw StockError::cutPieceMoved($row['lot']);
             }

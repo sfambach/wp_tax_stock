@@ -6,6 +6,12 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        '%1$s is unusual for %2$s (usually at most %3$s)' => '%1$s ist ungewöhnlich für %2$s (meist höchstens %3$s)',
+        'The text names %1$s, the material holds %2$s: nF/µF mixed up?' => 'Der Text nennt %1$s, das Material hat %2$s: nF/µF verwechselt?',
+        'The text names %1$s pieces, the order item counts %2$s: pack content missing?' => 'Der Text nennt %1$s Stück, die Bestellposition zählt %2$s: Packungsinhalt fehlt?',
+        'Arrived on %1$s, before it was ordered (%2$s)' => 'Angekommen am %1$s, vor der Bestellung (%2$s)',
+        'Arrival date %s lies in the future' => 'Ankunftsdatum %s liegt in der Zukunft',
+        'Plausibility hint: please check, nothing is blocked.' => 'Plausibilitäts-Hinweis: bitte prüfen, nichts ist gesperrt.',
         'No other lot of this material has a value; type the value per piece.' => 'Kein anderer Posten dieses Materials hat einen Wert; Wert je Stück eintragen.',
         'Enter value' => 'Wert eintragen',
         'Role on a node no longer in the model' => 'Rolle auf einen Knoten, den es im Modell nicht mehr gibt',

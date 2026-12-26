@@ -924,6 +924,8 @@ return [
         'Name of the new draft'                                                          => 'Name des neuen Entwurfs',
         'Name of the set'                                                                => 'Name des Sets',
         'Name, group, number …'                                                        => 'Name, Gruppe, Nummer …',
+        'Name, group, role, number …'                                                  => 'Name, Gruppe, Rolle, Nummer …',
+        'Roles'                                                                          => 'Rollen',
         'New contact in «%s»'                                                          => 'Neuer Kontakt in «%s»',
         'New group'                                                                      => 'Neue Gruppe',
         'New material'                                                                   => 'Neues Material',

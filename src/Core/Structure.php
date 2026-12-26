@@ -141,6 +141,8 @@ final class Structure
         'thing_revision', 'revision_tests', 'test_instruction', 'test_firmware', 'test_order',
         // D-1184: a person's first name, put before the name in the contact list.
         'contact_first_name',
+        // Plan 2.0 N7: a contact's partner roles (Lieferant, Hersteller, Kunde, Versanddienst) — more than one, beside its group.
+        'contact_roles',
         // D-1249: a firm's link templates with {nr} — to an order by its number, to a product by its article number.
         'firm_order_link', 'firm_product_link',
         // D-1709: a firm's cart file — its head line, its line pattern with {nr} {menge} {bezeichnung}, the shop's upload page.

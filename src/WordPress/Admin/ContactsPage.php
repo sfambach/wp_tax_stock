@@ -188,6 +188,8 @@ final class ContactsPage
     private function list(array $tree, int $root, int $node): string
     {
         $search = sanitize_text_field(wp_unslash((string) ($_GET['s'] ?? '')));
+        // Plan 2.0 N7: the column «Rollen» once the model has the field; the search finds a role too.
+        $roles  = $this->stock->hasContactRoles();
         $all    = $this->stock->contacts($node);
         $rows   = Contacts::filter($all, $search, Wildcard::matches(...));
         $paged  = absint($_GET['paged'] ?? 1);
@@ -198,7 +200,7 @@ final class ContactsPage
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neu» stands in the bulk bar's row; D-1500: the
             // search on the right of the same row.
             . Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $node === $root ? '' : '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>',
-                true, [], ListPage::searchBox(self::SEARCH, $search, __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
+                true, [], ListPage::searchBox(self::SEARCH, $search, $roles ? __('Name, group, role, number …', 'taxmod-stock') : __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
         $body   = '';
 
         foreach (ListView::page($rows, $paged, self::PER_PAGE) as $row) {
@@ -207,6 +209,7 @@ final class ContactsPage
                 \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['id']),
                 '<strong>' . \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['name']) . '</strong>',
                 esc_html($row['group'] === '' ? '—' : $row['group']),
+                ...($roles ? [esc_html(($row['roles'] ?? '') === '' ? '—' : $row['roles'])] : []),
                 esc_html((string) $row['sources']),
             ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)), ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]));
         }
@@ -215,7 +218,10 @@ final class ContactsPage
             $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('No contact in this group.', 'taxmod-stock') . '</td></tr>';
         }
 
-        return $html . Table::list([[__('No.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Group', 'taxmod-stock'), '16em'], [__('Sources', 'taxmod-stock'), '9em']], $body)
+        $columns = [[__('No.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Group', 'taxmod-stock'), '16em']];
+        $columns = array_merge($columns, $roles ? [[__('Roles', 'taxmod-stock'), '14em']] : [], [[__('Sources', 'taxmod-stock'), '9em']]);
+
+        return $html . Table::list($columns, $body)
             . ListPage::pagination(count($rows), $paged, self::PER_PAGE, $url);
     }
 

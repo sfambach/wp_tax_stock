@@ -28,6 +28,19 @@ final class Contacts
     }
 
     /**
+     * Plan 2.0 N7: a contact's partner roles as one text — the names of the chosen constants in the list's order, unknown ones left out.
+     *
+     * @param list<int|string>   $chosen constant ids the field «Rollen» holds
+     * @param array<int, string> $names  constant id → name, in the order of the choice list
+     */
+    public static function roles(array $chosen, array $names): string
+    {
+        $chosen = array_flip(array_map('intval', $chosen));
+
+        return implode(', ', array_values(array_intersect_key($names, $chosen)));
+    }
+
+    /**
      * The nodes of the branch under `$chosen` that are not hidden, nor below a hidden one.
      *
      * @param array<int, array{name: string, parent: int, hidden: bool}> $tree node → row, the root included
@@ -73,15 +86,16 @@ final class Contacts
      * @param array<int, array{name: string, parent: int, hidden: bool}> $tree
      * @param array<int, array<int, string>> $records node → record → display name
      * @param array<int, int> $sources contact → number of sources naming it
-     * @return list<array{id: int, name: string, node: int, group: string, sources: int}>
+     * @param array<int, string> $roles contact → its partner roles as one text («Lieferant, Hersteller»), plan 2.0 N7
+     * @return list<array{id: int, name: string, node: int, group: string, sources: int, roles: string}>
      */
-    public static function rows(array $tree, int $root, int $chosen, array $records, array $sources, string $search = '', ?\Closure $matches = null): array
+    public static function rows(array $tree, int $root, int $chosen, array $records, array $sources, string $search = '', ?\Closure $matches = null, array $roles = []): array
     {
         $rows = [];
 
         foreach (array_keys(self::branch($tree, $chosen)) as $node) {
             foreach ($records[$node] ?? [] as $id => $name) {
-                $rows[] = ['id' => $id, 'name' => $name, 'node' => $node, 'group' => self::path($tree, $root, $node), 'sources' => $sources[$id] ?? 0];
+                $rows[] = ['id' => $id, 'name' => $name, 'node' => $node, 'group' => self::path($tree, $root, $node), 'sources' => $sources[$id] ?? 0, 'roles' => $roles[$id] ?? ''];
             }
         }
 
@@ -91,17 +105,17 @@ final class Contacts
     }
 
     /**
-     * The rows a search over name, group and number keeps.
+     * The rows a search over name, group, roles and number keeps.
      *
-     * @param list<array{id: int, name: string, node: int, group: string, sources: int}> $rows
-     * @return list<array{id: int, name: string, node: int, group: string, sources: int}>
+     * @param list<array{id: int, name: string, node: int, group: string, sources: int, roles?: string}> $rows
+     * @return list<array{id: int, name: string, node: int, group: string, sources: int, roles?: string}>
      */
     public static function filter(array $rows, string $search, \Closure $matches): array
     {
         $needle = trim($search);
 
         // D-1357: `$matches` is the one search rule (`Wildcard::matches`), `(text, term): bool`, handed in by the boundary.
-        return $needle === '' ? $rows : array_values(array_filter($rows, static fn (array $row): bool => $matches($row['name'] . ' ' . $row['group'] . ' ' . $row['id'], $needle)));
+        return $needle === '' ? $rows : array_values(array_filter($rows, static fn (array $row): bool => $matches($row['name'] . ' ' . $row['group'] . ' ' . ($row['roles'] ?? '') . ' ' . $row['id'], $needle)));
     }
     /**
      * D-1185: the nodes below the root as menu items, in tree order. A node with nodes below it is a group of the menu (`path` ends

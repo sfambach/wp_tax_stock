@@ -8396,7 +8396,7 @@ final class StockService
     /**
      * D-1184: the contacts under `$node` with the number of stock sources naming each — one read per node and one of the sources (CD-7).
      *
-     * @return list<array{id: int, name: string, node: int, group: string, sources: int}>
+     * @return list<array{id: int, name: string, node: int, group: string, sources: int, roles: string}>
      */
     public function contacts(int $node, string $search = ''): array
     {
@@ -8420,7 +8420,48 @@ final class StockService
             }
         }
 
-        return Contacts::rows($tree, $root, $node, $records, $this->sourceCounts(), $search);
+        return Contacts::rows($tree, $root, $node, $records, $this->sourceCounts(), $search, null, $this->contactRoles($records));
+    }
+
+    /** Plan 2.0 N7: whether the model gives contacts the field «Rollen» (structure field contact_roles). */
+    public function hasContactRoles(): bool
+    {
+        return $this->structure()->hasField('contact_roles');
+    }
+
+    /**
+     * Plan 2.0 N7: each contact's partner roles (Lieferant, Hersteller, Kunde, Versanddienst) as one text — the field's choice list
+     * read once, the values from the tables already read for the names (CD-7).
+     *
+     * @param array<int, array<int, string>> $records node → record → display name
+     * @return array<int, string> contact → roles; a contact without one is left out
+     */
+    private function contactRoles(array $records): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('contact_roles')) {
+            return [];
+        }
+
+        $field  = $s->field('contact_roles');
+        $choice = (int) ($this->modelFields($this->contactRoot())[$field]['target'] ?? 0);
+        $names  = $choice > 0 ? array_map(static fn (array $node): string => (string) $node['name'], array_diff_key($this->modelTree($choice), [$choice => true])) : [];
+        $out    = [];
+
+        foreach (array_keys($records) as $at) {
+            $table = $this->tableOf($at);
+
+            foreach (array_keys($records[$at]) as $id) {
+                $roles = Contacts::roles($table->all($id, $field), $names);
+
+                if ($roles !== '') {
+                    $out[$id] = $roles;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

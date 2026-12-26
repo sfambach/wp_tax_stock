@@ -46,6 +46,20 @@ final class ContactsTest extends TestCase
     }
 
     #[Test]
+    public function a_contact_shows_its_roles_and_the_search_finds_them(): void
+    {
+        $records = [13 => [1 => 'Reichelt'], 100 => [2 => 'Mouser']];
+        $names   = [501 => 'Lieferant', 502 => 'Hersteller', 503 => 'Kunde'];
+        $roles   = [1 => Contacts::roles(['502', '501', '999'], $names)];
+        $rows    = Contacts::rows(self::tree(), 3083, 3083, $records, [], '', null, $roles);
+
+        self::assertSame('Lieferant, Hersteller', $rows[1]['roles'], 'in the order of the choice list, an unknown constant left out');
+        self::assertSame('', $rows[0]['roles']);
+        self::assertSame([1], array_column(Contacts::rows(self::tree(), 3083, 3083, $records, [], 'herst', static fn (string $text, string $term): bool => mb_stripos($text, $term) !== false, $roles), 'id'));
+        self::assertSame('', Contacts::roles([], $names));
+    }
+
+    #[Test]
     public function a_hidden_or_unknown_node_has_no_branch(): void
     {
         self::assertSame([], Contacts::branch(self::tree(), 101));

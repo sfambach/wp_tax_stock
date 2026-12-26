@@ -116,6 +116,49 @@ $held = (new StockService())->reservationsOf([$first])[$first] ?? [];
 $check(count((new StockService())->reservationsOf([$first])[$first] ?? []) === 1, 'cancelling one position of order 1 leaves the other');
 $same('after one position was cancelled');
 
+// R8 load time (G7, 26.12.): the Storno of a consumption — «Zurück in Bau» cancels each consumption Vorgang of the build — reads
+// the Vorgang, its lines and their Storno lines, and the book of its lots only where the Storno takes goods out again.
+$leaves = (new StockService())->consumptionLeaves();
+$used   = (new StockService())->bookConsumption($thing, null, '3', \TaxmodStock\Core\Purpose::none(), '2026-12-26', '__sl Verbrauch', $atB, '', (int) ($leaves[0] ?? 0));
+$deal   = 0;
+
+foreach ((array) ($used['refs'] ?? []) as $ref => $id) {
+    $deal = preg_match('/^v\d+$/', (string) $ref) === 1 ? (int) $id : $deal;
+}
+
+$check($deal > 0, 'a consumption of 3 at B is booked');
+$asked = Query::asked();
+$reads = $readsOfBook();
+(new StockService())->cancelConsumption($deal, '2026-12-26 13:00:00', 'check');
+$check($readsOfBook() === $reads, 'the Storno of the consumption streams no node of the book whole');
+$check(Query::asked() - $asked < STATEMENT_LIMIT, 'the Storno stays under ' . STATEMENT_LIMIT . ' statements', (string) (Query::asked() - $asked));
+$same('after the Storno of the consumption');
+
+try {
+    (new StockService())->cancelConsumption($deal, '2026-12-26 13:05:00', 'check');
+    $check(false, 'a second Storno of the same consumption is refused');
+} catch (\TaxmodStock\Core\StockError $refused) {
+    $check(true, 'a second Storno of the same consumption is refused');
+}
+
+try {
+    (new StockService())->cancelConsumption($thing, '2026-12-26 13:05:00', 'check');
+    $check(false, 'a record that is no Vorgang is refused');
+} catch (\TaxmodStock\Core\StockError $refused) {
+    $check(true, 'a record that is no Vorgang is refused');
+}
+
+// «Eingebucht»: where the lots of a purchase lie, read for that purchase only — order 1's lot lies at A.
+$bought = $create($door->targetOf($s->field('lot_purchase')), '__sl Kauf');
+$lot    = (int) ((new StockService())->reservationsOf([$first])[$first][0]['lot'] ?? 0);
+$door->write([['op' => 'set_values', 'record' => $lot, 'values' => [(string) $s->field('lot_purchase') => (string) $bought]]]);
+$reads  = $readsOfBook();
+$lying  = (new StockService())->placesOfPurchases([$bought, 999999999]);
+$check($readsOfBook() === $reads, '«Eingebucht» asks where a purchase lies without streaming the book');
+$paths  = (new StockService())->places();
+$check($lying === [$bought => [(string) ($paths[$atA] ?? '#' . $atA)]], 'the purchase lies at A, as the whole book says', wp_json_encode($lying));
+$check((new StockService())->placesOfPurchases([]) === [], 'no purchase lies nowhere');
+
 echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
 
 exit($bad === 0 ? 0 : 1);

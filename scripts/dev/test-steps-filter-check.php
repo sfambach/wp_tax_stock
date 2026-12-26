@@ -58,7 +58,7 @@ remove_filter(StockService::TEST_STEPS_FILTER, $add, 10);
 
 $check(($asked[$lot] ?? 0) === $thing, 'the filter is told each lot\'s material');
 $check(count($steps) === 2, 'the step without instruction is dropped', wp_json_encode($steps));
-$check(($steps[0]['firmware'] ?? null) === '' && ($steps[0]['target'] ?? 'x') === null && ($steps[0]['unit'] ?? null) === 0, 'missing keys get their defaults');
+$check(($steps[0]['firmware'] ?? null) === '' && array_key_exists('target', $steps[0] ?? []) && $steps[0]['target'] === null && ($steps[0]['unit'] ?? null) === 0, 'missing keys get their defaults');
 $check(($steps[1]['target'] ?? null) === 5.0 && ($steps[1]['tolerance'] ?? null) === 0.25, 'target and tolerance come as numbers');
 
 echo $bad === 0 ? "test-steps-filter-check: OK\n" : "test-steps-filter-check: FAIL ($bad)\n";

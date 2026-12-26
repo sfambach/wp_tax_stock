@@ -140,7 +140,14 @@ final class ConsistencyPage
                 // Plan 2.0 B3: on a resource since that day; «Unterwegs» puts it down.
                 'underway'          => [sprintf(/* translators: 1: link to the lot, 2: link to the resource, 3: quantity, 4: day */ __('Lot %1$s on %2$s: %3$s since %4$s', 'taxmod-stock'), self::record((int) $row['lot']), self::record((int) $row['place']), esc_html(ListPage::number((float) $row['quantity'])), esc_html(ListPage::date((string) $row['since']))), (int) $row['thing'], \Taxmod\WordPress\Admin\Link::to(UnderwayPage::url(), __('Put down', 'taxmod-stock')), ''],
                 // Lauf 8: the role stays in the structure after the node went; removed under Settings › Structure.
-                'stale_roles'       => [sprintf(/* translators: 1: role, 2: node id */ __('Role «%1$s»: node %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'), esc_html((string) $row['role']), (int) $row['node']), 0, '', ''],
+                'stale_roles'       => [sprintf(match ((string) ($row['kind'] ?? 'node')) {
+                    /* translators: 1: role, 2: field id */
+                    'field' => __('Role «%1$s»: field %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'),
+                    /* translators: 1: role, 2: value id */
+                    'value' => __('Role «%1$s»: value %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'),
+                    /* translators: 1: role, 2: node id */
+                    default => __('Role «%1$s»: node %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'),
+                }, esc_html((string) $row['role']), (int) $row['node']), 0, '', ''],
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';

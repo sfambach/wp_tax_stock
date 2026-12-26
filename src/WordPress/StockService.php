@@ -81,6 +81,9 @@ use TaxmodStock\Core\ViewSettings;
  */
 final class StockService
 {
+    /** `apply_filters(TEST_STEPS_FILTER, $steps, ['lots' => …, 'things' => …])`: more test steps per lot, from the module «Entwicklung». */
+    public const TEST_STEPS_FILTER = 'taxmod_stock_test_steps';
+
     public const OPTION = 'taxmod_stock_structure';
 
 
@@ -13504,7 +13507,7 @@ final class StockService
 
         foreach (['thing_revision', 'revision_tests', 'test_instruction'] as $key) {
             if (! $s->hasField($key)) {
-                return [];
+                return $this->moreTestSteps([], $lots);
             }
         }
 
@@ -13579,7 +13582,64 @@ final class StockService
             }
         }
 
-        return $out;
+        return $this->moreTestSteps($out, $lots, $things);
+    }
+
+    /**
+     * Stefan 26.12.2026 (module «Entwicklung», Prüftor Lager): the test plan sits at the revision *and* at the hardware category
+     * — `apply_filters(TEST_STEPS_FILTER, $out, ['lots' => …, 'things' => lot → material])` lets that module add the steps of
+     * the material's category, also for a bought device without revision. One call for all lots (CD-7); without the module the
+     * steps stay as they are. A step the filter returns must carry the keys above.
+     *
+     * @param array<int, list<array<string, mixed>>> $out
+     * @param list<int>                             $lots
+     * @param array<int, int>|null                  $things lot → material, when already known
+     * @return array<int, list<array{instruction: string, firmware: string, kind: string, target: ?float, tolerance: ?float, unit: int}>>
+     */
+    private function moreTestSteps(array $out, array $lots, ?array $things = null): array
+    {
+        if (! has_filter(self::TEST_STEPS_FILTER)) {
+            return $out;
+        }
+
+        if ($things === null) {
+            $ledger = $this->ledger();
+            $things = [];
+
+            foreach ($lots as $lot) {
+                $thing = $ledger->thingOf($lot);
+
+                if ($thing !== null) {
+                    $things[$lot] = $thing;
+                }
+            }
+        }
+
+        $more  = apply_filters(self::TEST_STEPS_FILTER, $out, ['lots' => array_values($lots), 'things' => $things]);
+        $shape = static fn (mixed $step): bool => is_array($step) && is_string($step['instruction'] ?? null) && trim($step['instruction']) !== '';
+
+        if (! is_array($more)) {
+            return $out;
+        }
+
+        $clean = [];
+
+        foreach ($more as $lot => $list) {
+            $list = array_values(array_filter(is_array($list) ? $list : [], $shape));
+
+            if ($list !== []) {
+                $clean[(int) $lot] = array_map(static fn (array $st): array => [
+                    'instruction' => trim($st['instruction']),
+                    'firmware'    => (string) ($st['firmware'] ?? ''),
+                    'kind'        => (string) ($st['kind'] ?? \TaxmodStock\Core\ProtocolStep::CHECK),
+                    'target'      => isset($st['target']) && is_numeric($st['target']) ? (float) $st['target'] : null,
+                    'tolerance'   => isset($st['tolerance']) && is_numeric($st['tolerance']) ? (float) $st['tolerance'] : null,
+                    'unit'        => (int) ($st['unit'] ?? 0),
+                ], $list);
+            }
+        }
+
+        return $clean;
     }
 
     /**

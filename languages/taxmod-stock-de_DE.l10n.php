@@ -1100,6 +1100,7 @@ return [
         'open in the inbox' => 'offen im Eingang',
         'discarded' => 'verworfen',
         'filed' => 'abgelegt',
+        'Open again' => 'Wieder öffnen',
         'Overdue'                                                                        => 'Überfällig',
         'overdue'                                                                        => 'überfällig',
         'Pack'                                                                           => 'Packung',

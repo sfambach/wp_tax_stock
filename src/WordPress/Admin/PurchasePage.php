@@ -975,9 +975,11 @@ final class PurchasePage
 
             $status = (string) ($row['status'] ?? '');
             $text = esc_html(implode(' · ', [...$parts, $states[$status] ?? $status]));
+            $reopen = (string) ($row['reopen'] ?? '');
+            // D-1611: a question discarded or filed (also by the run itself) stands open again from here.
             $lines[] = $status === 'open'
                 ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => \Taxmod\WordPress\Plugin::INBOX_PAGE], admin_url('admin.php')), implode(' · ', [...$parts, $states['open']]), 'taxmod-error')
-                : $text;
+                : $text . ($reopen === '' ? '' : ' ' . \Taxmod\WordPress\Admin\Link::to($reopen, __('Open again', 'taxmod-stock')));
         }
 
         return implode('<br>', $lines);
@@ -1000,7 +1002,9 @@ final class PurchasePage
                 $parts[] = sprintf(/* translators: %s: PayPal transaction code */ __('PayPal %s', 'taxmod-stock'), $code);
             }
 
-            $lines[] = esc_html(implode(' · ', $parts));
+            $reopen = (string) ($row['reopen'] ?? '');
+            // D-1611: a later payment the inbox took by itself is taken off again from here (Stefan 2026-12-26).
+            $lines[] = esc_html(implode(' · ', $parts)) . ($reopen === '' ? '' : ' ' . \Taxmod\WordPress\Admin\Link::to($reopen, __('Undo', 'taxmod-stock')));
         }
 
         return implode('<br>', $lines);

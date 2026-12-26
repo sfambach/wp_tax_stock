@@ -340,6 +340,8 @@ $liste = (string) $privat(new PurchasePage(), 'questions', '12-345');
 [$abgelegt, $offen] = array_pad(explode('<br>', $liste), 2, '');
 $pruefe(! str_contains($abgelegt, '<a') && str_contains($abgelegt, '7,94') && $abgelegt !== '', 'a filed question is plain text with its amount');
 $pruefe(str_contains($offen, '<a') && str_contains($offen, 'page=taxmod-inbox'), 'an open question links to the inbox');
+$gefragt = [['day' => '2026-12-05', 'total' => '', 'currency' => '', 'status' => 'discarded', 'reopen' => 'https://example.test/wp-admin/admin-post.php?action=taxmod_inbox_reopen&row=9']];
+$pruefe(str_contains((string) $privat(new PurchasePage(), 'questions', '12-345'), 'action=taxmod_inbox_reopen'), 'a discarded question has its way back at the order (D-1611)');
 $pruefe($privat(new PurchasePage(), 'questions', '') === '', 'an order without number asks nothing');
 $gefragt = [];
 

@@ -192,6 +192,14 @@ update_option(StockService::OPTION, array_replace_recursive((array) $struktur, [
 $alt = (new StockService())->staleRoles();
 $pruefe(in_array(['role' => (string) $feld, 'node' => 999999998, 'kind' => 'field'], $alt, true) && in_array(['role' => (string) $wert, 'node' => 999999997, 'kind' => 'value'], $alt, true),
     'a field role and a value role no longer in the model are findings (' . json_encode($alt) . ')');
+// Gesamttest 1.9.2: the page showed none of them — it went through the core's kinds only.
+$vorher = get_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION, null);
+\TaxmodStock\WordPress\ConsistencyWatch::run();
+$seite = (new \TaxmodStock\WordPress\Admin\ConsistencyPage(new StockService()))->render();
+// The rows stand page by page behind the other findings; the count line above the list names every kind found.
+$pruefe(str_contains($seite, esc_html(\TaxmodStock\WordPress\Admin\ConsistencyPage::kindNames()['stale_roles']) . ': '),
+    'the consistency page names the stale roles');
+$vorher === null ? delete_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION) : update_option(\TaxmodStock\WordPress\ConsistencyWatch::OPTION, $vorher, false);
 update_option(StockService::OPTION, $struktur);
 $pruefe((new StockService())->staleRoles() === [], 'the structure as installed has no stale role (' . json_encode((new StockService())->staleRoles()) . ')');
 

@@ -219,6 +219,9 @@ final class Structure
         'calc_test_minutes',
         // D-1726: the solder joints per board and the flat consumables amount of the calculation.
         'calc_joints', 'calc_consumables',
+        // Plan 2.0 N7: a material's sources («Quellen») and of a source its category, address, file, version and date of issue —
+        // the conformity documents on the material page.
+        'thing_documents', 'document_category', 'document_web', 'document_file', 'document_version', 'document_issued',
     ];
 
     private const VALUES = ['kind_receipt', 'kind_consumption', 'kind_count', 'source_manual', 'status_partial', 'status_received', 'location_default'];
@@ -265,6 +268,8 @@ final class Structure
         'contact_round',
         // B25 (2.0, model act pending): the kinds of a test step — ok/not ok, measuring point with tolerance, measured value, firmware.
         'test_kind_check', 'test_kind_point', 'test_kind_measure', 'test_kind_firmware',
+        // Plan 2.0 N7: the source categories of the conformity documents.
+        'document_ce', 'document_rohs', 'document_fcc',
     ];
 
     /**

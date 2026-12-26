@@ -16628,17 +16628,40 @@ final class StockService
     }
 
     /**
-     * Lauf 8: the roles of the structure whose node is no longer in the model — remove them under Settings › Structure.
+     * Lauf 8: the roles of the structure whose node, field or value is no longer in the model — remove them under Settings ›
+     * Structure. Nachtcheck 25.12.: fields (e.g. place_stock_*) and values (e.g. function_resource) too, each in one query.
      *
-     * @return list<array{role: string, node: int}>
+     * @return list<array{role: string, node: int, kind: string}> node: the id the role names
      */
     public function staleRoles(): array
     {
-        $out = [];
+        $roles = $this->structure()->toArray();
+        $out   = [];
 
-        foreach ((array) ($this->structure()->toArray()['nodes'] ?? []) as $role => $node) {
+        foreach ((array) ($roles['nodes'] ?? []) as $role => $node) {
             if ((int) $node > 0 && ! self::nodeAlive((int) $node)) {
-                $out[] = ['role' => (string) $role, 'node' => (int) $node];
+                $out[] = ['role' => (string) $role, 'node' => (int) $node, 'kind' => 'node'];
+            }
+        }
+
+        $door = ModelDoor::shared();
+
+        $fields  = (array) ($roles['fields'] ?? []);
+        $targets = $door->targetsOf(array_values(array_map('intval', $fields)));
+
+        foreach ($fields as $role => $field) {
+            if ((int) $field > 0 && ! isset($targets[(int) $field])) {
+                $out[] = ['role' => (string) $role, 'node' => (int) $field, 'kind' => 'field'];
+            }
+        }
+
+        $values = array_values(array_filter(array_map('intval', (array) ($roles['values'] ?? [])), static fn (int $id): bool => $id > 0));
+        // A value is mostly a node of the constants (a choice), some are records (location_default): known as either, two reads.
+        $known  = $values === [] ? [] : $door->pathsOf($values) + $door->nodesOf($values);
+
+        foreach ((array) ($roles['values'] ?? []) as $role => $value) {
+            if ((int) $value > 0 && ! isset($known[(int) $value])) {
+                $out[] = ['role' => (string) $role, 'node' => (int) $value, 'kind' => 'value'];
             }
         }
 

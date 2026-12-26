@@ -13455,7 +13455,7 @@ final class StockService
      * out, and so is everything while the structure names no steps.
      *
      * @param list<int> $lots
-     * @return array<int, list<array{instruction: string, firmware: string}>> lot → steps
+     * @return array<int, list<array{instruction: string, firmware: string, kind: string, target: ?float, tolerance: ?float, unit: int}>> lot → steps
      */
     public function testStepsOf(array $lots): array
     {
@@ -13500,6 +13500,19 @@ final class StockService
         $parts = $all === [] ? null : $this->modelRecords($all);
         $order = $s->hasField('test_order') ? $s->field('test_order') : 0;
         $lists = [];
+        $kinds = [];
+
+        foreach (\TaxmodStock\Core\ProtocolStep::KINDS as $kind) {
+            if ($s->hasValue('test_kind_' . $kind)) {
+                $kinds[(string) $s->value('test_kind_' . $kind)] = $kind;
+            }
+        }
+
+        $number = static function (int $step, string $key) use ($s, $parts): ?float {
+            $text = $s->hasField($key) ? trim((string) $parts?->first($step, $s->field($key))) : '';
+
+            return $text === '' ? null : (float) $text;
+        };
 
         foreach ($steps as $revision => $ids) {
             $rank = array_flip($ids);
@@ -13507,6 +13520,11 @@ final class StockService
             $lists[$revision] = array_values(array_filter(array_map(static fn (int $step): array => [
                 'instruction' => trim((string) $parts?->first($step, $s->field('test_instruction'))),
                 'firmware'    => $s->hasField('test_firmware') ? trim((string) $parts?->first($step, $s->field('test_firmware'))) : '',
+                // B25 (model act pending): the step's kind and, for a measuring point, its target, tolerance and unit.
+                'kind'        => $kinds[(string) ($s->hasField('test_kind') ? $parts?->first($step, $s->field('test_kind')) : '')] ?? \TaxmodStock\Core\ProtocolStep::CHECK,
+                'target'      => $number($step, 'test_target'),
+                'tolerance'   => $number($step, 'test_tolerance'),
+                'unit'        => $s->hasField('test_unit') ? (int) $parts?->first($step, $s->field('test_unit')) : 0,
             ], $ids), static fn (array $step): bool => $step['instruction'] !== ''));
         }
 
@@ -13524,15 +13542,155 @@ final class StockService
     }
 
     /**
+     * B25/INF-128 (2.0): the test protocols of lots, oldest first ({@see \TaxmodStock\Core\TestProtocol::read()}); [] for each
+     * lot while the model keeps none. Three reads for all lots (CD-7).
+     *
+     * @param list<int> $lots
+     * @return array<int, list<array{id: int, date: string, result: ?TestResult, note: string, order: int, steps: list<array{instruction: string, ok: ?bool, value: ?float, unit: int, firmware: string}>}>>
+     */
+    public function protocolsOf(array $lots): array
+    {
+        $s        = $this->structure();
+        $protocol = new \TaxmodStock\Core\TestProtocol($s);
+        $lots     = array_values(array_unique(array_filter(array_map('intval', $lots))));
+
+        if ($lots === [] || ! $protocol->isConfigured()) {
+            return array_fill_keys($lots, []);
+        }
+
+        $table = $this->recordsOf('lot', $lots);
+        $of    = [];
+
+        foreach ($lots as $lot) {
+            $of[$lot] = array_values(array_map('intval', $table->all($lot, $s->field('lot_protocols'))));
+        }
+
+        $ids       = array_values(array_unique(array_merge([], ...array_values($of))));
+        $protocols = $ids === [] ? new Table([]) : ($this->modelRecords($ids) ?? new Table([]));
+        $stepIds   = [];
+
+        foreach ($s->hasField('protocol_steps') ? $ids : [] as $id) {
+            $stepIds = [...$stepIds, ...array_map('intval', $protocols->all($id, $s->field('protocol_steps')))];
+        }
+
+        $steps = $stepIds === [] ? new Table([]) : ($this->modelRecords(array_values(array_unique($stepIds))) ?? new Table([]));
+
+        return $protocol->read($of, $protocols, $steps);
+    }
+
+    /**
+     * B25 «Erstmuster»: per material the lot tested first ({@see \TaxmodStock\Core\TestProtocol::firstArticle()}) — derived from
+     * the protocols of all its lots, never stored. A material without protocols is left out.
+     *
+     * @param list<int> $things
+     * @return array<int, int> material → its first article lot
+     */
+    public function firstArticles(array $things): array
+    {
+        if (! (new \TaxmodStock\Core\TestProtocol($this->structure()))->isConfigured()) {
+            return [];
+        }
+
+        $ledger = $this->ledger();
+        $lotsOf = [];
+
+        foreach (array_values(array_unique(array_map('intval', $things))) as $thing) {
+            $lotsOf[$thing] = $ledger->lotsOf($thing);
+        }
+
+        $protocols = $this->protocolsOf(array_merge([], ...array_values($lotsOf)));
+        $out       = [];
+
+        foreach ($lotsOf as $thing => $lots) {
+            $first = \TaxmodStock\Core\TestProtocol::firstArticle(array_intersect_key($protocols, array_flip($lots)));
+
+            if ($first !== null) {
+                $out[$thing] = $first;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N6 (2.0): the Lebenslauf of lots — their bookings and tests in order ({@see \TaxmodStock\Core\LotLife}). One pass over the
+     * Vorgänge (CD-7), as the traceability does.
+     *
+     * @param list<int> $lots
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public function lifeOfLots(array $lots, ?int $firstArticle = null): array
+    {
+        $s    = $this->structure();
+        $lots = array_values(array_unique(array_filter(array_map('intval', $lots))));
+
+        if ($lots === []) {
+            return [];
+        }
+
+        $kinds = [];
+
+        foreach (['receipt', 'build', 'consumption', 'sale', 'loss', 'scrap', 'transfer', 'relocation', 'count', 'dismantle'] as $kind) {
+            if ($s->hasValue('kind_' . $kind)) {
+                $kinds[(int) $s->value('kind_' . $kind)] = $kind;
+            }
+        }
+
+        $mine   = array_flip($lots);
+        $deals  = $this->table('transaction');
+        $lines  = $this->table('line');
+        $place  = $s->hasField('line_location') ? $s->field('line_location') : 0;
+        $ref    = $s->hasField('transaction_reference') ? $s->field('transaction_reference') : 0;
+        $moves  = [];
+        $skip   = $s->hasValue('kind_reservation') ? (int) $s->value('kind_reservation') : -1;
+
+        foreach ($deals->ids() as $deal) {
+            $kind = (int) $deals->first($deal, $s->field('transaction_kind'));
+
+            if ($kind === $skip) {
+                continue;
+            }
+
+            foreach ($deals->all($deal, $s->field('transaction_lines')) as $line) {
+                $lot = (int) $lines->first((int) $line, $s->field('line_lot'));
+
+                if (isset($mine[$lot])) {
+                    $moves[] = [
+                        'lot'       => $lot,
+                        'deal'      => (int) $deal,
+                        'date'      => substr((string) $deals->first($deal, $s->field('transaction_date')), 0, 10),
+                        'kind'      => $kinds[$kind] ?? 'other',
+                        'reference' => $ref > 0 ? (int) $deals->first($deal, $ref) : 0,
+                        'quantity'  => (float) $lines->first((int) $line, $s->field('line_quantity')),
+                        'place'     => $place > 0 ? (int) $lines->first((int) $line, $place) : 0,
+                    ];
+                }
+            }
+        }
+
+        return \TaxmodStock\Core\LotLife::of($moves, $this->protocolsOf($lots), $lots, $firstArticle);
+    }
+
+    /**
+     * N6 (2.0): the measured values of a material's lots side by side ({@see \TaxmodStock\Core\MeasureSeries}).
+     *
+     * @return array{columns: list<array{instruction: string, unit: int, min: float, max: float, mean: float, count: int}>, rows: array<int, array<int, array{value: float, date: string, tests: int}>>}
+     */
+    public function measureSeriesOf(int $thing): array
+    {
+        return \TaxmodStock\Core\MeasureSeries::of($this->protocolsOf($this->ledger()->lotsOf($thing)));
+    }
+
+    /**
      * D-1419: the test result of several lots in one act — each lot's test report (D-1342: «Zustand», «Getestet am»,
      * «Testbefund») set to «funktioniert» or «defekt», which frees it; one undo takes all back (D-1410).
      *
      * @param list<int> $lots
      * @return array<string, mixed> the modeller's answer, with its change number as `act`
      */
-    public function recordTests(array $lots, ?TestResult $result, string $note, string $today): array
+    public function recordTests(array $lots, ?TestResult $result, string $note, string $today, array $steps = [], int $order = 0): array
     {
-        return $this->modelWrite($this->testChanges($this->configuredQueue(), $lots, $result, $note, $today));
+        return $this->modelWrite($this->testChanges($this->configuredQueue(), $lots, $result, $note, $today, $steps, $order));
     }
 
     /**
@@ -13544,7 +13702,7 @@ final class StockService
      * @param false|TestResult|null $result false: no result is written
      * @return array<string, mixed> the modeller's answer, with its change number as `act`
      */
-    public function moveLotsTested(array $lots, int $place, string $today, string $title, int $reference, false|TestResult|null $result, string $note = ''): array
+    public function moveLotsTested(array $lots, int $place, string $today, string $title, int $reference, false|TestResult|null $result, string $note = '', array $steps = []): array
     {
         $lots = array_values(array_unique(array_filter(array_map('intval', $lots))));
 
@@ -13572,7 +13730,7 @@ final class StockService
             }
         }
 
-        $tests = $result === false ? [] : $this->testChanges($this->configuredQueue(), $lots, $result, $note, $today);
+        $tests = $result === false ? [] : $this->testChanges($this->configuredQueue(), $lots, $result, $note, $today, $steps, $reference);
 
         if ($rows === [] && $tests === []) {
             throw StockError::nothingToBook();
@@ -13623,9 +13781,9 @@ final class StockService
      * @param list<int> $lots
      * @return array<string, mixed> the modeller's answer, with its change number as `act`
      */
-    public function recordTestsRouted(array $lots, TestResult $result, string $note, string $today, string $title): array
+    public function recordTestsRouted(array $lots, TestResult $result, string $note, string $today, string $title, array $steps = []): array
     {
-        $tests = $this->testChanges($this->configuredQueue(), $lots, $result, $note, $today);
+        $tests = $this->testChanges($this->configuredQueue(), $lots, $result, $note, $today, $steps);
 
         if (! in_array($result, [TestResult::Defect, TestResult::Partial], true)) {
             return $this->modelWrite($tests);
@@ -13910,7 +14068,7 @@ final class StockService
             throw StockError::noSubject();
         }
 
-        $changes = $queue->isConfigured() ? $this->testChanges($queue, $lots, TestResult::Defect, $reason, $today) : [];
+        $changes = $queue->isConfigured() ? $this->testChanges($queue, $lots, TestResult::Defect, $reason, $today, [], $reference) : [];
         $stock   = $this->ledger()->stockByPlace();
         $rows    = [];
 
@@ -13931,10 +14089,14 @@ final class StockService
      * @param list<int> $lots
      * @return list<array<string, mixed>>
      */
-    private function testChanges(TestQueue $queue, array $lots, ?TestResult $result, string $note, string $today): array
+    /**
+     * @param array<int, list<\TaxmodStock\Core\ProtocolStep>> $steps lot → the step results of this test (B25), [] for none
+     */
+    private function testChanges(TestQueue $queue, array $lots, ?TestResult $result, string $note, string $today, array $steps = [], int $order = 0): array
     {
-        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
-        $table = $this->table('lot');
+        $lots     = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $table    = $this->table('lot');
+        $protocol = new \TaxmodStock\Core\TestProtocol($this->structure());
 
         if ($lots === []) {
             throw StockError::nothingToBook();
@@ -13949,6 +14111,8 @@ final class StockService
 
             // D-1433: no result is «back to test» — untested and blocked again.
             $changes = [...$changes, ...($result === null ? $queue->reopen($lot, $note) : $queue->record($lot, $result, $note, $today))];
+            // B25/INF-128: each test a protocol of its own beside the current state, where the model keeps them.
+            $changes = [...$changes, ...$protocol->changes($lot, $result, $note, $today, $order, $steps[$lot] ?? [])];
         }
 
         return $changes;

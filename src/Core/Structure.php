@@ -37,6 +37,8 @@ final class Structure
         'location_type', 'location_type_part',
         // D-1381: the lines of a set's wanted content.
         'set_content',
+        // B25/N6 (2.0, model act pending): a test protocol of a lot (one per test) and the result of one test step in it.
+        'test_protocol', 'test_protocol_step',
         // Stage 2.0 item B1: the sub-lines of a purchase (a set's rows while it is not put away yet).
         'sub_line',
         // Stage 2.0 item B5 (live act 895659): «Chargen» — a batch as a record of its own, with material and expiry date.
@@ -202,6 +204,11 @@ final class Structure
         // D-1425: the calculation at the receipt of a completion.
         'transaction_calculation', 'calc_wage', 'calc_setup_hours', 'calc_setup_divisor', 'calc_minutes', 'calc_parts', 'calc_scrap',
         'calc_part_thing', 'calc_part_lot', 'calc_part_quantity', 'calc_part_price', 'calc_part_source', 'calc_scrap_thing', 'calc_scrap_quantity',
+        // B25/N6 (2.0, model act pending): a lot's test protocols — date, result, finding, build order and the step results; a
+        // step result's instruction, ok, measured value, unit and firmware; a test step's kind, target, tolerance and unit.
+        'lot_protocols', 'protocol_date', 'protocol_result', 'protocol_note', 'protocol_order', 'protocol_steps',
+        'step_instruction', 'step_ok', 'step_value', 'step_unit', 'step_firmware',
+        'test_kind', 'test_target', 'test_tolerance', 'test_unit',
         // D-1624: the test time per board, added when the board passes its test.
         'calc_test_minutes',
         // D-1726: the solder joints per board and the flat consumables amount of the calculation.
@@ -250,6 +257,8 @@ final class Structure
         'unit_piece',
         // D-1535 (P4): «Rundkontakt» in «Kontaktarten».
         'contact_round',
+        // B25 (2.0, model act pending): the kinds of a test step — ok/not ok, measuring point with tolerance, measured value, firmware.
+        'test_kind_check', 'test_kind_point', 'test_kind_measure', 'test_kind_firmware',
     ];
 
     /**

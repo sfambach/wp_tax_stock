@@ -326,9 +326,12 @@ $fragen = [];
 // Stefan 2026-12-26: an open later payment marks the order too, with its own title; an older modeller sends no kind.
 $fragen = ['12-345' => [['id' => 8, 'platform' => 'JLCPCB', 'received' => '2026-12-23', 'kind' => 'surcharge']]];
 $zeichen = (string) $privat(new InboundPage(), 'questionMark', $r['o1']);
-$pruefe(str_contains($zeichen, '>!') && str_contains($zeichen, 'Later payment to JLCPCB') && ! str_contains($zeichen, 'asked something'), 'an open later payment marks the order with «!» and the later-payment title');
+// Language-neutral: the page may already speak German here (the render before switches to the user's locale).
+$nachTitel = esc_attr(sprintf(__('Later payment to %1$s (%2$s) waits in the inbox. Take it there so it counts in the order.', 'taxmod-stock'), 'JLCPCB', \Taxmod\WordPress\Admin\ListPage::date('2026-12-23')));
+$pruefe(str_contains($zeichen, '>!') && str_contains($zeichen, $nachTitel), 'an open later payment marks the order with «!» and the later-payment title');
 $fragen = ['12-345' => [['id' => 7, 'platform' => 'Mouser', 'received' => '2026-12-16']]];
-$pruefe(str_contains((string) $privat(new InboundPage(), 'questionMark', $r['o1']), 'asked something'), 'without a kind (older modeller) the question title stays');
+$frageTitel = esc_attr(sprintf(__('%1$s asked something (mail of %2$s); it waits in the inbox. Discard it there once answered.', 'taxmod-stock'), 'Mouser', \Taxmod\WordPress\Admin\ListPage::date('2026-12-16')));
+$pruefe(str_contains((string) $privat(new InboundPage(), 'questionMark', $r['o1']), $frageTitel), 'without a kind (older modeller) the question title stays');
 $fragen = [];
 
 // Stefan 2026-12-26 «dass der Request dafür irgendwo erscheint»: the order page lists the shop's questions, whatever became of them.

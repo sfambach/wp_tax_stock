@@ -7564,7 +7564,8 @@ final class StockService
      */
     public function releaseReservations(int $subject, ?array $lines, string $now, string $who): array
     {
-        $reservations = $this->reservations();
+        // Profiled 26.12. live (release ≈ 3 s): the subject's own reservations, read along the references, not every one.
+        $reservations = $this->reservationsAbout([$subject])[0];
         $deal         = $reservations->forSubject($subject) ?? throw StockError::noSubject();
         $positions    = $reservations->toCancel($deal);
 
@@ -7577,7 +7578,7 @@ final class StockService
         }
 
         /* translators: %s: the name of the reservation taken back */
-        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->recordsOf('transaction', [$deal])->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
     }
@@ -7589,10 +7590,14 @@ final class StockService
      */
     public function cancelReservation(int $deal, ?int $line, string $now, string $who): array
     {
-        $reservations = $this->reservations();
+        $s            = $this->structure();
+        $head         = $this->recordsOf('transaction', [$deal]);
+        $subject      = $s->hasField('transaction_reference') ? (int) $head->first($deal, $s->field('transaction_reference')) : 0;
+        // Profiled 26.12. live: the reservations of the deal's subject, not every one; a deal without a subject reads all.
+        $reservations = $subject > 0 ? $this->reservationsAbout([$subject])[0] : $this->reservations();
         $positions    = $reservations->toCancel($deal, $line);
         /* translators: %s: the name of the reservation taken back */
-        $title        = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title        = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($head->first($deal, $s->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
     }

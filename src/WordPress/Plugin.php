@@ -1066,7 +1066,8 @@ final class Plugin
 
     /**
      * D-1301: `apply_filters('taxmod_stock_project_boxes', null, [])` → `[place => ['project' => id, 'label' => path,
-     * 'pieces' => n]]`, the pieces counted in the box and every place below it.
+     * 'pieces' => n]]`, the pieces counted in the box and every place below it. With `['pieces' => false]` no pieces, and the
+     * book is not read.
      */
     public static function projectBoxes(mixed $previous, mixed $args): array|\WP_Error
     {
@@ -1079,7 +1080,7 @@ final class Plugin
         }
 
         try {
-            return self::reading()->projectBoxSummary();
+            return self::reading()->projectBoxSummary(! (is_array($args) && ($args['pieces'] ?? true) === false));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

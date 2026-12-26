@@ -5903,14 +5903,28 @@ final class StockService
      * D-1301: every project box with its project, its path and the pieces lying in it and in every place below it, for the
      * manufacturing module. One ledger and one tree for all boxes (CD-7).
      *
-     * @return array<int, array{project: int, label: string, pieces: float}> place → its box
+     * Without pieces (D-1582 reserve asks only whose box it is) the book is not read: profiled 26.12. live, a reserve read the
+     * whole book (≈ 100 000 rows, 22 MB) for the one project number it passes on.
+     *
+     * @return array<int, array{project: int, label: string, pieces?: float}> place → its box
      */
-    public function projectBoxSummary(): array
+    public function projectBoxSummary(bool $pieces = true): array
     {
         $boxes = $this->projectBoxes();
 
         if ($boxes === []) {
             return [];
+        }
+
+        if (! $pieces) {
+            $tree = $this->locationTree();
+            $out  = [];
+
+            foreach ($boxes as $place => $project) {
+                $out[$place] = ['project' => $project, 'label' => $tree->pathOf($place)];
+            }
+
+            return $out;
         }
 
         $ledger = $this->ledger();
@@ -7369,10 +7383,15 @@ final class StockService
 
         $this->checkThings(array_values(array_unique(array_map(static fn (ReservationRow $row): int => $row->thing, $rows))));
         $this->guardUnblocked(array_values(array_filter(array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows))));
-        $reservations = $this->reservations();
-        $reservations->check($rows, $this->ledger(), $this->reservedPlaces(), $within, $forSale);
+        // Profiled 26.12. live: each reserve built the whole book and every reservation (≈ 100 000 rows); the check needs only
+        // the lots it reserves, the booking only the subject's own reservation. Rows without a lot still check against all.
+        $named = array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows);
+        [$reservations, $ledger] = in_array(0, $named, true) ? [$this->reservations(), $this->ledger()] : $this->reservationsOfLots($named);
+        $reservations->check($rows, $ledger, $this->reservedPlaces(), $within, $forSale);
+        $own  = in_array(0, $named, true) ? $reservations : $this->reservationsAbout([$subject])[0];
+        $open = $own->forSubject($subject);
 
-        return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $reservations->forSubject($subject), $this->table('transaction'), $title));
+        return $this->modelWrite(($this->bookings($today))->reserve($subject, $deadline, $rows, $open, $this->recordsOf('transaction', $open === null ? [] : [$open]), $title));
     }
 
     /**
@@ -7382,9 +7401,10 @@ final class StockService
      */
     private function lotsAtPlaces(array $rows, array $places, int $within = 0): array
     {
-        $ledger = $this->ledger();
-        $bound  = $this->boundLots();
-        $named  = $this->reservations()->boundLots();
+        // Profiled 26.12. live: the lots lying at the places asked and their reservations, not the whole book.
+        $ledger = $this->ledgerAt(array_values(array_unique(array_filter(array_map('intval', $places)))));
+        $named  = $this->reservationsOfLots(array_merge(array_map(static fn (ReservationRow $row): int => (int) $row->lot, $rows), ...array_map(static fn (ReservationRow $row): array => $ledger->lotsOf($row->thing), $rows)))[0]->boundLots();
+        $bound  = array_fill_keys(array_keys($named), true);
         $out    = [];
         // Stefan 23.12. (order 141164): reserving at a place takes only unblocked lots there (D-1342) — decided once for all rows (CD-7).
         $locked = array_flip($this->lockedLots(array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (ReservationRow $row): array => $ledger->lotsOf($row->thing), $rows)))))));
@@ -7498,6 +7518,51 @@ final class StockService
     }
 
     /**
+     * The reservations as far as they touch these lots, and the ledger of the lots — the lines naming them (with their
+     * Stornos) and the Vorgänge of those lines, read along the references. A position on another lot is not read, so what
+     * a reservation binds of these lots is as over the whole book. Profiled 26.12. live: each reserve built the whole book and
+     * every reservation (≈ 100 000 rows, 22 MB) to learn what of a handful of lots is free.
+     *
+     * @param list<int> $lots
+     * @return array{0: Reservations, 1: Ledger}
+     */
+    private function reservationsOfLots(array $lots): array
+    {
+        $s     = $this->structure();
+        $lots  = array_values(array_unique(array_filter(array_map('intval', $lots))));
+        $whole = fn (): array => [$this->reservations(), $this->ledger()];
+
+        if (isset($this->tables[$s->node('lot')]) || isset($this->tables[$s->node('line')])) {
+            return $whole();
+        }
+
+        if ($lots === []) {
+            $ledger = new Ledger($s, new Table([]), new Table([]), new Table([]));
+
+            return [Reservations::from($this->structureWithKinds(), new Table([]), new Table([]), $ledger), $ledger];
+        }
+
+        $lineIds = $this->referringTo($lots, 'line_lot', 'line');
+
+        if ($lineIds === null) {
+            return $whole();
+        }
+
+        $lines = $this->withStornoLines($this->withStornoLines($this->recordsOf('line', $lineIds)));
+        $deals = $this->referringTo($lines->ids(), 'transaction_lines', 'transaction');
+
+        if ($deals === null) {
+            return $whole();
+        }
+
+        $dealTable = $this->recordsOf('transaction', $deals);
+        $lotTable  = $this->recordsOf('lot', $lots);
+        $ledger    = (new Ledger($s, $lotTable, $lines, $dealTable))->expiring($this->expiriesOf($lotTable));
+
+        return [Reservations::from($this->structureWithKinds(), $dealTable, $lines, $ledger), $ledger];
+    }
+
+    /**
      * D-1301: gives a subject's reservation free — all of it, or only the positions `$lines` — in one Storno.
      *
      * @param list<int>|null $lines
@@ -7505,7 +7570,8 @@ final class StockService
      */
     public function releaseReservations(int $subject, ?array $lines, string $now, string $who): array
     {
-        $reservations = $this->reservations();
+        // Profiled 26.12. live (release ≈ 3 s): the subject's own reservations, read along the references, not every one.
+        $reservations = $this->reservationsAbout([$subject])[0];
         $deal         = $reservations->forSubject($subject) ?? throw StockError::noSubject();
         $positions    = $reservations->toCancel($deal);
 
@@ -7518,7 +7584,7 @@ final class StockService
         }
 
         /* translators: %s: the name of the reservation taken back */
-        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->recordsOf('transaction', [$deal])->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($subject, $positions, $title, $who . ', ' . $now));
     }
@@ -7530,10 +7596,14 @@ final class StockService
      */
     public function cancelReservation(int $deal, ?int $line, string $now, string $who): array
     {
-        $reservations = $this->reservations();
+        $s            = $this->structure();
+        $head         = $this->recordsOf('transaction', [$deal]);
+        $subject      = $s->hasField('transaction_reference') ? (int) $head->first($deal, $s->field('transaction_reference')) : 0;
+        // Profiled 26.12. live: the reservations of the deal's subject, not every one; a deal without a subject reads all.
+        $reservations = $subject > 0 ? $this->reservationsAbout([$subject])[0] : $this->reservations();
         $positions    = $reservations->toCancel($deal, $line);
         /* translators: %s: the name of the reservation taken back */
-        $title        = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($this->table('transaction')->first($deal, $this->structure()->field('label')) ?? '#' . $deal));
+        $title        = sprintf(__('Cancellation: %s', 'taxmod-stock'), (string) ($head->first($deal, $s->field('label')) ?? '#' . $deal));
 
         return $this->modelWrite(($this->bookings($now))->cancelReservation($reservations->subjectOf($deal), $positions, $title, $who . ', ' . $now));
     }
@@ -10709,15 +10779,17 @@ final class StockService
         $wanted   = array_flip($things);
         // D-1528 (W6): what lies on a Warenausgang place is provided for a sale, not free to pick.
         $skip     = ($except > 0 ? array_flip($this->locationTree()->withAllBelow($except)) : []) + array_flip($this->placeFunctions()->with(PlaceFunctions::OUTBOUND));
-        $ledger   = $this->ledger();
+        // Profiled 26.12. live (order page 2–3 s): the lots of these things and their reservations, not the whole book.
+        $lotIds   = $things === [] ? [] : $this->referringTo($things, 'lot_thing', 'lot');
+        [$reservations, $ledger] = $lotIds === null ? [$this->reservations(), $this->ledger()] : $this->reservationsOfLots($lotIds);
         $reserved = $this->reservedPlaces();
         // E6 (e2e 11.12.): what reservations name of a lot is kept back, the rest of the lot is free — before, a lot with a single
         // reserved piece vanished from every place (live: 13 DIN sockets shown as missing, 100 of 200 resistors shown).
-        $named    = $this->reservations()->boundLots();
+        $named    = $reservations->boundLots();
         $out      = [];
 
         // E45: the asking order's own reservations hold nothing back from it.
-        foreach ($for > 0 ? $this->reservations()->boundLotsOf($for) : [] as $lot => $quantity) {
+        foreach ($for > 0 ? $reservations->boundLotsOf($for) : [] as $lot => $quantity) {
             $named[$lot] = max(0.0, ($named[$lot] ?? 0.0) - $quantity);
         }
 

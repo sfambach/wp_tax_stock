@@ -13603,14 +13603,19 @@ final class StockService
         }
 
         if ($things === null) {
-            $ledger = $this->ledger();
+            $s      = $this->structure();
             $things = [];
 
-            foreach ($lots as $lot) {
-                $thing = $ledger->thingOf($lot);
+            if ($s->hasField('lot_thing')) {
+                // Only these lots, not the whole ledger (CD-7).
+                $table = $this->recordsOf('lot', array_values($lots));
 
-                if ($thing !== null) {
-                    $things[$lot] = $thing;
+                foreach ($lots as $lot) {
+                    $thing = (int) $table->first((int) $lot, $s->field('lot_thing'));
+
+                    if ($thing > 0) {
+                        $things[$lot] = $thing;
+                    }
                 }
             }
         }
@@ -13631,7 +13636,7 @@ final class StockService
                 $clean[(int) $lot] = array_map(static fn (array $st): array => [
                     'instruction' => trim($st['instruction']),
                     'firmware'    => (string) ($st['firmware'] ?? ''),
-                    'kind'        => (string) ($st['kind'] ?? \TaxmodStock\Core\ProtocolStep::CHECK),
+                    'kind'        => in_array($st['kind'] ?? null, \TaxmodStock\Core\ProtocolStep::KINDS, true) ? $st['kind'] : \TaxmodStock\Core\ProtocolStep::CHECK,
                     'target'      => isset($st['target']) && is_numeric($st['target']) ? (float) $st['target'] : null,
                     'tolerance'   => isset($st['tolerance']) && is_numeric($st['tolerance']) ? (float) $st['tolerance'] : null,
                     'unit'        => (int) ($st['unit'] ?? 0),

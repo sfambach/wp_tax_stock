@@ -48,7 +48,7 @@ $asked = [];
 $add   = static function (mixed $steps, mixed $args) use (&$asked, $lot): array {
     $asked   = (array) ($args['things'] ?? []);
     $steps   = is_array($steps) ? $steps : [];
-    $steps[$lot] = [...($steps[$lot] ?? []), ['instruction' => 'FM-Klang (YM3812) hörbar'], ['instruction' => '  '], ['instruction' => '5 V', 'kind' => ProtocolStep::CHECK, 'target' => '5', 'tolerance' => '0.25']];
+    $steps[$lot] = [...($steps[$lot] ?? []), ['instruction' => 'FM-Klang (YM3812) hörbar'], ['instruction' => '  '], ['instruction' => '5 V', 'kind' => ProtocolStep::CHECK, 'target' => '5', 'tolerance' => '0.25'], ['instruction' => 'free kind', 'kind' => 'anything']];
 
     return $steps;
 };
@@ -57,8 +57,9 @@ $steps = (new StockService())->testStepsOf([$lot])[$lot] ?? [];
 remove_filter(StockService::TEST_STEPS_FILTER, $add, 10);
 
 $check(($asked[$lot] ?? 0) === $thing, 'the filter is told each lot\'s material');
-$check(count($steps) === 2, 'the step without instruction is dropped', wp_json_encode($steps));
+$check(count($steps) === 3, 'the step without instruction is dropped', wp_json_encode($steps));
 $check(($steps[0]['firmware'] ?? null) === '' && array_key_exists('target', $steps[0] ?? []) && $steps[0]['target'] === null && ($steps[0]['unit'] ?? null) === 0, 'missing keys get their defaults');
+$check(($steps[0]['kind'] ?? null) === ProtocolStep::CHECK && ($steps[2]['kind'] ?? null) === ProtocolStep::CHECK, 'a missing or unknown kind becomes check');
 $check(($steps[1]['target'] ?? null) === 5.0 && ($steps[1]['tolerance'] ?? null) === 0.25, 'target and tolerance come as numbers');
 
 echo $bad === 0 ? "test-steps-filter-check: OK\n" : "test-steps-filter-check: FAIL ($bad)\n";

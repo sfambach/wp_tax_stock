@@ -197,6 +197,12 @@ final class Plugin
     /** Load time 22.12.: from this modeller on a dialog loads its lazy inside when it opens (modeller PR #912). */
     public const LAZY_LABELS_MODELLER = '0.2.444';
 
+    /**
+     * Stage 2.0 item B2: from this modeller on ModelDoor::quantitiesOf reads key values in their base unit (modeller PR #993);
+     * before, the plausibility rules on key values stay quiet. ⚠️ *Placeholder: the Prüftor sets the version #993 is released in.*
+     */
+    public const QUANTITIES_MODELLER = '1.9.4';
+
     /** The modeller's filter for options that say nothing about the model (ShapeSnapshots::QUIET_FILTER). */
     public const QUIET_OPTIONS_FILTER = 'taxmod_quiet_options';
 

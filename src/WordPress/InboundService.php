@@ -861,6 +861,12 @@ final class InboundService
         return $out;
     }
 
+    /** D-1422: whether the modeller reads key values in their base unit ({@see Plugin::QUANTITIES_MODELLER}). */
+    public static function readsQuantities(): bool
+    {
+        return version_compare((string) \Taxmod\WordPress\Plugin::VERSION, Plugin::QUANTITIES_MODELLER, '>=');
+    }
+
     /** Stage 2.0 item B2: the filter that replaces the plausibility rules ({@see Plausibility::DEFAULT_RULES}) — rules as data. */
     public const PLAUSIBILITY_RULES_FILTER = 'taxmod_stock_plausibility_rules';
 
@@ -904,8 +910,8 @@ final class InboundService
         try {
             $door   = \Taxmod\WordPress\ModelDoor::shared();
             $forms  = $materials !== [] && $s->hasField('thing_form') ? $door->firstValuesOf($materials, [$s->field('thing_form')]) : [];
-            // Gate: the modeller's read of key values in their base unit comes with stage 2.0 (B2); an older modeller has none.
-            $values = $materials !== [] && method_exists($door, 'quantitiesOf') ? $door->quantitiesOf($materials) : [];
+            // D-1422: gated by the modeller's version — its read of key values in their base unit comes with stage 2.0 (B2).
+            $values = $materials !== [] && self::readsQuantities() ? $door->quantitiesOf($materials) : [];
         } catch (\Taxmod\Core\Exception\ModelDoorRefused) {
             $forms  = [];
             $values = [];

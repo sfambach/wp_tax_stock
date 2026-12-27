@@ -983,6 +983,7 @@ return [
         'No print service set up: the labels open as PDF.'                               => 'Kein Druckdienst eingerichtet: die Etiketten öffnen sich als PDF.',
         'No quote found. Enter supplier and item no. by hand below.'                     => 'Kein Angebot gefunden. Unten Händler und Art.-Nr. von Hand eintragen.',
         'No record chosen.'                                                              => 'Kein Datensatz gewählt.',
+        'This is an Excel file. Save it as CSV and read it in again.' => 'Das ist eine Excel-Datei. Bitte als CSV speichern und erneut einlesen.',
         'No row read. Does the company\'s cart line fit the file?'                       => 'Keine Zeile gelesen. Passt die Warenkorb-Zeile der Firma zur Datei?',
         'No source for supplier and item number: not converted to pieces'                => 'Keine Bezugsquelle zu Händler und Artikelnummer: nicht in Stück umgerechnet',
         'No source in the stock names this contact.'                                     => 'Keine Bezugsquelle im Lager nennt diesen Kontakt.',

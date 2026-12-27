@@ -586,7 +586,9 @@ final class PurchasePage
         $private = ['privateorders' => __('Whole order private (do not put away)', 'taxmod-stock'), 'unprivateorders' => __('Undo do-not-put-away', 'taxmod-stock')];
 
         // «Warenkorb einlesen»: a cart the shop gave out becomes this firm's draft.
-        $read = $tab === 'bestellen' ? '<p>' . ListPage::button(__('Read cart', 'taxmod-stock'), self::url(['tab' => 'einlesen']), icon: 'upload', attributes: ['target' => '_self']) . '</p>' : '';
+        // Stefan 27.12.: the firm stands pre-filled where every draft here is of the same supplier.
+        $firms = $tab === 'bestellen' ? array_values(array_unique(array_filter(array_map(fn (int $id): ?int => $this->stock->firmOfOrder($id), $groups['bestellen'])))) : [];
+        $read  = $tab === 'bestellen' ? '<p>' . ListPage::button(__('Read cart', 'taxmod-stock'), self::url(['tab' => 'einlesen'] + (count($firms) === 1 ? ['firm' => $firms[0]] : [])), icon: 'upload', attributes: ['target' => '_self']) . '</p>' : '';
 
         return $bar . '<p class="description">' . esc_html($hint) . '</p>' . $read
             // D-1500: the one bar over every list.
@@ -2339,15 +2341,25 @@ final class PurchasePage
             $text = (string) wp_unslash($_POST['text'] ?? '');
         }
 
+        $demand = absint($_POST['bedarf'] ?? 0);
+        // Stefan 27.12.: after a failed read the form keeps its firm and demand.
+        $again  = static fn (int $firm): string => self::url(['tab' => 'einlesen'] + array_filter(['bedarf' => $demand, 'firm' => $firm]));
+
+        // Stefan 27.12. (LCSC «export_project_….xls»): a binary Excel file is no text the cart line can read.
+        if (str_starts_with($text, "\xD0\xCF\x11\xE0") || str_starts_with($text, "PK\x03\x04")) {
+            Notice::remember('error', __('This is an Excel file. Save it as CSV and read it in again.', 'taxmod-stock'));
+            wp_safe_redirect($again($firm));
+            exit;
+        }
+
         try {
             // Stefan 10.12.: the firm comes from the file's head line where the field was left empty (among the shops asked first).
-            $demand = absint($_POST['bedarf'] ?? 0);
-            $firm   = $firm ?: ($this->stock->cartFirmOf($text, $demand > 0 ? $this->stock->askedFirms($demand) : []) ?: $this->stock->cartFirmOf($text));
-            $read   = $this->stock->readCart($firm ?: throw StockError::noMerchant(), $text);
+            $firm = $firm ?: ($this->stock->cartFirmOf($text, $demand > 0 ? $this->stock->askedFirms($demand) : []) ?: $this->stock->cartFirmOf($text));
+            $read = $this->stock->readCart($firm ?: throw StockError::noMerchant(), $text);
 
             if ($read['rows'] === []) {
                 Notice::remember('error', __('No row read. Does the company\'s cart line fit the file?', 'taxmod-stock'));
-                wp_safe_redirect(self::url(['tab' => 'einlesen']));
+                wp_safe_redirect($again($firm));
                 exit;
             }
 
@@ -2355,7 +2367,7 @@ final class PurchasePage
             wp_safe_redirect(self::url(['tab' => 'einlesen', 'lesen' => 1] + ($demand > 0 ? ['bedarf' => $demand] : [])));
         } catch (StockError $e) {
             Notice::remember('error', Messages::of($e));
-            wp_safe_redirect(self::url(['tab' => 'einlesen']));
+            wp_safe_redirect($again($firm));
         }
 
         exit;

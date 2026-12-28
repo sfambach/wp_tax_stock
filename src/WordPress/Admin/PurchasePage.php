@@ -2216,8 +2216,8 @@ final class PurchasePage
                 . '<br><span class="description">' . ($cell['stock'] === null ? $number : esc_html(sprintf(/* translators: %d: stock */ __('Stock %d', 'taxmod-stock'), $cell['stock'])) . ($cell['number'] === '' ? '' : ' · ' . $number)) . '</span>'
                 . ($cell['short'] ? ' <strong>' . esc_html__('too little', 'taxmod-stock') . '</strong>' : '')
                 // Stefan 28.12. «100 Stück · 0,79 €» for 50 wanted: what is bought when the shop sells more than wanted.
-                . (! empty($cell['more']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: %s: pieces bought */ __('buys %s pcs', 'taxmod-stock'), number_format_i18n((float) $cell['buy']))) . '</span>' : '')
-                . (isset($cell['better']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: 1: pieces, 2: total */ __('from %1$s pcs: %2$s in all', 'taxmod-stock'), number_format_i18n((float) $cell['better']['amount']), wp_strip_all_tags(ListPage::money($cell['better']['total'])))) . '</span>' : '')
+                . (! empty($cell['more']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: %s: pieces bought */ __('buys %s pcs', 'taxmod-stock'), ListPage::number((float) $cell['buy']))) . '</span>' : '')
+                . (isset($cell['better']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: 1: pieces, 2: total */ __('from %1$s pcs: %2$s in all', 'taxmod-stock'), ListPage::number((float) $cell['better']['amount']), wp_strip_all_tags(ListPage::money($cell['better']['total'])))) . '</span>' : '')
                 // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
                 . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Price stored at the source, not queried again. «Query all shops» fetches the current one.', 'taxmod-stock') . '">'
                     . esc_html((string) ($cell['note'] ?? '')) . '</span>' : '');

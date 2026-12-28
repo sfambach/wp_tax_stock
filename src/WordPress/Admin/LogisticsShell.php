@@ -95,7 +95,9 @@ final class LogisticsShell
                 // so the points of one group stand together whichever module brings them.
                 ...self::byGroup(self::modules('production')),
             ]],
-            ['key' => 'outbound', 'label' => __('Goods out', 'taxmod-stock'), 'items' => self::modules('outbound')],
+            // Stefan 28.12.2026 (card «Ja, mit Verkauf & Versand»): like «Entwicklung & Fertigung», one area with the groups «Verkauf»
+            // and «Versand» the sales module brings; the key stays.
+            ['key' => 'outbound', 'label' => __('Sales & shipping', 'taxmod-stock'), 'items' => self::byGroup(self::modules('outbound'))],
             // D-1472, his word 2026-11-19: «Stammdaten sollen ein eigenes Stammdatenbereich bekommen. Ja, die Kontakte werden das
             // gleiche.» — what there is (material, contacts) apart from how much lies where; only the menu moves, every address stays.
             ['key' => 'masterdata', 'label' => __('Master data', 'taxmod-stock'), 'items' => [

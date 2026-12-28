@@ -3619,6 +3619,7 @@ $pruefe(str_contains($restDialog, 'data-open="taxmod-stock-split-' . $restLos . 
 
 // Stefan 28.12. «wieder was Generisches» (Auftrag 87247, U1 «Buchsenleiste 1×10» ohne Kontaktart): a piece naming no «Kontaktart»
 // is cut from a strip of any kind and books the length of the source's kind with its rest; a piece naming one never gets another.
+// The pieces go to another place than the strip's: a cut never takes from the place it books into.
 $kontakt = $apply([$field('kontakt', $r['teile'], '__Kontaktart', 1175, 'composition', '0..1')]);
 $kf      = (int) ($kontakt['refs']['kontakt'] ?? 0);
 $struktur['fields']['connector_contact'] = $kf;
@@ -3640,7 +3641,7 @@ $pruefe(in_array($f40, array_column((array) ($kQuellen[$g10] ?? []), 'thing'), t
 $pruefe(! in_array($f40, array_column((array) ($kQuellen[$r10] ?? []), 'thing'), true),
     'D-1724: a Rundkontakt piece is never offered a Federkontakt strip');
 $kLos   = (new StockService())->ledger()->lotsOf($f40)[0] ?? 0;
-$kAntw  = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['lager'], 'cuts' => [['from' => $kLos, 'thing' => $g10, 'pieces' => 1]], 'date' => '2026-12-28', 'pieces' => true]);
+$kAntw  = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['platz'], 'cuts' => [['from' => $kLos, 'thing' => $g10, 'pieces' => 1]], 'date' => '2026-12-28', 'pieces' => true]);
 $kNach  = new StockService();
 $kStk   = is_array($kAntw) ? (array) ($kAntw['pieces'][0] ?? []) : [];
 $kTeile = $kNach->tableOf($r['teile']);
@@ -3650,7 +3651,7 @@ $pruefe(is_array($kAntw) && (int) ($kStk['thing'] ?? 0) === $f10 && (int) ($kStk
     'Stefan 28.12.: the cut books the Federkontakt 1×10 length, never a generic piece (' . (is_wp_error($kAntw) ? $kAntw->get_error_code() : 'ok') . ')');
 $pruefe(count($kRest) === 1 && abs($kNach->ledger()->stockOf($f40) - 1.0) < 1e-9,
     'Stefan 28.12.: the rest of the Federkontakt strip is a Federkontakt length, one strip of two stays whole');
-$kFalsch = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['lager'], 'cuts' => [['from' => $kLos, 'thing' => $r10, 'pieces' => 1]], 'date' => '2026-12-28']);
+$kFalsch = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['platz'], 'cuts' => [['from' => $kLos, 'thing' => $r10, 'pieces' => 1]], 'date' => '2026-12-28']);
 $pruefe($kFalsch instanceof WP_Error && abs($kNach->ledger()->stockOf($f40) - 1.0) < 1e-9 && (new StockService())->ledger()->stockOf($r10) < 1e-9,
     'D-1724: cutting a Rundkontakt piece from a Federkontakt strip is refused, nothing booked');
 

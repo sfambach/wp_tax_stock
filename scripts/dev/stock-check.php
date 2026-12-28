@@ -567,7 +567,8 @@ $liste = $html;
 $html  = (string) (new StockPage())->listDetails(null, StockPage::DETAILS_MATERIAL, ['thing' => (string) $r['lm']]);
 $pruefe(str_contains($html, 'taxmod-stock-transfer-' . $lot . '-' . $r['platz'] . '-list') && str_contains($html, 'name="return_tab" value="materialliste"'), '«Umbuchen» sits in the material list for each place of a lot and returns to the list');
 // His word 2026-11-05: «das müssten zwei positonen … sein», «bei mehreren positionen den platz in der zusammenfassung weg lassen».
-$pruefe(substr_count($html, '<li>') === 2 && preg_match_all('/<li>[^<]*· Rest 1 /', $html) === 1 && substr_count($html, 'taxmod-dialog-open" for="taxmod-stock-transfer-') === 2, 'a lot at two places is two positions, each with its own quantity and «Umbuchen»');
+// Stefan 28.12. («Kopf fehlt»): the positions are rows of a table with its own titles.
+$pruefe(substr_count($html, '<tr><td>') === 2 && substr_count($html, '<th scope="col">' . __('Storage place', 'taxmod-stock') . '</th>') === 1 && preg_match_all('/<tr><td>[^<]*<\/td><td class="is-number">1<\/td>/', $html) === 1 && substr_count($html, 'taxmod-dialog-open" for="taxmod-stock-transfer-') === 2, 'a lot at two places is two positions, each with its own quantity and «Umbuchen»');
 
 // His wish 2026-11-03: «3 material wählen alle umbuchen nach» — all of each ticked material to one place, one Vorgang.
 $pruefe(str_contains($liste, 'value="sammelumbuchen" form="taxmod-stock-bulk"') && str_contains($liste, 'name="bulk" id="taxmod-stock-bulk-action"'), 'the material list has «Umbuchen nach …» joining the bulk form');
@@ -807,7 +808,7 @@ $html = (new StockPage())->render();
 unset($GLOBALS['plugin_page']);
 // D-1462 (Modeller 0.2.152): the foot repeats the head only below rows — a search prompt or an empty list has none (PR-9: the
 // check follows the current target state).
-$fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">Lager<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
+$fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">' . __('Material', 'taxmod-stock') . '<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
 $pruefe($fehlt === [], 'the material list is the shared list page with search and sortable columns, without the tabs of «Bestand» (D-1243)' . ($fehlt === [] ? '' : ' — wrong: ' . implode(', ', $fehlt)));
 // Kamera-Scan (Stefan 2026-12-18, S5/S6): the searches of the stock carry the modeller's camera button for a scanned code.
 $pruefe(str_contains($html, 'taxmod-scan-button') && str_contains($html, 'data-taxmod-scan="text"') && str_contains($html, 'data-taxmod-scan-submit'), 'the material list\'s search has the camera button, a scan searches at once');
@@ -1730,7 +1731,7 @@ update_option(StockService::OPTION, $struktur);
 (new StockService())->bookInventory([new TaxmodStock\Core\InventoryRow($r['lm'], null, 'Zählung', '2', null, ''), new TaxmodStock\Core\InventoryRow($r['lm'], null, 'Zählung', '2', null, '')], '2026-11-05', 'Inventur');
 $html = (string) (new StockPage())->listDetails(null, StockPage::DETAILS_MATERIAL, ['thing' => (string) $r['lm']]);
 // D-1500: the date as the site writes it (ListPage::date).
-$pruefe(preg_match_all('/<li>' . preg_quote(esc_html(ListPage::date('2026-11-05')), '/') . ' · Rest 4 · Inventur/', $html) === 1 && str_contains($html, 'name="lots" value="'), 'D-1181: two lots of the same data at one place are one line with one «Umbuchen» for both');
+$pruefe(preg_match_all('/<tr><td>' . preg_quote(esc_html(ListPage::date('2026-11-05')), '/') . '<\/td><td class="is-number">4<\/td><td class="is-number">—<\/td><td>Inventur/', $html) === 1 && str_contains($html, 'name="lots" value="'), 'D-1181: two lots of the same data at one place are one line with one «Umbuchen» for both');
 preg_match('/name="lots" value="([0-9,]+)"><input type="hidden" name="from" value="(\d+)"/', $html, $paar);
 (new StockService())->moveLots(array_map('intval', explode(',', $paar[1] ?? '')), (int) ($paar[2] ?? 0), $r['platz'], '3', '2026-11-05', 'Umbuchung');
 $ledger = (new StockService())->ledger();

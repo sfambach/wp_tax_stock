@@ -15692,6 +15692,59 @@ final class StockService
     }
 
     /**
+     * Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: the ticked hits of one position assigned together, each like
+     * {@see self::assignOffer()}; two of one supplier are refused before anything is written.
+     *
+     * @param list<array<string, string>> $picks merchant, number, maker_number, url, euro, stock
+     * @return array{applied: list<mixed>, assigned: int}
+     */
+    public function assignOffers(int $demand, int $purchase, array $picks): array
+    {
+        $picks = array_values(array_filter($picks, static fn (array $p): bool => trim($p['merchant'] ?? '') !== '' && trim($p['number'] ?? '') !== ''));
+
+        if ($picks === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $seen  = [];
+
+        foreach ($picks as $pick) {
+            $firm = null;
+
+            foreach ($names as $id => $name) {
+                if (\TaxmodStock\Core\ApiOffers::sameShop((string) $name, $pick['merchant'])) {
+                    $firm = (int) $id;
+                    break;
+                }
+            }
+
+            $key = $firm === null ? 'm:' . mb_strtolower(trim($pick['merchant'])) : 'f:' . $firm;
+
+            if (isset($seen[$key])) {
+                throw StockError::onePerSupplier(trim($pick['merchant']));
+            }
+
+            $seen[$key] = true;
+        }
+
+        // Prüftor 28.12.: all picks in one act, so the way back is one step.
+        $applied = $this->modelWhole(function () use ($demand, $purchase, $picks): array {
+            $applied = [];
+
+            foreach ($picks as $pick) {
+                $done    = $this->assignOffer($demand, $purchase, $pick['merchant'], $pick['number'], $pick['maker_number'] ?? '', ($pick['euro'] ?? '') === '' ? null : $pick['euro'],
+                    ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''));
+                $applied = [...$applied, ...(array) ($done['applied'] ?? [])];
+            }
+
+            return $applied;
+        });
+
+        return ['applied' => $applied, 'assigned' => count($picks)];
+    }
+
+    /**
      * «Bezugsquelle wählen»: a firm of the register or a merchant typed in; the firm's name becomes the order's «Händler».
      *
      * @return array<string, mixed>

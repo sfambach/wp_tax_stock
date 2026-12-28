@@ -152,6 +152,10 @@ final class PurchasePage
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url'))),
+                // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant».
+                'assignmany' => $this->stock->assignOffers($order, $purchase, array_values(array_intersect_key(
+                    array_map(static fn (mixed $pick): array => array_map(static fn (mixed $v): string => sanitize_text_field(wp_unslash((string) $v)), is_array($pick) ? $pick : []), is_array($_POST['pick'] ?? null) ? $_POST['pick'] : []),
+                    array_flip(array_map('absint', (array) ($_POST['picks'] ?? [])))))),
                 'source'    => $this->stock->sourcePosition($order, $purchase, absint($_POST['firm'] ?? 0) ?: null, $text('merchant'), $text('number'), $text('price') === '' ? null : $text('price'), $text('take') === '' ? null : $text('take')),
                 'unsource'  => $this->stock->unsourcePosition($order, $purchase),
                 // Stage 2.0 item N4 (provisional): the complaint at the supplier, at its order item; empty closes it.
@@ -245,7 +249,7 @@ final class PurchasePage
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
-                'askadd', 'askall', 'unask', 'assign', 'suggestnumbers', 'takenumber', 'takenumbers', 'untakenumber' => ['tab' => 'bedarf', 'bedarf' => $order],
+                'askadd', 'askall', 'unask', 'assign', 'assignmany', 'suggestnumbers', 'takenumber', 'takenumbers', 'untakenumber' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
                 'cartsources' => ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'einlesen'],
                 'cartundo', 'cartundomany' => $tab === 'bedarf' && $order > 0 ? ['tab' => 'bedarf', 'bedarf' => $order] : ['tab' => 'einlesen'],
@@ -1351,13 +1355,17 @@ final class PurchasePage
         }
 
         $queries = $typed !== '' ? [['query' => $typed, 'why' => __('Input', 'taxmod-stock'), 'name' => false]] : $this->stock->offerQueries($thing, $label);
+        // Stefan 28.12. (Bedarf «Widerstände auffüllen»): a standard part is asked by its value too, in both spellings shops read
+        // — «2R7» (Farnell, TME) and «2.7 Ohm» (Mouser) — beside its numbers; equal parts of other makers then come up.
+        $valued  = $typed === '' ? array_map(static fn (string $q): array => ['query' => $q, 'why' => __('Value', 'taxmod-stock'), 'name' => false], \TaxmodStock\Core\PartValue::queries($label)) : [];
+        $queries = [...array_slice(array_values(array_filter($queries, static fn (array $t): bool => ! $t['name'] || $valued === [])), 0, 4), ...$valued];
         $offers  = [];
         $errors  = [];
         $notes   = [];
         $asked   = [];
         $seen    = [];
 
-        foreach (array_slice($queries, 0, 4) as $term) {
+        foreach ($queries as $term) {
             // The name only when no number found anything: it finds the most and the least fitting.
             if ($term['name'] && $offers !== []) {
                 continue;
@@ -1409,13 +1417,35 @@ final class PurchasePage
         $ranked = OfferComparison::matchFirst(OfferComparison::formFirst(OfferComparison::onePerPart(OfferComparison::rank($offers, $quantity, $rate)), $this->stock->formNameOf($thing)),
             explode('·', $thing > 0 ? (string) ($this->stock->recordLabels([$thing])[$thing] ?? $label) : $label));
         $best   = $ranked[0]['total_ref'] ?? null;
+        // Stefan 28.12.: for 2,7 Ω Mouser answered «270K OHM» — a hit naming another value goes last, marked, and cannot be ticked.
+        $other  = array_map(static fn (array $offer): ?array => \TaxmodStock\Core\PartValue::other($label, (string) ($offer['description'] ?? '')), $ranked);
+        $order  = array_keys($ranked);
+        usort($order, static fn (int $a, int $b): int => [$other[$a] !== null, $a] <=> [$other[$b] !== null, $b]);
+        $picks  = 'taxmod-offer-picks-' . $purchase;
+        wp_enqueue_script('taxmod-stock-one-per-shop', plugins_url('assets/one-per-shop.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
 
-        foreach ($ranked as $offer) {
+        foreach ($order as $i) {
+            $offer = $ranked[$i];
             $text  = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
+            $wrong = $other[$i] === null ? '' : '<br><em class="taxmod-warning">' . esc_html(sprintf(/* translators: 1: the value the shop names, 2: the material's value */ __('Other value: %1$s instead of %2$s', 'taxmod-stock'),
+                \TaxmodStock\Core\PartValue::format($other[$i]), \TaxmodStock\Core\PartValue::format(\TaxmodStock\Core\PartValue::ofLabel($label) ?? $other[$i]))) . '</em>';
+            // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: ticked hits are assigned together, one per supplier.
+            $tick  = $other[$i] !== null ? '' : '<input type="checkbox" name="picks[]" value="' . esc_attr((string) $i) . '" form="' . esc_attr($picks) . '" data-taxmod-one-per="' . esc_attr(mb_strtolower($text('merchant'))) . '"'
+                . ' aria-label="' . esc_attr(sprintf(/* translators: %s: merchant and number */ __('Tick %s', 'taxmod-stock'), $text('merchant') . ' ' . $text('number'))) . '">';
+
+            foreach (['merchant', 'number', 'maker_number', 'url'] as $key) {
+                $tick .= $other[$i] !== null ? '' : '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][' . $key . ']" value="' . esc_attr($text($key)) . '" form="' . esc_attr($picks) . '">';
+            }
+
+            if ($other[$i] === null) {
+                $tick .= '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][euro]" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '" form="' . esc_attr($picks) . '">'
+                    . '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][stock]" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '" form="' . esc_attr($picks) . '">';
+            }
+
             $price = $text('price');
             $total = $offer['total_ref'] === null ? '—' : ListPage::money($offer['total_ref']);
-            $rows[] = [esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
-                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description'))
+            $rows[] = [$tick, esc_html($text('merchant')), $text('url') === '' ? esc_html($text('number')) : \Taxmod\WordPress\Admin\Link::to($text('url'), $text('number')),
+                esc_html(trim($text('maker') . ' ' . $text('maker_number'))), esc_html($text('description')) . $wrong
                     . ((int) ($offer['variants'] ?? 0) > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: other packagings of the same part at this shop */ _n('%d more packaging (more expensive for this quantity)', '%d more packagings (more expensive for this quantity)', (int) $offer['variants'], 'taxmod-stock'), (int) $offer['variants'])) . '</span>' : ''),
                 // An offer without a stock figure (AliExpress search) is unknown, not «0» (Earth e2e 18.12.).
                 esc_html(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '—'), esc_html($price === '' ? '—' : $price . ' ' . $text('currency')),
@@ -1455,7 +1485,7 @@ final class PurchasePage
             $form   = 'taxmod-shoprow-' . $purchase . '-' . $firm;
             /* translators: %s: shop */
             $title  = sprintf(__('Order at %s: position into this shop\'s shopping list', 'taxmod-stock'), $shop);
-            $rows[] = [esc_html($shop),
+            $rows[] = ['', esc_html($shop),
                 ListPage::field(InputKind::Line, 'number', $known[$firm] ?? '', ['form' => $form, 'size' => 10, 'placeholder' => __('Item no.', 'taxmod-stock')]),
                 '', '<span class="description">' . esc_html__('no hit', 'taxmod-stock') . '</span>', '',
                 ListPage::field(InputKind::Decimal, 'price', '', ['form' => $form, 'size' => 6, 'placeholder' => __('€/pc', 'taxmod-stock')]), '',
@@ -1469,10 +1499,17 @@ final class PurchasePage
         $html .= $this->alternativesNote($thing, $ranked, $quantity);
 
         return $html . '<p class="description">' . esc_html__('Matching package first, then the cheapest total, converted to euro at today\'s ECB rate. Assign puts item no. and price into the shop\'s column in the demand; ordering happens there with «Create orders».', 'taxmod-stock') . '</p>'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Supplier', 'taxmod-stock')], [__('Item no.', 'taxmod-stock')], [__('Manufacturer', 'taxmod-stock')], [__('Description', 'taxmod-stock')],
-            [__('Warehouse', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price/pc', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum quantity', 'taxmod-stock'), GridMarkup::NUMBER],
-            [__('Order quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
-            $rows, __('No quote found. Enter supplier and item no. by hand below.', 'taxmod-stock'))
+            . ($ranked === [] ? '' : '<form method="post" id="' . esc_attr($picks) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assignmany', 'bedarf')
+                . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+                . ListPage::button(__('Assign ticked (one per supplier)', 'taxmod-stock'), icon: 'yes') . '</form>')
+            // Stefan 28.12. «tabellen kopf ist nicht nach dem standard»: the one list (D-1227/D-1462) — its head sorts, filters and
+            // groups the rows on the page; its tick column carries the picks. The order drawn (package, then cheapest) is the start.
+            . \Taxmod\WordPress\Admin\Table::list([[__('Supplier', 'taxmod-stock'), ''], [__('Item no.', 'taxmod-stock'), ''], [__('Manufacturer', 'taxmod-stock'), ''], [__('Description', 'taxmod-stock'), ''],
+                [__('Warehouse', 'taxmod-stock'), ListPage::FIT], [__('Price/pc', 'taxmod-stock'), ListPage::FIT], [__('Minimum quantity', 'taxmod-stock'), ListPage::FIT],
+                [__('Order quantity', 'taxmod-stock'), ListPage::FIT], [__('Total', 'taxmod-stock'), ListPage::FIT]],
+                $rows === [] ? '<tr class="no-items"><td class="colspanchange" colspan="11">' . esc_html__('No quote found. Enter supplier and item no. by hand below.', 'taxmod-stock') . '</td></tr>'
+                    : implode('', array_map(static fn (array $row): string => '<tr><th scope="row" class="check-column">' . $row[0] . '</th>'
+                        . implode('', array_map(static fn (string $cell): string => '<td>' . $cell . '</td>', array_slice($row, 1, 9))) . '<td class="taxmod-right">' . $row[10] . '</td></tr>', $rows)), '', true, '')
             . '<h3>' . esc_html__('By hand', 'taxmod-stock') . '</h3>' . $this->manualSource($demand, $purchase, $thing, $quantity);
     }
 

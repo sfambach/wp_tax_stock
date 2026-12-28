@@ -1184,7 +1184,7 @@ final class PurchasePage
                 $best   = ($matrix['best'] ?? null) === $shop;
                 $alone .= '<td class="taxmod-stock-shop-alone' . ($best ? ' taxmod-stock-shop-best' : '') . '"><strong>' . esc_html(ListPage::money($whole['total'])) . '</strong> · '
                     . esc_html(sprintf(/* translators: 1: positions the shop has, 2: priced positions */ __('%1$d/%2$d Pos.', 'taxmod-stock'), $whole['count'], (int) ($matrix['priced'] ?? 0)))
-                    . '<br><span class="description">' . esc_html(implode(' ', $parts)) . '</span>'
+                    . implode('', array_map(static fn (string $part): string => '<br><span class="description">' . esc_html($part) . '</span>', $parts))
                     . ($best ? '<span class="taxmod-record-chips"><span class="taxmod-record-chip">' . esc_html__('cheapest with everything', 'taxmod-stock') . '</span></span>' : '') . '</td>';
             }
 

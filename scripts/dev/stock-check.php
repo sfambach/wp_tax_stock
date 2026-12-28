@@ -3007,6 +3007,17 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true) && $apiNummern !== [],
         'Stefan 12.12.: «＋ Shop» with an API fills the shop\'s column at once (' . $apiShop . ' · ' . $apiNr . ')');
     $pruefe($apiNummern === ['__API-LIEFERBAR'], 'Stefan 12.12.: only the exact number counts, the part in stock before a cheaper one out of stock (' . implode(',', $apiNummern) . ')');
+
+    // Stefan 28.12. (Karte «Alles in einer Stufe»): the demand shows what everything costs at one shop alone, with shipping and
+    // the EU duty per kind of goods; a material with a number gets no proposal.
+    $ganzVorher = get_option(StockService::SHOP_SHIPPING, null);
+    update_option(StockService::SHOP_SHIPPING, [$apiFirma => ['cost' => 4.95, 'free_from' => null, 'customs' => 3.0]], false);
+    $_GET      = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $apiBedarf];
+    $ganzSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $ganzVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $ganzVorher, false);
+    $pruefe(str_contains($ganzSeite, 'taxmod-stock-shop-whole') && str_contains($ganzSeite, 'taxmod-stock-shop-best') && str_contains($ganzSeite, '+ Zoll 3,00')
+        && str_contains($ganzSeite, '+ Versand 4,95'), 'Stefan 28.12.: «Alles bei einem Shop» with shipping and duty, the only shop with everything marked');
+    $pruefe(! array_key_exists($apiDing, (new StockService())->numberSuggestions($apiBedarf, false)['numbers']), 'Stefan 28.12.: a material with a number gets no number proposal');
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
     $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,

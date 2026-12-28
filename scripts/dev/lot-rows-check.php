@@ -17,7 +17,8 @@ foreach ([
     'an opened row does not name its lots'        => str_contains($page, "esc_html(implode(', ', array_map(static fn (int \$lot): string => '#' . \$lot, \$line['lots'])))"),
     'an opened row does not print its lots'       => str_contains($page, "\$this->lotLabel(\$thing, \$lot, \$name, \$charges[\$lot] ?? ''), \$line['lots'])"),
     // D-1680: the place is linked through the modeller's Link::to (a place under Bestand from a material under Stammdaten opens that tab).
-    'an opened row does not link its place'       => str_contains($page, "'ort' => \$line['place']], admin_url('admin.php')), \$places[\$line['place']]"),
+    // Stefan 28.12.: by its last name, the whole path on pointing.
+    'an opened row does not link its place'       => str_contains($page, "'ort' => \$line['place']], admin_url('admin.php')), self::lastOfPath(\$places[\$line['place']]"),
     'the lot table does not link its place'       => str_contains($page, "'ort' => \$place], admin_url('admin.php')), \$places[\$place])"),
     // Stefan 21.11.2026: 1056 lots at one place killed «Platzbestand» — it draws one page of rows.
     // Earth 23.12.: one page of visible rows; a set's folded parts stay with their head (SetFold).

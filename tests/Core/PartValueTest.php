@@ -41,13 +41,13 @@ final class PartValueTest extends TestCase
         self::assertNull(PartValue::query('BC547 · TO-92'));
     }
 
-    /** Stefan 28.12.: «2R7» finds at Farnell and TME, not at Mouser — both spellings are asked. */
+    /** Stefan 28.12.: «2R7» finds at Mouser, Farnell and TME; words for AliExpress. */
     #[Test]
     public function a_resistor_is_asked_by_its_code_and_by_its_value(): void
     {
-        self::assertSame(['2R7', '2.7 Ohm', '2.7 ohm resistor'], PartValue::queries('2,7 Ω · 0207'));
-        self::assertSame(['10K', '10k Ohm 1%', '10k ohm resistor'], PartValue::queries('10 kΩ · ±1 % · 0207'));
-        self::assertSame(['100nF 10%', '100nF capacitor'], PartValue::queries('100 nF · 50 V · Keramik · ±10 % · 1206'));
+        self::assertSame(['2R7', '2.7 ohm resistor'], PartValue::queries('2,7 Ω · 0207'));
+        self::assertSame(['10K', '10k ohm resistor'], PartValue::queries('10 kΩ · ±1 % · 0207'));
+        self::assertSame(['100nF', '100nF capacitor'], PartValue::queries('100 nF · 50 V · Keramik · ±10 % · 1206'));
         self::assertSame('4K7', PartValue::code(4700.0));
         self::assertSame('470R', PartValue::code(470.0));
         self::assertSame('1M', PartValue::code(1e6));

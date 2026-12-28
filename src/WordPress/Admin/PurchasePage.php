@@ -1502,10 +1502,14 @@ final class PurchasePage
             . ($ranked === [] ? '' : '<form method="post" id="' . esc_attr($picks) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assignmany', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . ListPage::button(__('Assign ticked (one per supplier)', 'taxmod-stock'), icon: 'yes') . '</form>')
-            . \Taxmod\WordPress\Admin\Table::plain([[''], [__('Supplier', 'taxmod-stock')], [__('Item no.', 'taxmod-stock')], [__('Manufacturer', 'taxmod-stock')], [__('Description', 'taxmod-stock')],
-            [__('Warehouse', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price/pc', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum quantity', 'taxmod-stock'), GridMarkup::NUMBER],
-            [__('Order quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total', 'taxmod-stock'), GridMarkup::NUMBER], ['']],
-            $rows, __('No quote found. Enter supplier and item no. by hand below.', 'taxmod-stock'))
+            // Stefan 28.12. «tabellen kopf ist nicht nach dem standard»: the one list (D-1227/D-1462) — its head sorts, filters and
+            // groups the rows on the page; its tick column carries the picks. The order drawn (package, then cheapest) is the start.
+            . \Taxmod\WordPress\Admin\Table::list([[__('Supplier', 'taxmod-stock'), ''], [__('Item no.', 'taxmod-stock'), ''], [__('Manufacturer', 'taxmod-stock'), ''], [__('Description', 'taxmod-stock'), ''],
+                [__('Warehouse', 'taxmod-stock'), ListPage::FIT], [__('Price/pc', 'taxmod-stock'), ListPage::FIT], [__('Minimum quantity', 'taxmod-stock'), ListPage::FIT],
+                [__('Order quantity', 'taxmod-stock'), ListPage::FIT], [__('Total', 'taxmod-stock'), ListPage::FIT]],
+                $rows === [] ? '<tr class="no-items"><td class="colspanchange" colspan="11">' . esc_html__('No quote found. Enter supplier and item no. by hand below.', 'taxmod-stock') . '</td></tr>'
+                    : implode('', array_map(static fn (array $row): string => '<tr><th scope="row" class="check-column">' . $row[0] . '</th>'
+                        . implode('', array_map(static fn (string $cell): string => '<td>' . $cell . '</td>', array_slice($row, 1, 9))) . '<td class="taxmod-right">' . $row[10] . '</td></tr>', $rows)), '', true, '')
             . '<h3>' . esc_html__('By hand', 'taxmod-stock') . '</h3>' . $this->manualSource($demand, $purchase, $thing, $quantity);
     }
 

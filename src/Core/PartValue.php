@@ -118,9 +118,8 @@ final class PartValue
 
     /**
      * The searches for a standard part by its value: for a resistor the code with the unit letter in place of the point
-     * («2R7», «4K7» — Stefan 28.12.: found at Farnell and TME) and the value with the unit word («2.7 Ohm», for keyword
-     * searches like Mouser's), and in words for marketplaces («2.7 ohm resistor», AliExpress); for a capacitor its value
-     * and in words. Empty for other materials.
+     * («2R7», «4K7» — Stefan 28.12.: found at Mouser, Farnell and TME) and in words for marketplaces («2.7 ohm resistor»,
+     * AliExpress); for a capacitor its value and in words. Empty for other materials.
      *
      * @return list<string>
      */
@@ -136,7 +135,8 @@ final class PartValue
         // Stefan 28.12. «bei ali scheint das nicht zu klappen»: marketplaces search words, not codes — the value with what it is.
         $word = preg_replace('/ \d+(?:\.\d+)?%$/', '', $text) . ($own['unit'] === 'ohm' ? ' resistor' : ' capacitor');
 
-        return array_values(array_unique($own['unit'] === 'ohm' ? [self::code($own['value']), $text, strtolower($word)] : [$text, $word]));
+        // Stefan 28.12. «nicht bei jeder änderung neu abgerufen»: as few searches as needed — the code reaches Mouser, Farnell and TME.
+        return array_values(array_unique($own['unit'] === 'ohm' ? [self::code($own['value']), strtolower($word)] : [preg_replace('/ \d+(?:\.\d+)?%$/', '', $text), $word]));
     }
 
     /** A resistance as the code shops print: 2.7 → «2R7», 470 → «470R», 4700 → «4K7», 10000 → «10K», 1e6 → «1M». */

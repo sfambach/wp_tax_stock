@@ -1075,9 +1075,13 @@ final class StockPage
         // and name (Stefan 23.12. «Zwischen Nummer und Art»), by its last name, the whole path on pointing.
         // In «Bestand» with a category chosen its name stands in the head already; the group starts under «Spalten» there, so the
         // stock columns fit 1500 px (Koordinator 23.12.: «bei 1500 px nichts verdeckt»).
-        $columns   = [...($images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['default' => $parts === [], 'width' => '56px', 'filterable' => false] + $narrow)] : []),
-            new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('group', __('Group', 'taxmod-stock'), ! ($stockView && $parts !== [])),
-            new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === [])];
+        $image     = $images ? [new ListColumn('image', __('Image', 'taxmod-stock'), ...['default' => $parts === [], 'width' => '56px', 'filterable' => false] + $narrow)] : [];
+        $number    = new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em');
+        $groupCol  = new ListColumn('group', __('Group', 'taxmod-stock'), ! ($stockView && $parts !== []));
+        $nameCol   = new ListColumn('name', __('Material', 'taxmod-stock'), $parts === [], fixed: $parts === []);
+        // Stefan 28.12. (Bestandsliste: «Materialnummer, Bild, Material, Gruppe»): in «Bestand» the number leads and the group
+        // follows the name; under Stammdaten the order stays as above.
+        $columns   = $stockView ? [$number, ...$image, $nameCol, $groupCol] : [...$image, $number, $groupCol, $nameCol];
 
         foreach ($parts as $relation => $name) {
             $columns[] = new ListColumn('p' . $relation, $name);
@@ -1136,10 +1140,9 @@ final class StockPage
         // the whole list (CD-7), only when rows are drawn.
         $members  = $waits ? [] : array_values(array_filter(array_keys($all), static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
         $partOf   = $parts === [] || $members === [] ? [] : $this->stock->namePartsOf($group, $members)['values'];
-        // Stefan 28.12. (the Bauform showed «149000108992»): the Bauform by its name, as the modeller words it.
-        // Load time 28.12. (5.7 s): what is ordered and the value per piece are read only where their column shows.
+        // Load time 28.12. (5.7 s): the Bauform, what is ordered and the value per piece are read only where their column shows.
         $shows    = array_flip(array_map(static fn (ListColumn $column): string => $column->key, $view->visible()));
-        $formOf   = $forms && $members !== [] && isset($shows['form']) ? $this->stock->fieldWords($members, ['thing_form'])['thing_form'] ?? [] : [];
+        $formOf   = $forms && $members !== [] && isset($shows['form']) ? $this->formNames($members) : [];
         $reserved = $waits ? [] : $this->stock->reservedByThing();
         $ordered  = $waits || ! isset($shows['ordered']) ? [] : $this->stock->orderedByThing();
         $values   = $members === [] || ! isset($shows['value']) ? [] : $this->stock->valuePerPieceByThing($members);
@@ -1342,6 +1345,34 @@ final class StockPage
     private static function isNamePart(string $key): bool
     {
         return preg_match('/^p\d+$/', $key) === 1;
+    }
+
+    /**
+     * Stefan 28.12. (the Bauform showed «149000108992»): the Bauform of these materials by its name — the field points at a node
+     * of the Bauform tree, whose name the tree holds; the modeller's words where it points at a record instead. One read (CD-7).
+     *
+     * @param list<int> $things
+     * @return array<int, string> material → Bauform name
+     */
+    private function formNames(array $things): array
+    {
+        $field  = $this->stock->structure()->field('thing_form');
+        $tree   = $this->stock->tree();
+        $values = \Taxmod\WordPress\ModelDoor::shared()->firstValuesOf($things, [$field]);
+        $out    = [];
+        $rest   = [];
+
+        foreach ($values as $thing => $value) {
+            $node = (int) ($value[$field] ?? 0);
+
+            if (isset($tree[$node])) {
+                $out[(int) $thing] = (string) $tree[$node]['name'];
+            } elseif ($node > 0) {
+                $rest[] = (int) $thing;
+            }
+        }
+
+        return $out + ($rest === [] ? [] : $this->stock->fieldWords($rest, ['thing_form'])['thing_form'] ?? []);
     }
 
     /** Plan 2.0 (Material-Liste): the last name of a group's path — «Kondensatoren» of «Electronic Parts › Kondensatoren». */

@@ -19,8 +19,10 @@ $red  = 0;
 foreach ([
     'the list does not name its narrow actions column'    => str_contains($page, 'ListView::onePage(count($units), self::PER_PAGE), self::MATERIAL_ACTIONS)'),
     // Live-Check 7 (706 px): name, group and place share the rest; the picture gives way when narrow.
-    // Plan 2.0 (Stefan 23.12.): the group stands between number and name; the place is shown from «Bestand» only.
-    'group keeps a share of its own'                       => str_contains($page, "new ListColumn('nr', __('No.', 'taxmod-stock'), fixed: true, width: '5em'), new ListColumn('group', __('Group', 'taxmod-stock'), ! (\$stockView && \$parts !== [])),"),
+    // Plan 2.0 (Stefan 23.12.): the group stands between number and name under Stammdaten; in «Bestand» (Stefan 28.12.) number,
+    // picture, name, group. The place is shown from «Bestand» only.
+    'group keeps a share of its own'                       => str_contains($page, "new ListColumn('group', __('Group', 'taxmod-stock'), ! (\$stockView && \$parts !== []));"),
+    'Bestand orders number, picture, name, group'          => str_contains($page, '$stockView ? [$number, ...$image, $nameCol, $groupCol] : [...$image, $number, $groupCol, $nameCol]'),
     'place keeps a share of its own'                       => str_contains($page, "new ListColumn('places', __('Storage place', 'taxmod-stock'), \$stockView);"),
     'the picture does not give way when narrow'            => str_contains($page, "'width' => '56px', 'filterable' => false] + \$narrow)"),
     'the actions column is wider than four squares'        => str_contains($page, "private const MATERIAL_ACTIONS = '10.5em';"),

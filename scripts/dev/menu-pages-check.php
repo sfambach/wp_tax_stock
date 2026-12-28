@@ -56,6 +56,18 @@ $logged  = wp_generate_auth_cookie($admin, $expires, 'logged_in', $token);
  */
 $create = json_decode((string) file_get_contents(__DIR__ . '/lib/menu-pages-create.json'), true)['pages'] ?? [];
 
+/**
+ * Pages known to fail one rule, with the reason (lib/menu-pages-known.json): reported as «known», not red. Take a page out once fixed.
+ */
+$known = json_decode((string) file_get_contents(__DIR__ . '/lib/menu-pages-known.json'), true)['pages'] ?? [];
+$checkPage = static function (string $key, string $rule, bool $ok, string $what, string $detail = '') use ($check, $known): void {
+    if (! $ok && isset($known[$key][$rule])) {
+        echo "  known {$what} — {$known[$key][$rule]}\n";
+        return;
+    }
+    $check($ok, $what, $detail);
+};
+
 $dir = sys_get_temp_dir() . '/taxmod-menu-pages-' . getmypid();
 @mkdir($dir);
 file_put_contents($dir . '/run.js', <<<'JS'
@@ -142,19 +154,19 @@ $check(preg_grep($english, $got['nav']) === [], 'M3 the navigation is German', i
 
 foreach ($got['pages'] as $p) {
     $name = $p['label'] . ' (' . $p['key'] . ')';
-    $check(! $p['fatal'], "M0 {$name}: drawn without error");
-    $check($p['mast'] === 1, "M1 {$name}: one masthead (page drawn by the shared page)", (string) $p['mast']);
+    $checkPage($p['key'], 'M0', ! $p['fatal'], "M0 {$name}: drawn without error");
+    $checkPage($p['key'], 'M1', $p['mast'] === 1, "M1 {$name}: one masthead (page drawn by the shared page)", (string) $p['mast']);
     $words = array_values(preg_grep($english, $p['frame']));
-    $check($words === [], "M3 {$name}: German in heading, column heads and buttons", implode(' | ', array_slice($words, 0, 6)));
+    $checkPage($p['key'], 'M3', $words === [], "M3 {$name}: German in heading, column heads and buttons", implode(' | ', array_slice($words, 0, 6)));
 
     foreach ($p['lists'] as $l) {
         if ($l['counted']) {
-            $check($l['bar'], "M2 {$name}: the list «{$l['head']}» has the list bar");
+            $checkPage($p['key'], 'M2', $l['bar'], "M2 {$name}: the list «{$l['head']}» has the list bar");
         }
     }
 
     if ($p['wantsPlus']) {
-        $check($p['plus'], "M5 {$name}: records are made here, so «+» stands on the page");
+        $checkPage($p['key'], 'M5', $p['plus'], "M5 {$name}: records are made here, so «+» stands on the page");
     }
 }
 

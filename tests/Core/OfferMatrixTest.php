@@ -123,4 +123,20 @@ final class OfferMatrixTest extends TestCase
         self::assertNull($m['best']);
         self::assertSame(2, $m['priced']);
     }
+
+    /** Stefan 28.12. «100 bei TME sind billiger als 50 bei Mouser»: the shop's total is that of what it really sells. */
+    #[Test]
+    public function the_total_is_that_of_the_quantity_the_shop_sells(): void
+    {
+        $m = OfferMatrix::build([['purchase' => 1, 'quantity' => 50.0, 'offers' => [
+            ['merchant' => 'TME', 'number' => 'CF1/4W-2R7', 'price' => '0.0079', 'min' => 100, 'mult' => 100, 'stock' => 15200, 'better' => ['amount' => 1000, 'total' => 1.06]],
+            ['merchant' => 'Mouser', 'number' => '603-X', 'price' => '0.10', 'stock' => 900],
+        ]]]);
+
+        self::assertSame([100.0, true, 100, 100], [$m['rows'][1]['TME']['buy'], $m['rows'][1]['TME']['more'], $m['rows'][1]['TME']['min'], $m['rows'][1]['TME']['mult']]);
+        self::assertEqualsWithDelta(0.79, $m['rows'][1]['TME']['total'], 1e-9);
+        self::assertSame(['amount' => 1000, 'total' => 1.06], $m['rows'][1]['TME']['better']);
+        self::assertSame([50.0, false], [$m['rows'][1]['Mouser']['buy'], $m['rows'][1]['Mouser']['more']]);
+        self::assertSame('TME', $m['pick'][1]);
+    }
 }

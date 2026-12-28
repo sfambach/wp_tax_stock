@@ -1867,7 +1867,7 @@ final class PurchasePage
         wp_add_inline_script('taxmod-stock-pick', '(function(){var sum=function(){var by={},n=0;document.querySelectorAll("input[type=radio][name^=\"pick[\"]:checked").forEach(function(r){'
             . 'var v;try{v=JSON.parse(r.value);}catch(e){return;}if(!v||!v.merchant){return;}'
             . 'var id=(/\\[(\\d+)\\]/.exec(r.name)||[])[1],q=document.querySelector("input[name=\"quantity["+id+"]\"]"),m=q?parseFloat(String(q.value).replace(/\\s/g,"").replace(",",".")):1;'
-            . 'm=m>1?m:1;by[v.merchant]=by[v.merchant]||{t:0,c:0};by[v.merchant].t+=parseFloat(v.price)*m;by[v.merchant].c++;n++;});'
+            . 'm=m>1?m:1;m=Math.ceil(Math.max(v.min||1,Math.ceil(m))/(v.mult||1))*(v.mult||1);by[v.merchant]=by[v.merchant]||{t:0,c:0};by[v.merchant].t+=parseFloat(v.price)*m;by[v.merchant].c++;n++;});'
             . 'document.querySelectorAll("td.taxmod-stock-shop-sum").forEach(function(td){var s=by[td.dataset.shop]||{t:0,c:0},b=td.querySelector("strong"),c=td.querySelector("span");'
             . 'if(b){b.textContent=s.t.toLocaleString("de-DE",{style:"currency",currency:"EUR"});}if(c){c.textContent=String(s.c);}});'
             . 'var p=document.querySelector(".taxmod-stock-picked");if(p){p.textContent=String(n);}};'
@@ -2227,7 +2227,8 @@ final class PurchasePage
                 continue;
             }
 
-            $value   = wp_json_encode(['merchant' => $shop, 'number' => $cell['number'], 'price' => (string) $cell['price']]) ?: '';
+            // Stefan 28.12.: minimum and steps go along — the sum and «Bestellungen erzeugen» take what the shop really sells.
+            $value   = wp_json_encode(['merchant' => $shop, 'number' => $cell['number'], 'price' => (string) $cell['price']] + array_filter(['min' => (int) ($cell['min'] ?? 1), 'mult' => (int) ($cell['mult'] ?? 1)], static fn (int $v): bool => $v > 1)) ?: '';
             // Stefan 18.12. «kein Link zu AliExpress»: the number opens the shop's product page — the offer's own, else the
             // firm's «Produkt-Link» (D-1249).
             $link    = (string) ($cell['url'] ?? '') !== '' ? (string) $cell['url']
@@ -2237,6 +2238,9 @@ final class PurchasePage
                 ['form' => $form, 'choices' => [$value => ListPage::money($cell['total'])]])
                 . '<br><span class="description">' . ($cell['stock'] === null ? $number : esc_html(sprintf(/* translators: %d: stock */ __('Stock %d', 'taxmod-stock'), $cell['stock'])) . ($cell['number'] === '' ? '' : ' · ' . $number)) . '</span>'
                 . ($cell['short'] ? ' <strong>' . esc_html__('too little', 'taxmod-stock') . '</strong>' : '')
+                // Stefan 28.12. «100 Stück · 0,79 €» for 50 wanted: what is bought when the shop sells more than wanted.
+                . (! empty($cell['more']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: %s: pieces bought */ __('buys %s pcs', 'taxmod-stock'), ListPage::number((float) $cell['buy']))) . '</span>' : '')
+                . (isset($cell['better']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: 1: pieces, 2: total */ __('from %1$s pcs: %2$s in all', 'taxmod-stock'), ListPage::number((float) $cell['better']['amount']), wp_strip_all_tags(ListPage::money($cell['better']['total'])))) . '</span>' : '')
                 // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
                 . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Price stored at the source, not queried again. «Query all shops» fetches the current one.', 'taxmod-stock') . '">'
                     . esc_html((string) ($cell['note'] ?? '')) . '</span>' : '');

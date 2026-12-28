@@ -71,4 +71,18 @@ final class ApiOffersTest extends TestCase
         self::assertNull(ApiOffers::firmOf([12 => 'LCSC Electronics'], 'Mouser', ApiOffers::SHOP_FIRMS), 'an assigned firm not in the register');
         self::assertNull(ApiOffers::firmOf($firms, '', ApiOffers::SHOP_FIRMS));
     }
+
+    /** Stefan 28.12.: TME sells 2R7 in 100s — 100 are bought, and a cheaper higher break is named as a hint. */
+    #[Test]
+    public function minimum_steps_and_a_cheaper_higher_break_go_along(): void
+    {
+        $offers = [['merchant' => 'TME', 'number' => 'CF1/4W-2R7', 'stock' => 15200, 'currency' => 'EUR', 'min' => 100, 'mult' => 100,
+            'breaks' => [[100, '0.00785'], [500, '0.00539'], [1000, '0.0006']]]];
+
+        $row = ApiOffers::best($offers, 'TME Germany', 'CF1/4W-2R7', 50, self::euro());
+
+        self::assertSame(['100', 100, 100, 0.0079], [$row['quantity'] ?? null, $row['min'] ?? null, $row['mult'] ?? null, $row['price'] ?? null]);
+        self::assertSame(['amount' => 1000, 'total' => 0.6], $row['better'] ?? null);
+        self::assertArrayNotHasKey('better', ApiOffers::best([['merchant' => 'TME', 'number' => 'X', 'stock' => 9, 'currency' => 'EUR', 'breaks' => [[1, '0.10'], [10, '0.09']]]], 'TME', 'X', 5, self::euro()) ?? []);
+    }
 }

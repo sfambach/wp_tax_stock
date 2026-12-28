@@ -47,6 +47,10 @@ final class CartOffers
                 'stock'        => isset($row['stock']) && is_int($row['stock']) ? $row['stock'] : null,
                 'description'  => sprintf('%s %s', $source, $date),
                 'url'          => preg_match('#^https?://#i', trim((string) ($row['url'] ?? ''))) === 1 ? trim((string) $row['url']) : null,
+                // Stefan 28.12.: what the shop sells at least and in which steps, and a cheaper higher break (API answers).
+                'min'          => isset($row['min']) && (int) $row['min'] > 1 ? (int) $row['min'] : null,
+                'mult'         => isset($row['mult']) && (int) $row['mult'] > 1 ? (int) $row['mult'] : null,
+                'better'       => isset($row['better']) && is_array($row['better']) ? $row['better'] : null,
                 'until'        => $now + self::DAYS * 86400,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }

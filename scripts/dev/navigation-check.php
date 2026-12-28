@@ -226,6 +226,25 @@ $_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-deep'];
 // G3 (Stefan 21.12.): the frame's look is the stylesheet assets/logistics-shell.css, enqueued on every logistics page.
 $tief = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>') . "\n" . (string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css');
 $pruefe(substr_count($tief, 'taxmod-shell-group is-open') === 2 && str_contains($tief, '>Ebene B</a><ul><li><a') && str_contains($tief, 'aria-current="page">Tief</a>'), 'a page with a path of two groups stands three levels deep, its groups open (n levels)');
+// Stefan 28.12.2026: «Entwicklung & Fertigung» — a group's head page opens the group and is not listed in it; groups stand by
+// `position`, whichever module brings their points; a nested group opens only on its own branch.
+add_filter(ModulePage::FILTER, static fn (array $pages): array => [...$pages,
+    ['slug' => '__navcheck-h-member', 'label' => 'Glied', 'area' => 'production', 'path' => ['Gruppe K', 'Unter U'], 'position' => 3, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-h-dev', 'label' => 'Vorn', 'area' => 'production', 'path' => ['Gruppe E'], 'position' => 1, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-h-head', 'label' => 'Gruppe K', 'area' => 'production', 'path' => ['Gruppe K'], 'head' => true, 'position' => 2, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-h-sub', 'label' => 'Unter U', 'area' => 'production', 'path' => ['Gruppe K', 'Unter U'], 'head' => true, 'position' => 3, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-h-late', 'label' => 'Nachzügler', 'area' => 'production', 'path' => ['Gruppe E'], 'position' => 90, 'render' => static fn (): string => ''],
+]);
+ModulePage::capture();
+$prodKeys = array_column(array_values(array_filter(LogisticsShell::navigation()->areas(), static fn (array $area): bool => $area['key'] === 'production'))[0]['items'] ?? [], 'key');
+$pruefe(array_search('module-__navcheck-h-late', $prodKeys, true) === array_search('module-__navcheck-h-dev', $prodKeys, true) + 1, 'Entwicklung & Fertigung: points of one group stand together by position (' . implode(', ', $prodKeys) . ')');
+$_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-h-head'];
+$kopfNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
+$pruefe(str_contains($kopfNav, '>Entwicklung &amp; Fertigung</a>') && str_contains($kopfNav, 'module=__navcheck-h-head') && str_contains($kopfNav, 'aria-current="page">Gruppe K</a>') && substr_count($kopfNav, '>Gruppe K</a>') === 1
+    && preg_match('~<li class="taxmod-shell-group"><a href="[^"]*module=__navcheck-h-sub~', $kopfNav) === 1, 'a head page is the group\'s link, marked when open, not listed twice; the nested group stays shut off its branch');
+$_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-h-member'];
+$kopfNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
+$pruefe(str_contains($kopfNav, 'module=__navcheck-h-sub') && str_contains($kopfNav, 'aria-current="page">Glied</a>'), 'a point in the nested group opens both groups and is marked');
 // D-1521, his word 2026-11-20 «die Box rechts, die verschwindet ein bisschen aus dem Bild raus»: the shell keeps WordPress's right margin.
 $pruefe((bool) preg_match('~\.taxmod-shell\{[^}]*margin:10px 20px 0 0~', $tief), 'D-1521: the shell keeps a right margin, a box on the right stays inside the screen');
 $pruefe(str_contains($tief, '<div class="taxmod-split-pane taxmod-shell-column"><div class="taxmod-shell-head">Tax Logistik</div><nav') && ! str_contains($tief, 'taxmod-shell-title">Logistik') && (bool) preg_match('~\.taxmod-shell-head,\.taxmod-shell-main>h2:first-child\{[^}]*min-height:var\(--taxmod-head-height~', $tief), 'D-1521: a box as high as the page head stands above the menu, so menu and content start on one line');

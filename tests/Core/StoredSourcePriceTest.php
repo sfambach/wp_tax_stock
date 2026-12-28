@@ -55,7 +55,7 @@ final class StoredSourcePriceTest extends TestCase
         ]);
 
         self::assertCount(2, $offers);
-        self::assertSame(['merchant' => 'DigiKey', 'number' => 'D-2', 'price' => '0.5', 'currency' => 'EUR', 'min' => 100, 'description' => 'Gespeichert 10.12.2026', 'stored' => true], $offers[1]);
+        self::assertSame(['merchant' => 'DigiKey', 'number' => 'D-2', 'price' => '0.5', 'currency' => 'EUR', 'min' => 100, 'description' => 'Gespeichert 10.12.2026', 'date' => '2026-12-10', 'stored' => true], $offers[1]);
         self::assertTrue(StoredSourcePrice::isStored($offers[1]));
         self::assertFalse(StoredSourcePrice::isStored($offers[0]));
     }

@@ -99,6 +99,8 @@ final class StoredSourcePrice
                 'currency'    => 'EUR',
                 'min'         => $price['quantity'] !== null && $price['quantity'] > 1.0 ? (int) ceil($price['quantity']) : null,
                 'description' => trim('Gespeichert ' . self::day($price['date'])),
+                // Stefan 28.12.: the day of the price, so a fresh one is not asked again.
+                'date'        => $price['date'],
                 self::MARK    => true,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }

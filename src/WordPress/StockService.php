@@ -6061,7 +6061,8 @@ final class StockService
             ], static fn (mixed $v): bool => $v !== '' && $v !== 0 && $v !== [] && $v !== false));
 
             if ($choice !== '') {
-                return $choice;
+                // Stefan 2026-12-28: a scanned place or box label lands in the place a process waits for, not on the box's page.
+                return self::scanTarget($choice, ['O', 'K']);
             }
         }
 
@@ -6072,6 +6073,17 @@ final class StockService
         }
 
         return SelectMarkup::of($name, array_diff_key($this->places(), array_flip($hidden)), $chosen > 0 ? (string) $chosen : null, formId: $form, nothingWord: '—');
+    }
+
+    /**
+     * Stefan 2026-12-28 «Scan-Modul zentral in den Kopf»: a process field marked for the head's scan — a code of these kinds goes into it
+     * instead of opening its record. An older modeller without the head field draws the field as it is.
+     *
+     * @param list<string> $takes label letters, `gtin` for an EAN
+     */
+    public static function scanTarget(string $field, array $takes): string
+    {
+        return class_exists(\Taxmod\WordPress\Admin\HeadScan::class) ? \Taxmod\WordPress\Admin\HeadScan::target($field, $takes) : $field;
     }
 
     /**

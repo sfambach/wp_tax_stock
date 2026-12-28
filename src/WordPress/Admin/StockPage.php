@@ -2447,7 +2447,7 @@ final class StockPage
         $bar = Bar::buttons([
             [$edit, ListPage::button(__('Reorder', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
                 $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label), $this->deleteThingDialog($thing)],
-            [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value)],
+            [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'))],
         ]);
 
         $stock   = $view === 'bestand' ? $this->stockView($thing) : ['details' => '', 'sections' => []];
@@ -10173,13 +10173,14 @@ final class StockPage
         // with the typed name, the group chosen on its left; the new material is chosen at once.
         $create = $create && current_user_can(StockRights::ofKind('materialanlegen'));
 
-        return \Taxmod\WordPress\Admin\RecordPick::remote($name, $value, $word, [
+        // Stefan 2026-12-28: a scanned material label or EAN lands in the material a process waits for (head scan field).
+        return StockService::scanTarget(\Taxmod\WordPress\Admin\RecordPick::remote($name, $value, $word, [
             'search' => $placeholder === '' ? __('Find material …', 'taxmod-stock') : $placeholder,
             'tree'   => __('Choose in the tree', 'taxmod-stock'),
             'clear'  => __('Reset', 'taxmod-stock'),
         ], $wrap, $value === null || $purchase === null ? '' : 'taxmod-stock-material-' . $purchase, '', [],
             /* translators: %s: the name typed in the search */
-            $create ? ['create' => __('Create «%s»', 'taxmod-stock'), 'new' => __('Create new material', 'taxmod-stock')] + $mask : [])
+            $create ? ['create' => __('Create «%s»', 'taxmod-stock'), 'new' => __('Create new material', 'taxmod-stock')] + $mask : []), ['M', 'gtin'])
             . ($create ? \Taxmod\WordPress\Admin\RecordPick::words() : '');
     }
 
@@ -10807,7 +10808,7 @@ final class StockPage
             Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, ListPage::filters(self::FILTER_FORM, $filters) . $more, true, $asking, self::SEARCH_SPOT)
         );
 
-        return str_replace(self::SEARCH_SPOT, ListPage::searchBox(self::FILTER_FORM, $list->search, $placeholder, $hidden, __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value), $bar);
+        return str_replace(self::SEARCH_SPOT, ListPage::searchBox(self::FILTER_FORM, $list->search, $placeholder, $hidden, __('Search', 'taxmod-stock')), $bar);
     }
 
     /**

@@ -61,5 +61,11 @@ $check(substr_count($html, 'taxmod-stock-scan-card') === 1 && str_contains($html
 $html = $page('zz-nothing-' . wp_generate_password(6, false));
 $check(str_contains($html, 'notice-warning') && ! str_contains($html, 'taxmod-stock-scan-card'), 'an unknown code warns and shows no card');
 
+// Stefan 2026-12-28 (head scan field): a text that is no code is searched by name; the stock's hits come grouped, the material linked.
+$check(str_contains((string) apply_filters('taxmod_head_scan_url', ''), ScanPage::VIEW . '=1'), 'the stock offers its scan page to the head\'s scan field (it replaces the old scan listener)');
+$html = $page('__scan Buzzer');
+$check(substr_count($html, 'taxmod-stock-scan-hits') >= 1 && str_contains($html, '__scan Buzzer 3V') && str_contains($html, 'M-' . $thing), 'a name finds the material in the list of hits, with its number');
+$check(ScanPage::found([], 'zz') === [], 'a text shorter than three letters is not searched by name');
+
 echo $bad === 0 ? "all green\n" : "$bad FAIL\n";
 exit($bad === 0 ? 0 : 1);

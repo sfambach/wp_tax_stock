@@ -53,7 +53,7 @@ final class CockpitPage
             return (new TidyPage())->render();
         }
 
-        // Stage 1.7: the scan page for the phone and the hand scanner.
+        // Stage 1.7: the scan page for the phone and the hand scanner — since 2026-12-28 reached from the head's scan field.
         if (isset($_GET[UnderwayPage::VIEW])) {
             return (new UnderwayPage())->render();
         }
@@ -74,7 +74,7 @@ final class CockpitPage
             // *The cockpit adds the key figures chosen on any node of the model (D-1149); an overview keeps to its items.*
             // D-1241: the period (D-1167) stands below what is due, on the same page; it is no longer an item of its own.
             $html .= $found === null
-                ? '<p class="taxmod-stock-scan-open">' . \Taxmod\WordPress\Admin\Link::to(ScanPage::url(), __('Scan', 'taxmod-stock'), 'button button-large') . UnderwayPage::button() . '</p>' . $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
+                ? '<p class="taxmod-stock-scan-open">' . UnderwayPage::button() . '</p>' . $this->tiles($this->dueTiles()) . $this->slowPagesTile() . Tiles::metricsGrid()
                     . Screen::title(__('Period', 'taxmod-stock'), 'taxmod-tiles-heading', PeriodPage::ANCHOR)
                     . (new PeriodPage($this->inbound->stock()))->render()
                 // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.

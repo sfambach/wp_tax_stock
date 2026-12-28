@@ -371,7 +371,7 @@ final class InboundPage
         }
 
         // D-1500 (D-1462): the search stands in the list's one bar, on the right — not in a row of its own above it.
-        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
+        $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'));
         $html      = $bar;
 
         // D-1440, his words 2026-11-18 11:33/11:36: «oder ich zeige gleich die Position», «einbuchen … sollte das Teil des
@@ -1562,7 +1562,7 @@ final class InboundPage
     public static function orderSearch(string $value, string $placeholder = ''): string
     {
         return ListPage::searchBox('taxmod-stock-order-search', $value, $placeholder === '' ? __('Find next order …', 'taxmod-stock') : $placeholder,
-            ['page' => self::PAGE, 'tab' => self::ALL], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
+            ['page' => self::PAGE, 'tab' => self::ALL], __('Search', 'taxmod-stock'));
     }
 
     /**

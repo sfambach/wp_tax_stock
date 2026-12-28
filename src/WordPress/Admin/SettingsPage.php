@@ -16,7 +16,9 @@ use TaxmodStock\WordPress\NightOffers;
 use TaxmodStock\WordPress\StockService;
 
 /**
- * Logistik › Einstellungen › Grundeinstellungen (D-1085): the business settings of the stock, inside the stock interface —
+ * Logistik › Einstellungen › Grundeinstellungen (D-1085): the general settings of the stock, inside the stock interface —
+ * where material is and the tab view. Since Stefan's word 28.12.2026 the sections of a process (purchasing, goods in,
+ * put-away) are drawn here but stand on Einstellungen › Prozesse ({@see ProcessSettings}); before that:
  * branches without material, the place for purchases without material (D-972), the test place (D-1111); the place and the test of a group are group properties (D-1259)
  * (D-1111) and the view of the tabs. The technical structure ids stay on the modeller's Configuration tab «Lager» ({@see SettingsTab}).
  *
@@ -56,7 +58,12 @@ final class SettingsPage
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             // D-1308: «Speichern» in the toolbar above the form.
             . Bar::buttons([[StockPage::saveButton()]])
-            . $this->materialInSection() . $this->placesSection() . $this->testsSection() . $this->purchaseSection() . $this->viewsSection()
+            // Stefan 28.12.2026: purchasing, goods in and put-away stand under Einstellungen › Prozesse ({@see ProcessSettings}).
+            . $this->materialInSection()
+            // Without the modeller's lines (an older modeller) the process sections stay here, with their headings.
+            . (ProcessSettings::active() ? '' : $this->placesSection(__('Put-away', 'taxmod-stock')) . $this->inboundSection(__('Goods in', 'taxmod-stock'))
+                . $this->purchaseSection(__('Purchasing', 'taxmod-stock')) . ListPage::settings([array_diff_key(self::productionInboundLine(), ['save' => true])]))
+            . $this->viewsSection()
             . '</form>', (string) TAXMOD_STOCK_VERSION);
     }
 
@@ -190,11 +197,11 @@ final class SettingsPage
     }
 
     /** D-972: the place for a purchase without material; the place of a group is set in its Lager view (D-1259). */
-    private function placesSection(): string
+    public function placesSection(string $title = ''): string
     {
         $stock = new StockService();
 
-        return self::section(__('Put-away', 'taxmod-stock'), 'taxmod_stock_places_sent', ListPage::settings([['label' => __('Storage place for order items without material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
+        return self::section($title, 'taxmod_stock_places_sent', ListPage::settings([['label' => __('Storage place for order items without material', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_unreferenced', (int) $stock->locationSettings()->unreferenced),
                 'hint' => __('Goods in suggests the material\'s storage place, otherwise the default storage place of its group (set in the group\'s stock view, inherited downwards), otherwise the structure\'s default place, otherwise this one.', 'taxmod-stock')],
                 // His word 2026-11-22: «mach sie schaltbar und nimm sie standardmäßig raus».
                 ['label' => __('Block transfers between reserved areas', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'taxmod_stock_area_lock', '1', ['checked' => $stock->locksBetweenAreas()]),
@@ -225,14 +232,17 @@ final class SettingsPage
         return self::section(__('Material', 'taxmod-stock'), 'taxmod_stock_material_in_sent', ListPage::settings($rows));
     }
 
-    /** D-1002, D-1111: the goods receipt's test place and its archive; which groups are tested is a group property (D-1259). */
-    private function testsSection(): string
+    /**
+     * Prozesse › Wareneingang (Stefan 28.12.2026): D-1002, D-1111 the goods receipt's test place and its archive; which groups
+     * are tested is a group property (D-1259). The demand's archive went to Einkauf, the manufacturing goods-in place to Fertigung.
+     */
+    public function inboundSection(string $title = ''): string
     {
         $stock    = new StockService();
         $settings = $stock->testSettings();
 
         // D-1521: name | field | explanation in three columns.
-        return self::section(__('Test after goods in', 'taxmod-stock'), 'taxmod_stock_tests_sent', ''
+        return self::section($title, 'taxmod_stock_tests_sent', ''
             // D-1541: what needs a test is said by the test rules; until the first rule, by the group property (D-1259).
             . '<p>' . esc_html__('Used stock lots that a test rule fits (Settings › Test rules) appear after goods in under Logistics › Goods in › Test; new goods do not. As long as there is no rule, «Test after goods in» at the group still applies.', 'taxmod-stock') . '</p>'
             . ListPage::settings([
@@ -240,8 +250,6 @@ final class SettingsPage
                     'hint' => __('Older orders count as order history and go straight under «Archived».', 'taxmod-stock')],
                 ['label' => __('Archive after', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_inbound_archive_days', (string) $stock->inboundArchiveDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock'),
                     'hint' => __('Booked-in orders move under «Archived» this many days after «Received on».', 'taxmod-stock')],
-                ['label' => __('Archive finished demand after', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock'),
-                    'hint' => __('A demand that has gone entirely into orders appears under «Finished» and, this many days after its last order, under «Archived».', 'taxmod-stock')],
                 // D-1375, his wish 2026-11-15 «prozentsatz in den einstellungen festlegbar»; his choice 2026-12-03: 50 %, both ways, one setting for all.
                 ['label' => __('Price warning from', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_warn_percent', (string) $stock->priceWarnPercent(), ['min' => 1]) . ' ' . esc_html__('% deviation from the last order item', 'taxmod-stock'),
                     'hint' => __('Goods in warns when the unit price lies this much above or below the last order item of the same material; booking in then only works after «Price is right».', 'taxmod-stock')],
@@ -251,10 +259,33 @@ final class SettingsPage
                 // D-1440: where «Einlagern» puts a purchase without a place.
                 ['label' => __('Goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
                     'hint' => __('«Put away» puts an order item without a storage place here; from there it goes to its place by transfer. Empty: «Put away» needs a storage place in the row.', 'taxmod-stock')],
-                // D-1303: where finished boards come in, an ordinary place the setting names.
-                ['label' => __('Production goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
-                    'hint' => __('Finished boards from manufacturing arrive here.', 'taxmod-stock')],
             ]));
+    }
+
+    /** D-1303: where finished boards come in, an ordinary place the setting names — a line of Prozesse › Fertigung. */
+    public static function productionInboundLine(): array
+    {
+        $stock = new StockService();
+
+        return ['label' => __('Production goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_production_inbound', $stock->productionInbound()),
+            'hint' => __('Finished boards from manufacturing arrive here.', 'taxmod-stock'),
+            'save' => static function (array $post): void {
+                if (! array_key_exists('taxmod_stock_production_inbound', $post)) {
+                    return;
+                }
+
+                update_option(StockService::PRODUCTION_INBOUND, self::knownPlace(absint($post['taxmod_stock_production_inbound'])), false);
+            }];
+    }
+
+    /** A storage place that exists, else 0. */
+    private static function knownPlace(int $place): int
+    {
+        try {
+            return isset((new StockService())->places()[$place]) ? $place : 0;
+        } catch (StockError) {
+            return 0;
+        }
     }
 
     /**
@@ -265,19 +296,24 @@ final class SettingsPage
      */
     private static function section(string $title, string $sent, string $body): string
     {
-        return Screen::title($title) . '<input type="hidden" name="' . esc_attr($sent) . '" value="1">' . $body;
+        return ($title === '' ? '' : Screen::title($title)) . '<input type="hidden" name="' . esc_attr($sent) . '" value="1">' . $body;
     }
 
     /**
      * Stefan 16.12. (Karte «Jetzt bauen»): the standard shops — every new demand is asked at them from the start, so their
      * columns stand and «Alle Shops abfragen» asks them in one go. Firms of the register, chosen as anywhere else (D-1182).
      */
-    private function purchaseSection(): string
+    public function purchaseSection(string $title = ''): string
     {
         $stock = new StockService();
+        // Stefan 28.12.2026: the demand's archive belongs to purchasing (it stood under «Test after goods in»).
+        $noShops = ! $stock->structure()->hasField('order_asked');
+        $archive = self::section($noShops ? $title : '', 'taxmod_stock_demand_archive_sent', ListPage::settings([['label' => __('Archive finished demand after', 'taxmod-stock'),
+            'control' => ListPage::field(InputKind::Number, 'taxmod_stock_demand_archive_days', (string) $stock->demandArchiveDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock'),
+            'hint' => __('A demand that has gone entirely into orders appears under «Finished» and, this many days after its last order, under «Archived».', 'taxmod-stock')]]));
 
-        if (! $stock->structure()->hasField('order_asked')) {
-            return '';
+        if ($noShops) {
+            return $archive;
         }
 
         $shops = $stock->standardShops();
@@ -320,7 +356,7 @@ final class SettingsPage
             'hint' => __('A price at a source younger than this is used without asking the shop again; an older one is asked anew and written again.', 'taxmod-stock'),
             'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_days', (string) (new StockService())->priceDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock')];
 
-        return self::section(__('Purchasing', 'taxmod-stock'), 'taxmod_stock_standard_shops_sent', ListPage::settings($rows));
+        return self::section($title, 'taxmod_stock_standard_shops_sent', ListPage::settings($rows)) . $archive;
     }
 
     /** @param array<string, mixed> $post already unslashed */
@@ -400,34 +436,18 @@ final class SettingsPage
             }
         }
 
+        // Without the modeller's lines (ProcessSettings) the manufacturing goods-in place stands on this page.
+        if (! ProcessSettings::active()) {
+            (self::productionInboundLine()['save'])($post);
+        }
+
+        if (! empty($post['taxmod_stock_demand_archive_sent']) && absint($post['taxmod_stock_demand_archive_days'] ?? 0) > 0) {
+            update_option(StockService::DEMAND_ARCHIVE_DAYS, absint($post['taxmod_stock_demand_archive_days']), false);
+        }
+
         if (! empty($post['taxmod_stock_tests_sent'])) {
-            $place = absint($post['taxmod_stock_test_place'] ?? 0);
-
-            try {
-                $place = isset((new StockService())->places()[$place]) ? $place : 0;
-            } catch (StockError) {
-                $place = 0;
-            }
-
-            update_option(StockService::TESTS, ['place' => TestSettings::fromArray(['place' => $place])->place], false);
-            $inbound = absint($post['taxmod_stock_production_inbound'] ?? 0);
-
-            try {
-                $inbound = isset((new StockService())->places()[$inbound]) ? $inbound : 0;
-            } catch (StockError) {
-                $inbound = 0;
-            }
-
-            update_option(StockService::PRODUCTION_INBOUND, $inbound, false);
-            $arrival = absint($post['taxmod_stock_receipt_inbound'] ?? 0);
-
-            try {
-                $arrival = isset((new StockService())->places()[$arrival]) ? $arrival : 0;
-            } catch (StockError) {
-                $arrival = 0;
-            }
-
-            update_option(StockService::RECEIPT_INBOUND, $arrival, false);
+            update_option(StockService::TESTS, ['place' => TestSettings::fromArray(['place' => self::knownPlace(absint($post['taxmod_stock_test_place'] ?? 0))])->place], false);
+            update_option(StockService::RECEIPT_INBOUND, self::knownPlace(absint($post['taxmod_stock_receipt_inbound'] ?? 0)), false);
             $since = sanitize_text_field((string) ($post['taxmod_stock_inbound_since'] ?? ''));
 
             if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $since) === 1) {
@@ -436,10 +456,6 @@ final class SettingsPage
 
             if (absint($post['taxmod_stock_inbound_archive_days'] ?? 0) > 0) {
                 update_option(StockService::INBOUND_ARCHIVE_DAYS, absint($post['taxmod_stock_inbound_archive_days']), false);
-            }
-
-            if (absint($post['taxmod_stock_demand_archive_days'] ?? 0) > 0) {
-                update_option(StockService::DEMAND_ARCHIVE_DAYS, absint($post['taxmod_stock_demand_archive_days']), false);
             }
 
             if (absint($post['taxmod_stock_price_warn_percent'] ?? 0) > 0) {

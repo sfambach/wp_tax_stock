@@ -423,7 +423,7 @@ final class PurchasePage
             'backLabel' => ['beendet' => __('To «Finished»', 'taxmod-stock'), 'archiviert' => __('To «Archived»', 'taxmod-stock')][$from] ?? __('To the demand', 'taxmod-stock'),
             // Stefan 2026-12-18: the head every record page has; a demand has no pictures of its own, so its materials' stand in.
             'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))]], 'pictures' => $this->linePictures($lines, $purchases)],
-            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('move', 'bedarf')
+            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
             'status'    => $this->demandSteps($demand, $lines, $orders, $purchases),
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
@@ -434,7 +434,7 @@ final class PurchasePage
                 ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Create orders', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
                     attributes: ['title' => __('One draft per chosen shop; way back: order → demand', 'taxmod-stock')])]),
                 $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]]),
-            'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('sourcepicked', 'bedarf')
+            'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('sourcepicked', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>')
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form, $matrix, $move),
         ];
@@ -499,66 +499,13 @@ final class PurchasePage
             return '';
         }
 
-        $groups = ['bedarf' => [], 'bestellen' => [], 'bestellt' => [], 'beendet' => [], 'archiviert' => [], 'verworfen' => []];
-
-        $brackets = $p->brackets($purchases);
-        $into     = $p->passedInto($orders, $purchases);
-        // D-1692: the two dates from the orders' own fields, not every order's goods receipt.
-        $dates    = $this->inbound->orderDates();
-        $placed   = array_filter(array_map(static fn (array $d): string => $d['ordered'], $dates));
-        $days     = $this->stock->demandArchiveDays();
-        $today    = current_time('Y-m-d');
-
-        // Stefan 08.12. «sind die nicht alle schon we gebucht?»: 731 old imports stood «zugestellt» without «Eingegangen am»,
-        // though every purchase has its lot. An order all of whose purchases are booked or closed without stock is no longer
-        // «Bestellt» — read once from the lots' «Kauf» alone, not the whole book (D-1692).
-        $inStock = function (int $order) use ($orders): bool {
-            static $booked = null;
-            static $closed = null;
-
-            if ($booked === null) {
-                $s      = $this->stock->structure();
-                $lots   = $this->stock->table('lot');
-                $booked = [];
-
-                foreach ($lots->ids() as $lot) {
-                    $booked[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
-                }
-
-                $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
-            }
-
-            return NotStocked::allIn($this->stock->structure(), $orders, $order, $booked, $closed);
-        };
-
-        foreach ($orders->ids() as $id) {
-            $group = match (true) {
-                ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
-                $p->isDemand($id, $orders)                                                           => 'bedarf',
-                $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
-                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === '' && ! $inStock($id)  => 'bestellt',
-                $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
-                default                                                                              => null,
-            };
-
-            if ($group !== null) {
-                $groups[$group][] = $id;
-            }
-        }
+        $groups = $this->groups($orders, $purchases);
 
         // D-1692: the list below minimum reads the whole book; only its own tab draws it and counts it. Measured 05.12. live: a kept
         // count (D-1198) was forgotten by any booking in between, so «Bedarf» still read lots, lines and Lager whole (1.2 s, 86 MB).
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
-        // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
-        // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
-        $bar     = StatusBar::process([
-            ['bedarf', __('Demand', 'taxmod-stock'), count($groups['bedarf'])],
-            ['bestellen', __('Place order', 'taxmod-stock'), count($groups['bestellen'])],
-            ['bestellt', __('Ordered', 'taxmod-stock'), count($groups['bestellt'])],
-            ['beendet', __('Finished', 'taxmod-stock'), count($groups['beendet'])],
-            ['archiviert', __('Archived', 'taxmod-stock'), count($groups['archiviert'])],
-        ], match ($tab) { 'neu' => 'nachbestellen', 'angebote' => 'bedarf', 'einlesen' => 'bestellen', default => $tab }, static fn (string $slug): string => self::url(['tab' => $slug]),
-            [['nachbestellen', __('Below minimum stock', 'taxmod-stock'), $reorder === null ? null : count($reorder)], ['verworfen', __('Discarded', 'taxmod-stock'), count($groups['verworfen'])]]);
+        // Stefan 28.12.2026 (card «Ja, wie im Bild»): one bar for purchasing and goods in; «Bestellt» is the goods in's list.
+        $bar     = PurchaseProcess::bar($tab, ['bedarf' => count($groups['bedarf']), 'bestellen' => count($groups['bestellen'])]);
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);
@@ -616,6 +563,93 @@ final class PurchasePage
             }) !== [] ? $this->bulkBar($tab, $bulk, $count)
                 : \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: entries */ _n('%d entry', '%d entries', $count, 'taxmod-stock'), $count), '', '', true))
             . \Taxmod\WordPress\Admin\Table::list($columns, $rows);
+    }
+
+
+    /**
+     * The lists of the purchasing page by tab — Bedarf and Einkaufsliste for the process bar, finished and archived demands for
+     * «Abgeschlossen › Archiv» — kept until an order, a purchase or a lot changes, like the goods in's
+     * stages (D-1738); the day is part of it, because a finished demand moves into the archive with it.
+     *
+     * @return array<string, int>
+     */
+    public static function stageCounts(): array
+    {
+        $build = static function (): array {
+            $page      = new self();
+            $groups    = $page->groups($page->stock->table('order'), $page->stock->table('purchase'));
+
+            return array_map('count', $groups);
+        };
+
+        try {
+            $s     = (new StockService())->structure();
+            $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line']);
+
+            return method_exists(\Taxmod\WordPress\Admin\Tiles::class, 'cachedCountsOf')
+                ? \Taxmod\WordPress\Admin\Tiles::cachedCountsOf($nodes, 'stock.purchase.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d'), $build)
+                : $build();
+        } catch (StockError) {
+            return [];
+        }
+    }
+
+    /**
+     * The orders of each purchasing list: demand, shopping list, ordered, finished, archived, discarded.
+     *
+     * @return array{bedarf: list<int>, bestellen: list<int>, bestellt: list<int>, beendet: list<int>, archiviert: list<int>, verworfen: list<int>}
+     */
+    private function groups(Table $orders, Table $purchases): array
+    {
+        $p      = $this->stock->purchasing();
+        $groups = ['bedarf' => [], 'bestellen' => [], 'bestellt' => [], 'beendet' => [], 'archiviert' => [], 'verworfen' => []];
+
+        $brackets = $p->brackets($purchases);
+        $into     = $p->passedInto($orders, $purchases);
+        // D-1692: the two dates from the orders' own fields, not every order's goods receipt.
+        $dates    = $this->inbound->orderDates();
+        $placed   = array_filter(array_map(static fn (array $d): string => $d['ordered'], $dates));
+        $days     = $this->stock->demandArchiveDays();
+        $today    = current_time('Y-m-d');
+
+        // Stefan 08.12. «sind die nicht alle schon we gebucht?»: 731 old imports stood «zugestellt» without «Eingegangen am»,
+        // though every purchase has its lot. An order all of whose purchases are booked or closed without stock is no longer
+        // «Bestellt» — read once from the lots' «Kauf» alone, not the whole book (D-1692).
+        $inStock = function (int $order) use ($orders): bool {
+            static $booked = null;
+            static $closed = null;
+
+            if ($booked === null) {
+                $s      = $this->stock->structure();
+                $lots   = $this->stock->table('lot');
+                $booked = [];
+
+                foreach ($lots->ids() as $lot) {
+                    $booked[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
+                }
+
+                $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
+            }
+
+            return NotStocked::allIn($this->stock->structure(), $orders, $order, $booked, $closed);
+        };
+
+        foreach ($orders->ids() as $id) {
+            $group = match (true) {
+                ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
+                $p->isDemand($id, $orders)                                                           => 'bedarf',
+                $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
+                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === '' && ! $inStock($id)  => 'bestellt',
+                $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
+                default                                                                              => null,
+            };
+
+            if ($group !== null) {
+                $groups[$group][] = $id;
+            }
+        }
+
+        return $groups;
     }
 
     /**
@@ -898,7 +932,7 @@ final class PurchasePage
         // The ticks serve several acts, so the form carries no «op» of its own: each button sends its own.
         $form     = $tab === 'bestellen' && $lines !== [] ? 'taxmod-stock-draft-move' : '';
         $draft    = $form !== '';
-        $hold     = $form === '' ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        $hold     = $form === '' ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>';
         // Stefan 08.12. (D-1611): in a draft the ticked positions go back into their demand together.
@@ -2406,7 +2440,8 @@ final class PurchasePage
     /** D-1500: a row's action is an icon square (`$row`), a toolbar's a text button. */
     private function button(string $op, int $order, int $purchase, string $label, string $tab, bool $primary, string $confirm = '', bool $row = false): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"'
+        // F62 (Stefan 28.12.2026): an act on the order or demand asks first while its quantities or head fields are unsaved.
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline"' . \TaxmodStock\WordPress\Plugin::leaves()
             . ($confirm === '' ? '' : ListPage::confirm($confirm)) . '>'
             . $this->hidden($op, $tab) . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ($purchase > 0 ? '<input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">' : '')

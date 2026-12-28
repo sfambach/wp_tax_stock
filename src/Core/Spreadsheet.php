@@ -21,6 +21,8 @@ final class Spreadsheet
     private const ZIP  = "PK\x03\x04";
     private const FREE = 0xFFFFFFFF;
     private const END  = 0xFFFFFFFE;
+    /** Prüftor D-1848: no part of an .xlsx is unpacked beyond this (zip bomb). */
+    private const XML_MAX = 8 * 1024 * 1024;
 
     /** Whether the bytes are a workbook this class reads (not whether it reads them well). */
     public static function is(string $bytes): bool
@@ -97,18 +99,18 @@ final class Spreadsheet
             $dif = $u32($at($dif) + $sector - 4);
         }
 
-        $fat = [];
+        // Prüftor D-1848: the FAT built in one merge, not by spreading inside the loop.
+        $fat = array_merge(...array_map(static fn (int $id): array => array_values(unpack('V*', substr($bytes, $at($id), $sector)) ?: []), $fatIds ?: [0]));
+        $fat = $fatIds === [] ? [] : $fat;
+        $max = strlen($bytes);
 
-        foreach ($fatIds as $id) {
-            $fat = [...$fat, ...array_values(unpack('V*', substr($bytes, $at($id), $sector)) ?: [])];
-        }
+        // Prüftor D-1848: a cyclic chain stops as soon as it read more than the whole file holds, or visited more sectors than exist.
+        $chain = static function (int $start, array $table, \Closure $read, int $size) use ($max): string {
+            $out   = '';
+            $steps = count($table) + 1;
 
-        $chain = static function (int $start, array $table, \Closure $read, int $size) : string {
-            $out = '';
-
-            for ($id = $start, $guard = 0; $id >= 0 && $id < count($table) + 1 && $id !== self::END && $id !== self::FREE && $guard < 1000000; $guard++) {
+            for ($id = $start; $id >= 0 && $id !== self::END && $id !== self::FREE && strlen($out) <= $max && $steps-- > 0; $id = $table[$id] ?? self::END) {
                 $out .= $read($id, $size);
-                $id   = $table[$id] ?? self::END;
             }
 
             return $out;
@@ -281,7 +283,7 @@ final class Spreadsheet
             }
 
             $strings = [];
-            $shared  = $zip->getFromName('xl/sharedStrings.xml');
+            $shared  = $zip->getFromName('xl/sharedStrings.xml', self::XML_MAX);
 
             if ($shared !== false && ($xml = @simplexml_load_string($shared, \SimpleXMLElement::class, LIBXML_NONET)) !== false) {
                 foreach ($xml->si as $si) {
@@ -290,7 +292,7 @@ final class Spreadsheet
             }
 
             $path  = self::firstSheetPath($zip);
-            $sheet = $path === null ? false : $zip->getFromName($path);
+            $sheet = $path === null ? false : $zip->getFromName($path, self::XML_MAX);
             $zip->close();
 
             if ($sheet === false || ($xml = @simplexml_load_string($sheet, \SimpleXMLElement::class, LIBXML_NONET)) === false) {
@@ -329,8 +331,8 @@ final class Spreadsheet
 
     private static function firstSheetPath(\ZipArchive $zip): ?string
     {
-        $book = $zip->getFromName('xl/workbook.xml');
-        $rels = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        $book = $zip->getFromName('xl/workbook.xml', self::XML_MAX);
+        $rels = $zip->getFromName('xl/_rels/workbook.xml.rels', self::XML_MAX);
 
         if ($book !== false && $rels !== false && preg_match('/<(?:\w+:)?sheet\b[^>]*\br:id="([^"]+)"/', $book, $m) === 1
             && preg_match('/<Relationship\b[^>]*\bId="' . preg_quote($m[1], '/') . '"[^>]*\bTarget="([^"]+)"/', $rels, $t) === 1) {

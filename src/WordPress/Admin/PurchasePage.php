@@ -2332,6 +2332,13 @@ final class PurchasePage
         return $html;
     }
 
+    /** Stefan 27./28.12. (LCSC «export_project_….xls»): a workbook is read by its columns; one that cannot be read asks for CSV. */
+    public static function workbookProblem(string $text): ?string
+    {
+        return \TaxmodStock\Core\Spreadsheet::is($text) && \TaxmodStock\Core\Spreadsheet::rows($text) === null
+            ? __('This Excel file cannot be read. Save it as CSV and read it in again.', 'taxmod-stock') : null;
+    }
+
     /** admin-post «cartread»: the file (or pasted text) read and looked up, kept for this user for an hour; nothing written. */
     private function readCartFile(int $firm): never
     {
@@ -2350,9 +2357,8 @@ final class PurchasePage
         // Stefan 27.12.: after a failed read the form keeps its firm and demand.
         $again  = static fn (int $firm): string => self::url(['tab' => 'einlesen'] + array_filter(['bedarf' => $demand, 'firm' => $firm]));
 
-        // Stefan 27./28.12. (LCSC «export_project_….xls»): a workbook is read by its columns; one that cannot be read asks for CSV.
-        if (\TaxmodStock\Core\Spreadsheet::is($text) && \TaxmodStock\Core\Spreadsheet::rows($text) === null) {
-            Notice::remember('error', __('This Excel file cannot be read. Save it as CSV and read it in again.', 'taxmod-stock'));
+        if (($problem = self::workbookProblem($text)) !== null) {
+            Notice::remember('error', $problem);
             wp_safe_redirect($again($firm));
             exit;
         }

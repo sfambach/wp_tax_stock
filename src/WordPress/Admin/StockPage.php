@@ -37,6 +37,7 @@ use TaxmodStock\Core\SplitRow;
 use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\StockList;
+use TaxmodStock\Core\SearchFirst;
 use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\FollowUpBookings;
 use TaxmodStock\Core\Storno;
@@ -318,8 +319,15 @@ final class StockPage
             return Screen::record($this->openedScreen === '' ? __('Material', 'taxmod-stock') : $this->openedScreen, $record, (string) TAXMOD_STOCK_VERSION);
         }
 
-        // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Warehouse', 'taxmod-stock'), '', '', $html . $question . $this->script($tab === 'wareneingang'), (string) TAXMOD_STOCK_VERSION);
+        // D-1373: the page in the modeller's template. Stefan 28.12. («da fehlt irgendwie der Kopf»): the head names the list it
+        // shows — «Bestand» reached from the menu «Bestand», «Material» under Stammdaten, «Gruppenbestand» — not only «Lager».
+        $title = match (true) {
+            $tab === 'material' => self::asksStock() ? __('Stock', 'taxmod-stock') : __('Material', 'taxmod-stock'),
+            $tab === 'gruppenbestand' => __('Group stock', 'taxmod-stock'),
+            default => __('Warehouse', 'taxmod-stock'),
+        };
+
+        return Screen::settings($title, '', '', $html . $question . $this->script($tab === 'wareneingang'), (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the page with a notice. */
@@ -1124,13 +1132,20 @@ final class StockPage
         // D-1147: nothing is drawn until a search, a filter or a group asks for it, or «Alle anzeigen».
         $waits     = $branch ? $group === 0 : ListPage::waitsForSearch($view, $group > 0 || $list->filter !== '');
 
-        $packs = $waits ? [] : $this->stock->packsOf(array_keys($all));
+        // Load time 28.12. (Bestandsliste 5.7 s with a search for four rows): with a search, only the materials that can match are
+        // read — the service scoped to them reads their lots, lines and Vorgänge along the references, not the whole book.
+        $parentOf = $waits ? [] : $this->stock->variantParents();
+        $scope    = $waits ? null : $this->searchScope($list->search, $all, $things, $parentOf);
+        $stock    = $scope === null ? $this->stock : $this->stock->scopedToThings($scope);
+        $ids      = $scope ?? array_keys($all);
+
+        $packs = $waits ? [] : $this->stock->packsOf($ids);
         // Ladezeit (17.11.2026): a list waiting for a search draws no row, so it reads no book — before, every opening of
         // «Material» read every lot, line and transaction to show an empty list.
-        $ledger = $waits ? null : $this->stock->ledger();
+        $ledger = $waits ? null : $stock->ledger();
         $lager  = $waits ? null : $this->stock->table('lager');
         // D-1568: the search also finds a material by its other names («DB9», «Sub-D 9») — read once for all, never per row (CD-7).
-        $aliases = $waits ? [] : $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
+        $aliases = $waits ? [] : ($scope === null ? $this->stock->fieldWords($ids, ['thing_aliases'])['thing_aliases'] ?? [] : $this->aliasesRead);
 
         // F42 step 2: retired materials stand only under the filter «Retired», and only they.
         $retired = $waits ? [] : $this->stock->retiredThings();
@@ -1138,21 +1153,21 @@ final class StockPage
 
         // Plan 2.0: the naming parts, the Bauform, what is reserved and ordered and the value per piece — each read once for
         // the whole list (CD-7), only when rows are drawn.
-        $members  = $waits ? [] : array_values(array_filter(array_keys($all), static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
+        $members  = $waits ? [] : array_values(array_filter($ids, static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
         $partOf   = $parts === [] || $members === [] ? [] : $this->stock->namePartsOf($group, $members)['values'];
         // Load time 28.12. (5.7 s): the Bauform, what is ordered and the value per piece are read only where their column shows.
         $shows    = array_flip(array_map(static fn (ListColumn $column): string => $column->key, $view->visible()));
-        $formOf   = $forms && $members !== [] && isset($shows['form']) ? $this->formNames($members) : [];
-        $reserved = $waits ? [] : $this->stock->reservedByThing();
-        $ordered  = $waits || ! isset($shows['ordered']) ? [] : $this->stock->orderedByThing();
-        $values   = $members === [] || ! isset($shows['value']) ? [] : $this->stock->valuePerPieceByThing($members);
+        $formOf   = $forms && $members !== [] && isset($shows['form']) ? ($scope === null ? $this->formNames($members) : array_intersect_key($this->formsRead, array_flip($members))) : [];
+        $reserved = $waits ? [] : $stock->reservedByThing();
+        $ordered  = $waits || ! isset($shows['ordered']) ? [] : $stock->orderedByThing();
+        $values   = $members === [] || ! isset($shows['value']) ? [] : $stock->valuePerPieceByThing($members);
         $numeric  = [];
 
         foreach (array_keys($parts) as $relation) {
             $numeric[$relation] = \TaxmodStock\Core\KeyValue::numeric(array_map(static fn (array $one): string => (string) ($one[$relation] ?? ''), $partOf));
         }
 
-        foreach ($waits ? [] : array_keys($all) as $id) {
+        foreach ($waits ? [] : $ids as $id) {
             if (isset($retired[$id]) !== $asksRetired) {
                 continue;
             }
@@ -1208,7 +1223,6 @@ final class StockPage
         }
 
         // D-1479: a parent stands as a row of its own with the sum of its variants' stock.
-        $parentOf = $waits ? [] : $this->stock->variantParents();
         $rows     = $this->withParentRows($rows, $parentOf, $technical, $groups, $things);
 
         if ($waits) {
@@ -1345,6 +1359,71 @@ final class StockPage
     private static function isNamePart(string $key): bool
     {
         return preg_match('/^p\d+$/', $key) === 1;
+    }
+
+    /**
+     * The materials with something left at one of these places — read along the references ({@see StockService::ledgerAt()});
+     * that ledger may hold other lots of the node too, so only those lying here count.
+     *
+     * @param list<int> $places
+     * @return list<int>
+     */
+    private function thingsLyingAt(array $places): array
+    {
+        $ledger = $this->stock->ledgerAt($places);
+        $wanted = array_flip($places);
+        $out    = [];
+
+        foreach ($ledger->things() as $thing) {
+            foreach ($ledger->lotsOf($thing) as $lot) {
+                if (array_intersect_key(array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0), $wanted) !== []) {
+                    $out[] = $thing;
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** @var array<int, string> the other names read for {@see searchScope()}, kept for the rows (one read, CD-7) */
+    private array $aliasesRead = [];
+
+    /** @var array<int, string> the Bauform names read for {@see searchScope()}, kept for the rows (one read, CD-7) */
+    private array $formsRead = [];
+
+    /**
+     * Load time 28.12.: the materials a search can match ({@see SearchFirst}) — by number, name, group path and other names, or by
+     * the path of a place they lie at, or by their Bauform; null without a search, and null where a word is a number (it may
+     * stand in a quantity or a value, which only the book knows) — then the whole list is read as before.
+     *
+     * @param array<int, mixed> $all
+     * @param array<int, int>   $parentOf
+     * @return list<int>|null
+     */
+    private function searchScope(string $search, array $all, \TaxmodStock\Core\Things $things, array $parentOf): ?array
+    {
+        $words = array_values(array_filter(preg_split('/\s+/u', trim(\Taxmod\Core\Listing\Wildcard::canonical($search))) ?: [], static fn (string $word): bool => $word !== ''));
+
+        // Prüftor 28.12. (#856): a word that is a number may be a quantity or a value — the narrow read would miss its row.
+        if ($words === [] || array_filter($words, static fn (string $word): bool => preg_match('/^[\d.,\/*?+-]+$/u', $word) === 1) !== []) {
+            return null;
+        }
+
+        $this->aliasesRead = $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
+        // Prüftor 28.12. (#856): the Bauform is a column of the list since D-1857, so the search finds it here too.
+        $this->formsRead   = $this->stock->structure()->hasField('thing_form') ? $this->formNames(array_keys($all)) : [];
+        $paths             = [];
+        $texts             = [];
+
+        foreach (array_keys($all) as $id) {
+            $node        = $things->nodeOf($id);
+            $paths[$node ?? 0] ??= $node === null ? '' : $this->stock->path($node);
+            $texts[$id]  = array_values(array_filter([(string) $id, $things->word($id), $paths[$node ?? 0], (string) ($this->aliasesRead[$id] ?? ''), (string) ($this->formsRead[$id] ?? '')]));
+        }
+
+        return SearchFirst::candidates($words, $texts, $this->stock->places(), $this->thingsLyingAt(...),
+            \Taxmod\Core\Listing\Wildcard::matches(...), $parentOf);
     }
 
     /**
@@ -1901,7 +1980,7 @@ final class StockPage
         $money  = $this->stock->lotMoney($ledger->lotsOf($thing));
         $places = $this->stock->places();
         $lines  = [];
-        $html   = '';
+        $rows   = [];
         // Nacht-Review 12.12. (Preise ohne €): the price in the modeller's words, as in the lot table of «Bestand».
         $valueWords = $this->stock->fieldWords($ledger->lotsOf($thing), ['lot_value'])['lot_value'] ?? [];
 
@@ -1910,17 +1989,16 @@ final class StockPage
             $amount   = $value === null ? null : $money->first((int) $value, $s->field('money_amount'));
             $purchase = $lots->first($lot, $s->field('lot_purchase'));
             $built    = $purchase === null ? ($this->stock->producedLots()[$lot] ?? 0) : 0;
+            $price    = $amount === null ? '—' : esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4));
             // Stefan 21.11. 15:08: a lot an order built says «Produktion», not «Inventur».
-            $origin   = ($amount === null ? '' : ' · ' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . ' ' . esc_html__('per piece', 'taxmod-stock'))
-                // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
-                . ($purchase !== null ? ' · ' . \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
-                    : ($built > 0 ? ' · ' . $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : ' · ' . $this->unboughtOrigin($lot)));
-            // A list item is no table cell: the date as the site writes it, without the sort span.
+            // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
+            $origin   = $purchase !== null ? \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
+                : ($built > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : $this->unboughtOrigin($lot));
             $date     = esc_html(ListPage::date(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)));
             $at       = array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0);
 
             if ($at === []) {
-                $html .= '<li>' . $date . ' · ' . esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($ledger->restOf($lot))) . $origin . '</li>';
+                $rows[] = [$date, esc_html(ListPage::number($ledger->restOf($lot))), $price, $origin, esc_html('#' . $lot), '—', ''];
 
                 continue;
             }
@@ -1930,8 +2008,8 @@ final class StockPage
             $condition = $s->hasField('lot_condition') ? (string) $lots->first($lot, $s->field('lot_condition')) : '';
 
             foreach ($at as $place => $quantity) {
-                $key = $place . '|' . $date . '|' . $origin . '|' . $condition;
-                $lines[$key] ??= ['place' => (int) $place, 'text' => $date . ' · %s' . $origin, 'quantity' => 0.0, 'lots' => []];
+                $key = $place . '|' . $date . '|' . $price . '|' . $origin . '|' . $condition;
+                $lines[$key] ??= ['place' => (int) $place, 'date' => $date, 'price' => $price, 'origin' => $origin, 'quantity' => 0.0, 'lots' => []];
                 $lines[$key]['quantity'] += $quantity;
                 $lines[$key]['lots'][]    = $lot;
             }
@@ -1943,16 +2021,18 @@ final class StockPage
         $name    = $lines === [] ? '' : (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
 
         foreach ($lines as $line) {
-            $html .= '<li>' . sprintf($line['text'], esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($line['quantity'])))
-                . ' · ' . esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots'])))
+            $rows[] = [$line['date'], esc_html(ListPage::number($line['quantity'])), $line['price'], $line['origin'],
+                esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots']))),
                 // Stefan 28.12.: the place by its last name as in the row above, the whole path on pointing.
-                . ' · ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php')), self::lastOfPath($places[$line['place']] ?? '#' . $line['place']), title: $places[$line['place']] ?? '')
-                . ($withTransfer ? ' ' . $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
-                . implode('', array_map(fn (int $lot): string => ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? ''), $line['lots']))
-                . '</li>';
+                \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php')), self::lastOfPath($places[$line['place']] ?? '#' . $line['place']), title: $places[$line['place']] ?? ''),
+                ltrim(($withTransfer ? $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
+                    . implode('', array_map(fn (int $lot): string => ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? ''), $line['lots'])))];
         }
 
-        return $html === '' ? '—' : '<ul class="taxmod-flush">' . $html . '</ul>';
+        // Stefan 28.12. («da fehlt irgendwie der Kopf»): the lots of an opened row stand as a small table with its own titles,
+        // not as running text.
+        return $rows === [] ? '—' : \Taxmod\WordPress\Admin\Table::plain([[__('Booking date', 'taxmod-stock')], [__('Quantity', 'taxmod-stock'), GridMarkup::NUMBER],
+            [__('Value per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Origin', 'taxmod-stock')], [__('Lot', 'taxmod-stock')], [__('Storage place', 'taxmod-stock')], [__('Actions', 'taxmod-stock')]], $rows);
     }
 
     /**

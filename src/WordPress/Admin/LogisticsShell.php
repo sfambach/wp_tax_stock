@@ -62,6 +62,9 @@ final class LogisticsShell
                 $item('to-order', __('To order', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
                 $item('ordered', __('Ordered', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
                 $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
+                // D-1825 (Mail 0.6.31): the modules' purchasing pages, e.g. the purchasing mailbox «Postfach» — registered for
+                // 'purchasing', which ModulePage did not know and put under Einstellungen; now it stands under Einkauf.
+                ...self::modules('purchasing'),
             ]],
             ['key' => 'inbound', 'label' => __('Goods in', 'taxmod-stock'), 'items' => [
                 // In the order of the process, like the tabs of the page (his question 2026-11-01: «die reihenfolge im menü stimmt nicht mit dem ablauf in den tabs überein»).
@@ -87,11 +90,13 @@ final class LogisticsShell
                 $item('places', __('Place stock', 'taxmod-stock'), Pages::STOCK, 'lagerorte'),
             ]],
             // D-957 names «Fertigung» among the module's areas; D-1139 is its first page.
-            ['key' => 'production', 'label' => __('Manufacturing', 'taxmod-stock'), 'items' => [
+            // Stefan 28.12.2026 «ich will nicht noch ein Hauptmenüpunkt»: Entwicklung and Fertigung share one area, its key stays.
+            ['key' => 'production', 'label' => __('Development & manufacturing', 'taxmod-stock'), 'items' => [
                 // D-1301: the manufacturing module shows the project boxes itself; this page stays only without it.
                 ...(StockPage::boxesInModule() === null ? [$item('project-boxes', __('Project containers', 'taxmod-stock'), Pages::STOCK, 'fertigung')] : []),
-                // D-1142: the manufacturing module (wp_tax_manufacturing) hangs its pages here.
-                ...self::modules('production'),
+                // D-1142: the manufacturing module (wp_tax_manufacturing) and «Entwicklung» hang their pages here, by `position`,
+                // so the points of one group stand together whichever module brings them.
+                ...self::byGroup(self::modules('production')),
             ]],
             ['key' => 'outbound', 'label' => __('Goods out', 'taxmod-stock'), 'items' => self::modules('outbound')],
             // D-1472, his word 2026-11-19: «Stammdaten sollen ein eigenes Stammdatenbereich bekommen. Ja, die Kontakte werden das
@@ -201,6 +206,28 @@ final class LogisticsShell
     }
 
     /**
+     * Stefan 28.12.2026: by position, and the points of one top group together at the place of its first point — «Entwicklung»
+     * gets «Projekte» from one module and «Revisionen» from another.
+     *
+     * @param list<array<string, mixed>> $items
+     * @return list<array<string, mixed>>
+     */
+    private static function byGroup(array $items): array
+    {
+        $first = [];
+
+        foreach ($items as $item) {
+            $group         = (string) (((array) ($item['path'] ?? []))[0] ?? "\0" . ($item['key'] ?? ''));
+            $first[$group] = min($first[$group] ?? PHP_INT_MAX, (int) ($item['position'] ?? 100));
+        }
+
+        $rank = static fn (array $item): array => [$first[(string) (((array) ($item['path'] ?? []))[0] ?? "\0" . ($item['key'] ?? ''))], (int) ($item['position'] ?? 100)];
+        usort($items, static fn (array $a, array $b): int => $rank($a) <=> $rank($b));
+
+        return $items;
+    }
+
+    /**
      * The connection modules' pages of one area, each opened inside the frame (D-1085).
      *
      * @return list<array{key: string, label: string, page: string, tab: string, module: string, process: string}>
@@ -213,7 +240,8 @@ final class LogisticsShell
             if ($module['area'] === $area) {
                 $items[] = ['key' => 'module-' . sanitize_key($module['slug']), 'label' => $module['label'], 'page' => Pages::MODULE, 'tab' => '', 'module' => $module['slug'], 'path' => $module['path'], 'position' => $module['position'], 'process' => $module['process'] ?? '']
                     + ($module['opens_area'] ? ['opens_area' => true] : [])
-                    + ($module['hidden'] ? ['hidden' => true] : []);
+                    + ($module['hidden'] ? ['hidden' => true] : [])
+                    + (($module['head'] ?? false) ? ['head' => true] : []);
             }
         }
 

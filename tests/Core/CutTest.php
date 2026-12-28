@@ -71,6 +71,33 @@ final class CutTest extends TestCase
     }
 
     #[Test]
+    public function a_generic_piece_without_contact_takes_strips_of_any_contact(): void
+    {
+        // Stefan 28.12.: the bill names «Buchsenleiste 1×10» without Kontaktart; Federkontakt and Rundkontakt 1×40 both give it.
+        $kind  = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
+        $kinds = [10 => $kind, 40 => $kind, 41 => $kind, 42 => $kind];
+        $poles = [10 => 10, 40 => 40, 41 => 40, 42 => 40];
+        $stock = [40 => [100 => [7 => 2.0]], 41 => [101 => [7 => 2.0]], 42 => [102 => [7 => 2.0]]];
+
+        $out = (new CutSources($kinds, $poles, [10 => null, 40 => 'feder', 41 => 'rund']))->for([10 => 1.0], $stock);
+
+        self::assertSame([40, 41, 42], array_column($out[10], 'thing'), 'no Kontaktart asked: every kind gives the piece');
+
+        $back = (new CutSources($kinds, $poles, [10 => 'feder', 40 => 'feder', 42 => null]))->for([10 => 1.0], $stock);
+
+        self::assertSame([40], array_column($back[10], 'thing'), 'only downward: a strip without Kontaktart never gives a Federkontakt piece');
+    }
+
+    #[Test]
+    public function a_length_is_found_under_its_kind_and_contact(): void
+    {
+        $kind = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
+
+        self::assertNotSame(CutSources::lengthKey($kind, 'feder'), CutSources::lengthKey($kind, 'rund'), 'a Federkontakt rest never becomes a Rundkontakt length');
+        self::assertSame(CutSources::lengthKey($kind, null), CutSources::lengthKey($kind, ''));
+    }
+
+    #[Test]
     public function a_double_strip_comes_from_two_single_ones(): void
     {
         $loose = CutSources::kindOf(5, null, 'p254', 'gerade', 'pm');
@@ -79,7 +106,7 @@ final class CutTest extends TestCase
         $rows  = [4 => 2, 80 => 2, 40 => 1, 3 => 1, 42 => 1];
         $stock = [80 => [100 => [7 => 1.0]], 40 => [101 => [7 => 2.0]], 3 => [102 => [7 => 9.0]], 42 => [103 => [7 => 2.0]]];
 
-        $out = (new CutSources($kinds, $poles, [42 => 'rund'], $rows, [4 => $loose, 80 => $loose, 40 => $loose, 3 => $loose, 42 => $loose]))->for([4 => 2.0], $stock);
+        $out = (new CutSources($kinds, $poles, [4 => 'feder', 80 => 'feder', 40 => 'feder', 3 => 'feder', 42 => 'rund'], $rows, [4 => $loose, 80 => $loose, 40 => $loose, 3 => $loose, 42 => $loose]))->for([4 => 2.0], $stock);
 
         self::assertSame([40, 80], array_column($out[4], 'thing'), '2×4 from 1×40 (2 per piece) or 2×40; never 1×3 nor another contact');
         self::assertSame([2, 0], array_column($out[4], 'single'));

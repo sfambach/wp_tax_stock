@@ -888,7 +888,11 @@ final class PurchasePage
         $names    = ['bestellen' => __('Place order', 'taxmod-stock'), 'bestellt' => __('Ordered', 'taxmod-stock'), 'verworfen' => __('Discarded', 'taxmod-stock')];
         $lines    = array_map('intval', $orders->all($order, $s->field('order_lines')));
         $merchant = $p->merchantOf($order, $orders);
-        $firm     = $merchant === '' ? null : $this->stock->firmOf($merchant);
+        // Earth 28.12. (D-1854): Amazon orders carry the firm as a reference only, their text empty — the reference first, as in
+        // Wareneingang (firmOfOrder), the text as fallback.
+        $firmId   = $this->stock->firmOfOrder($order);
+        $supplier = $firmId === null ? $merchant : (string) (array_replace([], ...array_values($this->stock->firms() ?: [[]]))[$firmId] ?? $merchant);
+        $firm     = $supplier === '' ? null : $this->stock->firmOf($supplier);
         $number   = $s->hasField('order_number') ? (string) $orders->first($order, $s->field('order_number')) : '';
         $date     = $s->hasField('order_date') ? (string) $orders->first($order, $s->field('order_date')) : '';
         // The ticks serve several acts, so the form carries no «op» of its own: each button sends its own.
@@ -918,7 +922,7 @@ final class PurchasePage
         $step     = $tab === 'bestellen' ? [ListPage::button(__('Mark as ordered', 'taxmod-stock'), '', false, 'act', 'ordered', $save, icon: 'yes')] : [];
 
         $facts = [
-            [__('Supplier', 'taxmod-stock'), $firm === null ? esc_html($merchant === '' ? '—' : $merchant) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $merchant)],
+            [__('Supplier', 'taxmod-stock'), $firm === null ? esc_html($supplier === '' ? '—' : $supplier) : \Taxmod\WordPress\Admin\Link::to(ContactsPage::url(['tab' => (string) $firm['node'], 'kontakt' => (string) $firm['record']]), $supplier)],
             [__('Order number', 'taxmod-stock'), esc_html($number === '' ? '—' : $number)],
             [__('Ordered on', 'taxmod-stock'), esc_html($date === '' ? '—' : ListPage::date(substr($date, 0, 10)))],
             [__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],

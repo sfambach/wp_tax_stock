@@ -7,6 +7,9 @@
 .taxmod-shell{--taxmod-split-gap:20px;margin:10px 20px 0 0;box-sizing:border-box;max-width:calc(100% - 20px)}
 .taxmod-shell-column{align-self:start;position:sticky;top:42px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .taxmod-shell-nav{background:#fff;border:1px solid #c3c4c7;padding:8px 0;flex:none}
+/* Stefan 28.12.: the menu is a box like every other one (round corners, frame, shadow), as far below «Tax Logistik» as the page below its head. */
+.taxmod-shell-nav,.taxmod-shell-side{border-color:#e2e4e7;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);overflow:hidden}
+.taxmod-shell-column>.taxmod-shell-head{margin-bottom:0}
 .taxmod-shell-title{margin:0 12px 6px;font-weight:600;font-size:14px}
 .taxmod-shell-head,.taxmod-shell-main>h2:first-child{display:flex;align-items:center;min-height:var(--taxmod-head-height,44px);box-sizing:border-box;margin:0 0 12px;padding:4px 12px;background:#fff;border:1px solid #c3c4c7;font-weight:600;font-size:14px}
 .taxmod-shell-main>h2:first-child{font-size:1.3em}

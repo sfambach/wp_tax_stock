@@ -143,6 +143,9 @@ final class StockService
 
     /** D-1320 ergänzt: days after the newest order of a finished demand until it counts as archived. */
     public const DEMAND_ARCHIVE_DAYS = 'taxmod_stock_demand_archive_days';
+    /** Stefan 28.12.: how many days a price stored at a «Bezugsquelle» counts as fresh — no new question to the shop before. */
+    public const PRICE_DAYS = 'taxmod_stock_price_days';
+    public const PRICE_DAYS_DEFAULT = \TaxmodStock\Core\CartOffers::DAYS;
 
     /** D-1375, his wish 2026-11-15: the price warning's share, in percent. */
     public const PRICE_WARN_PERCENT = 'taxmod_stock_price_warn_percent';
@@ -3444,6 +3447,14 @@ final class StockService
     }
 
     /** D-1320 ergänzt, his words 2026-11-15 «nach nem monat geht er nach archiviert»: a setting, 30 days unless changed. */
+    /** Stefan 28.12.: the days a stored price stays fresh (setting, default as the read carts' 14). */
+    public function priceDays(): int
+    {
+        $days = (int) get_option(self::PRICE_DAYS, self::PRICE_DAYS_DEFAULT);
+
+        return $days > 0 ? $days : self::PRICE_DAYS_DEFAULT;
+    }
+
     public function demandArchiveDays(): int
     {
         $days = (int) get_option(self::DEMAND_ARCHIVE_DAYS, self::INBOUND_ARCHIVE_DAYS_DEFAULT);
@@ -15576,6 +15587,11 @@ final class StockService
         $done = $this->addSource($thing, $firm, $number);
         $this->setAsked($demand, [$firm]);
 
+        // Stefan 28.12.: the chosen hit's price stays with its «Bezugsquelle», dated — the next estimate needs no question.
+        if ($euro !== null && is_numeric($euro)) {
+            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim($number), 'price' => (float) $euro, 'quantity' => 1.0, 'date' => current_time('Y-m-d')]]);
+        }
+
         if ($euro !== null && is_numeric($euro)) {
             $kept = get_transient(self::CART_OFFERS);
             set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
@@ -16204,8 +16220,11 @@ final class StockService
         $lines = $this->demandCartOffers($demand);
         $terms = [];
 
-        // Stefan 16.12.: a stored price is no answer of the shop — asking again renews it.
-        $asked = static fn (array $o): bool => ! \TaxmodStock\Core\StoredSourcePrice::isStored($o) && mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop;
+        // Stefan 16.12.: a stored price is no answer of the shop — asking again renews it. Stefan 28.12. («einmal ausgewählte
+        // Ergebnisse mit Datum … wenn veraltet, neu gesucht»): only once it is older than the fresh days; a fresh one counts as answered.
+        $fresh = wp_date('Y-m-d', time() - $this->priceDays() * DAY_IN_SECONDS);
+        $asked = static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop
+            && (! \TaxmodStock\Core\StoredSourcePrice::isStored($o) || (string) ($o['date'] ?? '') >= $fresh);
         $keep  = [];
 
         foreach ($lines as $i => $line) {

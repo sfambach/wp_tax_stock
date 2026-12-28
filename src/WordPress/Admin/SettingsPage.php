@@ -310,6 +310,11 @@ final class SettingsPage
                 (string) NightOffers::STEADY => __('Every quarter hour, a few at a time', 'taxmod-stock'),
             ]])];
 
+        // Stefan 28.12.: a price chosen or answered stays at the source with its day; only an older one is asked again.
+        $rows[] = ['label' => __('Stored prices are fresh for', 'taxmod-stock'),
+            'hint' => __('A price at a source younger than this is used without asking the shop again; an older one is asked anew and written again.', 'taxmod-stock'),
+            'control' => ListPage::field(InputKind::Number, 'taxmod_stock_price_days', (string) (new StockService())->priceDays(), ['min' => 1]) . ' ' . esc_html__('days', 'taxmod-stock')];
+
         return self::section(__('Purchasing', 'taxmod-stock'), 'taxmod_stock_standard_shops_sent', ListPage::settings($rows));
     }
 
@@ -370,6 +375,10 @@ final class SettingsPage
             }
 
             update_option(StockService::SHOP_SHIPPING, $shipping, false);
+
+            if (absint($post['taxmod_stock_price_days'] ?? 0) > 0) {
+                update_option(StockService::PRICE_DAYS, absint($post['taxmod_stock_price_days']), false);
+            }
 
             if (isset($post['taxmod_stock_night_offers'])) {
                 $mode = absint($post['taxmod_stock_night_offers']);

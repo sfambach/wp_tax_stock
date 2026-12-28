@@ -1377,6 +1377,8 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'Stored prices are fresh for' => 'Gespeicherte Preise gelten',
+        'A price at a source younger than this is used without asking the shop again; an older one is asked anew and written again.' => 'Ein Preis an der Bezugsquelle, der jünger ist, gilt ohne neue Abfrage beim Shop; ein älterer wird neu abgefragt und neu eingetragen.',
         'Stock: shop offers at night' => 'Lager: Shop-Angebote nachts',
         'Stocktaking %1$s (%2$s)' => 'Inventur %1$s (%2$s)',
         'Count this place' => 'Diesen Platz zählen',

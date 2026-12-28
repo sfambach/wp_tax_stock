@@ -97,6 +97,21 @@ final class OfferMatrixTest extends TestCase
         self::assertSame(3.0, OfferMatrix::customsOf(['customs' => 3.0], 1.0, 0));
     }
 
+    /** Live 28.12.: a shop with only the duty entered counts the duty and no shipping. */
+    #[Test]
+    public function a_duty_without_shipping_counts_the_duty_alone(): void
+    {
+        $m = OfferMatrix::build([
+            ['purchase' => 1, 'quantity' => 1.0, 'kind' => 'Widerstände', 'offers' => [['merchant' => 'LCSC', 'price' => '1']]],
+        ], ['LCSC' => ['cost' => null, 'free_from' => null, 'customs' => 3.0]]);
+
+        self::assertSame(0.0, $m['whole']['LCSC']['shipping']);
+        self::assertEqualsWithDelta(3.0, $m['whole']['LCSC']['customs'], 1e-9);
+        self::assertEqualsWithDelta(4.0, $m['whole']['LCSC']['total'], 1e-9);
+        self::assertArrayNotHasKey('shipping', $m['sums']['LCSC']);
+        self::assertEqualsWithDelta(3.0, $m['sums']['LCSC']['customs'], 1e-9);
+    }
+
     #[Test]
     public function without_any_shop_having_all_there_is_no_best(): void
     {

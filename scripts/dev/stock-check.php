@@ -3022,6 +3022,13 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(str_contains($ganzSeite, 'taxmod-stock-shop-whole') && str_contains($ganzSeite, 'taxmod-stock-shop-best') && str_contains($ganzSeite, '+ Zoll 3,00')
         && str_contains($ganzSeite, '+ Versand 4,95'), 'Stefan 28.12.: «Alles bei einem Shop» with shipping and duty, the only shop with everything marked');
     $pruefe(! array_key_exists($apiDing, (new StockService())->numberSuggestions($apiBedarf, false)['numbers']), 'Stefan 28.12.: a material with a number gets no number proposal');
+    // Live 28.12.: the duty alone, no shipping typed — kept, and counted on the shop's sum.
+    update_option(StockService::SHOP_SHIPPING, [$apiFirma => ['cost' => null, 'free_from' => null, 'customs' => 3.0]], false);
+    $nurZoll  = (new StockService())->shopShipping();
+    $zollSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $ganzVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $ganzVorher, false);
+    $pruefe(($nurZoll[$apiFirma]['customs'] ?? null) === 3.0 && array_key_exists('cost', $nurZoll[$apiFirma] ?? []) && $nurZoll[$apiFirma]['cost'] === null && str_contains($zollSeite, '+ Zoll 3,00') && ! str_contains($zollSeite, '+ Versand'),
+        'Live 28.12.: the duty without shipping is kept and counted, no shipping invented');
 
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
@@ -3239,6 +3246,16 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     // asked at them, an existing one keeps what it has; «Alle Shops abfragen» asks every shop of the demand like «Shop hinzufügen».
     (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma, '999999999', '']]);
     $stdGesetzt = (new StockService())->standardShops();
+    // Live 28.12.: «Zoll €/Warenart» typed without shipping is saved; an empty row is not.
+    $zollVorher = get_option(StockService::SHOP_SHIPPING, null);
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '3']]]);
+    $zollGespeichert = get_option(StockService::SHOP_SHIPPING);
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '']]]);
+    $pruefe($zollGespeichert === [$apiFirma => ['cost' => null, 'free_from' => null, 'customs' => 3.0]] && get_option(StockService::SHOP_SHIPPING) === [],
+        'Live 28.12.: the duty alone is saved for a standard shop, an empty row drops it');
+    $zollVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $zollVorher, false);
     $stdVorher  = (new StockService())->askedFirms($bomBedarf);
     $stdDing    = (new StockService())->createThing('__STD Teil', $r['teile']);
     (new StockService())->saveSources($stdDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__STD-1']]);

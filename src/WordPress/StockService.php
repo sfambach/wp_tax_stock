@@ -15827,9 +15827,10 @@ final class StockService
     }
 
     /**
-     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop without a cost is left out.
+     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop with neither a cost nor a duty is left out. Live 28.12.:
+     * a duty without a cost leaves the cost null — the shipping is then what the shop's module tells, or none.
      *
-     * @return array<int, array{cost: float, free_from: ?float, customs: ?float}>
+     * @return array<int, array{cost: ?float, free_from: ?float, customs: ?float}>
      */
     public function shopShipping(): array
     {
@@ -15837,9 +15838,11 @@ final class StockService
         $out  = [];
 
         foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
-            if (is_array($rule) && is_numeric($rule['cost'] ?? null) && (int) $firm > 0) {
-                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null,
-                    'customs' => is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null];
+            $duty = is_array($rule) && is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null;
+
+            if (is_array($rule) && (is_numeric($rule['cost'] ?? null) || $duty !== null) && (int) $firm > 0) {
+                $out[(int) $firm] = ['cost' => is_numeric($rule['cost'] ?? null) ? (float) $rule['cost'] : null,
+                    'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null, 'customs' => $duty];
             }
         }
 
@@ -15851,7 +15854,7 @@ final class StockService
      * module answers.
      *
      * @param mixed $given what shop modules answered; `mixed`: filter input
-     * @return array<string, array{cost: float, free_from: ?float, customs?: ?float}>
+     * @return array<string, array{cost: ?float, free_from: ?float, customs?: ?float}>
      */
     public function shippingByName(mixed $given): array
     {
@@ -15865,9 +15868,14 @@ final class StockService
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
         foreach ($rules as $firm => $rule) {
-            if (isset($names[$firm])) {
-                $given[(string) $names[$firm]] = $rule;
+            if (! isset($names[$firm])) {
+                continue;
             }
+
+            $name = (string) $names[$firm];
+            // Live 28.12.: only a duty entered — the module's shipping stays, the duty joins it; without one the shipping stays unknown (null).
+            $given[$name] = $rule['cost'] !== null ? $rule
+                : ['customs' => $rule['customs']] + (is_array($given[$name] ?? null) && is_numeric($given[$name]['cost'] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
         }
 
         return $given;

@@ -139,4 +139,19 @@ final class OfferMatrixTest extends TestCase
         self::assertSame([50.0, false], [$m['rows'][1]['Mouser']['buy'], $m['rows'][1]['Mouser']['more']]);
         self::assertSame('TME', $m['pick'][1]);
     }
+
+    /** Koordinator 28.12. (cost price with tax): a shop quoting net is compared with its VAT on top; the others as they quote. */
+    #[Test]
+    public function a_net_shop_is_compared_with_its_vat(): void
+    {
+        $m = OfferMatrix::build([['purchase' => 1, 'quantity' => 10.0, 'offers' => [
+            ['merchant' => 'Mouser', 'number' => 'M', 'price' => '0.10', 'stock' => 99],
+            ['merchant' => 'AliExpress', 'number' => 'A', 'price' => '0.11', 'stock' => 99],
+        ]]], ['Mouser' => ['cost' => null, 'vat' => 0.19]]);
+
+        self::assertEqualsWithDelta(1.19, $m['rows'][1]['Mouser']['total'], 1e-9);
+        self::assertEqualsWithDelta(0.119, $m['rows'][1]['Mouser']['price'], 1e-9);
+        self::assertEqualsWithDelta(1.10, $m['rows'][1]['AliExpress']['total'], 1e-9);
+        self::assertSame('AliExpress', $m['pick'][1]);
+    }
 }

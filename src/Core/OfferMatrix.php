@@ -20,7 +20,7 @@ final class OfferMatrix
      * shop that has every priced position; null while none has all.
      *
      * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, kind?: string}> $lines `kind`: the material's group, one kind of goods for the duty
-     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods
+     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float, vat?: float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods, VAT put on a net price (0.19)
      * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, buy: float, more: bool, min?: int, mult?: int, better?: array{amount: int, total: float}, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
      */
     public static function build(array $lines, array $shipping = []): array
@@ -44,13 +44,16 @@ final class OfferMatrix
                 }
 
                 $stock = isset($offer['stock']) && is_numeric($offer['stock']) ? (int) $offer['stock'] : null;
+                // Koordinator 28.12. (cost price with tax): a shop quoting net is compared with its VAT on top.
+                $gross = 1.0 + max(0.0, (float) ($shipping[$shop]['vat'] ?? 0.0));
+                $price = (float) $price * $gross;
                 // Stefan 28.12. (50 wanted, TME sells 100s — and 100 there cost less than 50 at Mouser): the total is that of what
                 // the shop really sells, its minimum and steps; the quantity bought goes along into «Bestellungen erzeugen».
                 $mult  = max(1, (int) ($offer['mult'] ?? 1));
                 $buy   = ceil(max((float) max(1, (int) ($offer['min'] ?? 1)), ceil($quantity)) / $mult) * $mult;
                 $cell  = ['number' => trim((string) ($offer['number'] ?? '')), 'price' => (float) $price, 'total' => (float) $price * $buy, 'buy' => $buy, 'more' => $buy > ceil($quantity), 'stock' => $stock, 'short' => $stock !== null && $stock < $buy]
                     + array_filter(['min' => max(1, (int) ($offer['min'] ?? 1)), 'mult' => $mult], static fn (int $v): bool => $v > 1)
-                    + (isset($offer['better']['amount'], $offer['better']['total']) ? ['better' => ['amount' => (int) $offer['better']['amount'], 'total' => (float) $offer['better']['total']]] : [])
+                    + (isset($offer['better']['amount'], $offer['better']['total']) ? ['better' => ['amount' => (int) $offer['better']['amount'], 'total' => (float) $offer['better']['total'] * $gross]] : [])
                     // Stefan 16.12.: a price stored at the source, not the shop's answer — shown with its day.
                     + (StoredSourcePrice::isStored($offer) ? ['stored' => true, 'note' => trim((string) ($offer['description'] ?? ''))] : [])
                     // Stefan 18.12. «kein Link zu AliExpress»: the shop's page of the offer goes along into the column.

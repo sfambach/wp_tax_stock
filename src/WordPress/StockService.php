@@ -145,6 +145,11 @@ final class StockService
     public const DEMAND_ARCHIVE_DAYS = 'taxmod_stock_demand_archive_days';
     /** Stefan 28.12.: how many days a price stored at a «Bezugsquelle» counts as fresh — no new question to the shop before. */
     public const PRICE_DAYS = 'taxmod_stock_price_days';
+    /** Koordinator 28.12. (rule: cost price with tax): the VAT in percent put on the prices of a shop that quotes net. */
+    public const VAT = 'taxmod_stock_vat';
+    public const VAT_DEFAULT = 19.0;
+    /** The shops whose API quotes net (TME answers `type NET`; Mouser, Farnell, DigiKey and LCSC quote without VAT) — until set per shop. */
+    public const NET_SHOPS = ['mouser', 'tme', 'farnell', 'digikey', 'lcsc'];
     public const PRICE_DAYS_DEFAULT = \TaxmodStock\Core\CartOffers::DAYS;
 
     /** D-1375, his wish 2026-11-15: the price warning's share, in percent. */
@@ -3444,6 +3449,28 @@ final class StockService
         $days = (int) get_option(self::INBOUND_ARCHIVE_DAYS, self::INBOUND_ARCHIVE_DAYS_DEFAULT);
 
         return $days > 0 ? $days : self::INBOUND_ARCHIVE_DAYS_DEFAULT;
+    }
+
+    /** Koordinator 28.12.: the VAT rate in percent (setting, 19 unless changed). */
+    public function vatRate(): float
+    {
+        $rate = get_option(self::VAT, self::VAT_DEFAULT);
+
+        return is_numeric($rate) && (float) $rate >= 0.0 ? (float) $rate : self::VAT_DEFAULT;
+    }
+
+    /**
+     * Koordinator 28.12.: whether a firm's prices come without VAT — as set at the standard shop, else by the shop's name.
+     *
+     * @param array{net?: bool}|null $rule the firm's rule of {@see shopShipping()}
+     */
+    public static function quotesNet(string $name, ?array $rule): bool
+    {
+        if (isset($rule['net'])) {
+            return $rule['net'];
+        }
+
+        return in_array(mb_strtolower(trim((string) strtok(trim($name), ' '))), self::NET_SHOPS, true);
     }
 
     /** Stefan 28.12.: the days a stored price stays fresh (setting, default as the read carts' 14). */
@@ -16029,9 +16056,11 @@ final class StockService
         foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
             $duty = is_array($rule) && is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null;
 
-            if (is_array($rule) && (is_numeric($rule['cost'] ?? null) || $duty !== null) && (int) $firm > 0) {
+            $net  = is_array($rule) && is_bool($rule['net'] ?? null) ? $rule['net'] : null;
+
+            if (is_array($rule) && (is_numeric($rule['cost'] ?? null) || $duty !== null || $net !== null) && (int) $firm > 0) {
                 $out[(int) $firm] = ['cost' => is_numeric($rule['cost'] ?? null) ? (float) $rule['cost'] : null,
-                    'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null, 'customs' => $duty];
+                    'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null, 'customs' => $duty] + ($net === null ? [] : ['net' => $net]);
             }
         }
 
@@ -16049,11 +16078,6 @@ final class StockService
     {
         $given = is_array($given) ? $given : [];
         $rules = $this->shopShipping();
-
-        if ($rules === []) {
-            return $given;
-        }
-
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
         foreach ($rules as $firm => $rule) {
@@ -16065,6 +16089,15 @@ final class StockService
             // Live 28.12.: only a duty entered — the module's shipping stays, the duty joins it; without one the shipping stays unknown (null).
             $given[$name] = $rule['cost'] !== null ? $rule
                 : ['customs' => $rule['customs']] + (is_array($given[$name] ?? null) && is_numeric($given[$name]['cost'] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
+        }
+
+        // Koordinator 28.12. (cost price with tax): a standard shop quoting net gets the VAT put on its prices.
+        foreach ($this->standardShops() as $firm) {
+            $name = (string) ($names[$firm] ?? '');
+
+            if ($name !== '' && self::quotesNet($name, $rules[$firm] ?? null)) {
+                $given[$name] = ['vat' => $this->vatRate() / 100] + (is_array($given[$name] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
+            }
         }
 
         return $given;

@@ -1373,10 +1373,17 @@ final class PurchasePage
 
             $answer  = apply_filters(self::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
             $asked[] = $term['query'] . ' (' . $term['why'] . ')';
-            $errors += (array) ($answer['errors'] ?? []);
-            $notes  += (array) ($answer['notes'] ?? []);
+            // Stefan 28.12. (AliExpress item 1005011922453021 brought EPROMs): a shop's own number is that shop's question — only
+            // its exact hit counts, the others' answers to it (word searches) are left out, their notes and errors too.
+            $own     = trim((string) ($term['firm'] ?? ''));
+            $mine    = static fn (string $merchant): bool => $own === '' || \TaxmodStock\Core\ApiOffers::sameShop($own, $merchant);
+            $errors += array_filter((array) ($answer['errors'] ?? []), static fn (mixed $v, int|string $merchant): bool => $mine((string) $merchant), ARRAY_FILTER_USE_BOTH);
+            $notes  += array_filter((array) ($answer['notes'] ?? []), static fn (mixed $v, int|string $merchant): bool => $mine((string) $merchant), ARRAY_FILTER_USE_BOTH);
+            $list    = is_array($answer['list'] ?? null) ? array_filter($answer['list'], 'is_array') : [];
+            $list    = $own === '' ? $list : array_filter($list, static fn (array $o): bool => $mine((string) ($o['merchant'] ?? ''))
+                && \TaxmodStock\Core\SourcePack::key((string) ($o['number'] ?? '')) === \TaxmodStock\Core\SourcePack::key($term['query']));
 
-            foreach (is_array($answer['list'] ?? null) ? array_filter($answer['list'], 'is_array') : [] as $offer) {
+            foreach ($list as $offer) {
                 $key = mb_strtolower(trim((string) ($offer['merchant'] ?? '')) . '|' . trim((string) ($offer['number'] ?? '')));
 
                 if (! isset($seen[$key])) {
@@ -1401,6 +1408,19 @@ final class PurchasePage
             $html .= '<p class="description">' . esc_html($merchant . ': ' . $note) . '</p>';
         }
 
+        // Stefan 28.12. (TME showed 10 of many): a shop that found more than it sent says so — the search can then be narrowed.
+        $found = [];
+        foreach ($offers as $offer) {
+            $merchant = trim((string) ($offer['merchant'] ?? ''));
+            if (is_numeric($offer['found'] ?? null) && $merchant !== '') {
+                $found[$merchant] = [max((int) $offer['found'], $found[$merchant][0] ?? 0), ($found[$merchant][1] ?? 0) + 1];
+            }
+        }
+
+        foreach ($found as $merchant => [$all, $shown]) {
+            $html .= '<p class="description">' . esc_html(sprintf(/* translators: 1: shop, 2: hits found there, 3: hits shown */ __('%1$s: %2$d hits, %3$d shown — narrow the search for the rest.', 'taxmod-stock'), $merchant, $all, $shown)) . '</p>';
+        }
+
         // His wish 2026-12-05: the suppliers side by side — the quantity each really sells, its unit price and that total in
         // euro (ECB rate of today, only shown), cheapest first.
         $rates  = [];
@@ -1418,9 +1438,12 @@ final class PurchasePage
             explode('·', $thing > 0 ? (string) ($this->stock->recordLabels([$thing])[$thing] ?? $label) : $label));
         $best   = $ranked[0]['total_ref'] ?? null;
         // Stefan 28.12.: for 2,7 Ω Mouser answered «270K OHM» — a hit naming another value goes last, marked, and cannot be ticked.
-        $other  = array_map(static fn (array $offer): ?array => \TaxmodStock\Core\PartValue::other($label, (string) ($offer['description'] ?? '')), $ranked);
+        $other  = array_map(static fn (array $offer): ?array => \TaxmodStock\Core\PartValue::other($label, (string) ($offer['description'] ?? ''), (string) ($offer['number'] ?? '')), $ranked);
+        // Stefan 28.12. («Unpassendes gehört nicht nach oben»): a hit of exactly a number asked for stands first.
+        $exact  = array_map(static fn (array $offer): bool => array_intersect([\TaxmodStock\Core\SourcePack::key((string) ($offer['number'] ?? '')), \TaxmodStock\Core\SourcePack::key((string) ($offer['maker_number'] ?? ''))],
+            array_map(static fn (array $t): string => \TaxmodStock\Core\SourcePack::key($t['query']), $queries)) !== [], $ranked);
         $order  = array_keys($ranked);
-        usort($order, static fn (int $a, int $b): int => [$other[$a] !== null, $a] <=> [$other[$b] !== null, $b]);
+        usort($order, static fn (int $a, int $b): int => [$other[$a] !== null, ! $exact[$a], $a] <=> [$other[$b] !== null, ! $exact[$b], $b]);
         $picks  = 'taxmod-offer-picks-' . $purchase;
         wp_enqueue_script('taxmod-stock-one-per-shop', plugins_url('assets/one-per-shop.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
 

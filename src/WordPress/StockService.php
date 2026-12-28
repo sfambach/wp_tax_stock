@@ -8132,8 +8132,19 @@ final class StockService
         $name  = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
         $tiefe = [];
         $out   = [];
+        $nodes = $this->modelTree($s->node('firm'));
+        // Prüftor D-1850 (28.12.): archived firms are offered no more — {@see FirmChoice} keeps only the one already chosen.
+        $ids   = [];
 
-        foreach ($this->modelTree($s->node('firm')) as $node => $row) {
+        foreach ($nodes as $node => $row) {
+            if (! $row['hidden']) {
+                array_push($ids, ...$this->tableOf($node)->ids());
+            }
+        }
+
+        $retired = $this->retiredContacts($ids);
+
+        foreach ($nodes as $node => $row) {
             $tiefe[$node] = isset($tiefe[$row['parent']]) ? $tiefe[$row['parent']] + 1 : 0;
 
             if ($row['hidden']) {
@@ -8148,7 +8159,7 @@ final class StockService
             }
 
             asort($records, SORT_NATURAL | SORT_FLAG_CASE);
-            $out[] = ['depth' => $tiefe[$node], 'name' => $row['name'], 'records' => $records, 'node' => (int) $node];
+            $out[] = ['depth' => $tiefe[$node], 'name' => $row['name'], 'records' => $records, 'node' => (int) $node, 'retired' => array_intersect_key($retired, $records)];
         }
 
         return $out;

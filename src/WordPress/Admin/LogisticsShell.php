@@ -63,7 +63,7 @@ final class LogisticsShell
                 $item('ordered', __('Ordered', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
                 $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
                 // D-1825 (Mail 0.6.31): the modules' purchasing pages, e.g. the purchasing mailbox «Postfach» — registered for
-                // 'purchasing' since 24.12., but never hung in, so the page had no menu entry.
+                // 'purchasing', which ModulePage did not know and put under Einstellungen; now it stands under Einkauf.
                 ...self::modules('purchasing'),
             ]],
             ['key' => 'inbound', 'label' => __('Goods in', 'taxmod-stock'), 'items' => [

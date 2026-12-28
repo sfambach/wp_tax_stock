@@ -3,7 +3,7 @@
 /**
  * Stefan 28.12.2026 («tme» created as manufacturer by mistake): Logistik › Kontakte deletes a contact nobody uses and archives one
  * in use — row button and bulk «Löschen / Archivieren»; archived contacts stand only under the filter «Archiviert», with
- * «Reaktivieren». A row opens its materials only when a source names it.
+ * «Reaktivieren»; the firm chooser no longer offers an archived contact. A row opens its materials only when a source names it.
  *
  *     php scripts/dev/contact-archive-check.php [path/to/wordpress]
  *
@@ -52,6 +52,7 @@ $pruefe(isset($k['contact'], $k['used'], $k['free'], $k['f']), 'a contact branch
 $struktur = get_option(StockService::OPTION);
 $struktur['nodes']['contact'] = (int) $k['contact'];
 $struktur['fields']['retired'] = (int) $k['f'];
+$struktur['nodes']['firm']     = (int) $k['contact'];
 update_option(StockService::OPTION, $struktur);
 wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['platz'], 'values' => [(string) $k['lo_k'] => (string) $k['used']]]]]);
 [$used, $free, $free2] = [(int) $k['used'], (int) $k['free'], (int) $k['free2']];
@@ -85,6 +86,10 @@ $liste = $seite(['tab' => $tab]);
 $pruefe(! str_contains($liste, '>__Benutzt<') && str_contains($liste, '>__Frei2<'), '(c) the active list leaves the archived contact out');
 $archiv = $seite(['tab' => $tab, 'status' => 'archiviert']);
 $pruefe(str_contains($archiv, '>__Benutzt<') && ! str_contains($archiv, '>__Frei2<') && str_contains($zeile($archiv, '__Benutzt'), 'reaktivieren-' . $used), '(c) «Archiviert» shows only it, with «Reaktivieren»');
+
+$baum = (new StockService())->firmTree();
+$pruefe(! str_contains(\TaxmodStock\WordPress\Admin\FirmChoice::field('firm', $baum, null), '__Benutzt') && str_contains(\TaxmodStock\WordPress\Admin\FirmChoice::field('firm', $baum, null), '__Frei2'), '(c) the firm chooser leaves the archived contact out');
+$pruefe(str_contains(\TaxmodStock\WordPress\Admin\FirmChoice::field('firm', $baum, $used), '__Benutzt'), '(c) … unless it is the one already chosen');
 
 (new StockService())->deleteOrRetireContacts([$used], false);
 $pruefe((new StockService())->retiredContacts([$used]) === [] && str_contains($seite(['tab' => $tab]), '>__Benutzt<'), '(d) «Reaktivieren» brings it back');

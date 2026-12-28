@@ -9330,8 +9330,9 @@ final class StockService
     }
 
     /**
-     * Earth 28.12. (1.9.12 red, contacts 47837/87163): the contact nodes that carry the field «Archiviert» — live it hangs only at
-     * the material model, and the modeller refuses a value a node does not carry. One field read per contact node (few), cached.
+     * Earth 28.12. (1.9.12 red, contacts 47837/87163): the contact nodes that carry the contacts' field «Archiviert» — its own role
+     * `contact_retired` (the material's `retired` 149000111899 stays at the material model); the modeller refuses a value a node does
+     * not carry. One field read per contact node (few), cached. Without the role, no node: only unused contacts can go.
      *
      * @return array<int, true> node → carries «Archiviert»
      */
@@ -9344,8 +9345,8 @@ final class StockService
         $s   = $this->structure();
         $out = [];
 
-        if ($s->hasField('retired')) {
-            $field = $s->field('retired');
+        if ($s->hasField('contact_retired')) {
+            $field = $s->field('contact_retired');
 
             foreach (array_keys($this->contactTree()) as $node) {
                 if (isset($this->modelFields((int) $node)[$field])) {
@@ -9369,11 +9370,11 @@ final class StockService
      */
     public function retiredContacts(array $contacts): array
     {
-        if ($contacts === [] || ! $this->structure()->hasField('retired')) {
+        if ($contacts === [] || ! $this->structure()->hasField('contact_retired')) {
             return [];
         }
 
-        $words = $this->fieldWords($contacts, ['retired'])['retired'] ?? [];
+        $words = $this->fieldWords($contacts, ['contact_retired'])['contact_retired'] ?? [];
 
         return array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
     }
@@ -9404,11 +9405,11 @@ final class StockService
         $s = $this->structure();
 
         if (! $retire) {
-            if (! $s->hasField('retired')) {
-                throw StockError::cannotRetire(__('the model has no field «Retired»', 'taxmod-stock'));
+            if (! $s->hasField('contact_retired')) {
+                throw StockError::cannotRetire(__('in use; archiving needs the field «Archiviert» at this contact node', 'taxmod-stock'));
             }
 
-            $relation = (string) $s->field('retired');
+            $relation = (string) $s->field('contact_retired');
 
             return ['answer' => $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '0']], $contacts)), 'deleted' => 0, 'archived' => 0];
         }
@@ -9423,7 +9424,7 @@ final class StockService
             throw StockError::recordInUse('#' . implode(', #', $cannot) . ': ' . __('in use; archiving needs the field «Archiviert» at this contact node', 'taxmod-stock'));
         }
 
-        $relation = $used === [] ? '' : (string) $s->field('retired');
+        $relation = $used === [] ? '' : (string) $s->field('contact_retired');
         $ops      = [];
 
         foreach ($contacts as $one) {

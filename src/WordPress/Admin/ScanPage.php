@@ -53,7 +53,7 @@ final class ScanPage
             $html .= $this->result($typed);
         }
 
-        return '<div class="taxmod-stock-scan-page">' . Screen::settings(__('Scan', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION) . '</div>';
+        return '<div class="taxmod-stock-scan-page">' . Screen::list(__('Scan', 'taxmod-stock'), [['html' => $html]], '', (string) TAXMOD_STOCK_VERSION) . '</div>';
     }
 
     private function result(string $typed): string

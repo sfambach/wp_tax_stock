@@ -48,7 +48,7 @@ final class TidyPage
 
         $html .= $part === 'unvollstaendig' ? $this->incomplete($labels) : $this->doubles($doubles, $labels);
 
-        return Screen::settings(__('Tidy up', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Tidy up', 'taxmod-stock'), [['html' => $html]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /**

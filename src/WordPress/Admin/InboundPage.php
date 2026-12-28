@@ -169,7 +169,7 @@ final class InboundPage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Goods in', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Goods in', 'taxmod-stock'), [['html' => $html]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */

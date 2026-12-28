@@ -1,0 +1,7 @@
+{
+    "_": "menu-pages-check M5 (Stefan 28.12.: «Ich kann kein neues Projekt anlegen, oder? Das sind keine Buttons»): pages whose list holds records a person adds by hand, so «+» or «Neu…» stands on the page. Keyed page=…&module=…&tab=… as the navigation links them.",
+    "pages": [
+        "page=taxmod-lager-modul&module=taxmod-fertigung",
+        "page=taxmod-lager-modul&module=taxmod-entwicklung"
+    ]
+}

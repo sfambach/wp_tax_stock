@@ -270,7 +270,7 @@ final class StockPage
 
         // D-1586: a tab without its right is not drawn — the navigation hides it, an address typed by hand gets this.
         if (! current_user_can(StockRights::ofTab($tab))) {
-            return Screen::settings(__('Warehouse', 'taxmod-stock'), '', '', '<div class="notice notice-warning inline"><p>' . esc_html__('No permission.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION);
+            return Screen::list(__('Warehouse', 'taxmod-stock'), [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('No permission.', 'taxmod-stock') . '</p></div>']], '', (string) TAXMOD_STOCK_VERSION);
         }
 
         $list = $this->listRequest();
@@ -319,7 +319,7 @@ final class StockPage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Warehouse', 'taxmod-stock'), '', '', $html . $question . $this->script($tab === 'wareneingang'), (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Warehouse', 'taxmod-stock'), [['html' => $html . $question . $this->script($tab === 'wareneingang')]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the page with a notice. */

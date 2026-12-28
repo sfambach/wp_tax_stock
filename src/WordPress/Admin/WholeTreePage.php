@@ -43,7 +43,7 @@ final class WholeTreePage
     public function render(): string
     {
         // Only a notice is drawn here; the tree itself is the modeller's node page in this template (D-1610).
-        $page = static fn (string $body): string => Screen::settings(__('Whole tree', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
+        $page = static fn (string $body): string => Screen::list(__('Whole tree', 'taxmod-stock'), [['html' => $body]], '', (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
         $door = \Taxmod\WordPress\ModelDoor::shared();
 
         if (! method_exists($door, 'dataBranches')) {

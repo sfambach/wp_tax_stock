@@ -87,7 +87,7 @@ final class CockpitPage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings($title, '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::list($title, [['html' => $html]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /**

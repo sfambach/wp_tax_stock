@@ -8143,8 +8143,19 @@ final class StockService
         $name  = $s->hasField('firm_name') ? $s->field('firm_name') : $s->field('label');
         $tiefe = [];
         $out   = [];
+        $nodes = $this->modelTree($s->node('firm'));
+        // Prüftor D-1850 (28.12.): archived firms are offered no more — {@see FirmChoice} keeps only the one already chosen.
+        $ids   = [];
 
-        foreach ($this->modelTree($s->node('firm')) as $node => $row) {
+        foreach ($nodes as $node => $row) {
+            if (! $row['hidden']) {
+                array_push($ids, ...$this->tableOf($node)->ids());
+            }
+        }
+
+        $retired = $this->retiredContacts($ids);
+
+        foreach ($nodes as $node => $row) {
             $tiefe[$node] = isset($tiefe[$row['parent']]) ? $tiefe[$row['parent']] + 1 : 0;
 
             if ($row['hidden']) {
@@ -8159,7 +8170,7 @@ final class StockService
             }
 
             asort($records, SORT_NATURAL | SORT_FLAG_CASE);
-            $out[] = ['depth' => $tiefe[$node], 'name' => $row['name'], 'records' => $records, 'node' => (int) $node];
+            $out[] = ['depth' => $tiefe[$node], 'name' => $row['name'], 'records' => $records, 'node' => (int) $node, 'retired' => array_intersect_key($retired, $records)];
         }
 
         return $out;
@@ -9294,6 +9305,100 @@ final class StockService
     public function removeContact(int $record): array
     {
         return $this->modelWrite([['op' => 'remove_record', 'record' => $record]]);
+    }
+
+    /**
+     * Stefan 28.12.2026 («tme» created as manufacturer by mistake, «Löschen sollte nur gehen wenn nicht verwendet, ansonsten
+     * archiviert»): how many other records point at each contact — one query for all (CD-7). A contact nobody uses is absent.
+     *
+     * @param list<int> $contacts
+     * @return array<int, int> contact → number of records referring to it
+     */
+    public function contactUses(array $contacts): array
+    {
+        $out = [];
+
+        foreach ($this->modelReferrersOf(array_values(array_unique(array_filter($contacts)))) as $contact => $records) {
+            $count = count(array_diff($records, [$contact]));
+
+            if ($count > 0) {
+                $out[(int) $contact] = $count;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 28.12.2026: the contacts archived — kept for the records that point at them, left out of the contact list unless asked
+     * for. The same field «Archiviert» as a material's or a place's (it lies at the model's base node); one read for all.
+     *
+     * @param list<int> $contacts
+     * @return array<int, true> contact → archived
+     */
+    public function retiredContacts(array $contacts): array
+    {
+        if ($contacts === [] || ! $this->structure()->hasField('retired')) {
+            return [];
+        }
+
+        $words = $this->fieldWords($contacts, ['retired'])['retired'] ?? [];
+
+        return array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    /**
+     * Stefan 28.12.2026: «Löschen / Archivieren» of contacts in one act — a contact nobody uses is removed, one in use is archived;
+     * «Reaktivieren» (`$retire` false) brings archived ones back (D-1611). Its change number takes the act back.
+     *
+     * @param list<int> $contacts
+     * @return array{answer: array<string, mixed>, deleted: int, archived: int}
+     */
+    public function deleteOrRetireContacts(array $contacts, bool $retire = true): array
+    {
+        $contacts = array_values(array_unique(array_filter($contacts)));
+
+        if ($contacts === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $known = array_column($this->contacts($this->contactRoot()), 'id', 'id');
+
+        foreach ($contacts as $contact) {
+            if (! isset($known[$contact])) {
+                throw StockError::notAContactGroup($contact);
+            }
+        }
+
+        $s = $this->structure();
+
+        if (! $retire) {
+            if (! $s->hasField('retired')) {
+                throw StockError::cannotRetire(__('the model has no field «Retired»', 'taxmod-stock'));
+            }
+
+            $relation = (string) $s->field('retired');
+
+            return ['answer' => $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '0']], $contacts)), 'deleted' => 0, 'archived' => 0];
+        }
+
+        $uses = $this->contactUses($contacts);
+        $used = array_values(array_filter($contacts, static fn (int $one): bool => isset($uses[$one])));
+
+        if ($used !== [] && ! $s->hasField('retired')) {
+            throw StockError::recordInUse('#' . implode(', #', $used) . ': ' . __('in use, and the model has no field «Retired» to archive it', 'taxmod-stock'));
+        }
+
+        $relation = $used === [] ? '' : (string) $s->field('retired');
+        $ops      = [];
+
+        foreach ($contacts as $one) {
+            $ops[] = isset($uses[$one])
+                ? ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '1']]
+                : ['op' => 'remove_record', 'record' => (string) $one];
+        }
+
+        return ['answer' => $this->modelWrite($ops), 'deleted' => count($contacts) - count($used), 'archived' => count($used)];
     }
 
     /** D-1474: whether the modeller can keep choice lists (0.2.152). */
@@ -15603,6 +15708,59 @@ final class StockService
     }
 
     /**
+     * Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: the ticked hits of one position assigned together, each like
+     * {@see self::assignOffer()}; two of one supplier are refused before anything is written.
+     *
+     * @param list<array<string, string>> $picks merchant, number, maker_number, url, euro, stock
+     * @return array{applied: list<mixed>, assigned: int}
+     */
+    public function assignOffers(int $demand, int $purchase, array $picks): array
+    {
+        $picks = array_values(array_filter($picks, static fn (array $p): bool => trim($p['merchant'] ?? '') !== '' && trim($p['number'] ?? '') !== ''));
+
+        if ($picks === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $seen  = [];
+
+        foreach ($picks as $pick) {
+            $firm = null;
+
+            foreach ($names as $id => $name) {
+                if (\TaxmodStock\Core\ApiOffers::sameShop((string) $name, $pick['merchant'])) {
+                    $firm = (int) $id;
+                    break;
+                }
+            }
+
+            $key = $firm === null ? 'm:' . mb_strtolower(trim($pick['merchant'])) : 'f:' . $firm;
+
+            if (isset($seen[$key])) {
+                throw StockError::onePerSupplier(trim($pick['merchant']));
+            }
+
+            $seen[$key] = true;
+        }
+
+        // Prüftor 28.12.: all picks in one act, so the way back is one step.
+        $applied = $this->modelWhole(function () use ($demand, $purchase, $picks): array {
+            $applied = [];
+
+            foreach ($picks as $pick) {
+                $done    = $this->assignOffer($demand, $purchase, $pick['merchant'], $pick['number'], $pick['maker_number'] ?? '', ($pick['euro'] ?? '') === '' ? null : $pick['euro'],
+                    ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''));
+                $applied = [...$applied, ...(array) ($done['applied'] ?? [])];
+            }
+
+            return $applied;
+        });
+
+        return ['applied' => $applied, 'assigned' => count($picks)];
+    }
+
+    /**
      * «Bezugsquelle wählen»: a firm of the register or a merchant typed in; the firm's name becomes the order's «Händler».
      *
      * @return array<string, mixed>
@@ -15843,9 +16001,10 @@ final class StockService
     }
 
     /**
-     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop without a cost is left out.
+     * N14 (2.0): the shipping entered per default shop, firm → rule; a shop with neither a cost nor a duty is left out. Live 28.12.:
+     * a duty without a cost leaves the cost null — the shipping is then what the shop's module tells, or none.
      *
-     * @return array<int, array{cost: float, free_from: ?float, customs: ?float}>
+     * @return array<int, array{cost: ?float, free_from: ?float, customs: ?float}>
      */
     public function shopShipping(): array
     {
@@ -15853,9 +16012,11 @@ final class StockService
         $out  = [];
 
         foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
-            if (is_array($rule) && is_numeric($rule['cost'] ?? null) && (int) $firm > 0) {
-                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null,
-                    'customs' => is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null];
+            $duty = is_array($rule) && is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null;
+
+            if (is_array($rule) && (is_numeric($rule['cost'] ?? null) || $duty !== null) && (int) $firm > 0) {
+                $out[(int) $firm] = ['cost' => is_numeric($rule['cost'] ?? null) ? (float) $rule['cost'] : null,
+                    'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null, 'customs' => $duty];
             }
         }
 
@@ -15867,7 +16028,7 @@ final class StockService
      * module answers.
      *
      * @param mixed $given what shop modules answered; `mixed`: filter input
-     * @return array<string, array{cost: float, free_from: ?float, customs?: ?float}>
+     * @return array<string, array{cost: ?float, free_from: ?float, customs?: ?float}>
      */
     public function shippingByName(mixed $given): array
     {
@@ -15881,9 +16042,14 @@ final class StockService
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
 
         foreach ($rules as $firm => $rule) {
-            if (isset($names[$firm])) {
-                $given[(string) $names[$firm]] = $rule;
+            if (! isset($names[$firm])) {
+                continue;
             }
+
+            $name = (string) $names[$firm];
+            // Live 28.12.: only a duty entered — the module's shipping stays, the duty joins it; without one the shipping stays unknown (null).
+            $given[$name] = $rule['cost'] !== null ? $rule
+                : ['customs' => $rule['customs']] + (is_array($given[$name] ?? null) && is_numeric($given[$name]['cost'] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
         }
 
         return $given;

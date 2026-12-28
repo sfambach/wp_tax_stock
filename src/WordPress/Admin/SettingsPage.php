@@ -369,8 +369,11 @@ final class SettingsPage
                 $free = DecimalText::typed(trim((string) ($typed[$i]['free_from'] ?? '')));
                 $duty = DecimalText::typed(trim((string) ($typed[$i]['customs'] ?? '')));
 
-                if (isset($known[absint($firm)]) && $cost !== null && (float) $cost >= 0) {
-                    $shipping[absint($firm)] = ['cost' => (float) $cost, 'free_from' => $free === null ? null : (float) $free, 'customs' => $duty === null || (float) $duty <= 0 ? null : (float) $duty];
+                $duty = $duty === null || (float) $duty <= 0 ? null : (float) $duty;
+
+                // Live 28.12.: the duty alone is kept too — a shop without entered shipping keeps what its module tells.
+                if (isset($known[absint($firm)]) && (($cost !== null && (float) $cost >= 0) || $duty !== null)) {
+                    $shipping[absint($firm)] = ['cost' => $cost === null ? null : (float) $cost, 'free_from' => $free === null ? null : (float) $free, 'customs' => $duty];
                 }
             }
 

@@ -1560,6 +1560,17 @@ $pruefe($unbekAngebot !== '' && $pos('__Teuer') < $pos('__Unbekannt') && $pos('_
 // Stefan 12.12. (card «Zuordnen, bleibt im Bedarf», #508, 0.64.397): the act of an offer is «Zuordnen», no longer «Bestellen bei …».
 $pruefe(str_contains($angeboteSeite, 'button-primary taxmod-square" title="Zuordnen: in die Spalte __Staffel') && ! str_contains($angeboteSeite, '>Zuordnen: in die Spalte __Staffel'),
     'E44 (e2e 12.12.): the offer\'s act («Zuordnen», #508) is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
+// Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: each priced hit can be ticked, one button assigns the ticked; two of
+// one supplier are refused before anything is written.
+$pruefe(substr_count($angeboteSeite, 'data-taxmod-one-per="__staffel"') === 1 && str_contains($angeboteSeite, 'value="assignmany"') && str_contains($angeboteSeite, 'Angekreuzte zuordnen (einer je Lieferant)'),
+    'Stefan 28.12.: the hits can be ticked, one button assigns the ticked, one per supplier');
+try {
+    (new StockService())->assignOffers($einBedarf, (int) ($mengeZeile[1] ?? 0), [['merchant' => '__Staffel', 'number' => 'S-1'], ['merchant' => '__Staffel', 'number' => 'S-2']]);
+    $zweiJeShop = 'accepted';
+} catch (TaxmodStock\Core\StockError $e) {
+    $zweiJeShop = $e->reason;
+}
+$pruefe($zweiJeShop === 'one_per_supplier', 'Stefan 28.12.: two ticked hits of one supplier are refused (' . $zweiJeShop . ')');
 
 // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
 $zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');
@@ -2973,6 +2984,17 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(false, 'Stefan 12.12.: fixture for «＋ Shop» with an API (field ' . $apiFeld . ', firm ' . $apiFirma . ', material ' . $apiDing . ', demand ' . $apiBedarf . ')');
 } else {
     $apiShop   = (string) $apiNamen[$apiFirma];
+    // Prüftor 28.12.: ticked hits of two suppliers are assigned in one act, so the way back is one step.
+    $zweitFirma = (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $c1Quellen['fi'], 'values' => [(string) $r['label'] => '__API-Zweit']]])['refs']['f'] ?? 0);
+    $aktTabelle = \Taxmod\WordPress\Persistence\Schema::table('changelog');
+    $aktVorher  = (int) $GLOBALS['wpdb']->get_var("SELECT MAX(change_group_id) FROM {$aktTabelle}");
+    $zweiShops  = (new StockService())->assignOffers($apiBedarf, $apiZeile, [['merchant' => $apiShop, 'number' => '__EIN-AKT-1'], ['merchant' => '__API-Zweit', 'number' => '__EIN-AKT-2']]);
+    $aktNeu     = array_map('intval', $GLOBALS['wpdb']->get_col($GLOBALS['wpdb']->prepare("SELECT DISTINCT change_group_id FROM {$aktTabelle} WHERE change_group_id > %d", $aktVorher)));
+    $aktZurueck = count($aktNeu) === 1 ? wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => $aktNeu[0]]]]) : null;
+    $ohneZwei   = array_filter((new StockService())->sourcesOfThings([$apiDing])[$apiDing] ?? [], static fn ($row): bool => str_starts_with((string) $row->number, '__EIN-AKT'));
+    $pruefe($zweitFirma > 0 && ($zweiShops['assigned'] ?? 0) === 2 && count($aktNeu) === 1 && ! is_wp_error($aktZurueck) && $ohneZwei === [],
+        'Prüftor 28.12.: two ticked hits of two suppliers are one act, one undo_act takes both back (' . json_encode($aktNeu) . ')');
+    $apply([['op' => 'remove_record', 'record' => (string) $zweitFirma]]);
     $apiFake   = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {
         $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
 
@@ -3022,6 +3044,13 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(str_contains($ganzSeite, 'taxmod-stock-shop-whole') && str_contains($ganzSeite, 'taxmod-stock-shop-best') && str_contains($ganzSeite, '+ Zoll 3,00')
         && str_contains($ganzSeite, '+ Versand 4,95'), 'Stefan 28.12.: «Alles bei einem Shop» with shipping and duty, the only shop with everything marked');
     $pruefe(! array_key_exists($apiDing, (new StockService())->numberSuggestions($apiBedarf, false)['numbers']), 'Stefan 28.12.: a material with a number gets no number proposal');
+    // Live 28.12.: the duty alone, no shipping typed — kept, and counted on the shop's sum.
+    update_option(StockService::SHOP_SHIPPING, [$apiFirma => ['cost' => null, 'free_from' => null, 'customs' => 3.0]], false);
+    $nurZoll  = (new StockService())->shopShipping();
+    $zollSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $ganzVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $ganzVorher, false);
+    $pruefe(($nurZoll[$apiFirma]['customs'] ?? null) === 3.0 && array_key_exists('cost', $nurZoll[$apiFirma] ?? []) && $nurZoll[$apiFirma]['cost'] === null && str_contains($zollSeite, '+ Zoll 3,00') && ! str_contains($zollSeite, '+ Versand'),
+        'Live 28.12.: the duty without shipping is kept and counted, no shipping invented');
 
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
@@ -3239,6 +3268,16 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     // asked at them, an existing one keeps what it has; «Alle Shops abfragen» asks every shop of the demand like «Shop hinzufügen».
     (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma, '999999999', '']]);
     $stdGesetzt = (new StockService())->standardShops();
+    // Live 28.12.: «Zoll €/Warenart» typed without shipping is saved; an empty row is not.
+    $zollVorher = get_option(StockService::SHOP_SHIPPING, null);
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '3']]]);
+    $zollGespeichert = get_option(StockService::SHOP_SHIPPING);
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '']]]);
+    $pruefe($zollGespeichert === [$apiFirma => ['cost' => null, 'free_from' => null, 'customs' => 3.0]] && get_option(StockService::SHOP_SHIPPING) === [],
+        'Live 28.12.: the duty alone is saved for a standard shop, an empty row drops it');
+    $zollVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $zollVorher, false);
     $stdVorher  = (new StockService())->askedFirms($bomBedarf);
     $stdDing    = (new StockService())->createThing('__STD Teil', $r['teile']);
     (new StockService())->saveSources($stdDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__STD-1']]);

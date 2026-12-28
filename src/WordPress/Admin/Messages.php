@@ -140,6 +140,8 @@ final class Messages
             'not_a_demand'              => sprintf(__('#%s is no open demand (order «Draft» without supplier).', 'taxmod-stock'), $error->detail),
             'demand_without_name'       => __('A new demand needs a name, e.g. the project.', 'taxmod-stock'),
             'no_merchant'               => __('Please choose or enter a supplier.', 'taxmod-stock'),
+            /* translators: %s: supplier */
+            'one_per_supplier'          => sprintf(__('Tick only one hit per supplier (%s twice).', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the order */
             'other_merchant'            => sprintf(__('Draft #%s belongs to another supplier: merging and moving only within one supplier.', 'taxmod-stock'), $error->detail),
             'not_a_draft'               => sprintf(__('Order #%s is not in the right status for this step.', 'taxmod-stock'), $error->detail),

@@ -1150,7 +1150,8 @@ final class InboundPage
     {
         $stock = $this->inbound->stock();
         $firm  = $stock->firmOfOrder($order);
-        $media = $firm === null ? 0 : (int) ($stock->titleImages([$firm])[$firm] ?? 0);
+        // Prüftor 28.12.: only the contacts' own «Bilder» (role contact_images) — never a guess among other picture fields.
+        $media = $firm === null ? 0 : (int) ($stock->firmLogos([$firm])[$firm] ?? 0);
         $image = $media > 0 ? (string) wp_get_attachment_image($media, 'medium', false, ['class' => 'taxmod-record-head-image', 'loading' => 'lazy', 'decoding' => 'async', 'alt' => '']) : '';
 
         if ($image === '') {

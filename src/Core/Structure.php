@@ -99,6 +99,9 @@ final class Structure
         'retired',
         // Earth 28.12. (D-1850 fix): the contacts' own «Archiviert» at Kontakte 3083 (2.0 act pending) — not the material's `retired`.
         'contact_retired',
+        // Stefan 28.12. (D-1854 follow-up): the contacts' own «Bilder» at «Organisation» (live 149000112510) — its first picture is a
+        // supplier's logo in an order's head. Without the role no logo is shown (no guessing among other picture fields).
+        'contact_images',
         // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
         'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.

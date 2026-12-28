@@ -701,6 +701,32 @@ final class StockService
     }
 
     /**
+     * Stefan 28.12. (D-1854): each firm's logo — the first picture of its own «Bilder» (role `contact_images`), in one read; 0 for a
+     * firm without one, all 0 without the role.
+     *
+     * @param list<int> $firms
+     * @return array<int, int> firm → media id
+     */
+    public function firmLogos(array $firms): array
+    {
+        $s = $this->structure();
+
+        if ($firms === [] || ! $s->hasField('contact_images')) {
+            return array_fill_keys($firms, 0);
+        }
+
+        $field = $s->field('contact_images');
+        $table = $this->modelRecords(array_values(array_unique($firms))) ?? new Table([]);
+        $out   = [];
+
+        foreach ($firms as $id) {
+            $out[$id] = TitlePicture::of(null, $table->all($id, $field));
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1264: the picture fields of some records, in one read.
      *
      * @param list<int> $records

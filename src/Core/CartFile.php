@@ -193,6 +193,100 @@ final class CartFile
         return array_map(static fn ($cell): string => (string) $cell, str_getcsv($line, $separator, '"', ''));
     }
 
+    /** Column names of a shop's matched sheet (LCSC BOM export), compared without case, blanks and dots. */
+    private const SHEET_NUMBER   = ['lcsc#', 'lcscpartnumber', 'lcscpart#'];
+    private const SHEET_QUANTITY = ['orderqty', 'orderquantity'];
+    private const SHEET_PRICE    = ['unitprice'];
+    private const SHEET_MAKER    = ['mrf#', 'mfr#', 'mfrpartnumber', 'manufacturepartnumber', 'manufacturerpartnumber'];
+    private const SHEET_REF      = ['customerpartnumber'];
+    private const SHEET_STATUS   = ['matchedstatus'];
+    private const SHEET_STOCK    = ['availability'];
+    private const SHEET_LABEL    = ['description'];
+
+    /**
+     * Stefan 28.12. (card «Jetzt als Ausnahme bauen»): the sheet a shop's BOM tool gives back (LCSC «export_project_….xls») —
+     * found by its head row (titles above it are skipped), its columns by name, not by the firm's pattern: the uploaded columns
+     * stand left, the shop's match right with the same names, so the last of each name is read. «No Matches» rows (and rows
+     * without a shop number) are unread; «Partial Matches» are read with `partial`, since LCSC often matches a THT part by an
+     * SMD one of the same size. The price's currency comes from the head («Unit Price(USD)»); `asked` is the uploaded
+     * description (the first «Description»), so the row says which position it answers.
+     *
+     * @param list<list<string>> $rows the sheet's rows ({@see Spreadsheet::rows()})
+     * @return array{rows: list<array{number: string, quantity: string, ref: ?int, maker: string, price: ?float, stock: ?int, partial: bool, asked: string}>, unread: list<string>, currency: string, shop: string}|null null when no head row is found
+     */
+    public static function parseSheet(array $rows): ?array
+    {
+        $key = static fn (string $cell): string => strtolower((string) preg_replace('/[\s.]+|\(.*\)/u', '', $cell));
+
+        foreach ($rows as $h => $head) {
+            $names  = array_map($key, $head);
+            $last   = static function (array $wanted) use ($names): ?int {
+                $hits = array_keys(array_filter($names, static fn (string $name): bool => in_array($name, $wanted, true)));
+
+                return $hits === [] ? null : (int) end($hits);
+            };
+            $number = $last(self::SHEET_NUMBER);
+            $count  = $last(self::SHEET_QUANTITY);
+
+            if ($number === null || $count === null) {
+                continue;
+            }
+
+            $priceAt  = $last(self::SHEET_PRICE);
+            $currency = $priceAt !== null && preg_match('/\(([A-Za-z]{3})\)/', $head[$priceAt], $m) === 1 ? strtoupper($m[1]) : '';
+            $makerAt  = $last(self::SHEET_MAKER);
+            $refAt    = $last(self::SHEET_REF);
+            $statusAt = $last(self::SHEET_STATUS);
+            $stockAt  = $last(self::SHEET_STOCK);
+            $labels   = array_keys(array_filter($names, static fn (string $name): bool => in_array($name, self::SHEET_LABEL, true)));
+            $labelAt  = $labels === [] ? null : (int) $labels[0];
+            $shop     = trim((string) preg_replace('/\s*(#|part.*)$/i', '', $head[$number]));
+            $cell     = static fn (array $row, ?int $at): string => $at === null ? '' : self::trimmed((string) ($row[$at] ?? ''));
+            $dash     = static fn (string $value): string => $value === '-' ? '' : $value;
+            $sums     = [];
+            $unread   = [];
+
+            foreach (array_slice($rows, $h + 1) as $row) {
+                if (implode('', $row) === '') {
+                    continue;
+                }
+
+                $nr     = $dash($cell($row, $number));
+                $qty    = \Taxmod\Core\Renderer\DecimalText::typed($dash($cell($row, $count)));
+                $status = strtolower($cell($row, $statusAt));
+
+                if ($nr === '' || $qty === null || (float) $qty <= 0 || str_starts_with($status, 'no match')) {
+                    $what     = $cell($row, $labelAt);
+                    $unread[] = $what !== '' ? $what : implode(' · ', array_filter($row, static fn (string $v): bool => $v !== '' && $v !== '-'));
+                    continue;
+                }
+
+                $k          = SourcePack::key($nr);
+                $price      = \Taxmod\Core\Renderer\DecimalText::typed((string) preg_replace('/[^0-9,.\-]/', '', $dash($cell($row, $priceAt))));
+                $stock      = (string) preg_replace('/[^0-9]/', '', $dash($cell($row, $stockAt)));
+                $sums[$k]   = [
+                    'number'   => $sums[$k]['number'] ?? $nr,
+                    'quantity' => (float) ($sums[$k]['quantity'] ?? 0) + (float) $qty,
+                    'ref'      => $sums[$k]['ref'] ?? self::ref($dash($cell($row, $refAt))),
+                    'maker'    => ($sums[$k]['maker'] ?? '') !== '' ? $sums[$k]['maker'] : $dash($cell($row, $makerAt)),
+                    'price'    => $sums[$k]['price'] ?? ($price === null ? null : (float) $price),
+                    'stock'    => $sums[$k]['stock'] ?? ($stock === '' ? null : (int) $stock),
+                    'partial'  => ($sums[$k]['partial'] ?? false) || str_starts_with($status, 'partial'),
+                    'asked'    => ($sums[$k]['asked'] ?? '') !== '' ? $sums[$k]['asked'] : $cell($row, $labelAt),
+                ];
+            }
+
+            return [
+                'rows'     => array_values(array_map(static fn (array $row): array => ['quantity' => QuantityParts::text($row['quantity'])] + $row, $sums)),
+                'unread'   => $unread,
+                'currency' => $currency,
+                'shop'     => $shop,
+            ];
+        }
+
+        return null;
+    }
+
     /** Whether the firm's pattern has a description column, so its shop can match a position by type and value. */
     public static function describes(string $pattern): bool
     {

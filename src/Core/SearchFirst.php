@@ -5,8 +5,9 @@ namespace TaxmodStock\Core;
 /**
  * Load time 28.12. (Bestandsliste 5.7 s): the material list read the whole book for every material before a search narrowed it
  * to a handful of rows. With a search, the materials that can match are found first from what costs no book — number, name,
- * group, other names — and from the places whose path matches; only those are read and drawn. The list's own search then
- * narrows exactly as before, so this is a superset, never a narrower answer.
+ * group, other names, Bauform — and from the places whose path matches; only those are read and drawn. The list's own search
+ * then narrows exactly as before, so this is a superset, never a narrower answer. That holds only for words these texts can
+ * hold: a word that is a number may stand in a quantity or a value, so the caller reads the whole list for it (Prüftor 28.12.).
  *
  * As the list's search ({@see \Taxmod\Core\Listing\ListView::holdsEveryWord()}): every word must stand in some text of the
  * row. A word counts for a material when one of its own texts holds it, or when it lies at a place whose path holds it.

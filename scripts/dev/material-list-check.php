@@ -6,9 +6,9 @@
  * the same building block as the active one (D-1511 rule 3). D-1568: the search also finds the other names of a material,
  * read once for the list; without the field in the structure the list runs as before.
  *
- *     php scripts/dev/material-list-check.php
+ * Reads the source; given a WordPress folder (argument or WP_ROOT) also renders the list to check what a search reads (#856).
  *
- * Reads the source only; needs no WordPress.
+ *     php scripts/dev/material-list-check.php [path/to/wordpress]
  */
 
 $root = dirname(__DIR__, 2);
@@ -42,6 +42,92 @@ foreach ([
         echo "FAIL {$what}\n";
         $red++;
     }
+}
+
+// Prüftor 28.12. (#856): with a search the list reads only the materials that can match. On a real WordPress: a search by name
+// reads the book lines of its candidates only, and the search still finds a material by its Bauform and a row by its quantity.
+$wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '');
+
+if ($wordpress !== '' && is_readable(rtrim($wordpress, '/') . '/wp-load.php')) {
+    define('WP_USE_THEMES', false);
+    require rtrim($wordpress, '/') . '/wp-load.php';
+    require (getenv('TAXMOD_ROOT') ?: WP_PLUGIN_DIR . '/wp-taxonomy-modeler') . '/scripts/dev/lib/no-write.php';
+    require_once ABSPATH . 'wp-admin/includes/template.php';
+    wp_set_current_user(1);
+
+    $service = static fn (): \TaxmodStock\WordPress\StockService => new \TaxmodStock\WordPress\StockService();
+    $s       = $service()->structure();
+    $book    = [$s->node('line'), $s->node('transaction')];
+    // What the book's lines and Vorgänge streamed so far — the node's whole read streams every value row of it.
+    $streamed = static function () use ($book): int {
+        $rows = 0;
+
+        foreach (\Taxmod\WordPress\Persistence\Query::streamed() as $key => $read) {
+            foreach ($book as $node) {
+                $rows += preg_match('/#' . $node . '\b/', $key) === 1 ? $read['rows'] : 0;
+            }
+        }
+
+        return $rows;
+    };
+    $page = static function (array $get): string {
+        $_GET = ['page' => \TaxmodStock\WordPress\Admin\StockPage::PAGE, 'tab' => 'material'] + $get;
+
+        return (new \TaxmodStock\WordPress\Admin\StockPage())->render();
+    };
+    $found = static fn (string $html, int $thing): bool => str_contains($html, '>' . $thing . '</a></td>') || str_contains($html, 'taxmod-stock-row-' . $thing . '"');
+    $stockView = [\TaxmodStock\WordPress\Admin\StockPage::ASKS_STOCK => '1'];
+
+    // First, before anything has read the book: a name that stands in no place path, searched in «Bestand».
+    $places = implode("\n", $service()->places());
+    $named  = 0;
+    $word   = '';
+
+    foreach ($service()->things()->all() as $id => $unused) {
+        $word = (string) $service()->things()->word((int) $id);
+
+        if (mb_strlen($word) >= 6 && ! preg_match('/^[\d.,\/*?+-]+$/u', $word) && stripos($places, $word) === false) {
+            $named = (int) $id;
+            break;
+        }
+    }
+
+    $html   = $page(['s' => $word] + $stockView);
+    $read   = $streamed();
+    $wholly = (int) $GLOBALS['wpdb']->get_var('SELECT COUNT(*) FROM ' . \Taxmod\WordPress\Persistence\Schema::table('relation_records') . ' w JOIN '
+        . \Taxmod\WordPress\Persistence\Schema::table('node_records') . ' r ON w.node_record_id = r.id WHERE r.relation_id = 0 AND r.node_id IN (' . implode(',', array_map('intval', $book)) . ')');
+
+    // Then a material of its own: a Bauform of its own and a quantity no other row has.
+    $apply  = static fn (array $changes): array => (array) wp_get_ability('taxmod/apply')->execute(['changes' => $changes]);
+    $door   = new \Taxmod\WordPress\ModelDoor();
+    $parts  = $door->targetOf($s->field('lot_thing'));
+    $made   = $apply([
+        ['op' => 'create_node', 'ref' => 'forms', 'name' => '__ml Bauformen', 'parent' => $parts],
+        ['op' => 'create_node', 'ref' => 'form', 'name' => '__mlGehaeuse77', 'parent' => '@forms'],
+    ])['refs'] ?? [];
+    $field  = (int) ($apply([['op' => 'add_field', 'ref' => 'f', 'node' => (string) $parts, 'name' => '__ml Bauform', 'target' => (int) $made['forms'], 'kind' => 'aggregation', 'multiplicity' => '0..1']])['refs']['f'] ?? 0);
+    $option = (array) get_option(\TaxmodStock\WordPress\StockService::OPTION);
+    $option['fields']['thing_form'] = $field;
+    update_option(\TaxmodStock\WordPress\StockService::OPTION, $option);
+    $create = static fn (int $node, string $label): int => (int) ($door->write([['op' => 'create_record', 'node' => $node, 'values' => [(string) $s->field('label') => $label]]])['applied'][0]['id'] ?? 0);
+    $place  = $create($s->node('location'), '__ml Fach A');
+    $thing  = $create($parts, '__mlRegler93');
+    $apply([['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => (string) $made['form']]]]);
+    $service()->bookCorrection([['thing' => $thing, 'place' => $place, 'quantity' => '9137']], '__ml in', '2026-12-28');
+
+    foreach ([
+        "a search for a name reads the whole book ({$read} of {$wholly} line and Vorgang values, «{$word}»)" => $named > 0 && $found($html, $named) && $read < $wholly,
+        'a search for the Bauform does not find the material'  => $found($page(['s' => '__mlGehaeuse77']), $thing),
+        'a search for the quantity does not find the row'      => $found($page(['s' => '9137'] + $stockView), $thing),
+        'a search for the name does not find the material'     => $found($page(['s' => '__mlRegler93'] + $stockView), $thing),
+    ] as $what => $green) {
+        if (! $green) {
+            echo "FAIL {$what}\n";
+            $red++;
+        }
+    }
+} else {
+    echo "material-list-check: no WordPress given, the search claims are left out\n";
 }
 
 echo $red === 0 ? "material-list-check: green\n" : "material-list-check: {$red} red\n";

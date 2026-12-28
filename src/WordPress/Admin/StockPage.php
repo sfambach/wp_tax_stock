@@ -1150,7 +1150,7 @@ final class StockPage
         $partOf   = $parts === [] || $members === [] ? [] : $this->stock->namePartsOf($group, $members)['values'];
         // Load time 28.12. (5.7 s): the Bauform, what is ordered and the value per piece are read only where their column shows.
         $shows    = array_flip(array_map(static fn (ListColumn $column): string => $column->key, $view->visible()));
-        $formOf   = $forms && $members !== [] && isset($shows['form']) ? $this->formNames($members) : [];
+        $formOf   = $forms && $members !== [] && isset($shows['form']) ? ($scope === null ? $this->formNames($members) : array_intersect_key($this->formsRead, array_flip($members))) : [];
         $reserved = $waits ? [] : $stock->reservedByThing();
         $ordered  = $waits || ! isset($shows['ordered']) ? [] : $stock->orderedByThing();
         $values   = $members === [] || ! isset($shows['value']) ? [] : $stock->valuePerPieceByThing($members);
@@ -1382,9 +1382,13 @@ final class StockPage
     /** @var array<int, string> the other names read for {@see searchScope()}, kept for the rows (one read, CD-7) */
     private array $aliasesRead = [];
 
+    /** @var array<int, string> the Bauform names read for {@see searchScope()}, kept for the rows (one read, CD-7) */
+    private array $formsRead = [];
+
     /**
      * Load time 28.12.: the materials a search can match ({@see SearchFirst}) — by number, name, group path and other names, or by
-     * the path of a place they lie at; null without a search (the whole list is read as before).
+     * the path of a place they lie at, or by their Bauform; null without a search, and null where a word is a number (it may
+     * stand in a quantity or a value, which only the book knows) — then the whole list is read as before.
      *
      * @param array<int, mixed> $all
      * @param array<int, int>   $parentOf
@@ -1394,18 +1398,21 @@ final class StockPage
     {
         $words = array_values(array_filter(preg_split('/\s+/u', trim(\Taxmod\Core\Listing\Wildcard::canonical($search))) ?: [], static fn (string $word): bool => $word !== ''));
 
-        if ($words === []) {
+        // Prüftor 28.12. (#856): a word that is a number may be a quantity or a value — the narrow read would miss its row.
+        if ($words === [] || array_filter($words, static fn (string $word): bool => preg_match('/^[\d.,\/*?+-]+$/u', $word) === 1) !== []) {
             return null;
         }
 
         $this->aliasesRead = $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
+        // Prüftor 28.12. (#856): the Bauform is a column of the list since D-1857, so the search finds it here too.
+        $this->formsRead   = $this->stock->structure()->hasField('thing_form') ? $this->formNames(array_keys($all)) : [];
         $paths             = [];
         $texts             = [];
 
         foreach (array_keys($all) as $id) {
             $node        = $things->nodeOf($id);
             $paths[$node ?? 0] ??= $node === null ? '' : $this->stock->path($node);
-            $texts[$id]  = array_values(array_filter([(string) $id, $things->word($id), $paths[$node ?? 0], (string) ($this->aliasesRead[$id] ?? '')]));
+            $texts[$id]  = array_values(array_filter([(string) $id, $things->word($id), $paths[$node ?? 0], (string) ($this->aliasesRead[$id] ?? ''), (string) ($this->formsRead[$id] ?? '')]));
         }
 
         return SearchFirst::candidates($words, $texts, $this->stock->places(), $this->thingsLyingAt(...),

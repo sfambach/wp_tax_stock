@@ -12989,7 +12989,8 @@ final class StockService
                 && ($facts['poles'][$cut['thing']] ?? 0) % $over === 0 && ($facts['loose'][$source] ?? null) === ($facts['loose'][$cut['thing']] ?? null);
 
             // D-1724 (e2e 06.12.): the same «Kontaktart» too; a Rundkontakt strip is never cut for another.
-            if ($kind === null || (! $single && $kind !== ($facts['kinds'][$cut['thing']] ?? null)) || ($facts['contact'][$source] ?? null) !== ($facts['contact'][$cut['thing']] ?? null)) {
+            // Stefan 28.12.: a piece naming no «Kontaktart» takes any; it is then cut as the length of the source's kind.
+            if ($kind === null || (! $single && $kind !== ($facts['kinds'][$cut['thing']] ?? null)) || ! CutSources::contactFits($facts['contact'][$cut['thing']] ?? null, $facts['contact'][$source] ?? null)) {
                 throw StockError::cutNotPossible($facts['poles'][$cut['thing']] ?? 0, $facts['poles'][$source] ?? 0);
             }
 
@@ -13007,7 +13008,12 @@ final class StockService
             }
 
             $columns = intdiv($facts['poles'][$cut['thing']] ?? 0, $over);
-            $piece   = $single ? $this->lengthThing($source, $columns, $facts, $byKind, $prelude, sprintf('Abgelängt aus «%s», %d polig.', $label($source), $columns)) : (string) $cut['thing'];
+            // Stefan 28.12.: a generic piece (no «Kontaktart») cut from a strip that names one becomes that strip's length — the
+            // Federkontakt 1×10 from a Federkontakt 1×40 —, so the box holds what really lies there; the position keeps its line.
+            $generic = ! $single && CutSources::lengthKey(null, $facts['contact'][$cut['thing']] ?? null) !== CutSources::lengthKey(null, $facts['contact'][$source] ?? null);
+            $piece   = $single || $generic
+                ? $this->lengthThing($source, $single ? $columns : (int) ($facts['poles'][$cut['thing']] ?? 0), $facts, $byKind, $prelude, sprintf('Abgelängt aus «%s», %d polig.', $label($source), $single ? $columns : (int) ($facts['poles'][$cut['thing']] ?? 0)))
+                : (string) $cut['thing'];
             $count   = $single ? $cut['pieces'] * $over : $cut['pieces'];
             $plan    = CutPlan::of($count, $single ? $columns : $facts['poles'][$cut['thing']], $facts['poles'][$source], $loss);
             $places = array_filter($ledger->placesOf($cut['from']), static fn (float $q, int $place): bool => $place !== $into && $q > 0, ARRAY_FILTER_USE_BOTH);
@@ -13029,7 +13035,7 @@ final class StockService
             }
 
             $rows[]   = ['lot' => $cut['from'], 'place' => $place, 'take' => $plan->strips, 'thing' => $piece, 'pieces' => $count, 'into' => $into,
-                'name' => $single ? sprintf('%s · %d polig', $label($source), $columns) : $label($cut['thing']), 'value' => self::scaled($perPin, (float) ($single ? $columns : $facts['poles'][$cut['thing']])), 'rests' => $rests];
+                'name' => $single || $generic ? sprintf('%s · %d polig', $label($source), $single ? $columns : (int) ($facts['poles'][$cut['thing']] ?? 0)) : $label($cut['thing']), 'value' => self::scaled($perPin, (float) ($single ? $columns : $facts['poles'][$cut['thing']])), 'rests' => $rests];
             $made[$i] = ['thing' => $piece, 'quantity' => $count];
         }
 
@@ -13561,7 +13567,7 @@ final class StockService
 
         foreach ($all as $thing) {
             if (($facts['kinds'][$thing] ?? null) !== null && $facts['poles'][$thing] > 0) {
-                $byKind[$facts['kinds'][$thing]][$facts['poles'][$thing]] ??= (string) $thing;
+                $byKind[CutSources::lengthKey($facts['kinds'][$thing], $facts['contact'][$thing] ?? null)][$facts['poles'][$thing]] ??= (string) $thing;
             }
         }
 
@@ -13579,7 +13585,7 @@ final class StockService
     private function lengthThing(int $source, int $poles, array $facts, array &$byKind, array &$prelude, string $description): string
     {
         $s    = $this->structure();
-        $kind = (string) $facts['kinds'][$source];
+        $kind = CutSources::lengthKey($facts['kinds'][$source], $facts['contact'][$source] ?? null);
 
         if (! isset($byKind[$kind][$poles])) {
             $ref       = 'rest' . count($prelude);

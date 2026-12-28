@@ -19,6 +19,8 @@ $kind      = 'composition';
 define('WP_USE_THEMES', false);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
+// The rate table is created before the clamp (CREATE TABLE commits), as exchange-rate-check does.
+\Taxmod\WordPress\Currency\RateSchema::upgrade();
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require_once ABSPATH . 'wp-admin/includes/template.php';
 require __DIR__ . '/../../vendor/autoload.php';
@@ -92,7 +94,7 @@ foreach (['xls', 'xlsx'] as $art) {
     $pruefe(array_keys($zeile) === ['C100001', 'C100002'], "Stefan 28.12.: the .{$art} reads the matched side, «No Matches» left out (" . implode(',', array_keys($zeile)) . ')');
     $pruefe(($zeile['C100001']['thing'] ?? null) === $res && empty($zeile['C100001']['partial']) && ($zeile['C100001']['quantity'] ?? '') === '14',
         "Stefan 28.12.: the .{$art} finds the material by the firm's source and adds the same number up (" . json_encode($zeile['C100001'] ?? null, JSON_UNESCAPED_UNICODE) . ')');
-    $pruefe(($zeile['C100002']['thing'] ?? 'x') === null && ! empty($zeile['C100002']['partial']) && ($zeile['C100002']['asked'] ?? '') === 'Widerstand 2k2 · 0207',
+    $pruefe(array_key_exists('thing', $zeile['C100002'] ?? []) && $zeile['C100002']['thing'] === null && ! empty($zeile['C100002']['partial']) && ($zeile['C100002']['asked'] ?? '') === 'Widerstand 2k2 · 0207',
         "Stefan 28.12.: a partial match of the .{$art} carries the warning and what was asked, no material chosen for it");
     $pruefe(in_array('Exot 7 Ω', $read['unread'], true), "Stefan 28.12.: «No Matches» of the .{$art} stands as unread (" . implode(' · ', $read['unread']) . ')');
 }
@@ -116,7 +118,7 @@ $mappe = static function (string $currency): string {
     return $bytes;
 };
 
-$ohne = (new StockService())->readCart($lcsc, $mappe('XTS'));
+$ohne = (new StockService())->readCart($lcsc, $mappe('XXX'));
 $pruefe(count($ohne['rows']) === 1 && $ohne['rows'][0]['price'] === null, 'Stefan 28.12.: a price in a currency without an ECB quote is left out (' . json_encode($ohne['rows'][0]['price'] ?? 'none') . ')');
 
 remove_filter('pre_http_request', $keinKurs);

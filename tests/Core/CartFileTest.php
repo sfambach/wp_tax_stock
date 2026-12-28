@@ -143,4 +143,20 @@ final class CartFileTest extends TestCase
         self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,10k 0805 Widerstand')['rows'][0]['ref']);
         self::assertNull(CartFile::parse('', '{nr},{menge},{ref}', 'C1,1,74HC245 SOIC')['rows'][0]['ref']);
     }
+
+    /** Live 28.12. (TME Quick Buy found none of the maker numbers): «{nr!}» takes the supplier's own numbers alone. */
+    #[Test]
+    public function a_shop_reading_only_its_own_numbers_gets_no_other(): void
+    {
+        $cart = CartFile::build('', '{nr!};{menge}', [
+            ['number' => 'CF1/4W-2R7', 'quantity' => 100.0, 'label' => '2,7 Ω', 'own' => true],
+            ['number' => 'MFR-25FTE52-10K', 'quantity' => 50.0, 'label' => '10 kΩ', 'own' => false],
+            ['number' => '', 'quantity' => 50.0, 'label' => '4 Ω', 'maker' => 'RX24-4R'],
+        ]);
+
+        self::assertSame(['CF1/4W-2R7;100'], $cart->lines);
+        self::assertSame(['10 kΩ', '4 Ω'], $cart->foreign);
+        self::assertSame([], $cart->byMaker);
+        self::assertSame('CF1/4W-2R7', CartFile::parse('', '{nr!};{menge}', "CF1/4W-2R7;100")['rows'][0]['number'] ?? null);
+    }
 }

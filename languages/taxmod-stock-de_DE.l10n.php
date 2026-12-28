@@ -1390,6 +1390,7 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'Still without this supplier\'s own item no., not in the cart: %s' => 'Noch ohne eigene Art.-Nr. dieses Lieferanten, nicht im Warenkorb: %s',
         'buys %s pcs' => 'kauft %s Stück',
         'from %1$s pcs: %2$s in all' => 'ab %1$s Stück: %2$s gesamt',
         '%1$s: %2$d hits, %3$d shown — narrow the search for the rest.' => '%1$s: %2$d Treffer, %3$d gezeigt – für die übrigen genauer suchen.',

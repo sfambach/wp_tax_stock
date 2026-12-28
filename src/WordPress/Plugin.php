@@ -205,6 +205,15 @@ final class Plugin
      */
     public const QUANTITIES_MODELLER = '1.9.5';
 
+    /** F62 (Stefan 28.12.2026): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
+    public const LEAVES_MODELLER = '1.9.10';
+
+    /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Einkauf, Wareneingang). */
+    public static function leaves(): string
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::LEAVES_MODELLER, '>=') ? ' data-taxmod-leaves' : '';
+    }
+
     /** The modeller's filter for options that say nothing about the model (ShapeSnapshots::QUIET_FILTER). */
     public const QUIET_OPTIONS_FILTER = 'taxmod_quiet_options';
 

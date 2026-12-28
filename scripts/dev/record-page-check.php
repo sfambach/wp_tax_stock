@@ -156,7 +156,9 @@ $leser = is_int($leser) ? new WP_User($leser) : null;
 $leser?->add_cap(\Taxmod\WordPress\Rights::VIEW);
 wp_set_current_user($leser?->ID ?? 0);
 $nurLesen = (new RecordPage())->render();
-$pruefe($leser !== null && str_contains($nurLesen, '__rp NE555') && ! str_contains($nurLesen, 'bearbeiten=1') && ! str_contains($nurLesen, '<form'),
+// D-1876: the scan field in the head is a search form on every page, not an edit form.
+$ohneKopf = (string) preg_replace('~<form[^>]*class="taxmod-head-scan".*?</form>~s', '', $nurLesen);
+$pruefe($leser !== null && str_contains($nurLesen, '__rp NE555') && ! str_contains($nurLesen, 'bearbeiten=1') && ! str_contains($ohneKopf, '<form'),
     'ohne das Recht: nur lesen, kein «Bearbeiten», kein Formular');
 wp_set_current_user(1);
 $_GET = [];

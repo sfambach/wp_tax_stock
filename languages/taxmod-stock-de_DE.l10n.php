@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Nothing in the stock carries this code or name.' => 'Kein Code und kein Name im Lager passt dazu.',
         'in use; archiving needs the field «Archiviert» at this contact node' => 'wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten',
         'In use; archiving needs the field «Archiviert» at this contact node.' => 'Wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten.',
         'Reactivated: the contacts are back in the list.' => 'Wieder aktiviert: die Kontakte stehen wieder in der Liste.',

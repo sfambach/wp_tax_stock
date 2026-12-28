@@ -1390,6 +1390,8 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'buys %s pcs' => 'kauft %s Stück',
+        'from %1$s pcs: %2$s in all' => 'ab %1$s Stück: %2$s gesamt',
         'Other value: %1$s instead of %2$s' => 'Anderer Wert: %1$s statt %2$s',
         'Tick %s' => '%s ankreuzen',
         'Assign ticked (one per supplier)' => 'Angekreuzte zuordnen (einer je Lieferant)',

@@ -15954,7 +15954,10 @@ final class StockService
      * «Bestellungen erzeugen»: each picked position to its shop's draft (D-1027: one order per merchant), as one act; the way
      * back is the existing «Bestellung → Bedarf» (D-1611).
      *
-     * @param array<int, array{merchant: string, number: string, price: string}> $picks purchase → the chosen offer
+     * Stefan 28.12.: a shop selling at least `min`, in steps of `mult`, gets that quantity — the rest beyond the position's
+     * stays free stock at the receipt ({@see \TaxmodStock\Core\Purchasing::source()}); the demand's quantity is not changed.
+     *
+     * @param array<int, array{merchant: string, number: string, price: string, min?: int, mult?: int}> $picks purchase → the chosen offer
      * @return array<string, mixed>
      */
     public function sourcePicked(int $demand, array $picks): array
@@ -15969,7 +15972,11 @@ final class StockService
             $made = [];
 
             foreach ($picks as $purchase => $pick) {
-                $applied = [...$applied, ...(array) ($this->sourcePosition($demand, (int) $purchase, null, $pick['merchant'], $pick['number'], $pick['price'] === '' ? null : $pick['price'])['applied'] ?? [])];
+                $held    = (float) ($this->table('purchase')->first((int) $purchase, $this->structure()->field('purchase_quantity')) ?? 0);
+                $mult    = max(1, (int) ($pick['mult'] ?? 1));
+                $buy     = $held > 0.0 ? ceil(max((float) max(1, (int) ($pick['min'] ?? 1)), ceil($held)) / $mult) * $mult : 0.0;
+                $applied = [...$applied, ...(array) ($this->sourcePosition($demand, (int) $purchase, null, $pick['merchant'], $pick['number'], $pick['price'] === '' ? null : $pick['price'],
+                    $buy > $held + 1e-9 ? (string) $buy : null)['applied'] ?? [])];
                 // Review 10.12.: the next pick of a shop reads the draft its first one made — else every position opens a draft of its own.
                 $shop = mb_strtolower(trim($pick['merchant']));
 

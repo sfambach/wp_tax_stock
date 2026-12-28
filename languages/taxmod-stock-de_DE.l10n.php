@@ -1390,6 +1390,7 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        '%1$s: %2$d hits, %3$d shown — narrow the search for the rest.' => '%1$s: %2$d Treffer, %3$d gezeigt – für die übrigen genauer suchen.',
         'Other value: %1$s instead of %2$s' => 'Anderer Wert: %1$s statt %2$s',
         'Tick %s' => '%s ankreuzen',
         'Assign ticked (one per supplier)' => 'Angekreuzte zuordnen (einer je Lieferant)',

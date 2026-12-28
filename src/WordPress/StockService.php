@@ -15623,13 +15623,18 @@ final class StockService
             $seen[$key] = true;
         }
 
-        $applied = [];
+        // Prüftor 28.12.: all picks in one act, so the way back is one step.
+        $applied = $this->modelWhole(function () use ($demand, $purchase, $picks): array {
+            $applied = [];
 
-        foreach ($picks as $pick) {
-            $done    = $this->assignOffer($demand, $purchase, $pick['merchant'], $pick['number'], $pick['maker_number'] ?? '', ($pick['euro'] ?? '') === '' ? null : $pick['euro'],
-                ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''));
-            $applied = [...$applied, ...(array) ($done['applied'] ?? [])];
-        }
+            foreach ($picks as $pick) {
+                $done    = $this->assignOffer($demand, $purchase, $pick['merchant'], $pick['number'], $pick['maker_number'] ?? '', ($pick['euro'] ?? '') === '' ? null : $pick['euro'],
+                    ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''));
+                $applied = [...$applied, ...(array) ($done['applied'] ?? [])];
+            }
+
+            return $applied;
+        });
 
         return ['applied' => $applied, 'assigned' => count($picks)];
     }

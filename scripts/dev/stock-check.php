@@ -2984,6 +2984,17 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(false, 'Stefan 12.12.: fixture for «＋ Shop» with an API (field ' . $apiFeld . ', firm ' . $apiFirma . ', material ' . $apiDing . ', demand ' . $apiBedarf . ')');
 } else {
     $apiShop   = (string) $apiNamen[$apiFirma];
+    // Prüftor 28.12.: ticked hits of two suppliers are assigned in one act, so the way back is one step.
+    $zweitFirma = (int) ($apply([['op' => 'create_record', 'ref' => 'f', 'node' => (string) $c1Quellen['fi'], 'values' => [(string) $r['label'] => '__API-Zweit']]])['refs']['f'] ?? 0);
+    $aktTabelle = \Taxmod\WordPress\Persistence\Schema::table('changelog');
+    $aktVorher  = (int) $GLOBALS['wpdb']->get_var("SELECT MAX(change_group_id) FROM {$aktTabelle}");
+    $zweiShops  = (new StockService())->assignOffers($apiBedarf, $apiZeile, [['merchant' => $apiShop, 'number' => '__EIN-AKT-1'], ['merchant' => '__API-Zweit', 'number' => '__EIN-AKT-2']]);
+    $aktNeu     = array_map('intval', $GLOBALS['wpdb']->get_col($GLOBALS['wpdb']->prepare("SELECT DISTINCT change_group_id FROM {$aktTabelle} WHERE change_group_id > %d", $aktVorher)));
+    $aktZurueck = count($aktNeu) === 1 ? wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => $aktNeu[0]]]]) : null;
+    $ohneZwei   = array_filter((new StockService())->sourcesOfThings([$apiDing])[$apiDing] ?? [], static fn ($row): bool => str_starts_with((string) $row->number, '__EIN-AKT'));
+    $pruefe($zweitFirma > 0 && ($zweiShops['assigned'] ?? 0) === 2 && count($aktNeu) === 1 && ! is_wp_error($aktZurueck) && $ohneZwei === [],
+        'Prüftor 28.12.: two ticked hits of two suppliers are one act, one undo_act takes both back (' . json_encode($aktNeu) . ')');
+    $apply([['op' => 'remove_record', 'record' => (string) $zweitFirma]]);
     $apiFake   = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {
         $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
 

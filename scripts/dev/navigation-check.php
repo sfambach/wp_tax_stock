@@ -182,10 +182,14 @@ add_filter(ModulePage::FILTER, static fn (array $pages): array => [...$pages,
     ['slug' => '__navcheck-print', 'label' => 'Aufträge', 'area' => 'print', 'render' => static fn (): string => ''],
     ['slug' => '__navcheck-production', 'label' => 'Aufträge', 'area' => 'production', 'render' => static fn (): string => ''],
     ['slug' => '__navcheck-master', 'label' => 'Plätze', 'area' => 'masterdata', 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-purchasing', 'label' => 'Postfach', 'area' => 'purchasing', 'render' => static fn (): string => ''],
     ['slug' => '__navcheck-deep', 'label' => 'Tief', 'area' => 'settings', 'path' => ['Ebene A', 'Ebene B'], 'render' => static fn (): string => ''],
 ]);
 ModulePage::capture();
 $areas = LogisticsShell::navigation()->areas();
+// D-1825 (Mail 0.6.31): a module page with area «purchasing» (the purchasing mailbox) stands under Einkauf, after its own items.
+$einkauf = array_column(array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'purchasing'))[0]['items'] ?? [], 'key');
+$pruefe(end($einkauf) === 'module-__navcheck-purchasing', 'D-1825: a module page of area «purchasing» stands under Einkauf (' . implode(', ', $einkauf) . ')');
 $einstellungen = array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'settings'))[0]['items'] ?? [];
 $druck = array_values(array_filter($einstellungen, static fn (array $item): bool => ($item['module'] ?? '') === '__navcheck-print'))[0] ?? null;
 // D-1502 Stufe 3, his word 2026-11-20 «ein Arbeitsplatz ist ein Stammdatum»: a module page with area «masterdata» stands under Stammdaten, after Lagerstruktur.

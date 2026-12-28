@@ -589,7 +589,7 @@ final class StockService
 
         $s     = $this->structure();
         $lager = $this->table('lager');
-        $known = Things::known($s, $lager, $this->ledger());
+        $known = Things::known($s, $lager, $this->table('lot'));
         $nodes = $this->modelNodesOf($known);
 
         return $this->things = new Things($s, $lager, $this->recordLabels($known, $nodes), $nodes);

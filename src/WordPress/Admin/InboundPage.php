@@ -1150,22 +1150,8 @@ final class InboundPage
     {
         $stock = $this->inbound->stock();
         $firm  = $stock->firmOfOrder($order);
-        $media = $firm === null ? 0 : (int) ($stock->titleImages([$firm])[$firm] ?? 0);
-
-        // 2026-12-28: «Bilder» hangs at «Organisation» as a relation of its own (149000112510, element 149000111449), not as the
-        // materials' 149000108057 the role names — so the first picture among the contact's values counts as its logo.
-        if ($media === 0 && $firm !== null) {
-            foreach ($stock->recordsOf('firm', [$firm])->valuesOf($firm) as $values) {
-                foreach ($values as $value) {
-                    $id = str_starts_with((string) $value, 'media:') ? (int) substr((string) $value, 6) : 0;
-
-                    if ($id > 0 && wp_attachment_is_image($id)) {
-                        $media = $id;
-                        break 2;
-                    }
-                }
-            }
-        }
+        // Prüftor 28.12.: only the contacts' own «Bilder» (role contact_images) — never a guess among other picture fields.
+        $media = $firm === null ? 0 : (int) ($stock->firmLogos([$firm])[$firm] ?? 0);
         $image = $media > 0 ? (string) wp_get_attachment_image($media, 'medium', false, ['class' => 'taxmod-record-head-image', 'loading' => 'lazy', 'decoding' => 'async', 'alt' => '']) : '';
 
         if ($image === '') {

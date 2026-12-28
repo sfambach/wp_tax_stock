@@ -8,7 +8,7 @@ namespace TaxmodStock\Core;
  * «Same kind» is the same node (Stiftleiste or Buchsenleiste), the same rows (none = 1), the same pitch, the same
  * orientation and the same Bauform (so a plain strip never stands in for a stacking one). A strip without a pitch or an
  * orientation is never matched: better no proposal than a wrong cut. D-1724 (e2e 06.12.): the same «Kontaktart» too — a
- * Rundkontakt strip is never cut for a Vierkantstift or Federkontakt piece. A piece of more rows may also come from single
+ * Rundkontakt strip is never cut for a Vierkantstift or Federkontakt piece; a piece naming none takes any (Stefan 28.12.). A piece of more rows may also come from single
  * strips of the same kind (2×4 from 2 × 1×4, cut from 1×40): such a source carries `single` = the rows it takes per piece.
  *
  * ```mermaid
@@ -34,6 +34,29 @@ final class CutSources
         private readonly array $rows = [],
         private readonly array $loose = []
     ) {
+    }
+
+    /**
+     * D-1724 with Stefan 28.12. («wieder was Generisches»): a strip is cut only from one of its own «Kontaktart»; a piece that names
+     * none (a generic «Buchsenleiste 1×10» on a bill) asks for none, so any kind may give it — the cut then makes the length of the
+     * source's kind ({@see self::lengthKey()}), never a generic piece. A source without a kind never gives a piece that names one.
+     */
+    public static function contactFits(mixed $wanted, mixed $source): bool
+    {
+        $wanted = self::contactOf($wanted);
+
+        return $wanted === '' || $wanted === self::contactOf($source);
+    }
+
+    /** The key a length of a strip is found under: its kind and its «Kontaktart» — a Federkontakt rest never becomes a Rundkontakt one. */
+    public static function lengthKey(?string $kind, mixed $contact): string
+    {
+        return (string) $kind . "\x1F" . self::contactOf($contact);
+    }
+
+    private static function contactOf(mixed $contact): string
+    {
+        return is_scalar($contact) ? trim((string) $contact) : '';
     }
 
     /**
@@ -75,7 +98,7 @@ final class CutSources
             $single  = $columns > 0 ? ($this->loose[$thing] ?? null) : null;
 
             foreach ($stock as $source => $lots) {
-                if ($source === $thing || ($this->contacts[$source] ?? null) !== ($this->contacts[$thing] ?? null)) {
+                if ($source === $thing || ! self::contactFits($this->contacts[$thing] ?? null, $this->contacts[$source] ?? null)) {
                     continue;
                 }
 

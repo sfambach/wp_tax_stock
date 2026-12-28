@@ -3617,6 +3617,44 @@ $restDialog = $restLos > 0 ? (string) (new ReflectionMethod(StockPage::class, 's
 unset($_GET['zerlegen']);
 $pruefe(str_contains($restDialog, 'data-open="taxmod-stock-split-' . $restLos . '-' . $r['lager'] . '"'), 'Stefan 13.12.: «?zerlegen=<lot>-<place>» on a cut length opens the «Zerlegen» dialog');
 
+// Stefan 28.12. «wieder was Generisches» (Auftrag 87247, U1 «Buchsenleiste 1×10» ohne Kontaktart): a piece naming no «Kontaktart»
+// is cut from a strip of any kind and books the length of the source's kind with its rest; a piece naming one never gets another.
+// The pieces go to another place than the strip's: a cut never takes from the place it books into.
+$kontakt = $apply([$field('kontakt', $r['teile'], '__Kontaktart', 1175, 'composition', '0..1')]);
+$kf      = (int) ($kontakt['refs']['kontakt'] ?? 0);
+$struktur['fields']['connector_contact'] = $kf;
+update_option(StockService::OPTION, $struktur);
+$mitKontakt = static fn (string $ref, string $name, string $pole, ?string $art): array => ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $r['teile'], 'values' => [
+    (string) $r['label'] => $name, (string) $lf['pole'] => $teilWert($pole), (string) $lf['raster'] => $teilWert('2.54'), (string) $lf['lage'] => 'gerade',
+] + ($art === null ? [] : [(string) $kf => $art])];
+$kl = (array) ($apply([
+    $mitKontakt('f40', '__K Feder 1×40', '40', 'Feder'),
+    $mitKontakt('f10', '__K Feder 1×10', '10', 'Feder'),
+    $mitKontakt('g10', '__K Buchsenleiste 1×10', '10', null),
+    $mitKontakt('r10', '__K Rund 1×10', '10', 'Rund'),
+])['refs'] ?? []);
+[$f40, $f10, $g10, $r10] = [(int) ($kl['f40'] ?? 0), (int) ($kl['f10'] ?? 0), (int) ($kl['g10'] ?? 0), (int) ($kl['r10'] ?? 0)];
+(new StockService())->bookInventory([new InventoryRow($f40, null, '__K Feder 1×40', '2', null, '')], '2026-12-28', '__Kontaktart');
+$kQuellen = (array) apply_filters('taxmod_stock_cut_sources', null, ['things' => [$g10 => 1, $r10 => 1], 'except' => 0]);
+$pruefe(in_array($f40, array_column((array) ($kQuellen[$g10] ?? []), 'thing'), true),
+    'Stefan 28.12.: a «Buchsenleiste 1×10» without Kontaktart is offered the Federkontakt 1×40 to cut from');
+$pruefe(! in_array($f40, array_column((array) ($kQuellen[$r10] ?? []), 'thing'), true),
+    'D-1724: a Rundkontakt piece is never offered a Federkontakt strip');
+$kLos   = (new StockService())->ledger()->lotsOf($f40)[0] ?? 0;
+$kAntw  = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['platz'], 'cuts' => [['from' => $kLos, 'thing' => $g10, 'pieces' => 1]], 'date' => '2026-12-28', 'pieces' => true]);
+$kNach  = new StockService();
+$kStk   = is_array($kAntw) ? (array) ($kAntw['pieces'][0] ?? []) : [];
+$kTeile = $kNach->tableOf($r['teile']);
+$kRest  = array_values(array_filter(array_map('intval', $kTeile->ids()), static fn (int $ding): bool => ! in_array($ding, [$f40, $f10, $g10, $r10], true)
+    && (string) $kTeile->first($ding, $kf) === 'Feder' && $kNach->ledger()->stockOf($ding) > 1e-9));
+$pruefe(is_array($kAntw) && (int) ($kStk['thing'] ?? 0) === $f10 && (int) ($kStk['quantity'] ?? 0) === 1 && $kNach->ledger()->stockOf($g10) < 1e-9,
+    'Stefan 28.12.: the cut books the Federkontakt 1×10 length, never a generic piece (' . (is_wp_error($kAntw) ? $kAntw->get_error_code() : 'ok') . ')');
+$pruefe(count($kRest) === 1 && abs($kNach->ledger()->stockOf($f40) - 1.0) < 1e-9,
+    'Stefan 28.12.: the rest of the Federkontakt strip is a Federkontakt length, one strip of two stays whole');
+$kFalsch = apply_filters('taxmod_stock_book_cut', null, ['reference' => 1, 'into' => $r['platz'], 'cuts' => [['from' => $kLos, 'thing' => $r10, 'pieces' => 1]], 'date' => '2026-12-28']);
+$pruefe($kFalsch instanceof WP_Error && abs($kNach->ledger()->stockOf($f40) - 1.0) < 1e-9 && (new StockService())->ledger()->stockOf($r10) < 1e-9,
+    'D-1724: cutting a Rundkontakt piece from a Federkontakt strip is refused, nothing booked');
+
 // Earth e2e 16.12.: «lieferbar zuerst» — offers come through the supplier filter as the shop modules bring them; one in stock stands
 // before a cheaper one that cannot deliver, and one without a stock figure counts as deliverable.
 $angebote = static fn (mixed $offers, string $query): array => [

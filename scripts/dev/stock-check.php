@@ -166,10 +166,14 @@ $pruefe(isset($zweige[$r['teile']]) && ! isset($zweige[$r['pur']]), 'the tree be
 $imAst = array_column($s->branchThings($r['teile']), 'id');
 $pruefe(in_array($r['t1'], $imAst, true) && ! in_array($r['kaufC'], $imAst, true), 'a group of the tree gives its things, never a purchase');
 // His report 2026-10-28: «LD1111V33 wird zweimal angezeigt … einmal als quellen verzeichnis» — a branch named as holding no material drops out.
+// Earth 28.12. (#835): a site with «Material steht in» set ignores the older list (D-1522) — emptied for this claim, then back.
+$materialIn = get_option(StockService::MATERIAL_IN, null);
+delete_option(StockService::MATERIAL_IN);
 update_option(StockService::NOT_MATERIAL, [$r['teile']]);
 $ohne = new StockService();
 $pruefe(! in_array($r['t1'], array_column($ohne->searchThings('BC640'), 'id'), true) && ! isset(array_column($ohne->treeRows(), 'name', 'id')[$r['teile']]), 'a branch without material is neither searched nor in the tree');
 delete_option(StockService::NOT_MATERIAL);
+$materialIn === null ? delete_option(StockService::MATERIAL_IN) : update_option(StockService::MATERIAL_IN, $materialIn);
 // D-1522, his word 2026-11-20 17:52: «Material steht in» turns the setting round — only the named branches hold material.
 update_option(StockService::NOT_MATERIAL, [$r['teile']]);
 update_option(StockService::MATERIAL_IN, [$r['teile']]);

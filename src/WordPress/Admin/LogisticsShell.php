@@ -62,6 +62,9 @@ final class LogisticsShell
                 $item('to-order', __('To order', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
                 $item('ordered', __('Ordered', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
                 $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
+                // D-1825 (Mail 0.6.31): the modules' purchasing pages, e.g. the purchasing mailbox «Postfach» — registered for
+                // 'purchasing', which ModulePage did not know and put under Einstellungen; now it stands under Einkauf.
+                ...self::modules('purchasing'),
             ]],
             ['key' => 'inbound', 'label' => __('Goods in', 'taxmod-stock'), 'items' => [
                 // In the order of the process, like the tabs of the page (his question 2026-11-01: «die reihenfolge im menü stimmt nicht mit dem ablauf in den tabs überein»).

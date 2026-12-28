@@ -187,7 +187,10 @@ $pruefe(($settings[0]['page'] ?? '') === SettingsPage::PAGE, 'Grundeinstellungen
 $pruefe(($settings[1]['label'] ?? '') === 'DHL 2', 'the module keeps its menu label, without markup');
 $outbound = array_values(array_filter($navigation->areas(), static fn (array $area): bool => $area['key'] === 'outbound'))[0]['items'] ?? [];
 // D-1528 (PR-9, visible change): the sales module adds its stage pages to Warenausgang, so the eBay page is one of them, not the only one.
-$pruefe(in_array('taxebay-shipping', array_column($outbound, 'module'), true), 'Warenausgang holds the eBay shipping page');
+// Stefan 28.12.2026 («eBay-Versand raus»): an eBay module that hides its page keeps it in the area, reachable, without a menu line.
+$ebayPage = ModulePage::all()['taxebay-shipping'] ?? null;
+$pruefe($ebayPage === null || ($ebayPage['area'] === 'outbound' && ($ebayPage['hidden'] || in_array('taxebay-shipping', array_column($outbound, 'module'), true))),
+    'Warenausgang holds the eBay shipping page, in the menu or hidden');
 // His words 2026-11-03 (D-1121): «pack mal das menü drucken unter einstellungen», «kannst du das so bauen das es n ebenen zulässt».
 add_filter(ModulePage::FILTER, static fn (array $pages): array => [...$pages,
     ['slug' => '__navcheck-print', 'label' => 'Aufträge', 'area' => 'print', 'render' => static fn (): string => ''],

@@ -90,7 +90,7 @@ final class ConsistencyPage
             $html .= $this->findings($last);
         }
 
-        return Screen::settings(__('Consistency', 'taxmod-stock'), '', '', $html . '</form>', (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Consistency', 'taxmod-stock'), [['html' => $html . '</form>']], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** @param array<string, mixed> $last */

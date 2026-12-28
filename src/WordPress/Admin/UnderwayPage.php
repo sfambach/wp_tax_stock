@@ -54,7 +54,7 @@ final class UnderwayPage
         if ($resources === []) {
             $body = '<div class="notice notice-info inline"><p>' . esc_html__('No place has the function «Resource» yet. Give a person, cart or terminal a place with that function; what is moved onto it lies here until it is put down.', 'taxmod-stock') . '</p></div>';
 
-            return Screen::settings(__('Underway', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+            return Screen::list(__('Underway', 'taxmod-stock'), [['html' => $body]], '', (string) TAXMOD_STOCK_VERSION);
         }
 
         $rows   = $this->stock->underway();
@@ -64,7 +64,7 @@ final class UnderwayPage
         $body   = '<p class="description taxmod-flush-top">' . esc_html__('Take: «Umbuchen» onto a resource. Put down: here, to the target place. A reservation goes with the lot.', 'taxmod-stock') . '</p>';
 
         if ($rows === []) {
-            return Screen::settings(__('Underway', 'taxmod-stock'), '', '', $body . '<p>' . esc_html__('Nothing is underway.', 'taxmod-stock') . '</p>', (string) TAXMOD_STOCK_VERSION);
+            return Screen::list(__('Underway', 'taxmod-stock'), [['html' => $body . '<p>' . esc_html__('Nothing is underway.', 'taxmod-stock') . '</p>']], '', (string) TAXMOD_STOCK_VERSION);
         }
 
         $lines = '';
@@ -84,7 +84,7 @@ final class UnderwayPage
             [__('Resource', 'taxmod-stock'), '12em'], [__('Material and lot', 'taxmod-stock'), ''], [__('Quantity', 'taxmod-stock'), '6em'], [__('Since', 'taxmod-stock'), '8em'],
         ], $lines);
 
-        return Screen::settings(__('Underway', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Underway', 'taxmod-stock'), [['html' => $body]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** @param array{lot: int, thing: int, place: int, quantity: float, since: string} $row */

@@ -2951,12 +2951,12 @@ final class Plugin
                 $out = \Taxmod\WordPress\ModelDoor::remembering($render);
             } catch (\Throwable $e) {
                 error_log('taxmod-stock ' . $slug . ': ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-                $out = \Taxmod\WordPress\Admin\Screen::settings(__('Logistics', 'taxmod-stock'), '', '', '<div class="notice notice-error"><p>' . esc_html(sprintf(
+                $out = \Taxmod\WordPress\Admin\Screen::list(__('Logistics', 'taxmod-stock'), [['html' => '<div class="notice notice-error"><p>' . esc_html(sprintf(
                     /* translators: 1: error text, 2: file and line */
                     __('The page could not be drawn: %1$s (%2$s)', 'taxmod-stock'),
                     $e->getMessage(),
                     basename($e->getFile()) . ':' . $e->getLine()
-                )) . '</p></div>', (string) TAXMOD_STOCK_VERSION);
+                )) . '</p></div>']], '', (string) TAXMOD_STOCK_VERSION);
             }
 
             print is_array($out) ? LogisticsShell::wrap($slug, $out['main'], $out['side']) : LogisticsShell::wrap($slug, $out);
@@ -2979,7 +2979,7 @@ final class Plugin
             add_submenu_page(self::PARENT, __('Whole tree', 'taxmod-stock'), __('Whole tree', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::WHOLE_TREE), Pages::WHOLE_TREE, $page(Pages::WHOLE_TREE, static fn (): string => (new \TaxmodStock\WordPress\Admin\WholeTreePage())->render())),
             // D-1558: the one rules page (the modeller's building block), Einstellungen › Regeln › one item per type.
             add_submenu_page(self::PARENT, __('Rules', 'taxmod-stock'), __('Rules', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::RULES), Pages::RULES, $page(Pages::RULES, static fn (): string => \Taxmod\WordPress\Admin\RulesPage::fromSetup()?->render()
-                ?? \Taxmod\WordPress\Admin\Screen::settings(__('Rules', 'taxmod-stock'), '', '', '<div class="notice notice-warning inline"><p>' . esc_html__('No node «Rules» is set up in the model yet.', 'taxmod-stock') . '</p></div>', (string) TAXMOD_STOCK_VERSION))),
+                ?? \Taxmod\WordPress\Admin\Screen::list(__('Rules', 'taxmod-stock'), [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('No node «Rules» is set up in the model yet.', 'taxmod-stock') . '</p></div>']], '', (string) TAXMOD_STOCK_VERSION))),
             // D-1555: Logistik › Einstellungen › Feldkatalog.
             add_submenu_page(self::PARENT, __('Field catalogue', 'taxmod-stock'), __('Field catalogue', 'taxmod-stock'), \TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::FIELD_CATALOGUE), Pages::FIELD_CATALOGUE, $page(Pages::FIELD_CATALOGUE, static fn (): string => (new FieldCataloguePage())->render())),
             // D-1666: Logistik › Datensatz, where the eye opens a record no page here keeps; no menu entry.

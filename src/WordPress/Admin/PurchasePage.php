@@ -109,7 +109,7 @@ final class PurchasePage
         }
 
         // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Purchasing', 'taxmod-stock'), '', '', $html, (string) TAXMOD_STOCK_VERSION);
+        return Screen::list(__('Purchasing', 'taxmod-stock'), [['html' => $html]], '', (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the tab with a notice. */

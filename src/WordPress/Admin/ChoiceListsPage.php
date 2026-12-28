@@ -47,7 +47,7 @@ final class ChoiceListsPage
     public function render(): string
     {
         $html = Notice::take(self::NOTICE, true);
-        $page = static fn (string $title, string $body): string => Screen::settings($title, '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $title, string $body): string => Screen::list($title, [['html' => $body]], '', (string) TAXMOD_STOCK_VERSION);
 
         if (! $this->stock->canKeepChoiceLists()) {
             return $page(__('Choice lists', 'taxmod-stock'), $html . '<div class="notice notice-warning inline"><p>' . esc_html__('The Taxonomy Modeller is too old for maintaining the choice lists (from 0.2.152).', 'taxmod-stock') . '</p></div>');

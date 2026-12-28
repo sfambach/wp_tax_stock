@@ -14,7 +14,7 @@ $page = (string) file_get_contents($root . '/src/WordPress/Admin/StockPage.php')
 $red  = 0;
 
 foreach ([
-    'the question is drawn before the page, under its dialogs' => str_contains($page, "'', '', \$html . \$question . \$this->script("),
+    'the question is drawn before the page, under its dialogs' => str_contains($page, "[['html' => \$html . \$question . \$this->script("),
     'the question is still added at the top'                   => ! str_contains($page, '$html .= $this->sourceEmptyQuestion();'),
     // Nachtest 1.9.3: the menu «Bestand» draws through parts(); the script must come from there, render() alone never ran.
     'every stock page brings the question\'s script'            => (bool) preg_match('/public function parts\(\): array\s*\{(?:\s*\/\/[^\n]*)*\s*self::enqueueDialogAlone\(\);/', $page),

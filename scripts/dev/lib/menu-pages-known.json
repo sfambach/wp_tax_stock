@@ -1,0 +1,7 @@
+{
+    "pages": {
+        "page=taxmod-lager-modul&module=taxmod-label-labels": {"M0": "A10: Etiketten-Seiten brechen ohne Etiketten-Modell ab (Testsaat ohne Modell)"},
+        "page=taxmod-lager-modul&module=taxmod-label-printers": {"M0": "A10: Etiketten-Seiten brechen ohne Etiketten-Modell ab (Testsaat ohne Modell)"},
+        "page=taxmod-lager-modul&module=taxmod-label-media": {"M0": "A10: Etiketten-Seiten brechen ohne Etiketten-Modell ab (Testsaat ohne Modell)"}
+    }
+}

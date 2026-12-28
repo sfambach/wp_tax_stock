@@ -28,7 +28,7 @@ final class MaterialGroupsPage
 
     public function render(): string
     {
-        $page = static fn (string $body): string => Screen::settings(__('Material groups', 'taxmod-stock'), '', '', $body, (string) TAXMOD_STOCK_VERSION);
+        $page = static fn (string $body): string => Screen::list(__('Material groups', 'taxmod-stock'), [['html' => $body]], '', (string) TAXMOD_STOCK_VERSION);
 
         try {
             $roots = $this->stock->materialRoots();

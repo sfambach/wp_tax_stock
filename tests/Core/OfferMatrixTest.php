@@ -62,4 +62,50 @@ final class OfferMatrixTest extends TestCase
         self::assertSame('https://de.aliexpress.com/item/1005006804400237.html', $m['rows'][1]['AliExpress']['url']);
         self::assertArrayNotHasKey('url', $m['rows'][1]['Mouser']);
     }
+
+    /** Stefan 28.12.: what everything costs at one shop alone, with shipping and the EU duty per kind of goods. */
+    #[Test]
+    public function the_whole_demand_at_one_shop_counts_shipping_and_duty_per_kind(): void
+    {
+        $lines = [
+            ['purchase' => 1, 'quantity' => 10.0, 'kind' => 'Widerstände', 'offers' => [['merchant' => 'LCSC', 'price' => '0.01'], ['merchant' => 'Mouser', 'price' => '0.10']]],
+            ['purchase' => 2, 'quantity' => 10.0, 'kind' => 'Widerstände', 'offers' => [['merchant' => 'LCSC', 'price' => '0.01'], ['merchant' => 'Mouser', 'price' => '0.10']]],
+            ['purchase' => 3, 'quantity' => 1.0, 'kind' => 'Logik-ICs', 'offers' => [['merchant' => 'LCSC', 'price' => '0.50'], ['merchant' => 'Mouser', 'price' => '0.60']]],
+            ['purchase' => 4, 'quantity' => 1.0, 'kind' => 'Stecker', 'offers' => [['merchant' => 'Mouser', 'price' => '2.00']]],
+            ['purchase' => 5, 'quantity' => 1.0, 'offers' => []],
+        ];
+        $m = OfferMatrix::build($lines, ['LCSC' => ['cost' => 5.0, 'customs' => 3.0], 'Mouser' => ['cost' => 20.0, 'free_from' => 50.0]]);
+
+        self::assertSame(4, $m['priced']);
+        self::assertSame(3, $m['whole']['LCSC']['count']);
+        self::assertEqualsWithDelta(0.70, $m['whole']['LCSC']['goods'], 1e-9);
+        // Two kinds of goods (resistors, logic): 2 × 3 €.
+        self::assertEqualsWithDelta(6.0, $m['whole']['LCSC']['customs'], 1e-9);
+        self::assertEqualsWithDelta(11.70, $m['whole']['LCSC']['total'], 1e-9);
+        self::assertEqualsWithDelta(24.60, $m['whole']['Mouser']['total'], 1e-9);
+        // Only Mouser has every priced position.
+        self::assertSame('Mouser', $m['best']);
+    }
+
+    #[Test]
+    public function the_fixed_duty_stops_above_the_low_value_limit_and_without_a_rule(): void
+    {
+        self::assertSame(0.0, OfferMatrix::customsOf(['customs' => 3.0], 150.01, 4));
+        self::assertSame(12.0, OfferMatrix::customsOf(['customs' => 3.0], 150.0, 4));
+        self::assertSame(0.0, OfferMatrix::customsOf(['cost' => 5.0], 20.0, 4));
+        self::assertSame(0.0, OfferMatrix::customsOf(null, 20.0, 4));
+        self::assertSame(3.0, OfferMatrix::customsOf(['customs' => 3.0], 1.0, 0));
+    }
+
+    #[Test]
+    public function without_any_shop_having_all_there_is_no_best(): void
+    {
+        $m = OfferMatrix::build([
+            ['purchase' => 1, 'quantity' => 1.0, 'offers' => [['merchant' => 'LCSC', 'price' => '1']]],
+            ['purchase' => 2, 'quantity' => 1.0, 'offers' => [['merchant' => 'Mouser', 'price' => '1']]],
+        ]);
+
+        self::assertNull($m['best']);
+        self::assertSame(2, $m['priced']);
+    }
 }

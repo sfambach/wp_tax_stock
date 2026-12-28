@@ -12,6 +12,7 @@ use TaxmodStock\Core\LocationSettings;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\TestSettings;
 use TaxmodStock\Core\ViewSettings;
+use TaxmodStock\WordPress\NightOffers;
 use TaxmodStock\WordPress\StockService;
 
 /**
@@ -289,15 +290,25 @@ final class SettingsPage
         $money    = static fn (?float $value): string => $value === null ? '' : DecimalText::stored($value);
 
         foreach ($shops as $i => $firm) {
-            $rows[] = ['label' => $i === 0 ? __('Default shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint . ' ' . __('Shipping and «free from» make the comparison weigh each shop with its shipping; empty: not weighed.', 'taxmod-stock') : '',
+            $rows[] = ['label' => $i === 0 ? __('Default shops', 'taxmod-stock') : '', 'hint' => $i === 0 ? $hint . ' ' . __('Shipping, «free from» and the duty per kind of goods make the comparison weigh each shop with them; empty: not weighed.', 'taxmod-stock') : '',
                 'control' => FirmChoice::field('taxmod_stock_standard_shops[' . $i . ']', $tree, $firm)
                     . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][cost]', $money($shipping[$firm]['cost'] ?? null), ['size' => 6, 'placeholder' => __('Shipping €', 'taxmod-stock'), 'title' => __('Shipping in euro', 'taxmod-stock')])
                     . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][free_from]', $money($shipping[$firm]['free_from'] ?? null), ['size' => 6, 'placeholder' => __('free from €', 'taxmod-stock'), 'title' => __('Free shipping from this goods value in euro', 'taxmod-stock')])
+                    // Stefan 28.12.: the EU duty per kind of goods (3 € from 1.7.2026) of a shop shipping from outside the EU.
+                    . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][customs]', $money($shipping[$firm]['customs'] ?? null), ['size' => 6, 'placeholder' => __('Duty €/kind', 'taxmod-stock'), 'title' => __('EU duty per kind of goods in euro for consignments up to 150 € from outside the EU; empty for shops inside the EU', 'taxmod-stock')])
                     . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
         }
 
         $rows[] = ['label' => $shops === [] ? __('Default shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
             'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
+        // Stefan 28.12. «langsam im Hintergrund nachlesen … bis alles da ist»: when the shops of the open demands are asked.
+        $rows[] = ['label' => __('Prices in the background', 'taxmod-stock'),
+            'hint' => sprintf(/* translators: %d: searches per shop */ __('Asks the shops of every open demand by themselves. Every quarter hour: at most %d searches per shop, until every position has its price.', 'taxmod-stock'), NightOffers::PER_SHOP),
+            'control' => ListPage::field(InputKind::Choice, 'taxmod_stock_night_offers', (string) NightOffers::mode(), ['choices' => [
+                (string) NightOffers::OFF    => __('Off (only «Query all shops»)', 'taxmod-stock'),
+                (string) NightOffers::NIGHT  => __('Every night', 'taxmod-stock'),
+                (string) NightOffers::STEADY => __('Every quarter hour, a few at a time', 'taxmod-stock'),
+            ]])];
 
         return self::section(__('Purchasing', 'taxmod-stock'), 'taxmod_stock_standard_shops_sent', ListPage::settings($rows));
     }
@@ -351,13 +362,19 @@ final class SettingsPage
             foreach ($firms as $i => $firm) {
                 $cost = DecimalText::typed(trim((string) ($typed[$i]['cost'] ?? '')));
                 $free = DecimalText::typed(trim((string) ($typed[$i]['free_from'] ?? '')));
+                $duty = DecimalText::typed(trim((string) ($typed[$i]['customs'] ?? '')));
 
                 if (isset($known[absint($firm)]) && $cost !== null && (float) $cost >= 0) {
-                    $shipping[absint($firm)] = ['cost' => (float) $cost, 'free_from' => $free === null ? null : (float) $free];
+                    $shipping[absint($firm)] = ['cost' => (float) $cost, 'free_from' => $free === null ? null : (float) $free, 'customs' => $duty === null || (float) $duty <= 0 ? null : (float) $duty];
                 }
             }
 
             update_option(StockService::SHOP_SHIPPING, $shipping, false);
+
+            if (isset($post['taxmod_stock_night_offers'])) {
+                $mode = absint($post['taxmod_stock_night_offers']);
+                update_option(NightOffers::OPTION, in_array($mode, [NightOffers::NIGHT, NightOffers::STEADY], true) ? $mode : NightOffers::OFF, false);
+            }
         }
 
         if (! empty($post['taxmod_stock_tests_sent'])) {

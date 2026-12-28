@@ -2,7 +2,8 @@
 
 /**
  * Stage 1.3, Frage 2 (provisional): the shops of the open demands asked at night — off by default, scheduled once the option is
- * set and unscheduled again without it; the run reads as the scheduled reader and writes nothing to the model.
+ * set and unscheduled again without it; the run reads as the scheduled reader and writes nothing to the model. Stefan 28.12.:
+ * the steady mode asks every quarter hour instead.
  *
  *     WP_ROOT=… php scripts/dev/night-offers-check.php
  */
@@ -42,6 +43,16 @@ do_action(NightOffers::HOOK);
 $last = (array) get_option(NightOffers::LAST, []);
 $pruefe(isset($last['at'], $last['demands'], $last['next']), 'the run keeps its answer');
 $pruefe((int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}taxmod_changelog") === $acts, 'the run writes nothing to the model');
+
+// Stefan 28.12.: steady mode — every quarter hour, a few searches per shop.
+update_option(NightOffers::OPTION, NightOffers::STEADY, false);
+do_action('init');
+$pruefe(wp_get_schedule(NightOffers::HOOK) === NightOffers::QUARTER, 'steady: scheduled every quarter hour instead of nightly');
+$pruefe(isset(wp_get_schedules()[NightOffers::QUARTER]) && wp_get_schedules()[NightOffers::QUARTER]['interval'] === 900, 'the quarter-hour schedule is known to WordPress');
+$acts = (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}taxmod_changelog");
+$run  = NightOffers::run(null, NightOffers::STEADY_BUDGET, NightOffers::PER_SHOP);
+$pruefe(isset($run['day'], $run['blind']), 'the steady run keeps the shops without an API of the day');
+$pruefe((int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}taxmod_changelog") === $acts, 'the steady run writes nothing to the model without an answer');
 
 update_option(NightOffers::OPTION, 0, false);
 do_action('init');

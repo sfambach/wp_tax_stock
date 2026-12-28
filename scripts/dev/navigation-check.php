@@ -458,13 +458,15 @@ $pruefe($ersterKopf !== '__navcheck-head-2' && preg_match('/<a href="[^"]*module
 // Stefan 28.12.2026 «Kann man das einstellbar machen, wo man landen möchte?»: the start page chosen for an area wins; gone, the default.
 update_option(ProcessSettings::HOME_OPTION, ['production' => 'module-__navcheck-head-2'], false);
 $kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
-$pruefe(preg_match('/<a href="[^"]*module=__navcheck-head-2[^"]*">Fertigung<\/a>/', $kopf) === 1, 'the chosen start page is what the area opens');
+$pruefe(preg_match('/<a href="[^"]*module=__navcheck-head-2[^"]*">[^<]*Fertigung<\/a>/', $kopf) === 1, 'the chosen start page is what the area opens');
 update_option(ProcessSettings::HOME_OPTION, ['production' => 'module-__navcheck-gone'], false);
 $kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
-$pruefe(preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">Fertigung<\/a>/', $kopf) === 1, 'a start page that is gone falls back to the default');
+$pruefe(preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">[^<]*Fertigung<\/a>/', $kopf) === 1, 'a start page that is gone falls back to the default');
 delete_option(ProcessSettings::HOME_OPTION);
 if (ProcessSettings::active()) {
-    $zeile = array_values(array_filter(ProcessSettings::lines([], 'production'), static fn (array $line): bool => str_contains((string) $line['control'], 'taxmod_stock_area_home')))[0] ?? null;
+    // A tab of the process «production» of its own, so the check does not need the manufacturing module.
+    add_filter(\Taxmod\WordPress\Admin\SettingsScreen::TABS_FILTER, static fn (array $tabs): array => $tabs + ['__navcheck-proc' => ['title' => 'Proc', 'process' => 'production', 'render' => static fn (): string => '', 'save' => static fn (array $post): bool => true]]);
+    $zeile = array_values(array_filter(ProcessSettings::lines([], '__navcheck-proc'), static fn (array $line): bool => str_contains((string) $line['control'], 'taxmod_stock_area_home')))[0] ?? null;
     $pruefe($zeile !== null && str_contains((string) $zeile['control'], 'value="module-__navcheck-head-2"'), 'Prozesse › Fertigung offers the area\'s pages as start page');
     if ($zeile !== null) {
         ($zeile['save'])(['taxmod_stock_area_home' => 'module-__navcheck-head-2']);

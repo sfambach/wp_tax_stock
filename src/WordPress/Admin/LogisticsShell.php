@@ -125,7 +125,9 @@ final class LogisticsShell
                 // D-1085: the business settings inside the navigation; the technical structure stays on the modeller's Configuration.
                 // D-1585: the page also holds each person's own settings; its business settings are configuration.
                 ['right' => \Taxmod\WordPress\Rights::CONFIGURE] + $item('basics', __('Basic settings', 'taxmod-stock'), Pages::SETTINGS),
-                ...self::modules('settings'),
+                // Stefan 28.12.2026 (card «Ja, 6 Seiten»): one settings page per process under «Prozesse», in the order of the menu.
+                ...ProcessSettings::items(self::modules('settings')),
+                ...array_values(array_filter(self::modules('settings'), static fn (array $module): bool => $module['process'] === '')),
                 // D-1558, his word 21.11.2026: «in Einstellungen einen Regeln … Punkt … darunter dann die unterschiedlichen Regeln».
                 ...RulesSetup::menuItems(),
                 // D-1555 (his word 09:17 «eher eine Einstellungssache»): the Feldkatalog beside the rules.
@@ -201,7 +203,7 @@ final class LogisticsShell
     /**
      * The connection modules' pages of one area, each opened inside the frame (D-1085).
      *
-     * @return list<array{key: string, label: string, page: string, tab: string, module: string}>
+     * @return list<array{key: string, label: string, page: string, tab: string, module: string, process: string}>
      */
     private static function modules(string $area): array
     {
@@ -209,7 +211,7 @@ final class LogisticsShell
 
         foreach (ModulePage::all() as $module) {
             if ($module['area'] === $area) {
-                $items[] = ['key' => 'module-' . sanitize_key($module['slug']), 'label' => $module['label'], 'page' => Pages::MODULE, 'tab' => '', 'module' => $module['slug'], 'path' => $module['path'], 'position' => $module['position']]
+                $items[] = ['key' => 'module-' . sanitize_key($module['slug']), 'label' => $module['label'], 'page' => Pages::MODULE, 'tab' => '', 'module' => $module['slug'], 'path' => $module['path'], 'position' => $module['position'], 'process' => $module['process'] ?? '']
                     + ($module['opens_area'] ? ['opens_area' => true] : [])
                     + ($module['hidden'] ? ['hidden' => true] : []);
             }
@@ -373,7 +375,9 @@ final class LogisticsShell
             $single = count($area['items']) === 1 && ! isset($area['items'][0]['path']);
             // D-1128: the area itself opens its overview with a tile per item.
             // His report 2026-11-14 «warum so und nicht so»: an item a module marks `opens_area` is what its area opens.
-            $head  = array_values(array_filter($area['items'], static fn (array $item): bool => ! empty($item['opens_area'])))[0] ?? null;
+            // Stefan 28.12.2026: the start page chosen on the area's process page comes first; gone or not allowed, the default.
+            $head  = ProcessSettings::home($area['key'], $area['items'])
+                ?? array_values(array_filter($area['items'], static fn (array $item): bool => ! empty($item['opens_area'])))[0] ?? null;
             $link  = $area['url'] ?? ($single ? self::url($area['items'][0]) : ($head !== null ? self::url($head) : CockpitPage::overviewUrl($area['key'])));
             $html .= '<li class="taxmod-shell-area' . ($here ? ' is-open' : '') . '"><a href="' . esc_url(add_query_arg(self::VIA_MENU, '1', $link)) . '"'
                 // F44 (Abnahme 18.12.): an area's overview (D-1128) marks no item, so the area itself is the marked point of the menu.

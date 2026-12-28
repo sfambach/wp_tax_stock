@@ -267,6 +267,8 @@ final class Plugin
         add_filter(self::JOURNAL_SKIP_FILTER, static fn (mixed $names): array => [...(is_array($names) ? $names : []), ...self::QUIET_OPTIONS]);
         // D-1741 (Stefan 09.12.2026): the modules' Configuration tabs stand under Logistik › Einstellungen › Module.
         \TaxmodStock\WordPress\Admin\ModuleSettings::boot();
+        // Stefan 28.12.2026: Einstellungen › Prozesse — the stock's process tabs and the lines it adds to others (start page).
+        \TaxmodStock\WordPress\Admin\ProcessSettings::boot();
         // D-1480: a merged material takes its doubled Lager record to the trash, or the merge is vetoed — applied by the modeller.
         // D-1499: on the modeller's core dispatcher (`taxmod_listen`, D-1498) where it has one; the filter only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\RecordsMerging::class)) {

@@ -24,6 +24,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodStock\WordPress\Admin\CockpitPage;
 use TaxmodStock\WordPress\Admin\LogisticsShell;
+use TaxmodStock\WordPress\Admin\ProcessSettings;
 use TaxmodStock\WordPress\Admin\ModulePage;
 use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\StockPage;
@@ -118,6 +119,16 @@ $stammdaten = array_values(array_filter($navigation->areas(), static fn (array $
 $pruefe(array_filter($settings, static fn (array $item): bool => str_starts_with((string) $item['key'], 'contact')) === [], 'D-1472: Einstellungen holds no Kontakte');
 // Grenzlauf 2026-11-17 (modeller D-1427, PR-9): «Drucker» (D-1192) and «Benutzereinstellungen» (D-1232) stand there since; the list names them.
 // D-1512 (replaces the place D-1129 gave it, PR-9): Lagerstruktur left Einstellungen for Stammdaten.
+// Stefan 28.12.2026: the process pages stand right after Grundeinstellungen, under «Prozesse», in the order of the menu.
+$prozesse = array_values(array_filter($settings, static fn (array $item): bool => ($item['process'] ?? '') !== ''));
+$rang     = array_flip(ProcessSettings::ORDER);
+$raenge   = array_map(static fn (array $item): int => $rang[$item['process']] ?? 99, $prozesse);
+$sortiert = $raenge;
+sort($sortiert);
+$pruefe(! ProcessSettings::active() || ($prozesse !== [] && array_column($prozesse, 'key') === array_slice(array_column($settings, 'key'), 1, count($prozesse))
+    && array_filter($prozesse, static fn (array $item): bool => ($item['path'] ?? []) !== [ProcessSettings::group()]) === [] && $raenge === $sortiert),
+    'Einstellungen › Prozesse: after Grundeinstellungen, each under «Prozesse», in menu order (' . implode(', ', array_column($prozesse, 'process')) . ')');
+$settings = array_values(array_filter($settings, static fn (array $item): bool => ($item['process'] ?? '') === ''));
 $pruefe(array_slice(array_column($settings, 'key'), 0, 2) === ['basics', 'module-__navcheck-dhl'] && array_filter(array_slice(array_column($settings, 'key'), 2), static fn (string $key): bool => ! str_starts_with($key, 'module-') && ! str_starts_with($key, 'rules-') && ! in_array($key, ['field-catalogue', 'units', 'count', 'user'], true)) === [], 'Einstellungen: Grundeinstellungen, then the module — no Lagerstruktur any more (D-1512); the mass count under «Massenbuchungen» (D-1650); «Einheiten» beside the Feldkatalog (D-1771) (' . implode(', ', array_column($settings, 'key')) . ')');
 $lagerstruktur = array_values(array_filter($stammdaten, static fn (array $item): bool => ($item['path'] ?? []) === ['Lagerstruktur']));
 $pruefe(array_column($lagerstruktur, 'key') === ['structure', 'place-types'] && ($lagerstruktur[1]['tab'] ?? '') === 'platzarten' && array_search('structure', array_column($stammdaten, 'key'), true) === array_search('choice-lists', array_column($stammdaten, 'key'), true) + 1, 'D-1512: Layout and Platzarten stand in the group «Lagerstruktur» under Stammdaten, after Auswahllisten');
@@ -367,7 +378,9 @@ $_GET = ['page' => SettingsPage::PAGE];
 $html = LogisticsShell::wrap(SettingsPage::PAGE, (new SettingsPage())->render());
 $pruefe(str_contains($html, 'aria-current="page">Grundeinstellungen</a>'), 'the page stands inside the navigation');
 $pruefe(! str_contains($html, 'class="taxmod-shell-side"') && str_contains($html, 'class="taxmod-split taxmod-shell"'), 'a page without a box under the navigation keeps the plain navigation (D-1092)');
-$pruefe(str_contains($html, 'name="taxmod_stock_material_in[0]"') && str_contains($html, 'name="taxmod_stock_test_place"') && ! str_contains($html, 'name="taxmod_stock_tests[0]"') && str_contains($html, 'name="taxmod_stock_views[material]"'), 'it carries the business settings');
+$pruefe(str_contains($html, 'name="taxmod_stock_material_in[0]"') && ! str_contains($html, 'name="taxmod_stock_tests[0]"') && str_contains($html, 'name="taxmod_stock_views[material]"'), 'it carries the general settings');
+// Stefan 28.12.2026 (card «Ja, 6 Seiten»): the process sections left for Einstellungen › Prozesse; with an older modeller they stay.
+$pruefe(ProcessSettings::active() === ! str_contains($html, 'name="taxmod_stock_test_place"'), 'goods in, put-away and purchasing stand on Prozesse, not on Grundeinstellungen');
 $pruefe(str_contains($html, 'value="' . SettingsPage::ACTION . '"') && str_contains($html, 'name="_wpnonce"'), 'it posts to its own handler with a nonce');
 $pruefe(! str_contains($html, 'taxmod_stock_structure'), 'the structure JSON is not on it');
 
@@ -389,7 +402,7 @@ $pruefe((new StockService())->viewSettings()->expanded('material'), 'the view of
 delete_option(StockService::AREA_LOCK);
 $aus = (new StockService())->locksBetweenAreas();
 update_option(StockService::AREA_LOCK, '1', false);
-$pruefe(! $aus && (new StockService())->locksBetweenAreas() && str_contains((new SettingsPage())->render(), 'name="' . StockService::AREA_LOCK . '"'), 'the lock between reserved areas: off by default, a tick in the settings');
+$pruefe(! $aus && (new StockService())->locksBetweenAreas() && str_contains((new SettingsPage())->placesSection(), 'name="' . StockService::AREA_LOCK . '"'), 'the lock between reserved areas: off by default, a tick in the settings (Prozesse › Lager)');
 delete_option(StockService::AREA_LOCK);
 
 // D-1581, Live-Check 29 2026-11-22: the search begun on «Bestand» marked «Stammdaten › Material» — it stays in «Bestand».
@@ -418,6 +431,26 @@ $kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
 $ersterKopf = (string) (array_values(array_filter(ModulePage::all(), static fn (array $m): bool => $m['area'] === 'production' && $m['opens_area']))[0]['slug'] ?? '');
 $pruefe($ersterKopf !== '__navcheck-head-2' && preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">Fertigung<\/a>/', $kopf) === 1 && preg_match('/<a href="[^"]*area=stock[^"]*">Bestand<\/a>/', $kopf) === 1,
     'D-1372: Fertigung opens the page its module marks (the first of two: ' . $ersterKopf . '), Bestand still its overview');
+
+// Stefan 28.12.2026 «Kann man das einstellbar machen, wo man landen möchte?»: the start page chosen for an area wins; gone, the default.
+update_option(ProcessSettings::HOME_OPTION, ['production' => 'module-__navcheck-head-2'], false);
+$kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
+$pruefe(preg_match('/<a href="[^"]*module=__navcheck-head-2[^"]*">Fertigung<\/a>/', $kopf) === 1, 'the chosen start page is what the area opens');
+update_option(ProcessSettings::HOME_OPTION, ['production' => 'module-__navcheck-gone'], false);
+$kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
+$pruefe(preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">Fertigung<\/a>/', $kopf) === 1, 'a start page that is gone falls back to the default');
+delete_option(ProcessSettings::HOME_OPTION);
+if (ProcessSettings::active()) {
+    $zeile = array_values(array_filter(ProcessSettings::lines([], 'production'), static fn (array $line): bool => str_contains((string) $line['control'], 'taxmod_stock_area_home')))[0] ?? null;
+    $pruefe($zeile !== null && str_contains((string) $zeile['control'], 'value="module-__navcheck-head-2"'), 'Prozesse › Fertigung offers the area\'s pages as start page');
+    if ($zeile !== null) {
+        ($zeile['save'])(['taxmod_stock_area_home' => 'module-__navcheck-head-2']);
+        $gut = (get_option(ProcessSettings::HOME_OPTION)['production'] ?? '') === 'module-__navcheck-head-2';
+        ($zeile['save'])(['taxmod_stock_area_home' => 'nicht-da']);
+        $pruefe($gut && ! isset(get_option(ProcessSettings::HOME_OPTION)['production']), 'the start page saves a page of the area and drops an unknown one');
+        delete_option(ProcessSettings::HOME_OPTION);
+    }
+}
 
 // D-1483: a record this module keeps opens on its page wherever the modeller links to it — by its own node, and from a node above.
 $heim  = new StockService();

@@ -37,6 +37,7 @@ final class ModulePage
      * `path` puts the page under groups in the navigation, any depth (D-1121); area «print» stands under Einstellungen › Druck,
      * «masterdata» under Stammdaten after the stock structure (D-1502 Stufe 3: «ein Arbeitsplatz ist ein Stammdatum»).
      * `position` (optional, smaller first, default 100) orders the pages of area «print» (Stefan 2026-11-18, «Sortierungswunsch des Menüs»).
+     * `process` (optional, area «settings»): the process the page sets — it then stands under Einstellungen › Prozesse (Stefan 28.12.2026).
      * An entry with the slug of a menu entry replaces what was read from the menu.
      */
     public const FILTER = 'taxmod_logistics_pages';
@@ -50,7 +51,7 @@ final class ModulePage
     /** Kept from the D-1053 navigation: the eBay shipping page stands under «Warenausgang», the other modules under «Einstellungen». */
     private const OUTBOUND = ['taxebay-shipping'];
 
-    /** @var array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool}>|null */
+    /** @var array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool, process: string}>|null */
     private static ?array $captured = null;
 
     /** admin_menu, after every module has hung its page under the Taxmod menu: the list is kept before admin_head empties the menu. */
@@ -59,7 +60,7 @@ final class ModulePage
         self::$captured = self::read();
     }
 
-    /** @return array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool}> */
+    /** @return array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool, process: string}> */
     public static function all(): array
     {
         return self::$captured ?? self::read();
@@ -129,7 +130,7 @@ final class ModulePage
         return (string) get_plugin_page_hookname($slug, Plugin::PARENT);
     }
 
-    /** @return array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool}> */
+    /** @return array<string, array{slug: string, label: string, area: string, capability: string, render: ?callable, menu: bool, path: list<string>, opens_area: bool, position: int, hidden: bool, process: string}> */
     private static function read(): array
     {
         global $submenu;
@@ -156,6 +157,7 @@ final class ModulePage
                 'opens_area' => false,
                 'position'   => 100,
                 'hidden'     => false,
+                'process'    => '',
             ];
         }
 
@@ -181,6 +183,8 @@ final class ModulePage
                 'position'   => is_int($page['position'] ?? null) ? $page['position'] : 100,
                 // Design-Crawl 09.12.: a page reached from a button only (Platinenmaterial erzeugen) stays in its area without a menu line.
                 'hidden'     => ($page['hidden'] ?? false) === true,
+                // Stefan 28.12.2026: a settings page of a process stands under Einstellungen › Prozesse ({@see ProcessSettings::ORDER}).
+                'process'    => sanitize_key((string) ($page['process'] ?? '')),
             ];
         }
 

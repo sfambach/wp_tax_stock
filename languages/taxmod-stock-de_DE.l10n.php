@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'in use; archiving needs the field «Archiviert» at this contact node' => 'wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten',
+        'In use; archiving needs the field «Archiviert» at this contact node.' => 'Wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten.',
         'Reactivated: the contacts are back in the list.' => 'Wieder aktiviert: die Kontakte stehen wieder in der Liste.',
         '%d contact deleted (not in use).' => '%d Kontakt gelöscht (nicht verwendet).' . "\0" . '%d Kontakte gelöscht (nicht verwendet).',
         '%d contact archived (in use).' => '%d Kontakt archiviert (wird verwendet).' . "\0" . '%d Kontakte archiviert (werden verwendet).',

@@ -44,14 +44,14 @@ $k    = $apply([
     ['op' => 'create_record', 'ref' => 'free', 'node' => '@firmen', 'values' => [(string) $r['label'] => '__Frei']],
     ['op' => 'create_record', 'ref' => 'free2', 'node' => '@firmen', 'values' => [(string) $r['label'] => '__Frei2']],
     ['op' => 'create_node', 'ref' => 'st', 'name' => '__Archiviert', 'parent' => $bool, 'class' => 'BoolType'],
-    $field('f', 402, '__Archiviert', '@st', 'composition', '1..1'),
-    ['op' => 'hide_field', 'node' => 402, 'field' => '@f', 'hidden' => true],
+    // Earth 28.12.: the contacts' own «Archiviert» at the contact root (live: Kontakte 3083), role contact_retired.
+    $field('f', '@contact', '__Archiviert', '@st', 'composition', '1..1'),
 ])['refs'] ?? [];
 $pruefe(isset($k['contact'], $k['used'], $k['free'], $k['f']), 'a contact branch with three firms and the field «Archiviert» is built');
 
 $struktur = get_option(StockService::OPTION);
 $struktur['nodes']['contact'] = (int) $k['contact'];
-$struktur['fields']['retired'] = (int) $k['f'];
+unset($struktur['fields']['contact_retired']);
 $struktur['nodes']['firm']     = (int) $k['contact'];
 update_option(StockService::OPTION, $struktur);
 wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['platz'], 'values' => [(string) $k['lo_k'] => (string) $k['used']]]]]);
@@ -68,6 +68,22 @@ $zeile = static function (string $html, string $name): string {
 $tab = (string) $k['firmen'];
 
 $pruefe((new StockService())->contactUses([$used, $free]) === [$used => 1], 'one record uses «Benutzt», nothing uses «Frei»');
+
+// Earth 28.12. (47837/87163): without the role contact_retired a used contact is refused with its reason, nothing written,
+// no refusal by the modeller; its row button is greyed.
+try {
+    (new StockService())->deleteOrRetireContacts([$used]);
+    $grund = '';
+} catch (StockError $e) {
+    $grund = $e->reason . ': ' . $e->detail;
+}
+$pruefe(str_starts_with($grund, 'record_in_use') && str_contains($grund, '#' . $used), '(0) without the role a used contact is refused with its reason (' . $grund . ')');
+$pruefe(in_array($used, array_column((new StockService())->contacts((int) $k['contact']), 'id'), true), '(0) … and nothing was written');
+$zeile0 = $zeile($seite(['tab' => $tab]), '__Benutzt');
+$pruefe(str_contains($zeile0, 'disabled') && ! str_contains($zeile0, 'loeschen-' . $used), '(0) its row shows the button greyed, not sendable');
+
+$struktur['fields']['contact_retired'] = (int) $k['f'];
+update_option(StockService::OPTION, $struktur);
 
 $liste = $seite(['tab' => $tab]);
 $pruefe(str_contains($zeile($liste, '__Frei'), 'loeschen-' . $free) && str_contains($zeile($liste, '__Frei'), 'dashicons-trash'), '(a) an unused contact offers «Löschen»');

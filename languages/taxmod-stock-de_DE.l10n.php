@@ -733,6 +733,7 @@ return [
         'Discard'                                                                        => 'Verwerfen',
         'Discard? It is cancelled, not deleted, and can be restored under «Discarded».' => 'Verwerfen? Er wird storniert, nicht gelöscht, und lässt sich unter «Verworfen» wiederherstellen.',
         'Discarded'                                                                      => 'Verworfen',
+        'Development & manufacturing'                                                    => 'Entwicklung & Fertigung',
         'Discarded demands and drafts; «Restore» makes them drafts again.'             => 'Verworfene Bedarfe und Entwürfe; «Wiederherstellen» macht sie wieder zum Entwurf.',
         'disposed of as defective'                                                       => 'defekt entsorgt',
         'Do not put away'                                                                => 'Nicht einlagern',

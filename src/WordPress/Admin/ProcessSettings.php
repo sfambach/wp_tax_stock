@@ -35,8 +35,8 @@ final class ProcessSettings
 
     public static function boot(): void
     {
-        // The lines need the modeller's TAB_LINES_FILTER; without it the stock keeps its settings on Grundeinstellungen.
-        if (! defined(SettingsScreen::class . '::TAB_LINES_FILTER')) {
+        // D-1422: the gate is the modeller's version; before it the stock keeps its settings on Grundeinstellungen.
+        if (! self::active()) {
             return;
         }
 
@@ -52,7 +52,7 @@ final class ProcessSettings
     /** Whether the stock's process tabs are there (otherwise the sections stay on Grundeinstellungen). */
     public static function active(): bool
     {
-        return defined(SettingsScreen::class . '::TAB_LINES_FILTER');
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::PROCESS_MODELLER, '>=');
     }
 
     /**

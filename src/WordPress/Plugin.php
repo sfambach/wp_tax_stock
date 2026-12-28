@@ -208,6 +208,9 @@ final class Plugin
     /** F62 (Stefan 28.12.2026): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
     public const LEAVES_MODELLER = '1.9.10';
 
+    /** D-1861 (Stefan 28.12.2026): from this modeller on a tab names its `process` and takes added lines (SettingsScreen::TAB_LINES_FILTER, wp-taxonomy-modeler#1022) — Einstellungen › Prozesse. */
+    public const PROCESS_MODELLER = '1.9.11';
+
     /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Einkauf, Wareneingang). */
     public static function leaves(): string
     {

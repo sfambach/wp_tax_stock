@@ -189,7 +189,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '1.9.11'; // SettingsScreen::TAB_LINES_FILTER and a tab's `process` (Einstellungen › Prozesse, D-1861, Modeller #1022). Before 1.9.2: ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
+    public const MIN_MODELLER = '1.9.12'; // HeadScan (scan field in the head, Modeller #1032, D-1876). Before 1.9.12: SettingsScreen::TAB_LINES_FILTER and a tab's `process` (Einstellungen › Prozesse, D-1861, Modeller #1022). Before 1.9.2: ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
@@ -578,6 +578,11 @@ final class Plugin
         }, 10, 3);
         // D-1203: the modeller's scanner test page opens a scanned place, box or material here.
         add_filter('taxmod_scan_links', [self::class, 'scanLinks'], 10, 3);
+        // Stefan 2026-12-28 «Scan-Modul zentral in den Kopf»: the modeller's head field sends a code or a name to the scan page, which
+        // opens the one record it names or lists the hits (it replaces the old scan listener of Plan 2.0 item 80).
+        add_filter('taxmod_head_scan_url', static fn (): string => \TaxmodStock\WordPress\Admin\ScanPage::url());
+        add_filter('taxmod_head_find', [\TaxmodStock\WordPress\Admin\ScanPage::class, 'found'], 10, 2);
+        add_action('admin_init', [\TaxmodStock\WordPress\Admin\ScanPage::class, 'openTheOne']);
         // D-1632: the kinds of stock label are this module's; the modeller's scanner reads only the letters registered here.
         add_filter('taxmod_label_kinds', [self::class, 'labelKinds']);
         // D-1705: the list «Nummernkreise» names the module of each letter and whether a label is printed for it.
@@ -3058,12 +3063,6 @@ final class Plugin
             if (str_starts_with(sanitize_key((string) ($_GET['page'] ?? '')), 'taxmod')) {
                 wp_enqueue_style('taxmod-stock-shell', plugins_url('assets/logistics-shell.css', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION);
 
-                // Plan 2.0 item 80 (provisional): a hand scanner's burst outside a field opens the scan page with its code; a site
-                // that does not want it turns it off with the filter.
-                if ((bool) apply_filters('taxmod_stock_scan_listener', true)) {
-                    wp_enqueue_script('taxmod-stock-scan-listener', plugins_url('assets/scan-listener.js', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
-                    wp_localize_script('taxmod-stock-scan-listener', 'taxmodStockScan', ['url' => \TaxmodStock\WordPress\Admin\ScanPage::url() . '&' . \TaxmodStock\WordPress\Admin\ScanPage::FIELD . '=']);
-                }
             }
         });
 

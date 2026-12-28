@@ -961,7 +961,8 @@ $seit === false ? delete_option(StockService::INBOUND_SINCE) : update_option(Sto
 // F59 (22.12.): a row without a material names the field its grey «Einlagern» waits for and says what is missing (6362 measured), and
 // «Angehakte einlagern …» names it as not put away (6381 measured).
 // Stefan 22.12. («Knöpfe verteilt»): material and action cells carry their class for the one-line look (6453 measured).
-const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6460];
+// D-1876 (scan field in the head): the row's place chooser is a scan target (wrapper span with data-taxmod-scan-target), 6596 measured.
+const RECEIPT_CEILINGS = ['statements per further purchase row' => 3, 'bytes per further purchase row' => 6600];
 
 $baum = [['op' => 'add_field', 'ref' => 'lo_parent', 'node' => $r['lo'], 'name' => 'Übergeordneter Ort', 'target' => $r['lo'], 'kind' => 'aggregation', 'multiplicity' => '0..1']];
 

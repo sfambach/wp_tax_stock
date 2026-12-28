@@ -810,10 +810,12 @@ unset($GLOBALS['plugin_page']);
 // check follows the current target state).
 $fehlt = array_keys(array_filter(['taxmod-list' => true, 'search-box' => true, '<tfoot>' => ! str_contains($html, 'class="no-items'), 'sortable' => true, 'taxmod-stock-pagetabs' => false, 'taxmod-masthead-module">Logistik<' => true, 'taxmod-masthead-screen">' . __('Material', 'taxmod-stock') . '<' => true], static fn (bool $soll, string $teil): bool => str_contains($html, $teil) !== $soll, ARRAY_FILTER_USE_BOTH));
 $pruefe($fehlt === [], 'the material list is the shared list page with search and sortable columns, without the tabs of «Bestand» (D-1243)' . ($fehlt === [] ? '' : ' — wrong: ' . implode(', ', $fehlt)));
-// Kamera-Scan (Stefan 2026-12-18, S5/S6): the searches of the stock carry the modeller's camera button for a scanned code.
-$pruefe(str_contains($html, 'taxmod-scan-button') && str_contains($html, 'data-taxmod-scan="text"') && str_contains($html, 'data-taxmod-scan-submit'), 'the material list\'s search has the camera button, a scan searches at once');
+// Kamera-Scan (Stefan 2026-12-18, S5/S6), changed by Stefan 2026-12-28 «Scan-Modul zentral in den Kopf»: the camera sits in the head's
+// scan field only; a list search keeps no camera button of its own (its search still opens a scanned code's one record).
+$nurKopf = static fn (string $seite): bool => substr_count($seite, 'taxmod-scan-button') === substr_count($seite, 'data-taxmod-scan-for="taxmod-head-scan-code"');
+$pruefe($nurKopf($html), 'the material list\'s search has no camera button of its own — the head has it');
 $_GET = ['page' => InboundPage::PAGE];
-$pruefe(str_contains((new InboundPage())->render(), 'taxmod-scan-button'), 'the goods-receipt search has the camera button');
+$pruefe($nurKopf((new InboundPage())->render()), 'the goods-receipt search has no camera button of its own — the head has it');
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 's' => 'LM2930'];
 $html = (new StockPage())->render();
 $pruefe(str_contains($html, 'LM2930T-5.0') && ! str_contains($html, 'BC640'), 'the search narrows the material list');

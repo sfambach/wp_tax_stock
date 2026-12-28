@@ -46,7 +46,7 @@ final class PurchasePage
     /**
      * D-1027 E6: supplier modules answer a search with offers — `['list' => [offer, …], 'errors' => [merchant => text]]`,
      * an offer being merchant, number, maker, maker_number, description, stock, price or breaks
-     * (list of [from quantity, unit price], OfferComparison picks), currency, min, mult, url.
+     * (list of [from quantity, unit price], OfferComparison picks), currency, min, mult, url, net (true: price without VAT).
      */
     public const OFFERS = 'taxmod_supplier_offers';
 
@@ -151,7 +151,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
-                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url'))),
+                'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url')), $text('net') === '' ? null : $text('net') === '1'),
                 // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant».
                 'assignmany' => $this->stock->assignOffers($order, $purchase, array_values(array_intersect_key(
                     array_map(static fn (mixed $pick): array => array_map(static fn (mixed $v): string => sanitize_text_field(wp_unslash((string) $v)), is_array($pick) ? $pick : []), is_array($_POST['pick'] ?? null) ? $_POST['pick'] : []),
@@ -1157,7 +1157,7 @@ final class PurchasePage
         if ($matrix !== null && $matrix['shops'] !== []) {
             // D-1743: the column's own acts (cart file, cart back, remove) above it, the chosen sums below it.
             $head = '<tr class="taxmod-stock-shop-acts"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"></td>';
-            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Chosen (goods value, without shipping)', 'taxmod-stock') . '</strong></td>';
+            $foot = '<tr class="taxmod-stock-shop-sums"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Chosen (goods value with VAT, without shipping)', 'taxmod-stock') . '</strong></td>';
 
             foreach ($matrix['shops'] as $shop) {
                 $sum   = $matrix['sums'][$shop] ?? ['total' => 0.0, 'count' => 0];
@@ -1170,7 +1170,7 @@ final class PurchasePage
 
             // Stefan 28.12. «meist alles zusammen bei einem Anbieter»: what everything a shop has costs there alone, with shipping
             // and the EU duty; the cheapest shop that has every priced position is marked.
-            $alone = '<tr class="taxmod-stock-shop-whole"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Everything at one shop (with shipping and duty)', 'taxmod-stock') . '</strong></td>';
+            $alone = '<tr class="taxmod-stock-shop-whole"><th scope="row" class="check-column"></th><td colspan="' . ($images ? 3 : 2) . '"><strong>' . esc_html__('Everything at one shop (with VAT, shipping and duty)', 'taxmod-stock') . '</strong></td>';
 
             foreach ($matrix['shops'] as $shop) {
                 $whole = $matrix['whole'][$shop] ?? null;
@@ -1453,6 +1453,8 @@ final class PurchasePage
             $text  = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
             $wrong = $other[$i] === null ? '' : '<br><em class="taxmod-warning">' . esc_html(sprintf(/* translators: 1: the value the shop names, 2: the material's value */ __('Other value: %1$s instead of %2$s', 'taxmod-stock'),
                 \TaxmodStock\Core\PartValue::format($other[$i]), \TaxmodStock\Core\PartValue::format(\TaxmodStock\Core\PartValue::ofLabel($label) ?? $other[$i]))) . '</em>';
+            // Koordinator 28.12.: whether the shop module says the price is net goes along, so the price is kept with tax.
+            $net   = is_bool($offer['net'] ?? null) ? ($offer['net'] ? '1' : '0') : '';
             // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: ticked hits are assigned together, one per supplier.
             $tick  = $other[$i] !== null ? '' : '<input type="checkbox" name="picks[]" value="' . esc_attr((string) $i) . '" form="' . esc_attr($picks) . '" data-taxmod-one-per="' . esc_attr(mb_strtolower($text('merchant'))) . '"'
                 . ' aria-label="' . esc_attr(sprintf(/* translators: %s: merchant and number */ __('Tick %s', 'taxmod-stock'), $text('merchant') . ' ' . $text('number'))) . '">';
@@ -1463,7 +1465,8 @@ final class PurchasePage
 
             if ($other[$i] === null) {
                 $tick .= '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][euro]" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '" form="' . esc_attr($picks) . '">'
-                    . '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][stock]" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '" form="' . esc_attr($picks) . '">';
+                    . '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][stock]" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '" form="' . esc_attr($picks) . '">'
+                    . '<input type="hidden" name="pick[' . esc_attr((string) $i) . '][net]" value="' . esc_attr($net) . '" form="' . esc_attr($picks) . '">';
             }
 
             $price = $text('price');
@@ -1484,6 +1487,7 @@ final class PurchasePage
                 . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '"><input type="hidden" name="url" value="' . esc_attr($text('url')) . '">'
                 . '<input type="hidden" name="euro" value="' . esc_attr($offer['each_ref'] === null ? '' : (string) round((float) $offer['each_ref'], 4)) . '">'
                 . '<input type="hidden" name="stock" value="' . esc_attr(isset($offer['stock']) && is_numeric($offer['stock']) ? (string) (int) $offer['stock'] : '') . '">'
+                . '<input type="hidden" name="net" value="' . esc_attr($net) . '">'
                 . ListPage::iconButton('yes', sprintf(/* translators: %s: merchant */ __('Assign: into the column %s, position stays in the demand', 'taxmod-stock'), $text('merchant')), primary: true) . '</form>'];
         }
 
@@ -2192,8 +2196,8 @@ final class PurchasePage
         $groups = $this->stock->nodesOf(array_values(array_unique(array_filter(array_map(static fn (array $line): int => (int) ($line['thing'] ?? 0), $lines)))));
         $lines  = array_map(static fn (array $line): array => ['kind' => (string) ($groups[(int) ($line['thing'] ?? 0)] ?? '')] + $line, $lines);
         // Stage 1.3, Frage 3 (provisional «Gesamtkosten je Shop»): a shop module may tell its shipping — name → cost, free from.
-        $shipping = array_filter((array) apply_filters(\TaxmodStock\WordPress\StockService::SHOP_SHIPPING_FILTER, []), static fn (mixed $rule): bool => is_array($rule) && (is_numeric($rule['cost'] ?? null) || is_numeric($rule['customs'] ?? null)));
-        $matrix   = \TaxmodStock\Core\OfferMatrix::build($lines, $shipping);
+        $shipping = array_filter((array) apply_filters(\TaxmodStock\WordPress\StockService::SHOP_SHIPPING_FILTER, []), static fn (mixed $rule): bool => is_array($rule) && (is_numeric($rule['cost'] ?? null) || is_numeric($rule['customs'] ?? null) || is_bool($rule['net'] ?? null)));
+        $matrix   = \TaxmodStock\Core\OfferMatrix::build($lines, $shipping, $this->stock->vatRate() / 100);
         $matrix['shops'] = array_values(array_map(static fn (array $f): string => $f[1], $byName));
         $matrix['pick']  = array_filter($matrix['pick'], $keep);
         $matrix['sums']  = array_filter($matrix['sums'], $keep, ARRAY_FILTER_USE_KEY);

@@ -51,6 +51,8 @@ final class CartOffers
                 'min'          => isset($row['min']) && (int) $row['min'] > 1 ? (int) $row['min'] : null,
                 'mult'         => isset($row['mult']) && (int) $row['mult'] > 1 ? (int) $row['mult'] : null,
                 'better'       => isset($row['better']) && is_array($row['better']) ? $row['better'] : null,
+                // Koordinator 28.12.: the price comes without VAT (shop module or «Nettopreise»), false: a final price.
+                'net'          => isset($row['net']) && is_bool($row['net']) ? $row['net'] : null,
                 'until'        => $now + self::DAYS * 86400,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }

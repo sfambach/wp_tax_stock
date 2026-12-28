@@ -296,6 +296,8 @@ final class SettingsPage
                     . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][free_from]', $money($shipping[$firm]['free_from'] ?? null), ['size' => 6, 'placeholder' => __('free from €', 'taxmod-stock'), 'title' => __('Free shipping from this goods value in euro', 'taxmod-stock')])
                     // Stefan 28.12.: the EU duty per kind of goods (3 € from 1.7.2026) of a shop shipping from outside the EU.
                     . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][customs]', $money($shipping[$firm]['customs'] ?? null), ['size' => 6, 'placeholder' => __('Duty €/kind', 'taxmod-stock'), 'title' => __('EU duty per kind of goods in euro for consignments up to 150 € from outside the EU; empty for shops inside the EU', 'taxmod-stock')])
+                    // Koordinator 28.12. (cost price with tax): a shop quoting net gets the VAT put on in the comparison.
+                    . ' <label>' . ListPage::field(InputKind::Flag, 'taxmod_stock_shop_shipping[' . $i . '][net]', ($shipping[$firm]['net'] ?? false) === true ? '1' : '0') . ' ' . esc_html__('net prices', 'taxmod-stock') . '</label>'
                     . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
         }
 
@@ -310,6 +312,9 @@ final class SettingsPage
                 (string) NightOffers::STEADY => __('Every quarter hour, a few at a time', 'taxmod-stock'),
             ]])];
 
+        $rows[] = ['label' => __('VAT on net prices', 'taxmod-stock'),
+            'hint' => __('Put on net prices — those a shop module marks net, else those of shops ticked «net prices» — so the comparison shows cost prices with tax. Stored prices are kept with tax.', 'taxmod-stock'),
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_stock_vat', DecimalText::stored((new StockService())->vatRate()), ['size' => 4]) . ' %'];
         // Stefan 28.12.: a price chosen or answered stays at the source with its day; only an older one is asked again.
         $rows[] = ['label' => __('Stored prices are fresh for', 'taxmod-stock'),
             'hint' => __('A price at a source younger than this is used without asking the shop again; an older one is asked anew and written again.', 'taxmod-stock'),
@@ -370,14 +375,20 @@ final class SettingsPage
                 $duty = DecimalText::typed(trim((string) ($typed[$i]['customs'] ?? '')));
 
                 $duty = $duty === null || (float) $duty <= 0 ? null : (float) $duty;
+                $net  = isset($typed[$i]['net']) ? (string) $typed[$i]['net'] === '1' : null;
 
                 // Live 28.12.: the duty alone is kept too — a shop without entered shipping keeps what its module tells.
-                if (isset($known[absint($firm)]) && (($cost !== null && (float) $cost >= 0) || $duty !== null)) {
-                    $shipping[absint($firm)] = ['cost' => $cost === null ? null : (float) $cost, 'free_from' => $free === null ? null : (float) $free, 'customs' => $duty];
+                // Koordinator 28.12.: «net prices» is kept for every shop, ticked or not.
+                if (isset($known[absint($firm)]) && (($cost !== null && (float) $cost >= 0) || $duty !== null || $net !== null)) {
+                    $shipping[absint($firm)] = ['cost' => $cost === null ? null : (float) $cost, 'free_from' => $free === null ? null : (float) $free, 'customs' => $duty] + ($net === null ? [] : ['net' => $net]);
                 }
             }
 
             update_option(StockService::SHOP_SHIPPING, $shipping, false);
+
+            if (isset($post['taxmod_stock_vat']) && ($vat = DecimalText::typed(trim((string) $post['taxmod_stock_vat']))) !== null && (float) $vat >= 0) {
+                update_option(StockService::VAT, (float) $vat, false);
+            }
 
             if (absint($post['taxmod_stock_price_days'] ?? 0) > 0) {
                 update_option(StockService::PRICE_DAYS, absint($post['taxmod_stock_price_days']), false);

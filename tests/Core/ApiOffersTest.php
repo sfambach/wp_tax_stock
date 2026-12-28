@@ -41,6 +41,17 @@ final class ApiOffersTest extends TestCase
         self::assertNull(ApiOffers::best($offers, 'Mouser', 'BC547B', 1, self::euro()));
     }
 
+    /** Prüftor 28.12.: the shop module's `net` goes along with the row, so the price is kept with tax; without it nothing is said. */
+    #[Test]
+    public function the_modules_net_goes_along(): void
+    {
+        $offer = ['merchant' => 'TME', 'number' => 'T', 'maker_number' => 'M', 'stock' => 3, 'currency' => 'EUR', 'breaks' => [[1, '1']]];
+
+        self::assertTrue(ApiOffers::best([$offer + ['net' => true]], 'TME', 'M', 1, self::euro())['net'] ?? null);
+        self::assertArrayNotHasKey('net', (array) ApiOffers::best([$offer], 'TME', 'M', 1, self::euro()));
+        self::assertFalse(\TaxmodStock\Core\CartOffers::remember([], 'TME', [['number' => 'T', 'price' => '1', 'net' => false]], '28.12.2026', 0)['tme|' . \TaxmodStock\Core\SourcePack::key('T')]['net'] ?? null);
+    }
+
     #[Test]
     public function a_foreign_currency_is_kept_in_euro(): void
     {

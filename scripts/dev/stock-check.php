@@ -3277,6 +3277,19 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '']]]);
     $pruefe($zollGespeichert === [$apiFirma => ['cost' => null, 'free_from' => null, 'customs' => 3.0]] && get_option(StockService::SHOP_SHIPPING) === [],
         'Live 28.12.: the duty alone is saved for a standard shop, an empty row drops it');
+    // Koordinator 28.12. (cost price with tax): «Nettopreise» at a standard shop puts the VAT on its prices in the comparison.
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '', 'net' => '1']], 'taxmod_stock_vat' => '19']);
+    $mwstNetto = (new StockService())->shippingByName([]);
+    $mwstHaken = (new StockService())->quotesNet($apiFirma, null);
+    (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
+        'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '', 'net' => '0']]]);
+    $mwstBrutto = (new StockService())->shippingByName([]);
+    $pruefe(($mwstNetto[$apiShop]['net'] ?? null) === true && $mwstHaken && ($mwstBrutto[$apiShop]['net'] ?? null) === false
+        && ! (new StockService())->quotesNet($apiFirma, null) && (new StockService())->quotesNet($apiFirma, true)
+        && abs((new StockService())->grossFactor($apiFirma, true) - 1.19) < 1e-9 && (new StockService())->grossFactor($apiFirma, null) === 1.0,
+        'Prüftor 28.12.: «Nettopreise» ticked counts net, unticked a firm (' . $apiShop . ') without `net` in its offer is gross whatever its name; an offer saying `net` gets 19 % (' . json_encode([$mwstNetto, $mwstBrutto]) . ')');
+    update_option(StockService::SHOP_SHIPPING, [], false);
     $zollVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $zollVorher, false);
     $stdVorher  = (new StockService())->askedFirms($bomBedarf);
     $stdDing    = (new StockService())->createThing('__STD Teil', $r['teile']);

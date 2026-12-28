@@ -94,8 +94,11 @@ final class ProcessSettings
         }
 
         $area = self::AREA_OF[$process] ?? '';
+        // Thread «Menü Einkauf und Wareneingang neu ordnen» (28.12.): Wareneingang may become part of the area «purchasing»; an area
+        // that is not in the menu gets no line here — its start page then stands once, on the page of the area that holds it.
+        $line = $area === '' ? null : self::homeLine($area);
 
-        return $area === '' ? $lines : [...$lines, self::homeLine($area)];
+        return $line === null ? $lines : [...$lines, $line];
     }
 
     /**
@@ -141,16 +144,19 @@ final class ProcessSettings
         return is_array($stored) ? array_filter(array_map('strval', $stored), static fn (string $key): bool => $key !== '') : [];
     }
 
-    /** @return array<string, mixed> */
-    private static function homeLine(string $area): array
+    /** @return array<string, mixed>|null null when the menu has no such area */
+    private static function homeLine(string $area): ?array
     {
         $choices = [];
         $default = '';
+        $found   = false;
 
         foreach (LogisticsShell::navigation()->areas() as $each) {
             if ($each['key'] !== $area) {
                 continue;
             }
+
+            $found = true;
 
             foreach ($each['items'] as $item) {
                 if (! empty($item['hidden'])) {
@@ -160,6 +166,10 @@ final class ProcessSettings
                 $choices[(string) $item['key']] = implode(' › ', [...((array) ($item['path'] ?? [])), (string) $item['label']]);
                 $default = $default === '' && ! empty($item['opens_area']) ? $choices[(string) $item['key']] : $default;
             }
+        }
+
+        if (! $found) {
+            return null;
         }
 
         $name = 'taxmod_stock_area_home';

@@ -2125,7 +2125,7 @@ final class PurchasePage
         $groups = $this->stock->nodesOf(array_values(array_unique(array_filter(array_map(static fn (array $line): int => (int) ($line['thing'] ?? 0), $lines)))));
         $lines  = array_map(static fn (array $line): array => ['kind' => (string) ($groups[(int) ($line['thing'] ?? 0)] ?? '')] + $line, $lines);
         // Stage 1.3, Frage 3 (provisional «Gesamtkosten je Shop»): a shop module may tell its shipping — name → cost, free from.
-        $shipping = array_filter((array) apply_filters(\TaxmodStock\WordPress\StockService::SHOP_SHIPPING_FILTER, []), static fn (mixed $rule): bool => is_array($rule) && is_numeric($rule['cost'] ?? null));
+        $shipping = array_filter((array) apply_filters(\TaxmodStock\WordPress\StockService::SHOP_SHIPPING_FILTER, []), static fn (mixed $rule): bool => is_array($rule) && (is_numeric($rule['cost'] ?? null) || is_numeric($rule['customs'] ?? null)));
         $matrix   = \TaxmodStock\Core\OfferMatrix::build($lines, $shipping);
         $matrix['shops'] = array_values(array_map(static fn (array $f): string => $f[1], $byName));
         $matrix['pick']  = array_filter($matrix['pick'], $keep);

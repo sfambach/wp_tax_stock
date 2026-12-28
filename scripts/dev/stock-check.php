@@ -3370,12 +3370,31 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         'Stefan 16.12.: a shop\'s answer stays at the matching «Bezugsquelle» with its day (' . json_encode($prErstGes) . ')');
     $pruefe(count($prAngebot) === 1 && TaxmodStock\Core\StoredSourcePrice::isStored($prAngebot[0]) && str_contains($prSeite, 'Gespeichert ' . current_time('d.m.Y')),
         'Stefan 16.12.: without the shop\'s cached answer the demand shows the stored price, marked «Gespeichert …», without a call (' . json_encode($prAngebot) . ')');
-    $pruefe($prFragen === 2 && ($prZweit['stored'] ?? 0) === 1 && abs((float) ($prZweitGes['price'] ?? 0) - 0.18) < 1e-9,
-        'Stefan 16.12.: a stored price is no answer — asking the shop again renews it (' . $prFragen . ' · ' . json_encode($prZweitGes) . ')');
+    // Stefan 28.12. («wenn es veraltet ist, wird es halt neu gesucht»): a fresh stored price counts as the shop's answer — no call.
+    $pruefe($prFragen === 1 && ($prZweit['asked'] ?? -1) === 0 && abs((float) ($prZweitGes['price'] ?? 0) - 0.2) < 1e-9,
+        'Stefan 28.12.: a fresh stored price is not asked again (' . $prFragen . ' · ' . json_encode($prZweitGes) . ')');
+    // … an old one is asked anew and written again.
+    $prAltDing = (new StockService())->createThing('__PREIS Alt', $r['teile']);
+    (new StockService())->saveSources($prAltDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__PREIS-1']]);
+    (new StockService())->rememberSourcePrices([['thing' => $prAltDing, 'firm' => $apiFirma, 'number' => '__PREIS-1', 'price' => 0.5, 'quantity' => 1.0, 'date' => '2020-01-01']]);
+    (new StockService())->reorder([$prAltDing => '1'], $prBedarf, '');
+    delete_transient('taxmod_stock_cart_offers');
+    add_filter('taxmod_supplier_offers', $prFake, 10, 2);
+    $prDritt = (new StockService())->askShopApi($prBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $prFake, 10);
+    $prAltGes = (new StockService())->storedPrices([$prAltDing])[$prAltDing][0] ?? [];
+    $pruefe(($prDritt['asked'] ?? 0) === 1 && $prFragen === 2 && abs((float) ($prAltGes['price'] ?? 0) - 0.18) < 1e-9 && ($prAltGes['date'] ?? '') === current_time('Y-m-d'),
+        'Stefan 28.12.: a stored price older than the fresh days is asked anew and written again (' . json_encode($prDritt) . ' · ' . json_encode($prAltGes) . ')');
     // The receipt's part (purchase number, firm of the order) is checked in source-pack-check.php.
     $prAlt = (new StockService())->rememberSourcePrices([['thing' => $prDing, 'firm' => $apiFirma, 'number' => '__preis-1', 'price' => 0.5, 'quantity' => 1.0, 'date' => '2020-01-01']]);
-    $pruefe($prAlt === 0 && abs((float) (((new StockService())->storedPrices([$prDing])[$prDing][0] ?? [])['price'] ?? 0) - 0.18) < 1e-9,
+    $pruefe($prAlt === 0 && abs((float) (((new StockService())->storedPrices([$prDing])[$prDing][0] ?? [])['price'] ?? 0) - 0.2) < 1e-9,
         'Stefan 16.12.: an older price never hides the newer one at the source');
+    // Stefan 28.12. («die einmal ausgewählten Ergebnisse in die Materialien reinschreiben mit Datum»): «Zuordnen» stores the hit's price.
+    $prZeile = (int) (array_values(array_filter((new StockService())->demandCartOffers($prBedarf), static fn (array $l): bool => $l['thing'] === $prDing))[0]['purchase'] ?? 0);
+    (new StockService())->assignOffer($prBedarf, $prZeile, $apiShop, '__PREIS-1', '', '0.15', 500);
+    $prGewaehlt = (new StockService())->storedPrices([$prDing])[$prDing][0] ?? [];
+    $pruefe(abs((float) ($prGewaehlt['price'] ?? 0) - 0.15) < 1e-9 && ($prGewaehlt['date'] ?? '') === current_time('Y-m-d'),
+        'Stefan 28.12.: «Zuordnen» writes the chosen price with its day at the «Bezugsquelle» (' . json_encode($prGewaehlt) . ')');
 
     // Stefan 28.12. (50 wanted, TME sells 100s — cheaper than 50 at Mouser): the column prices what is bought, names it, and
     // «Bestellungen erzeugen» buys it; the rest stays free stock at the receipt.

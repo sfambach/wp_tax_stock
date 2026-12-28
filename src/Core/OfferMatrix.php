@@ -15,9 +15,13 @@ final class OfferMatrix
      * picks are weighed with it — a shop whose few lines cost less elsewhere than its shipping gives them to the shops already
      * chosen. Lines only one shop has stay there. Nothing is ordered; the picks stay the user's to change.
      *
-     * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>}> $lines
-     * @param array<string, array{cost: float, free_from?: ?float}> $shipping shop → its shipping, free from a goods value
-     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>}
+     * Stefan 28.12. (Karte «Alles in einer Stufe»): `whole` says what the demand costs when everything a shop has is bought
+     * there alone — goods, shipping and the EU duty per kind of goods of a shop outside the EU — and `best` names the cheapest
+     * shop that has every priced position; null while none has all.
+     *
+     * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, kind?: string}> $lines `kind`: the material's group, one kind of goods for the duty
+     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods
+     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
      */
     public static function build(array $lines, array $shipping = []): array
     {
@@ -25,6 +29,7 @@ final class OfferMatrix
         $rows  = [];
         $pick  = [];
         $sums  = [];
+        $kinds = [];
 
         foreach ($lines as $line) {
             $quantity = max(1.0, $line['quantity']);
@@ -52,7 +57,8 @@ final class OfferMatrix
                 $shops[$shop] = true;
             }
 
-            $rows[$line['purchase']] = $cells;
+            $rows[$line['purchase']]  = $cells;
+            $kinds[$line['purchase']] = trim((string) ($line['kind'] ?? '')) ?: 'p' . $line['purchase'];
             $ready = array_filter($cells, static fn (array $c): bool => ! $c['short']);
             $from  = $ready !== [] ? $ready : $cells;
 
@@ -65,34 +71,96 @@ final class OfferMatrix
         }
 
         if ($shipping !== []) {
-            [$pick, $sums] = self::consolidate($rows, $pick, $shipping);
+            [$pick, $sums] = self::consolidate($rows, $pick, $shipping, $kinds);
         }
 
         $shops = array_keys($shops);
         natcasesort($shops);
+        [$whole, $priced, $best] = self::whole($rows, $kinds, $shipping);
 
-        return ['shops' => array_values($shops), 'rows' => $rows, 'pick' => $pick, 'sums' => $sums];
+        return ['shops' => array_values($shops), 'rows' => $rows, 'pick' => $pick, 'sums' => $sums, 'whole' => $whole, 'priced' => $priced, 'best' => $best];
     }
+
+    /**
+     * Everything a shop has bought there alone: its cells of every row, with its shipping and duty.
+     *
+     * @param array<int, array<string, array{total: float}>> $rows
+     * @param array<int, string> $kinds
+     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping
+     * @return array{0: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, 1: int, 2: ?string}
+     */
+    private static function whole(array $rows, array $kinds, array $shipping): array
+    {
+        $whole  = [];
+        $of     = [];
+        $priced = count(array_filter($rows, static fn (array $cells): bool => $cells !== []));
+
+        foreach ($rows as $line => $cells) {
+            foreach ($cells as $shop => $cell) {
+                $whole[$shop]       = ['goods' => ($whole[$shop]['goods'] ?? 0.0) + $cell['total'], 'count' => ($whole[$shop]['count'] ?? 0) + 1];
+                $of[$shop][$kinds[$line] ?? ('p' . $line)] = true;
+            }
+        }
+
+        $best = null;
+
+        foreach ($whole as $shop => $sum) {
+            $rule         = $shipping[$shop] ?? null;
+            $carry        = self::shippingOf($rule, $sum['goods']);
+            $duty         = self::customsOf($rule, $sum['goods'], count($of[$shop] ?? []));
+            $whole[$shop] = $sum + ['shipping' => $carry, 'customs' => $duty, 'total' => $sum['goods'] + $carry + $duty];
+
+            if ($sum['count'] === $priced && ($best === null || $whole[$shop]['total'] < $whole[$best]['total'])) {
+                $best = (string) $shop;
+            }
+        }
+
+        return [$whole, $priced, $best];
+    }
+
+    /**
+     * EU duty on low-value distance sales from outside the EU (1.7.2026–1.7.2028): a fixed amount per kind of goods (tariff
+     * heading, not quantity) of a consignment up to {@see self::CUSTOMS_LIMIT} euro. The material's group stands in for the
+     * heading — an estimate. Above the limit the normal tariff applies, which this estimate leaves out.
+     *
+     * @param ?array{customs?: ?float} $rule
+     */
+    public static function customsOf(?array $rule, float $goods, int $kinds): float
+    {
+        $per = $rule['customs'] ?? null;
+
+        if ($per === null || $per <= 0.0 || $goods <= 0.0 || $goods > self::CUSTOMS_LIMIT) {
+            return 0.0;
+        }
+
+        return $per * max(1, $kinds);
+    }
+
+    /** The goods value up to which the fixed EU duty applies, in euro. */
+    public const CUSTOMS_LIMIT = 150.0;
 
     /**
      * @param array<int, array<string, array{total: float, short: bool}>> $rows
      * @param array<int, string> $pick
-     * @param array<string, array{cost: float, free_from?: ?float}> $shipping
-     * @return array{0: array<int, string>, 1: array<string, array{total: float, count: int, shipping?: float}>}
+     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping
+     * @param array<int, string> $kinds
+     * @return array{0: array<int, string>, 1: array<string, array{total: float, count: int, shipping?: float, customs?: float}>}
      */
-    private static function consolidate(array $rows, array $pick, array $shipping): array
+    private static function consolidate(array $rows, array $pick, array $shipping, array $kinds = []): array
     {
-        $cost = static function (array $pick) use ($rows, $shipping): float {
+        $cost = static function (array $pick) use ($rows, $shipping, $kinds): float {
             $goods = [];
+            $of    = [];
 
             foreach ($pick as $line => $shop) {
-                $goods[$shop] = ($goods[$shop] ?? 0.0) + $rows[$line][$shop]['total'];
+                $goods[$shop]                              = ($goods[$shop] ?? 0.0) + $rows[$line][$shop]['total'];
+                $of[$shop][$kinds[$line] ?? ('p' . $line)] = true;
             }
 
             $sum = array_sum($goods);
 
             foreach ($goods as $shop => $value) {
-                $sum += self::shippingOf($shipping[$shop] ?? null, $value);
+                $sum += self::shippingOf($shipping[$shop] ?? null, $value) + self::customsOf($shipping[$shop] ?? null, $value, count($of[$shop]));
             }
 
             return $sum;
@@ -138,9 +206,20 @@ final class OfferMatrix
             $sums[$shop] = ['total' => ($sums[$shop]['total'] ?? 0.0) + $rows[$line][$shop]['total'], 'count' => ($sums[$shop]['count'] ?? 0) + 1];
         }
 
+        $picked = [];
+
+        foreach ($pick as $line => $shop) {
+            $picked[$shop][$kinds[$line] ?? ('p' . $line)] = true;
+        }
+
         foreach ($sums as $shop => $sum) {
             if (isset($shipping[$shop])) {
                 $sums[$shop]['shipping'] = self::shippingOf($shipping[$shop], $sum['total']);
+                $duty                    = self::customsOf($shipping[$shop], $sum['total'], count($picked[$shop] ?? []));
+
+                if ($duty > 0.0) {
+                    $sums[$shop]['customs'] = $duty;
+                }
             }
         }
 

@@ -8405,6 +8405,317 @@ final class StockService
     }
 
     /**
+     * Stefan 28.12. (Karte «Alles in einer Stufe»): the positions of a demand whose material has no number at all — no maker
+     * number, no «Bezugsquelle» with a number — with the AI's proposal for each ({@see PartNumberSuggestion}). With `$ask`
+     * false only proposals already answered are shown (the background or an earlier click asked); nothing is written.
+     *
+     * @param int $max at most this many new questions, 0 for no limit
+     * @return array{numbers: array<int, array{maker: string, mpn: string, lcsc: string, confidence: string, note: string}|null>, asked: int, left: int, note: string} thing → proposal (null: none yet)
+     */
+    public function numberSuggestions(int $demand, bool $ask, float $until = 0.0, int $max = 0): array
+    {
+        $out   = ['numbers' => [], 'asked' => 0, 'left' => 0, 'note' => ''];
+        $lines = $this->demandLinesWithoutNumbers($demand);
+
+        if ($lines === [] || ! \TaxmodStock\WordPress\Ai\Assistant::usable() && ! $this->anyNumberAnswered($lines)) {
+            return ['numbers' => array_fill_keys(array_keys($lines), null)] + $out;
+        }
+
+        $until = $until > 0.0 ? $until : microtime(true) + 20.0;
+        $words = $this->things();
+
+        foreach ($lines as $thing => $label) {
+            $data   = \TaxmodStock\Core\PartNumberSuggestion::question($words->word($thing), $label);
+            $answer = \TaxmodStock\WordPress\Ai\Assistant::cached(\TaxmodStock\Core\PartNumberSuggestion::TASK, \TaxmodStock\Core\PartNumberSuggestion::SYSTEM, $data, \TaxmodStock\Core\PartNumberSuggestion::SCHEMA);
+
+            if ($answer === null && $ask && \TaxmodStock\WordPress\Ai\Assistant::usable()) {
+                if (microtime(true) > $until || ($max > 0 && $out['asked'] >= $max)) {
+                    $out['left']++;
+                    $out['numbers'][$thing] = null;
+
+                    continue;
+                }
+
+                $given = \TaxmodStock\WordPress\Ai\Assistant::ask(\TaxmodStock\Core\PartNumberSuggestion::TASK, \TaxmodStock\Core\PartNumberSuggestion::SYSTEM, $data, \TaxmodStock\Core\PartNumberSuggestion::SCHEMA);
+                $out['asked']++;
+
+                if ($given instanceof \WP_Error) {
+                    // Queued for Earth or refused: said once, the rest waits.
+                    $out['note'] = $given->get_error_message();
+                    $answer      = null;
+                } else {
+                    $answer = $given;
+                }
+            }
+
+            $out['numbers'][$thing] = is_array($answer) ? \TaxmodStock\Core\PartNumberSuggestion::fromAnswer($answer, $words->word($thing)) : null;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 28.12.: the proposal taken over — the maker number into the material's «Teilenummer» (only where it has none), the
+     * C-number as a «Bezugsquelle» of the shop that confirms it (a shop module answers the number with exactly that part).
+     * One act, read once for all materials (CD-7); its way back is {@see self::untakeNumbers()}.
+     *
+     * @param list<int> $things
+     * @return array{applied: list<mixed>, taken: int, confirmed: array<int, list<string>>}
+     */
+    public function takeNumbers(int $demand, array $things): array
+    {
+        $proposals = array_filter(array_intersect_key($this->numberSuggestions($demand, false)['numbers'], array_flip(array_map('intval', $things))));
+
+        if ($proposals === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $ids       = array_map('intval', array_keys($proposals));
+        $fields    = $this->makerNumberFields($ids);
+        $sources   = $this->sourcesOfThings($ids);
+        $firms     = array_replace([], ...array_values($this->firms() ?: [[]]));
+        $confirmed = [];
+        $changes   = [];
+        $taken     = [];
+
+        foreach ($proposals as $thing => $proposal) {
+            $thing = (int) $thing;
+            $take  = ['mpn' => '', 'source' => null, 'at' => time()];
+
+            if (($fields[$thing] ?? 0) !== 0 && $proposal['mpn'] !== '') {
+                // A list of one: a maker number such as «74LVC02AD,118» is not split at its comma.
+                $changes[]   = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $fields[$thing] => [$proposal['mpn']]]];
+                $take['mpn'] = $proposal['mpn'];
+            }
+
+            // The shop's answer is an outside call per number, not a read of the model.
+            foreach ($proposal['lcsc'] === '' ? [] : \TaxmodStock\Core\PartNumberSuggestion::confirmedBy($this->askOffers($proposal['lcsc']), $proposal['lcsc']) as $merchant) {
+                $firm = \TaxmodStock\Core\ApiOffers::firmOf($firms, $merchant, \TaxmodStock\Core\ApiOffers::SHOP_FIRMS);
+
+                if ($firm !== null) {
+                    $changes            = [...$changes, ...$this->sourceAdded($thing, $sources[$thing] ?? [], $firm, $proposal['lcsc'])];
+                    $take['source']     = [$firm, $proposal['lcsc']];
+                    $confirmed[$thing][] = $merchant;
+                    break;
+                }
+            }
+
+            if ($take['mpn'] !== '' || $take['source'] !== null) {
+                $taken[$thing] = $take;
+            }
+        }
+
+        if ($changes === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $applied = (array) ($this->modelWrite($changes)['applied'] ?? []);
+        $kept    = $this->takenStore();
+        $kept[$demand] = array_replace((array) ($kept[$demand] ?? []), $taken);
+        $this->keepTaken($kept);
+        $this->forgetTables('lager', 'source');
+        $this->demandOffers = [];
+
+        return ['applied' => $applied, 'taken' => count($taken), 'confirmed' => $confirmed];
+    }
+
+    /**
+     * The way back of {@see self::takeNumbers()}: the taken maker number leaves the material again where it still stands, the
+     * «Bezugsquelle» it added goes; one act, read once for all materials. Asked again, there is nothing left to take back.
+     *
+     * @param list<int> $things
+     * @return array{applied: list<mixed>}
+     */
+    public function untakeNumbers(int $demand, array $things): array
+    {
+        $kept  = $this->takenStore();
+        $taken = array_intersect_key((array) ($kept[$demand] ?? []), array_flip(array_map('intval', $things)));
+
+        if ($taken === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $ids     = array_map('intval', array_keys($taken));
+        $fields  = $this->makerNumberFields($ids, true);
+        $records = $this->modelRecords($ids);
+        $sources = $this->sourcesOfThings($ids);
+        $ops     = [];
+
+        foreach ($taken as $thing => $take) {
+            $field = $fields[(int) $thing] ?? 0;
+
+            if ($field !== 0 && (string) ($take['mpn'] ?? '') !== '' && SourcePack::key((string) $records?->first((int) $thing, $field)) === SourcePack::key((string) $take['mpn'])) {
+                $ops[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => '']];
+            }
+
+            foreach (is_array($take['source'] ?? null) ? $sources[(int) $thing] ?? [] : [] as $row) {
+                if ($row->part !== null && $row->firm === (int) $take['source'][0] && SourcePack::key($row->number) === SourcePack::key((string) $take['source'][1])) {
+                    $ops[] = ['op' => 'remove_record', 'record' => $row->part];
+                }
+            }
+        }
+
+        $applied       = $ops === [] ? [] : (array) ($this->modelWrite($ops)['applied'] ?? []);
+        $kept[$demand] = array_diff_key((array) ($kept[$demand] ?? []), $taken);
+        $this->keepTaken($kept);
+        $this->forgetTables('lager', 'source');
+        $this->demandOffers = [];
+
+        if ($applied === []) {
+            throw StockError::nothingToBook();
+        }
+
+        return ['applied' => $applied];
+    }
+
+    /** @return array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}> thing → what was taken over on this demand */
+    public function takenNumbers(int $demand): array
+    {
+        $kept = $this->takenStore();
+
+        return is_array($kept[$demand] ?? null) ? $kept[$demand] : [];
+    }
+
+    /**
+     * Prüftor 28.12. (#835): the numbers taken over per demand, for their way back — an option without autoload (a transient
+     * may vanish with an object cache); what is older than {@see self::TAKEN_DAYS} days goes when it is written next.
+     */
+    public const TAKEN_NUMBERS = 'taxmod_stock_taken_numbers';
+
+    private const TAKEN_DAYS = 14;
+
+    /** @return array<int, array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}>> */
+    private function takenStore(): array
+    {
+        $kept = get_option(self::TAKEN_NUMBERS, []);
+
+        return is_array($kept) ? $kept : [];
+    }
+
+    /** @param array<int, array<int, array<string, mixed>>> $kept */
+    private function keepTaken(array $kept): void
+    {
+        $until = time() - self::TAKEN_DAYS * DAY_IN_SECONDS;
+        $kept  = array_filter(array_map(static fn (array $of): array => array_filter($of, static fn (mixed $take): bool => is_array($take) && (int) ($take['at'] ?? 0) >= $until), $kept));
+
+        $kept === [] ? delete_option(self::TAKEN_NUMBERS) : update_option(self::TAKEN_NUMBERS, $kept, false);
+    }
+
+    /**
+     * The changes adding one «Bezugsquelle» to a material whose sources are known — as {@see self::addSource()}, without reading
+     * them again; nothing where the material has it already. A new Lager record gets a ref of its own, so several go in one act.
+     *
+     * @param list<SourceRow> $rows
+     * @return list<array<string, mixed>>
+     */
+    private function sourceAdded(int $thing, array $rows, int $firm, string $number): array
+    {
+        $s     = $this->structure();
+        $parts = [];
+
+        foreach ($rows as $row) {
+            if ($row->firm === $firm && SourcePack::key($row->number) === SourcePack::key($number)) {
+                return [];
+            }
+
+            $parts[(string) $row->part] = array_filter([
+                (string) $s->field('source_firm')   => $row->firm === null ? '' : (string) $row->firm,
+                (string) $s->field('source_number') => $row->number,
+            ] + ($s->hasField('source_content') ? [(string) $s->field('source_content') => $row->content] : []), static fn (string $v): bool => $v !== '');
+        }
+
+        $parts['new0'] = [(string) $s->field('source_firm') => (string) $firm, (string) $s->field('source_number') => trim($number)];
+        $lager         = $this->lagerRecordOf($thing);
+        $changes       = (new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []);
+
+        return $lager !== null ? $changes : array_map(static fn (array $c): array => array_replace($c, isset($c['ref']) ? ['ref' => 'lager' . $thing] : [], ($c['record'] ?? '') === '@lager' ? ['record' => '@lager' . $thing] : []), $changes);
+    }
+
+    /**
+     * The demand's materials without any number, with the position's text.
+     *
+     * @return array<int, string> thing → position text
+     */
+    private function demandLinesWithoutNumbers(int $demand): array
+    {
+        $s         = $this->structure();
+        $purchases = $this->table('purchase');
+        $labels    = [];
+
+        foreach (array_map('intval', $this->table('order')->all($demand, $s->field('order_lines'))) as $line) {
+            $thing = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
+
+            if ($thing > 0 && ! isset($labels[$thing])) {
+                $labels[$thing] = trim((string) $purchases->first($line, $s->field('label')));
+            }
+        }
+
+        if ($labels === []) {
+            return [];
+        }
+
+        $makers  = $this->makerKeys(array_keys($labels));
+        $sources = $this->sourcesOfThings(array_keys($labels));
+
+        return array_filter($labels, static fn (int $thing): bool => ($makers[$thing] ?? []) === []
+            && array_filter($sources[$thing] ?? [], static fn (SourceRow $row): bool => trim($row->number) !== '') === [], ARRAY_FILTER_USE_KEY);
+    }
+
+    /** @param array<int, string> $lines */
+    private function anyNumberAnswered(array $lines): bool
+    {
+        $words = $this->things();
+
+        foreach ($lines as $thing => $label) {
+            if (\TaxmodStock\WordPress\Ai\Assistant::cached(\TaxmodStock\Core\PartNumberSuggestion::TASK, \TaxmodStock\Core\PartNumberSuggestion::SYSTEM, \TaxmodStock\Core\PartNumberSuggestion::question($words->word($thing), $label), \TaxmodStock\Core\PartNumberSuggestion::SCHEMA) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The «Teilenummer» field of each material's own node — one read of the nodes and the maker numbers, the fields once per
+     * node (CD-7); 0 where it has none or (unless `$any`) already holds a number.
+     *
+     * @param list<int> $things
+     * @return array<int, int> thing → field
+     */
+    private function makerNumberFields(array $things, bool $any = false): array
+    {
+        $nodes  = $this->nodesOf($things);
+        $makers = $any ? [] : $this->makerKeys($things);
+        $wanted = $this->partNumberFields();
+        $byNode = [];
+        $out    = [];
+
+        foreach ($things as $thing) {
+            $node = (int) ($nodes[$thing] ?? 0);
+
+            if ($node !== 0 && ! isset($byNode[$node])) {
+                $byNode[$node] = array_values(array_intersect($wanted, array_map('intval', array_keys($this->modelFields($node)))));
+            }
+
+            $out[$thing] = $node !== 0 && ($byNode[$node] ?? []) !== [] && ($any || ($makers[$thing] ?? []) === []) ? (int) $byNode[$node][0] : 0;
+        }
+
+        return $out;
+    }
+
+    /**
+     * One search of every shop module for a number, as «Angebote» asks.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function askOffers(string $query): array
+    {
+        $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $query, 1);
+
+        return is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
+    }
+
+    /**
      * D-1695: the materials or contacts that look like the one about to be made — the modeller's one rule (taxmod/similar-records),
      * the stock only naming its fields: a material by its name and every field pointing at the data element «Teilenummer», a
      * contact by its name.
@@ -15518,7 +15829,7 @@ final class StockService
     /**
      * N14 (2.0): the shipping entered per default shop, firm → rule; a shop without a cost is left out.
      *
-     * @return array<int, array{cost: float, free_from: ?float}>
+     * @return array<int, array{cost: float, free_from: ?float, customs: ?float}>
      */
     public function shopShipping(): array
     {
@@ -15527,7 +15838,8 @@ final class StockService
 
         foreach (is_array($kept) ? $kept : [] as $firm => $rule) {
             if (is_array($rule) && is_numeric($rule['cost'] ?? null) && (int) $firm > 0) {
-                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null];
+                $out[(int) $firm] = ['cost' => (float) $rule['cost'], 'free_from' => is_numeric($rule['free_from'] ?? null) ? (float) $rule['free_from'] : null,
+                    'customs' => is_numeric($rule['customs'] ?? null) && (float) $rule['customs'] > 0 ? (float) $rule['customs'] : null];
             }
         }
 
@@ -15539,7 +15851,7 @@ final class StockService
      * module answers.
      *
      * @param mixed $given what shop modules answered; `mixed`: filter input
-     * @return array<string, array{cost: float, free_from: ?float}>
+     * @return array<string, array{cost: float, free_from: ?float, customs?: ?float}>
      */
     public function shippingByName(mixed $given): array
     {
@@ -15865,9 +16177,10 @@ final class StockService
      * are skipped, so a second click goes on where a long first one stopped.
      *
      * @param float $until the moment (microtime) to stop at, 0 for 20 s from now — «Alle Shops abfragen» shares one page's time
+     * @param int   $max   at most this many searches, 0 for no limit — the background asks a few at a time (Stefan 28.12.)
      * @return array{api: bool, asked: int, found: int, left: int, notes: array<string, string>, stored: int}
      */
-    public function askShopApi(int $demand, int $firm, float $until = 0.0): array
+    public function askShopApi(int $demand, int $firm, float $until = 0.0, int $max = 0): array
     {
         $name = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
         $out  = ['api' => false, 'asked' => 0, 'found' => 0, 'left' => 0, 'notes' => [], 'stored' => 0];
@@ -15913,8 +16226,8 @@ final class StockService
                 continue;
             }
 
-            // Strato: a page has some 30 s; what is left waits for the next click.
-            if (microtime(true) > $until) {
+            // Strato: a page has some 30 s; what is left waits for the next click (or the background's next run).
+            if (microtime(true) > $until || ($max > 0 && $out['asked'] >= $max)) {
                 $out['left'] = count($lines) - $i;
                 break;
             }

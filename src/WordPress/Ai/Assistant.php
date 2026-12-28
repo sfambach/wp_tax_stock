@@ -94,7 +94,7 @@ final class Assistant
     public static function ask(string $task, string $system, string $data, array $schema): array|\WP_Error
     {
         $settings = self::settings();
-        $cacheKey = 'taxmod_ai_' . md5($task . '|' . $settings['model'] . '|' . $system . '|' . $data . '|' . wp_json_encode($schema));
+        $cacheKey = self::cacheKey($task, $settings['model'], $system, $data, $schema);
         $cached   = get_transient($cacheKey);
 
         if (is_array($cached)) {
@@ -117,6 +117,26 @@ final class Assistant
         return $answer instanceof \WP_Error && $settings['route'] === 'fallback' && $answer->get_error_code() !== 'taxmod_ai_stop'
             ? self::enqueue($cacheKey, $task, $settings['model'], $system, $data, $schema)
             : $answer;
+    }
+
+    /**
+     * The answer already given to this question, without asking: for a page that only shows what the background or an earlier
+     * click asked (Stefan 28.12., numbers suggested while he is away).
+     *
+     * @param array<string, mixed> $schema
+     * @return array<string, mixed>|null
+     */
+    public static function cached(string $task, string $system, string $data, array $schema): ?array
+    {
+        $cached = get_transient(self::cacheKey($task, self::settings()['model'], $system, $data, $schema));
+
+        return is_array($cached) ? $cached : null;
+    }
+
+    /** @param array<string, mixed> $schema */
+    private static function cacheKey(string $task, string $model, string $system, string $data, array $schema): string
+    {
+        return 'taxmod_ai_' . md5($task . '|' . $model . '|' . $system . '|' . $data . '|' . wp_json_encode($schema));
     }
 
     /** @return array{open: int, claimed: int, oldest: int} */

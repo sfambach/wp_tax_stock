@@ -374,7 +374,8 @@ update_option(PrintService::OPTION, $druckdienst, false);
 // F34 (design night check 18.12.): every settings section, «Purchasing» too, through the one section() helper.
 $pruefe($privat(new SettingsPage(), 'section', 'Purchasing', 'taxmod_stock_standard_shops_sent', '<p>x</p>') === '<h2>Purchasing</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1"><p>x</p>'
     && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 0 && substr_count($quelle0, 'Screen::title(') === 1
-    && substr_count($quelle0, 'self::section(') === 5, 'F34: the five settings sections draw heading and sent marker through section(), none by hand');
+    // Stefan 28.12.2026 (Prozesse): the demand's archive is a section of its own on Einkauf — six.
+    && substr_count($quelle0, 'self::section(') === 6, 'F34: the six settings sections draw heading and sent marker through section(), none by hand');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
 $html = (new InboundPage())->render();

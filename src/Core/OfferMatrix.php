@@ -20,7 +20,7 @@ final class OfferMatrix
      * shop that has every priced position; null while none has all.
      *
      * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, kind?: string}> $lines `kind`: the material's group, one kind of goods for the duty
-     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods
+     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods
      * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
      */
     public static function build(array $lines, array $shipping = []): array
@@ -86,7 +86,7 @@ final class OfferMatrix
      *
      * @param array<int, array<string, array{total: float}>> $rows
      * @param array<int, string> $kinds
-     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping
+     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float}> $shipping
      * @return array{0: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, 1: int, 2: ?string}
      */
     private static function whole(array $rows, array $kinds, array $shipping): array
@@ -142,7 +142,7 @@ final class OfferMatrix
     /**
      * @param array<int, array<string, array{total: float, short: bool}>> $rows
      * @param array<int, string> $pick
-     * @param array<string, array{cost: float, free_from?: ?float, customs?: ?float}> $shipping
+     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float}> $shipping
      * @param array<int, string> $kinds
      * @return array{0: array<int, string>, 1: array<string, array{total: float, count: int, shipping?: float, customs?: float}>}
      */
@@ -214,8 +214,11 @@ final class OfferMatrix
 
         foreach ($sums as $shop => $sum) {
             if (isset($shipping[$shop])) {
-                $sums[$shop]['shipping'] = self::shippingOf($shipping[$shop], $sum['total']);
-                $duty                    = self::customsOf($shipping[$shop], $sum['total'], count($picked[$shop] ?? []));
+                if (($shipping[$shop]['cost'] ?? null) !== null) {
+                    $sums[$shop]['shipping'] = self::shippingOf($shipping[$shop], $sum['total']);
+                }
+
+                $duty = self::customsOf($shipping[$shop], $sum['total'], count($picked[$shop] ?? []));
 
                 if ($duty > 0.0) {
                     $sums[$shop]['customs'] = $duty;
@@ -226,7 +229,7 @@ final class OfferMatrix
         return [$pick, $sums];
     }
 
-    /** @param ?array{cost: float, free_from?: ?float} $rule */
+    /** @param ?array{cost?: ?float, free_from?: ?float} $rule */
     public static function shippingOf(?array $rule, float $goods): float
     {
         if ($rule === null || $goods <= 0.0) {
@@ -235,6 +238,7 @@ final class OfferMatrix
 
         $free = $rule['free_from'] ?? null;
 
-        return $free !== null && $goods >= $free ? 0.0 : (float) $rule['cost'];
+        // Live 28.12.: a rule with only a duty knows no shipping — none is counted.
+        return $free !== null && $goods >= $free ? 0.0 : (float) ($rule['cost'] ?? 0.0);
     }
 }

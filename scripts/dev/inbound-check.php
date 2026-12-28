@@ -437,6 +437,10 @@ wp_update_attachment_metadata($bild, wp_generate_attachment_metadata($bild, $png
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['et4000'], 'values' => [(string) $r['bilder'] => ['values' => ['media:' . $bild]]]]]);
 $html .= (new InboundPage())->render() . $details('booked');
 $pruefe(! \Taxmod\WordPress\Admin\ListPage::showsImages() || (str_contains($html, 'taxmod-stock-material-pictures') && str_contains($html, basename($png['file']) . '" class="taxmod-list-thumb"')), 'D-1452: «Eingebucht»: the material\'s title picture stands in its row, linked to the material');
+// Stefan 2026-12-28 «bilder sollten in der ersten spalte der zeile sein und nicht oben gesammelt»: the order's own page shows the
+// material's picture in the rows' leading column, not as a row of pictures above them; the head holds only the supplier's logo.
+$einzeln = $details('booked');
+$pruefe(! str_contains($einzeln, 'taxmod-pictures-row') && (! \Taxmod\WordPress\Admin\ListPage::showsImages() || (str_contains($einzeln, '>Bild</th>') && str_contains($einzeln, basename($png['file']) . '" class="taxmod-list-thumb"'))), '2026-12-28: an order\'s page shows each picture in its row\'s first column, none collected above');
 wp_delete_attachment($bild, true);
 $pruefe(str_contains($html, 'Ladegerät') && str_contains($html, 'thing=' . $r['et4000']) && str_contains($html, 'view=bestand'), '«Eingebucht» shows where each purchase went, linked to its material');
 // His wish 2026-11-09, his choice «Als Spalten in der Käufe-Tabelle»: material, place and day as columns, the purchase named by its number only.

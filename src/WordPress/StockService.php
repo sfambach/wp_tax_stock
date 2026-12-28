@@ -3446,7 +3446,6 @@ final class StockService
         return $days > 0 ? $days : self::INBOUND_ARCHIVE_DAYS_DEFAULT;
     }
 
-    /** D-1320 ergänzt, his words 2026-11-15 «nach nem monat geht er nach archiviert»: a setting, 30 days unless changed. */
     /** Stefan 28.12.: the days a stored price stays fresh (setting, default as the read carts' 14). */
     public function priceDays(): int
     {
@@ -3455,6 +3454,7 @@ final class StockService
         return $days > 0 ? $days : self::PRICE_DAYS_DEFAULT;
     }
 
+    /** D-1320 ergänzt, his words 2026-11-15 «nach nem monat geht er nach archiviert»: a setting, 30 days unless changed. */
     public function demandArchiveDays(): int
     {
         $days = (int) get_option(self::DEMAND_ARCHIVE_DAYS, self::INBOUND_ARCHIVE_DAYS_DEFAULT);

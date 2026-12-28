@@ -455,6 +455,12 @@ final class StockError extends \RuntimeException
         return new self('no_merchant', '');
     }
 
+    /** Stefan 28.12.: of the ticked hits only one per supplier. */
+    public static function onePerSupplier(string $merchant): self
+    {
+        return new self('one_per_supplier', $merchant);
+    }
+
     /** D-1027: the step needs an order in another status — a draft, an ordered one or a cancelled one. */
     public static function notADraft(int $orderId): self
     {

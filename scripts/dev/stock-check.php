@@ -1560,6 +1560,17 @@ $pruefe($unbekAngebot !== '' && $pos('__Teuer') < $pos('__Unbekannt') && $pos('_
 // Stefan 12.12. (card «Zuordnen, bleibt im Bedarf», #508, 0.64.397): the act of an offer is «Zuordnen», no longer «Bestellen bei …».
 $pruefe(str_contains($angeboteSeite, 'button-primary taxmod-square" title="Zuordnen: in die Spalte __Staffel') && ! str_contains($angeboteSeite, '>Zuordnen: in die Spalte __Staffel'),
     'E44 (e2e 12.12.): the offer\'s act («Zuordnen», #508) is the row\'s blue square with its word as tooltip, no wide text button that cut the table off');
+// Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: each priced hit can be ticked, one button assigns the ticked; two of
+// one supplier are refused before anything is written.
+$pruefe(substr_count($angeboteSeite, 'data-taxmod-one-per="__staffel"') === 1 && str_contains($angeboteSeite, 'value="assignmany"') && str_contains($angeboteSeite, 'Angekreuzte zuordnen (einer je Lieferant)'),
+    'Stefan 28.12.: the hits can be ticked, one button assigns the ticked, one per supplier');
+try {
+    (new StockService())->assignOffers($einBedarf, (int) ($mengeZeile[1] ?? 0), [['merchant' => '__Staffel', 'number' => 'S-1'], ['merchant' => '__Staffel', 'number' => 'S-2']]);
+    $zweiJeShop = 'accepted';
+} catch (TaxmodStock\Core\StockError $e) {
+    $zweiJeShop = $e->reason;
+}
+$pruefe($zweiJeShop === 'one_per_supplier', 'Stefan 28.12.: two ticked hits of one supplier are refused (' . $zweiJeShop . ')');
 
 // D-1377, Stefan 04.12. «check mal den rücksprung nach bedarf hinzufügen»: «Nachbestellen» carries where it was pressed; the dialog sends it along.
 $zurueckZu = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=1');

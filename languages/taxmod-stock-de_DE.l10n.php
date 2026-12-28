@@ -1390,6 +1390,8 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'Stored prices are fresh for' => 'Gespeicherte Preise gelten',
+        'A price at a source younger than this is used without asking the shop again; an older one is asked anew and written again.' => 'Ein Preis an der Bezugsquelle, der jünger ist, gilt ohne neue Abfrage beim Shop; ein älterer wird neu abgefragt und neu eingetragen.',
         'Other value: %1$s instead of %2$s' => 'Anderer Wert: %1$s statt %2$s',
         'Tick %s' => '%s ankreuzen',
         'Assign ticked (one per supplier)' => 'Angekreuzte zuordnen (einer je Lieferant)',

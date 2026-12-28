@@ -1390,6 +1390,7 @@ return [
         'Shopping list' => 'Einkaufsliste',
         'Cancelled' => 'Storniert',
         '+ shipping %s' => '+ Versand %s',
+        'Still without this supplier\'s own item no., not in the cart: %s' => 'Noch ohne eigene Art.-Nr. dieses Lieferanten, nicht im Warenkorb: %s',
         'Other value: %1$s instead of %2$s' => 'Anderer Wert: %1$s statt %2$s',
         'Tick %s' => '%s ankreuzen',
         'Assign ticked (one per supplier)' => 'Angekreuzte zuordnen (einer je Lieferant)',

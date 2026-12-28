@@ -1657,11 +1657,17 @@ final class PurchasePage
     /** E46: the positions that went into the cart with the maker's number, because the supplier's own is not known — said, not silent. */
     private static function byMakerNotice(CartFile $cart): string
     {
-        return $cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
+        return ($cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
             /* translators: %s: the positions */
             __('No item no. of this supplier known, in the cart with the manufacturer number: %s', 'taxmod-stock'),
             implode(' · ', $cart->byMaker)
-        )) . '</p></div>';
+        )) . '</p></div>')
+            // Live 28.12. (TME Quick Buy): a shop that reads only its own numbers gets no other — these still need its number.
+            . ($cart->foreign === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(
+                /* translators: %s: the positions */
+                __('Still without this supplier\'s own item no., not in the cart: %s', 'taxmod-stock'),
+                implode(' · ', $cart->foreign)
+            )) . '</p></div>');
     }
 
     /** Where the shop's cart made over its API is kept per draft, for the button that opens it (14 days). */

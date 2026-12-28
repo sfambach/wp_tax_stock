@@ -21,6 +21,11 @@ namespace TaxmodStock\Core;
 final class CartFile
 {
     public const NUMBER   = '{nr}';
+    /**
+     * Live 28.12. (TME Quick Buy reads only TME symbols): `{nr!}` in place of `{nr}` takes the supplier's own number alone — a
+     * position without one goes into no line but into `foreign`, never with the maker's or another shop's number.
+     */
+    public const OWN      = '{nr!}';
     public const QUANTITY = '{menge}';
     public const LABEL    = '{bezeichnung}';
     public const MAKER    = '{hnr}';
@@ -38,8 +43,9 @@ final class CartFile
      * @param list<string> $lines   the head (if any) and one line per position with an article number
      * @param list<string> $missing the labels of the positions left out for want of an article number
      * @param list<string> $byMaker E46: the labels of the positions that stand with the maker's number in place of the shop's
+     * @param list<string> $foreign the labels of the positions left out for want of the supplier's own number ({@see self::OWN})
      */
-    private function __construct(public readonly array $lines, public readonly array $missing, public readonly array $byMaker = [])
+    private function __construct(public readonly array $lines, public readonly array $missing, public readonly array $byMaker = [], public readonly array $foreign = [])
     {
     }
 
@@ -48,12 +54,15 @@ final class CartFile
      * the shop's BOM tool matches by description too — a position without any number still goes in by its label, and with
      * `$describe` every position goes in by its label alone (numbers left empty), so he picks the part in the shop.
      *
-     * @param list<array{number: string, quantity: float, label: string, maker?: string, ref?: string}> $rows the positions; `maker` the maker's number, `ref` the material's mark
+     * @param list<array{number: string, quantity: float, label: string, maker?: string, ref?: string, own?: bool}> $rows the positions; `maker` the maker's number, `ref` the material's mark, `own` whether `number` is a source of this supplier
      */
     public static function build(string $head, string $pattern, array $rows, bool $describe = false): self
     {
         // A tab cannot be typed into a text field: «\t» stands for it.
         $pattern   = str_replace('\\t', "\t", self::trimmed($pattern));
+        $strict    = str_contains($pattern, self::OWN);
+        $pattern   = str_replace(self::OWN, self::NUMBER, $pattern);
+        $foreign   = [];
         $pattern   = $pattern === '' ? self::DEFAULT_LINE : $pattern;
         $separator = self::separator($pattern);
         $head      = str_replace('\\t', "\t", self::trimmed($head));
@@ -66,6 +75,11 @@ final class CartFile
         foreach ($rows as $row) {
             $number = $describe ? '' : self::trimmed($row['number']);
             $maker  = $describe ? '' : self::trimmed((string) ($row['maker'] ?? ''));
+
+            if ($strict && ! $describe && ($number === '' || ($row['own'] ?? true) === false)) {
+                $foreign[] = self::trimmed($row['label']);
+                continue;
+            }
 
             if ($number === '' && $maker === '' && ! ($described && self::trimmed($row['label']) !== '')) {
                 $missing[] = self::trimmed($row['label']);
@@ -100,7 +114,7 @@ final class CartFile
             ]);
         }
 
-        return new self($lines, $missing, $byMaker);
+        return new self($lines, $missing, $byMaker, $foreign);
     }
 
     /**
@@ -115,7 +129,7 @@ final class CartFile
      */
     public static function parse(string $head, string $pattern, string $text): array
     {
-        $pattern   = str_replace('\\t', "\t", self::trimmed($pattern));
+        $pattern   = str_replace(["\\t", self::OWN], ["\t", self::NUMBER], self::trimmed($pattern));
         $pattern   = $pattern === '' ? self::DEFAULT_LINE : $pattern;
         $separator = self::separator($pattern);
         $columns   = self::split($pattern, $separator);

@@ -16723,6 +16723,11 @@ final class StockService
                 $row['number'] = $earlier[$thing];
             }
 
+            // Live 28.12.: whether the number is this supplier's own — a source of the firm or what he sold it under before.
+            $key        = SourcePack::key($row['number']);
+            $row['own'] = $key !== '' && ($key === SourcePack::key((string) ($earlier[$thing] ?? ''))
+                || array_filter($sources[$thing] ?? [], static fn ($s): bool => $s->firm === $firm && SourcePack::key($s->number) === $key) !== []);
+
             $out[] = $row + ['maker' => $maker, 'ref' => $thing > 0 ? (class_exists(\Taxmod\WordPress\Admin\ObjectNumber::class) ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : (string) $thing) : ''];
         }
 

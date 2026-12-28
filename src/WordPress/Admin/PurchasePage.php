@@ -2423,7 +2423,7 @@ final class PurchasePage
                 . '<form method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('cartread', 'einlesen')
                 . '<input type="hidden" name="bedarf" value="' . esc_attr((string) absint($_GET['bedarf'] ?? 0)) . '">'
                 . '<div><span class="taxmod-block">' . esc_html__('Company (empty: recognise by the file\'s header line)', 'taxmod-stock') . '</span>' . FirmChoice::field('firm', $this->stock->firmTree(), absint($_GET['firm'] ?? 0) ?: null) . '</div>'
-                . '<p><label>' . esc_html__('File', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label></p>'
+                . '<p><label>' . esc_html__('File', 'taxmod-stock') . '<br><input type="file" name="file" accept=".csv,.txt,.xls,.xlsx,text/csv,text/plain"></label></p>'
                 . '<p><label>' . esc_html__('or paste content', 'taxmod-stock') . '<br>' . ListPage::field(InputKind::LongText, 'text', '', ['rows' => 6]) . '</label></p>'
                 . \Taxmod\WordPress\Admin\Bar::buttons([[ListPage::button(__('Read in', 'taxmod-stock'), icon: 'upload')], [$back]]) . '</form>'
                 . $this->cartTakeList();
@@ -2450,7 +2450,12 @@ final class PurchasePage
             $line  = $price === null ? null : $price * (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) $row['quantity']) ?? 0);
             $sum  += $line ?? 0.0;
             $priced = $priced || $price !== null;
-            $rows[] = [esc_html($row['number']), esc_html($row['quantity']), esc_html($price === null ? '' : ListPage::number($price, 4)), esc_html($line === null ? '' : ListPage::number($line, 2)), $cell];
+            // Stefan 28.12.: what the row answers (the uploaded description) and LCSC's «Partial Match» stand under the number.
+            $asked  = trim((string) ($row['asked'] ?? ''));
+            $number = esc_html($row['number'])
+                . ($asked === '' ? '' : '<br><span class="description">' . esc_html($asked) . '</span>')
+                . (empty($row['partial']) ? '' : '<br><em class="taxmod-warning">' . esc_html__('Partial match: check type and size before taking it.', 'taxmod-stock') . '</em>');
+            $rows[] = [$number, esc_html($row['quantity']), esc_html($price === null ? '' : ListPage::number($price, 4)), esc_html($line === null ? '' : ListPage::number($line, 2)), $cell];
         }
 
         $missing = count(array_filter($read['rows'], static fn (array $row): bool => $row['thing'] === null));
@@ -2473,6 +2478,13 @@ final class PurchasePage
         return $html;
     }
 
+    /** Stefan 27./28.12. (LCSC «export_project_….xls»): a workbook is read by its columns; one that cannot be read asks for CSV. */
+    public static function workbookProblem(string $text): ?string
+    {
+        return \TaxmodStock\Core\Spreadsheet::is($text) && \TaxmodStock\Core\Spreadsheet::rows($text) === null
+            ? __('This Excel file cannot be read. Save it as CSV and read it in again.', 'taxmod-stock') : null;
+    }
+
     /** admin-post «cartread»: the file (or pasted text) read and looked up, kept for this user for an hour; nothing written. */
     private function readCartFile(int $firm): never
     {
@@ -2491,9 +2503,8 @@ final class PurchasePage
         // Stefan 27.12.: after a failed read the form keeps its firm and demand.
         $again  = static fn (int $firm): string => self::url(['tab' => 'einlesen'] + array_filter(['bedarf' => $demand, 'firm' => $firm]));
 
-        // Stefan 27.12. (LCSC «export_project_….xls»): a binary Excel file is no text the cart line can read.
-        if (str_starts_with($text, "\xD0\xCF\x11\xE0") || str_starts_with($text, "PK\x03\x04")) {
-            Notice::remember('error', __('This is an Excel file. Save it as CSV and read it in again.', 'taxmod-stock'));
+        if (($problem = self::workbookProblem($text)) !== null) {
+            Notice::remember('error', $problem);
             wp_safe_redirect($again($firm));
             exit;
         }

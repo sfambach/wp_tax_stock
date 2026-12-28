@@ -15585,7 +15585,10 @@ final class StockService
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
         $name  = $names[$firm] ?? throw StockError::notAFirm($firm);
         $tpl   = $this->linkTemplates($name);
-        $read  = CartFile::parse($tpl['cart_head'], $tpl['cart_line'], $text);
+        // Stefan 28.12.: a workbook the shop's BOM tool gave back (LCSC .xls) is read by its column names, not the firm's pattern.
+        $sheet = \TaxmodStock\Core\Spreadsheet::is($text) ? \TaxmodStock\Core\Spreadsheet::rows($text) : null;
+        $read  = $sheet === null ? CartFile::parse($tpl['cart_head'], $tpl['cart_line'], $text) : (CartFile::parseSheet($sheet) ?? ['rows' => [], 'unread' => []]);
+        $read['rows'] = $this->pricesInSiteCurrency($read['rows'], (string) ($read['currency'] ?? ''));
         $index = $this->sourceIndex($firm);
         $marks = array_values(array_unique(array_filter(array_map(static fn (array $row): ?int => isset($index[SourcePack::key($row['number'])]) ? null : ($row['ref'] ?? null), $read['rows']))));
         // Review 10.12.: a mark counts only where it names a material (a record under the things' root), not any record.
@@ -15943,6 +15946,16 @@ final class StockService
      */
     public function cartFirmOf(string $text, array $among = []): int
     {
+        // Stefan 28.12.: a shop's workbook names the shop in its number column («LCSC#») — the one firm whose name begins so.
+        if (\TaxmodStock\Core\Spreadsheet::is($text)) {
+            $rows  = \TaxmodStock\Core\Spreadsheet::rows($text);
+            $shop  = mb_strtolower((string) (($rows === null ? null : CartFile::parseSheet($rows))['shop'] ?? ''));
+            $names = array_replace([], ...array_values($this->firms() ?: [[]]));
+            $hits  = $shop === '' ? [] : array_keys(array_filter($names, static fn (string $name, int|string $id): bool => str_starts_with(mb_strtolower(trim($name)), $shop) && ($among === [] || in_array((int) $id, $among, true)), ARRAY_FILTER_USE_BOTH));
+
+            return count($hits) === 1 ? (int) $hits[0] : 0;
+        }
+
         $first = strtolower(trim((string) preg_replace('/^\x{FEFF}/u', '', (string) strtok(ltrim($text), "\r\n"))));
         $names = array_replace([], ...array_values($this->firms() ?: [[]]));
         $hits  = [];
@@ -15956,6 +15969,26 @@ final class StockService
         }
 
         return count($hits) === 1 ? $hits[0] : 0;
+    }
+
+    /**
+     * Stefan 28.12.: a shop's prices in another currency (LCSC «Unit Price(USD)») turned into euros by today's ECB quote, as
+     * the offers kept from a cart stand in euros ({@see \TaxmodStock\Core\CartOffers}); without a quote no price.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return list<array<string, mixed>>
+     */
+    private function pricesInSiteCurrency(array $rows, string $currency): array
+    {
+        // CartOffers keeps every cart price as EUR, the ECB's reference.
+        if ($currency === '' || strtoupper($currency) === 'EUR') {
+            return $rows;
+        }
+
+        $quote = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
+        $rate  = is_numeric($quote) && (float) $quote > 0 ? (float) $quote : null;
+
+        return array_map(static fn (array $row): array => ['price' => isset($row['price']) && is_numeric($row['price']) && $rate !== null ? round((float) $row['price'] / $rate, 4) : null] + $row, $rows);
     }
 
     private const CART_OFFERS = 'taxmod_stock_cart_offers';

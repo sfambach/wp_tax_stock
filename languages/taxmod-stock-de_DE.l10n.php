@@ -1390,7 +1390,7 @@ return [
         '+ shipping %s' => '+ Versand %s',
         'net prices' => 'Nettopreise',
         'VAT on net prices' => 'MwSt. auf Nettopreise',
-        'Put on the prices of shops marked «net prices», so the comparison shows cost prices with tax.' => 'Wird auf die Preise der Shops mit «Nettopreise» aufgeschlagen, damit der Vergleich Einstandspreise inkl. MwSt. zeigt.',
+        'Put on net prices — those a shop module marks net, else those of shops ticked «net prices» — so the comparison shows cost prices with tax. Stored prices are kept with tax.' => 'Wird auf Nettopreise aufgeschlagen (vom Shop-Modul als netto gemeldet, sonst bei Shops mit «Nettopreise»), damit der Vergleich Einstandspreise inkl. MwSt. zeigt. Gespeicherte Preise stehen schon inkl. MwSt.',
         'Everything at one shop (with VAT, shipping and duty)' => 'Alles bei einem Shop (inkl. MwSt., Versand und Zoll)',
         'Chosen (goods value with VAT, without shipping)' => 'Gewählt (Warenwert inkl. MwSt., ohne Versand)',
         'buys %s pcs' => 'kauft %s Stück',

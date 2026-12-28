@@ -148,8 +148,6 @@ final class StockService
     /** Koordinator 28.12. (rule: cost price with tax): the VAT in percent put on the prices of a shop that quotes net. */
     public const VAT = 'taxmod_stock_vat';
     public const VAT_DEFAULT = 19.0;
-    /** The shops whose API quotes net (TME answers `type NET`; Mouser, Farnell, DigiKey and LCSC quote without VAT) — until set per shop. */
-    public const NET_SHOPS = ['mouser', 'tme', 'farnell', 'digikey', 'lcsc'];
     public const PRICE_DAYS_DEFAULT = \TaxmodStock\Core\CartOffers::DAYS;
 
     /** D-1375, his wish 2026-11-15: the price warning's share, in percent. */
@@ -3460,17 +3458,18 @@ final class StockService
     }
 
     /**
-     * Koordinator 28.12.: whether a firm's prices come without VAT — as set at the standard shop, else by the shop's name.
-     *
-     * @param array{net?: bool}|null $rule the firm's rule of {@see shopShipping()}
+     * Prüftor 28.12. (no rule by a shop's name): whether a price comes without VAT — as the offer says itself (`net` of the
+     * shop module), else as ticked at the firm («Nettopreise»); without either it is a final price.
      */
-    public static function quotesNet(string $name, ?array $rule): bool
+    public function quotesNet(int $firm, mixed $said): bool
     {
-        if (isset($rule['net'])) {
-            return $rule['net'];
-        }
+        return is_bool($said) ? $said : ($this->shopShipping()[$firm]['net'] ?? false) === true;
+    }
 
-        return in_array(mb_strtolower(trim((string) strtok(trim($name), ' '))), self::NET_SHOPS, true);
+    /** The factor turning a price into a cost price with tax: 1 for a final price, 1 + VAT for a net one. */
+    public function grossFactor(int $firm, mixed $said): float
+    {
+        return $this->quotesNet($firm, $said) ? 1.0 + $this->vatRate() / 100 : 1.0;
     }
 
     /** Stefan 28.12.: the days a stored price stays fresh (setting, default as the read carts' 14). */
@@ -15695,7 +15694,7 @@ final class StockService
      *
      * @return array<string, mixed>
      */
-    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock, string $url = ''): array
+    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock, string $url = '', ?bool $net = null): array
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
         $firm  = null;
@@ -15721,13 +15720,14 @@ final class StockService
 
         // Stefan 28.12.: the chosen hit's price stays with its «Bezugsquelle», dated — the next estimate needs no question.
         if ($euro !== null && is_numeric($euro)) {
-            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim($number), 'price' => (float) $euro, 'quantity' => 1.0, 'date' => current_time('Y-m-d')]]);
+            // Koordinator 28.12.: stored as the cost price with tax, as a receipt stores it — a stored price never gets VAT again.
+            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim($number), 'price' => (float) $euro * $this->grossFactor($firm, $net), 'quantity' => 1.0, 'date' => current_time('Y-m-d')]]);
         }
 
         if ($euro !== null && is_numeric($euro)) {
             $kept = get_transient(self::CART_OFFERS);
             set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
-                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url, 'net' => $this->quotesNet($firm, $net)]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
             unset($this->demandOffers[$demand]);
         }
 
@@ -15777,7 +15777,7 @@ final class StockService
 
             foreach ($picks as $pick) {
                 $done    = $this->assignOffer($demand, $purchase, $pick['merchant'], $pick['number'], $pick['maker_number'] ?? '', ($pick['euro'] ?? '') === '' ? null : $pick['euro'],
-                    ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''));
+                    ($pick['stock'] ?? '') === '' ? null : (int) $pick['stock'], (string) ($pick['url'] ?? ''), ($pick['net'] ?? '') === '' ? null : $pick['net'] === '1');
                 $applied = [...$applied, ...(array) ($done['applied'] ?? [])];
             }
 
@@ -16072,7 +16072,7 @@ final class StockService
      * module answers.
      *
      * @param mixed $given what shop modules answered; `mixed`: filter input
-     * @return array<string, array{cost: ?float, free_from: ?float, customs?: ?float}>
+     * @return array<string, array{cost: ?float, free_from: ?float, customs?: ?float, net?: bool}>
      */
     public function shippingByName(mixed $given): array
     {
@@ -16089,15 +16089,8 @@ final class StockService
             // Live 28.12.: only a duty entered — the module's shipping stays, the duty joins it; without one the shipping stays unknown (null).
             $given[$name] = $rule['cost'] !== null ? $rule
                 : ['customs' => $rule['customs']] + (is_array($given[$name] ?? null) && is_numeric($given[$name]['cost'] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
-        }
-
-        // Koordinator 28.12. (cost price with tax): a standard shop quoting net gets the VAT put on its prices.
-        foreach ($this->standardShops() as $firm) {
-            $name = (string) ($names[$firm] ?? '');
-
-            if ($name !== '' && self::quotesNet($name, $rules[$firm] ?? null)) {
-                $given[$name] = ['vat' => $this->vatRate() / 100] + (is_array($given[$name] ?? null) ? $given[$name] : ['cost' => null, 'free_from' => null]);
-            }
+            // Koordinator 28.12.: «Nettopreise» ticked at the firm — its offers that say nothing themselves get the VAT.
+            $given[$name] += isset($rule['net']) ? ['net' => $rule['net']] : [];
         }
 
         return $given;
@@ -16491,7 +16484,8 @@ final class StockService
 
                 if (($row = \TaxmodStock\Core\ApiOffers::best($list, $name, $term['query'], $quantity, $rate)) !== null) {
                     $rows[] = $row;
-                    $keep[] = ['thing' => $line['thing'], 'firm' => $firm, 'number' => $row['number'], 'price' => $row['price'],
+                    // Koordinator 28.12.: kept as the cost price with tax, as a receipt keeps it.
+                    $keep[] = ['thing' => $line['thing'], 'firm' => $firm, 'number' => $row['number'], 'price' => $row['price'] * $this->grossFactor($firm, $row['net'] ?? null),
                         'quantity' => max(1.0, (float) $row['quantity']), 'date' => current_time('Y-m-d')];
                     $out['found']++;
                     break;

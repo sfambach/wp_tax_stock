@@ -3281,12 +3281,14 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
         'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '', 'net' => '1']], 'taxmod_stock_vat' => '19']);
     $mwstNetto = (new StockService())->shippingByName([]);
+    $mwstHaken = (new StockService())->quotesNet($apiFirma, null);
     (new TaxmodStock\WordPress\Admin\SettingsPage())->save(['taxmod_stock_standard_shops_sent' => '1', 'taxmod_stock_standard_shops' => [(string) $apiFirma],
         'taxmod_stock_shop_shipping' => [0 => ['cost' => '', 'free_from' => '', 'customs' => '', 'net' => '0']]]);
     $mwstBrutto = (new StockService())->shippingByName([]);
-    $pruefe(abs((float) ($mwstNetto[$apiShop]['vat'] ?? 0) - 0.19) < 1e-9 && ! isset($mwstBrutto[$apiShop]['vat']) && (get_option(StockService::SHOP_SHIPPING)[$apiFirma]['net'] ?? null) === false
-        && TaxmodStock\WordPress\StockService::quotesNet('Mouser Electronics', null) && ! TaxmodStock\WordPress\StockService::quotesNet('AliExpress', null),
-        'Koordinator 28.12.: a standard shop marked «net prices» gets the VAT on top, unticked none; without a setting Mouser counts net, AliExpress not (' . json_encode([$mwstNetto, $mwstBrutto]) . ')');
+    $pruefe(($mwstNetto[$apiShop]['net'] ?? null) === true && $mwstHaken && ($mwstBrutto[$apiShop]['net'] ?? null) === false
+        && ! (new StockService())->quotesNet($apiFirma, null) && (new StockService())->quotesNet($apiFirma, true)
+        && abs((new StockService())->grossFactor($apiFirma, true) - 1.19) < 1e-9 && (new StockService())->grossFactor($apiFirma, null) === 1.0,
+        'Prüftor 28.12.: «Nettopreise» ticked counts net, unticked a firm (' . $apiShop . ') without `net` in its offer is gross whatever its name; an offer saying `net` gets 19 % (' . json_encode([$mwstNetto, $mwstBrutto]) . ')');
     update_option(StockService::SHOP_SHIPPING, [], false);
     $zollVorher === null ? delete_option(StockService::SHOP_SHIPPING) : update_option(StockService::SHOP_SHIPPING, $zollVorher, false);
     $stdVorher  = (new StockService())->askedFirms($bomBedarf);

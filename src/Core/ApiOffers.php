@@ -18,7 +18,7 @@ final class ApiOffers
      * Stefan 28.12. (TME sells 100s, cheaper than 50 at Mouser): the minimum and the steps go along, so the demand prices what is
      * really bought; `better` names a higher break whose total is lower than the quantity's — a hint, never bought by itself.
      *
-     * @return array{number: string, quantity: string, maker: string, price: float, stock: ?int, min: int, mult: int, better?: array{amount: int, total: float}}|null
+     * @return array{number: string, quantity: string, maker: string, price: float, stock: ?int, min: int, mult: int, net?: bool, better?: array{amount: int, total: float}}|null
      */
     public static function best(array $offers, string $merchant, string $query, int $quantity, \Closure $rate): ?array
     {
@@ -47,7 +47,7 @@ final class ApiOffers
             'stock'    => isset($best['stock']) && is_numeric($best['stock']) ? (int) $best['stock'] : null,
             'min'      => max(1, (int) ($best['min'] ?? 1)),
             'mult'     => max(1, (int) ($best['mult'] ?? 1)),
-        ] + self::better($best);
+        ] + (is_bool($best['net'] ?? null) ? ['net' => $best['net']] : []) + self::better($best);
     }
 
     /**

@@ -286,7 +286,6 @@ final class SettingsPage
         $rows  = [];
 
         $shipping = $stock->shopShipping();
-        $names    = array_replace([], ...array_values($stock->firms() ?: [[]]));
         // N14 (2.0): each default shop's shipping beside it, so «Gesamtkosten je Shop» (#714) weighs it.
         $money    = static fn (?float $value): string => $value === null ? '' : DecimalText::stored($value);
 
@@ -298,7 +297,7 @@ final class SettingsPage
                     // Stefan 28.12.: the EU duty per kind of goods (3 € from 1.7.2026) of a shop shipping from outside the EU.
                     . ' ' . ListPage::field(InputKind::Decimal, 'taxmod_stock_shop_shipping[' . $i . '][customs]', $money($shipping[$firm]['customs'] ?? null), ['size' => 6, 'placeholder' => __('Duty €/kind', 'taxmod-stock'), 'title' => __('EU duty per kind of goods in euro for consignments up to 150 € from outside the EU; empty for shops inside the EU', 'taxmod-stock')])
                     // Koordinator 28.12. (cost price with tax): a shop quoting net gets the VAT put on in the comparison.
-                    . ' <label>' . ListPage::field(InputKind::Flag, 'taxmod_stock_shop_shipping[' . $i . '][net]', StockService::quotesNet((string) ($names[$firm] ?? ''), $shipping[$firm] ?? null) ? '1' : '0') . ' ' . esc_html__('net prices', 'taxmod-stock') . '</label>'
+                    . ' <label>' . ListPage::field(InputKind::Flag, 'taxmod_stock_shop_shipping[' . $i . '][net]', ($shipping[$firm]['net'] ?? false) === true ? '1' : '0') . ' ' . esc_html__('net prices', 'taxmod-stock') . '</label>'
                     . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_remove', (string) $i)];
         }
 
@@ -314,7 +313,7 @@ final class SettingsPage
             ]])];
 
         $rows[] = ['label' => __('VAT on net prices', 'taxmod-stock'),
-            'hint' => __('Put on the prices of shops marked «net prices», so the comparison shows cost prices with tax.', 'taxmod-stock'),
+            'hint' => __('Put on net prices — those a shop module marks net, else those of shops ticked «net prices» — so the comparison shows cost prices with tax. Stored prices are kept with tax.', 'taxmod-stock'),
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_stock_vat', DecimalText::stored((new StockService())->vatRate()), ['size' => 4]) . ' %'];
         // Stefan 28.12.: a price chosen or answered stays at the source with its day; only an older one is asked again.
         $rows[] = ['label' => __('Stored prices are fresh for', 'taxmod-stock'),

@@ -5,6 +5,7 @@ namespace TaxmodStock\Tests\Core;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\OfferMatrix;
+use TaxmodStock\Core\StoredSourcePrice;
 
 final class OfferMatrixTest extends TestCase
 {
@@ -140,18 +141,26 @@ final class OfferMatrixTest extends TestCase
         self::assertSame('TME', $m['pick'][1]);
     }
 
-    /** Koordinator 28.12. (cost price with tax): a shop quoting net is compared with its VAT on top; the others as they quote. */
+    /**
+     * Koordinator 28.12. (cost price with tax), Prüftor 28.12. (no rule by name): a net offer gets the VAT on top — as the offer
+     * says, else as ticked at the shop; a stored price is kept with tax and gets none; a shop name alone decides nothing.
+     */
     #[Test]
-    public function a_net_shop_is_compared_with_its_vat(): void
+    public function a_net_price_is_compared_with_its_vat(): void
     {
         $m = OfferMatrix::build([['purchase' => 1, 'quantity' => 10.0, 'offers' => [
-            ['merchant' => 'Mouser', 'number' => 'M', 'price' => '0.10', 'stock' => 99],
-            ['merchant' => 'AliExpress', 'number' => 'A', 'price' => '0.11', 'stock' => 99],
-        ]]], ['Mouser' => ['cost' => null, 'vat' => 0.19]]);
+            ['merchant' => 'Mouser', 'number' => 'M', 'price' => '0.10', 'stock' => 99, 'net' => true],
+            ['merchant' => 'Farnell', 'number' => 'F', 'price' => '0.10', 'stock' => 99, 'net' => false],
+            ['merchant' => 'Reichelt', 'number' => 'R', 'price' => '0.10', 'stock' => 99],
+            ['merchant' => 'DigiKey', 'number' => 'D', 'price' => '0.10', 'stock' => 99],
+            ['merchant' => 'TME', 'number' => 'T', 'price' => '0.10', 'stock' => 99, 'net' => true, StoredSourcePrice::MARK => true],
+        ]]], ['Farnell' => ['cost' => null, 'net' => true], 'Reichelt' => ['cost' => null, 'net' => true]], 0.19);
 
         self::assertEqualsWithDelta(1.19, $m['rows'][1]['Mouser']['total'], 1e-9);
         self::assertEqualsWithDelta(0.119, $m['rows'][1]['Mouser']['price'], 1e-9);
-        self::assertEqualsWithDelta(1.10, $m['rows'][1]['AliExpress']['total'], 1e-9);
-        self::assertSame('AliExpress', $m['pick'][1]);
+        self::assertEqualsWithDelta(1.00, $m['rows'][1]['Farnell']['total'], 1e-9);
+        self::assertEqualsWithDelta(1.19, $m['rows'][1]['Reichelt']['total'], 1e-9);
+        self::assertEqualsWithDelta(1.00, $m['rows'][1]['DigiKey']['total'], 1e-9);
+        self::assertEqualsWithDelta(1.00, $m['rows'][1]['TME']['total'], 1e-9);
     }
 }

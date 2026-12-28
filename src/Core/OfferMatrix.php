@@ -20,10 +20,11 @@ final class OfferMatrix
      * shop that has every priced position; null while none has all.
      *
      * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, kind?: string}> $lines `kind`: the material's group, one kind of goods for the duty
-     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float, vat?: float}> $shipping shop → its shipping, free from a goods value, duty per kind of goods, VAT put on a net price (0.19)
+     * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float, net?: bool}> $shipping shop → its shipping, free from a goods value, duty per kind of goods, «Nettopreise» ticked
+     * @param float $vat the VAT put on a net price (0.19); an offer's own `net` wins over the shop's tick
      * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, buy: float, more: bool, min?: int, mult?: int, better?: array{amount: int, total: float}, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
      */
-    public static function build(array $lines, array $shipping = []): array
+    public static function build(array $lines, array $shipping = [], float $vat = 0.0): array
     {
         $shops = [];
         $rows  = [];
@@ -44,8 +45,10 @@ final class OfferMatrix
                 }
 
                 $stock = isset($offer['stock']) && is_numeric($offer['stock']) ? (int) $offer['stock'] : null;
-                // Koordinator 28.12. (cost price with tax): a shop quoting net is compared with its VAT on top.
-                $gross = 1.0 + max(0.0, (float) ($shipping[$shop]['vat'] ?? 0.0));
+                // Koordinator 28.12. (cost price with tax): a net price is compared with its VAT on top — as the offer says (shop
+                // module), else as ticked at the shop; a stored price is one already (receipt, kept with tax).
+                $net   = ! StoredSourcePrice::isStored($offer) && (is_bool($offer['net'] ?? null) ? $offer['net'] : ($shipping[$shop]['net'] ?? false) === true);
+                $gross = $net ? 1.0 + max(0.0, $vat) : 1.0;
                 $price = (float) $price * $gross;
                 // Stefan 28.12. (50 wanted, TME sells 100s — and 100 there cost less than 50 at Mouser): the total is that of what
                 // the shop really sells, its minimum and steps; the quantity bought goes along into «Bestellungen erzeugen».

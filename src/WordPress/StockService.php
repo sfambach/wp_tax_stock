@@ -9330,6 +9330,37 @@ final class StockService
     }
 
     /**
+     * Earth 28.12. (1.9.12 red, contacts 47837/87163): the contact nodes that carry the field «Archiviert» — live it hangs only at
+     * the material model, and the modeller refuses a value a node does not carry. One field read per contact node (few), cached.
+     *
+     * @return array<int, true> node → carries «Archiviert»
+     */
+    public function contactNodesWithRetired(): array
+    {
+        if ($this->contactRetiredNodes !== null) {
+            return $this->contactRetiredNodes;
+        }
+
+        $s   = $this->structure();
+        $out = [];
+
+        if ($s->hasField('retired')) {
+            $field = $s->field('retired');
+
+            foreach (array_keys($this->contactTree()) as $node) {
+                if (isset($this->modelFields((int) $node)[$field])) {
+                    $out[(int) $node] = true;
+                }
+            }
+        }
+
+        return $this->contactRetiredNodes = $out;
+    }
+
+    /** @var array<int, true>|null */
+    private ?array $contactRetiredNodes = null;
+
+    /**
      * Stefan 28.12.2026: the contacts archived — kept for the records that point at them, left out of the contact list unless asked
      * for. The same field «Archiviert» as a material's or a place's (it lies at the model's base node); one read for all.
      *
@@ -9362,7 +9393,7 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        $known = array_column($this->contacts($this->contactRoot()), 'id', 'id');
+        $known = array_column($this->contacts($this->contactRoot()), 'node', 'id');
 
         foreach ($contacts as $contact) {
             if (! isset($known[$contact])) {
@@ -9382,11 +9413,14 @@ final class StockService
             return ['answer' => $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '0']], $contacts)), 'deleted' => 0, 'archived' => 0];
         }
 
-        $uses = $this->contactUses($contacts);
-        $used = array_values(array_filter($contacts, static fn (int $one): bool => isset($uses[$one])));
+        $uses     = $this->contactUses($contacts);
+        $used     = array_values(array_filter($contacts, static fn (int $one): bool => isset($uses[$one])));
+        // Earth 28.12.: archiving needs the field at the contact's own node; else nothing is written and the reason is named.
+        $carrying = $this->contactNodesWithRetired();
+        $cannot   = array_values(array_filter($used, static fn (int $one): bool => ! isset($carrying[(int) $known[$one]])));
 
-        if ($used !== [] && ! $s->hasField('retired')) {
-            throw StockError::recordInUse('#' . implode(', #', $used) . ': ' . __('in use, and the model has no field «Retired» to archive it', 'taxmod-stock'));
+        if ($cannot !== []) {
+            throw StockError::recordInUse('#' . implode(', #', $cannot) . ': ' . __('in use; archiving needs the field «Archiviert» at this contact node', 'taxmod-stock'));
         }
 
         $relation = $used === [] ? '' : (string) $s->field('retired');

@@ -374,7 +374,8 @@ update_option(PrintService::OPTION, $druckdienst, false);
 // F34 (design night check 18.12.): every settings section, «Purchasing» too, through the one section() helper.
 $pruefe($privat(new SettingsPage(), 'section', 'Purchasing', 'taxmod_stock_standard_shops_sent', '<p>x</p>') === '<h2>Purchasing</h2><input type="hidden" name="taxmod_stock_standard_shops_sent" value="1"><p>x</p>'
     && substr_count($quelle0 = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/SettingsPage.php'), '<h2>') === 0 && substr_count($quelle0, 'Screen::title(') === 1
-    && substr_count($quelle0, 'self::section(') === 5, 'F34: the five settings sections draw heading and sent marker through section(), none by hand');
+    // Stefan 28.12.2026 (Prozesse): the demand's archive is a section of its own on Einkauf — six.
+    && substr_count($quelle0, 'self::section(') === 6, 'F34: the six settings sections draw heading and sent marker through section(), none by hand');
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered'];
 $html = (new InboundPage())->render();
@@ -735,11 +736,13 @@ $pruefe($stock->receiptLocations($plan) === [$r['kaufT'] => $r['ortRegal'], $r['
 
 $settings = new \TaxmodStock\WordPress\Admin\SettingsPage();
 $_GET     = ['page' => \TaxmodStock\WordPress\Admin\SettingsPage::PAGE];
-$pruefe(str_contains($settings->render(), 'name="taxmod_stock_test_place"'), 'Einstellungen › Test nach dem Wareneingang offers «Lagerort für Test»');
+// Stefan 28.12.2026: the goods-in settings stand on Einstellungen › Prozesse › Wareneingang (an older modeller: Grundeinstellungen).
+$wareneingang = static fn (): string => \TaxmodStock\WordPress\Admin\ProcessSettings::active() ? $settings->inboundSection() : $settings->render();
+$pruefe(str_contains($wareneingang(), 'name="taxmod_stock_test_place"'), 'Prozesse › Wareneingang offers «Lagerort für Test»');
 $pruefe(! str_contains($settings->render(), 'taxmod_stock_tests[') && ! str_contains($settings->render(), 'taxmod_stock_branch['), 'D-1259: no table of node ids in the Grundeinstellungen any more');
 $settings->save(['taxmod_stock_tests_sent' => '1', 'taxmod_stock_test_place' => (string) $r['ortTest']]);
 $pruefe(get_option(StockService::TESTS) === ['place' => $r['ortTest']] && (new StockService())->testSettings([$r['gk']])->toArray() === ['branches' => [$r['gk']], 'place' => $r['ortTest']], 'the test place is stored in ' . StockService::TESTS . ', the tested groups come from the group property');
-$pruefe(str_contains($settings->render(), 'value="' . $r['ortTest'] . '" selected'), 'the page shows the chosen test place');
+$pruefe(str_contains($wareneingang(), 'value="' . $r['ortTest'] . '" selected'), 'the page shows the chosen test place');
 // Stefan 20.11. 07:08: a place chooser in a <p> or a <label> broke apart — the browser shut the <p> before the tree, so it stood
 // open on the page and «OK» did nothing (the outer label hands every click to the dialog switch). Outside a dialog it is a dialog.
 $einstellungen = $quelle('WordPress/Admin/SettingsPage.php');

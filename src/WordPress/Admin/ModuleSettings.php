@@ -26,7 +26,7 @@ final class ModuleSettings
     /** The module page slug of a tab: `einstellungen-<tab>`. */
     private const PREFIX = 'einstellungen-';
 
-    /** @var array<string, array{title: string, version: string}>|null */
+    /** @var array<string, array{title: string, version: string, process?: string}>|null */
     private static ?array $tabs = null;
 
     public static function boot(): void
@@ -57,16 +57,20 @@ final class ModuleSettings
         $pages = is_array($pages) ? $pages : [];
 
         foreach (self::tabs() as $slug => $tab) {
+            // Stefan 28.12.2026: a tab that sets a process stands under Einstellungen › Prozesse, the technical ones under Module.
+            $process = (string) ($tab['process'] ?? '');
+            $group   = $process === '' ? __('Modules', 'taxmod-stock') : ProcessSettings::group();
             $pages[] = [
                 'slug'       => self::PREFIX . $slug,
                 'label'      => $tab['title'],
                 'area'       => 'settings',
-                'path'       => [__('Modules', 'taxmod-stock')],
+                'path'       => $process === '' ? [$group] : [],
+                'process'    => $process,
                 'capability' => \Taxmod\WordPress\Rights::CONFIGURE,
                 // D-1665 settings page; D-968: the module's own version stands in the head, so the tab leaves out its own version line
                 // (e2e 12.12.: shown twice). The head names the path «Module › DHL», as the navigation does: «Versand» alone was also
                 // the title of the shipping page. The 💾 stands in the modeller's form (D-1308).
-                'render'     => static fn (): string => \Taxmod\WordPress\Admin\Screen::settings(__('Modules', 'taxmod-stock') . ' › ' . $tab['title'], '', '', SettingsScreen::moduleTab($slug, false), $tab['version'] !== '' ? $tab['version'] : (string) TAXMOD_STOCK_VERSION, $tab['title']),
+                'render'     => static fn (): string => \Taxmod\WordPress\Admin\Screen::settings($group . ' › ' . $tab['title'], '', '', SettingsScreen::moduleTab($slug, false), $tab['version'] !== '' ? $tab['version'] : (string) TAXMOD_STOCK_VERSION, $tab['title']),
             ];
         }
 

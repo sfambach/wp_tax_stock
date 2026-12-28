@@ -189,7 +189,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '1.9.2'; // ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
+    public const MIN_MODELLER = '1.9.11'; // SettingsScreen::TAB_LINES_FILTER and a tab's `process` (Einstellungen › Prozesse, D-1861, Modeller #1022). Before 1.9.2: ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
@@ -207,6 +207,9 @@ final class Plugin
 
     /** F62 (Stefan 28.12.2026): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
     public const LEAVES_MODELLER = '1.9.10';
+
+    /** D-1861 (Stefan 28.12.2026): from this modeller on a tab names its `process` and takes added lines (SettingsScreen::TAB_LINES_FILTER, wp-taxonomy-modeler#1022) — Einstellungen › Prozesse. */
+    public const PROCESS_MODELLER = '1.9.11';
 
     /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Einkauf, Wareneingang). */
     public static function leaves(): string
@@ -276,6 +279,8 @@ final class Plugin
         add_filter(self::JOURNAL_SKIP_FILTER, static fn (mixed $names): array => [...(is_array($names) ? $names : []), ...self::QUIET_OPTIONS]);
         // D-1741 (Stefan 09.12.2026): the modules' Configuration tabs stand under Logistik › Einstellungen › Module.
         \TaxmodStock\WordPress\Admin\ModuleSettings::boot();
+        // Stefan 28.12.2026: Einstellungen › Prozesse — the stock's process tabs and the lines it adds to others (start page).
+        \TaxmodStock\WordPress\Admin\ProcessSettings::boot();
         // D-1480: a merged material takes its doubled Lager record to the trash, or the merge is vetoed — applied by the modeller.
         // D-1499: on the modeller's core dispatcher (`taxmod_listen`, D-1498) where it has one; the filter only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\RecordsMerging::class)) {

@@ -638,7 +638,9 @@ final class StockService
             return $label !== '' || $text === '' ? $label : (mb_strlen($text) > 60 ? rtrim(mb_substr($text, 0, 59)) . '…' : $text);
         };
 
-        foreach ($nodes ?? $this->modelNodesOf($records) as $record => $node) {
+        $nodes ??= $this->modelNodesOf($records);
+
+        foreach ($nodes as $record => $node) {
             $byNode[$node][] = $record;
         }
 
@@ -670,7 +672,48 @@ final class StockService
             }
         }
 
-        return $out;
+        return $this->ownNames($out, $nodes);
+    }
+
+    /**
+     * Records with neither «Bezeichnung» nor «Beschreibung» are named by their first filled text field, as the modeller's search
+     * shows them — a «Projektart» keeps its name in a field «Name» of its own, and the edit form showed «#145004» (A12, 28.12.).
+     * The fields come from the node read the page already holds, the values from the same kept first values as the names.
+     *
+     * @param array<int, string> $labels record → label
+     * @param array<int, int>    $nodes  record → node
+     * @return array<int, string>
+     */
+    private function ownNames(array $labels, array $nodes): array
+    {
+        $byNode = [];
+
+        foreach ($labels as $id => $label) {
+            if ($label === '' && isset($nodes[$id])) {
+                $byNode[$nodes[$id]][] = $id;
+            }
+        }
+
+        $door = ModelDoor::shared();
+
+        foreach ($byNode as $node => $ids) {
+            $texts = array_keys(array_filter($door->fields($node), static fn (array $f): bool => $f['type'] === 'text' && ! $f['records'] && $f['kind'] !== 'setting'));
+            $table = $texts === [] ? null : $this->labelTable($ids, $texts);
+
+            foreach ($table === null ? [] : $ids as $id) {
+                foreach ($texts as $relation) {
+                    $word = trim((string) $table->first($id, $relation));
+
+                    if ($word !== '') {
+                        $labels[$id] = mb_strlen($word) > 60 ? rtrim(mb_substr($word, 0, 59)) . '…' : $word;
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $labels;
     }
 
     /**

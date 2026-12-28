@@ -3425,7 +3425,8 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $_GET    = [];
     $pruefe(str_contains($mgSeite, 'kauft 100 Stück') && str_contains($mgSeite, 'ab 1.000 Stück: 0,60') && str_contains($mgSeite, '0,79'),
         'Stefan 28.12.: the shop\'s column prices the 100 it sells for 50 wanted, names them and a cheaper higher break');
-    (new StockService())->sourcePicked($mgBedarf, [$mgZeile => ['merchant' => $apiShop, 'number' => '__MENGE-1', 'price' => '0.0079', 'min' => 100, 'mult' => 100]]);
+    // Prüftor 28.12.: minimum and steps come from the kept offer, not from the form — a posted mult of 1000 still buys 100.
+    (new StockService())->sourcePicked($mgBedarf, [$mgZeile => ['merchant' => $apiShop, 'number' => '__MENGE-1', 'price' => '0.0079', 'min' => 1000, 'mult' => 1000]]);
     $mgMenge = 0.0;
     $mgListe = new StockService();
     foreach ($mgListe->table('purchase')->ids() as $mgKauf) {
@@ -3433,7 +3434,7 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
             $mgMenge += (float) ($mgListe->table('purchase')->first((int) $mgKauf, $mgListe->structure()->field('purchase_quantity')) ?? 0);
         }
     }
-    $pruefe(abs($mgMenge - 100.0) < 1e-9, 'Stefan 28.12.: «Bestellungen erzeugen» buys the 100 the shop sells, not the 50 wanted (' . $mgMenge . ')');
+    $pruefe(abs($mgMenge - 100.0) < 1e-9, 'Stefan 28.12.: «Bestellungen erzeugen» buys the 100 the shop sells, not the 50 wanted — a posted mult of 1000 is not read (' . $mgMenge . ')');
 
     // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
     // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).

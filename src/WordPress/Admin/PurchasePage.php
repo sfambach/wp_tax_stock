@@ -2599,7 +2599,7 @@ final class PurchasePage
         return $result;
     }
 
-    /** @return array<int, array{merchant: string, number: string, price: string, min: int, mult: int}> the picks posted by the comparison, «nicht jetzt» left out */
+    /** @return array<int, array{merchant: string, number: string, price: string}> the picks posted by the comparison, «nicht jetzt» left out */
     private function picks(): array
     {
         $out = [];
@@ -2608,8 +2608,7 @@ final class PurchasePage
             $pick = json_decode((string) wp_unslash((string) $raw), true);
 
             if (absint($purchase) > 0 && is_array($pick) && trim((string) ($pick['merchant'] ?? '')) !== '') {
-                $out[absint($purchase)] = ['merchant' => sanitize_text_field((string) $pick['merchant']), 'number' => sanitize_text_field((string) ($pick['number'] ?? '')), 'price' => sanitize_text_field((string) ($pick['price'] ?? '')),
-                    'min' => max(1, (int) ($pick['min'] ?? 1)), 'mult' => max(1, (int) ($pick['mult'] ?? 1))];
+                $out[absint($purchase)] = ['merchant' => sanitize_text_field((string) $pick['merchant']), 'number' => sanitize_text_field((string) ($pick['number'] ?? '')), 'price' => sanitize_text_field((string) ($pick['price'] ?? ''))];
             }
         }
 

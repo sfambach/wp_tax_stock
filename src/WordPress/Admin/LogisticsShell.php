@@ -2,6 +2,7 @@
 
 namespace TaxmodStock\WordPress\Admin;
 
+use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\Navigation;
 use TaxmodStock\Core\ReturnPath;
 use TaxmodStock\Core\StockError;
@@ -55,27 +56,9 @@ final class LogisticsShell
             ['key' => 'cockpit', 'label' => __('Cockpit', 'taxmod-stock'), 'items' => [
                 $item('cockpit', __('Cockpit', 'taxmod-stock'), Pages::COCKPIT),
             ]],
-            ['key' => 'purchasing', 'label' => __('Purchasing', 'taxmod-stock'), 'items' => [
-                // D-1242, his word 2026-11-09: «Mindestbestand unterschritten wäre, glaube ich, besser» — the list says what it holds.
-                $item('reorder', __('Below minimum stock', 'taxmod-stock'), Pages::PURCHASE, 'nachbestellen'),
-                $item('demand', __('Demand', 'taxmod-stock'), Pages::PURCHASE, 'bedarf'),
-                $item('to-order', __('To order', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
-                $item('ordered', __('Ordered', 'taxmod-stock'), Pages::PURCHASE, 'bestellt'),
-                $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
-                // D-1825 (Mail 0.6.31): the modules' purchasing pages, e.g. the purchasing mailbox «Postfach» — registered for
-                // 'purchasing', which ModulePage did not know and put under Einstellungen; now it stands under Einkauf.
-                ...self::modules('purchasing'),
-            ]],
-            ['key' => 'inbound', 'label' => __('Goods in', 'taxmod-stock'), 'items' => [
-                // In the order of the process, like the tabs of the page (his question 2026-11-01: «die reihenfolge im menü stimmt nicht mit dem ablauf in den tabs überein»).
-                $item('awaited', __('Ordered', 'taxmod-stock'), Pages::INBOUND, 'ordered'),
-                $item('on-the-way', __('Shipped', 'taxmod-stock'), Pages::INBOUND, 'shipped'),
-                $item('arrived', __('Arrived', 'taxmod-stock'), Pages::INBOUND, 'arrived'),
-                // D-1440, his word 2026-11-18 11:36: «einbuchen … sollte das Teil des angekommenen Bildschirms sein» — no item of its own.
-                $item('booked', __('Booked in', 'taxmod-stock'), Pages::INBOUND, 'booked'),
-                $item('test', __('Test', 'taxmod-stock'), Pages::INBOUND, 'test'),
-                $item('archive', __('Archive', 'taxmod-stock'), Pages::INBOUND, 'archived'),
-            ]],
+            // Stefan 28.12.2026 (card «Ja, wie im Bild»): «Einkauf» and «Wareneingang» are one area, like «Entwicklung & Fertigung» —
+            // the order item is the one Vorgang through both (his card 23.12.). The key stays 'purchasing'; 'inbound' leads here.
+            ['key' => 'purchasing', 'label' => __('Purchasing & goods in', 'taxmod-stock'), 'items' => self::purchasingItems($item)],
             ['key' => 'stock', 'label' => __('Stock', 'taxmod-stock'), 'items' => [
                 // D-1174: a node of the material tree is a group; its stock holds every group below it.
                 $item('group-stock', __('Group stock', 'taxmod-stock'), Pages::STOCK, 'gruppenbestand'),
@@ -155,6 +138,44 @@ final class LogisticsShell
                 $item('user', __('User settings', 'taxmod-stock'), Pages::SETTINGS, SettingsPage::USER_TAB),
             ]],
         ]));
+    }
+
+    /**
+     * Einkauf › Mindestbestand, Bedarf, Einkaufsliste · Wareneingang (click = Alle) › Bestellt, Unterwegs, Angekommen, Test ·
+     * Abgeschlossen › Eingebucht, Verworfen, Archiv · Eingang (click = the modeller's inbox) › the modules' pages (Postfach).
+     * «Bestellt» is the goods in's list only; the purchasing page's own «Bestellt» leads there (one list, not two).
+     *
+     * @param \Closure(string, string, string, string=): array<string, mixed> $item
+     * @return list<array<string, mixed>>
+     */
+    private static function purchasingItems(\Closure $item): array
+    {
+        $buying = ['path' => [__('Purchasing', 'taxmod-stock')]];
+        $in     = ['path' => [__('Goods in', 'taxmod-stock')]];
+        $closed = ['path' => [__('Closed', 'taxmod-stock')]];
+        $inbox  = __('Inbox', 'taxmod-stock');
+
+        return [
+            // D-1242: the list says what it holds; Stefan 28.12. «Mindestbestand» — it feeds the demand, no stage of its own.
+            $buying + $item('reorder', __('Minimum stock', 'taxmod-stock'), Pages::PURCHASE, 'nachbestellen'),
+            $buying + $item('demand', __('Demand', 'taxmod-stock'), Pages::PURCHASE, 'bedarf'),
+            $buying + $item('to-order', __('Shopping list', 'taxmod-stock'), Pages::PURCHASE, 'bestellen'),
+            // D-1185 head: the group «Wareneingang» opens every order not archived («Alle», F46).
+            $in + ['head' => true] + $item('inbound-all', __('Goods in', 'taxmod-stock'), Pages::INBOUND, 'all'),
+            // In the order of the process (his question 2026-11-01: «die reihenfolge im menü stimmt nicht mit dem ablauf in den tabs überein»).
+            $in + $item('awaited', __('Ordered', 'taxmod-stock'), Pages::INBOUND, 'ordered'),
+            $in + $item('on-the-way', __('In transit', 'taxmod-stock'), Pages::INBOUND, 'shipped'),
+            // D-1440, his word 2026-11-18 11:36: «einbuchen … sollte das Teil des angekommenen Bildschirms sein» — no item of its own.
+            // Stefan 28.12.: where a click on the area lands.
+            $in + ['opens_area' => true] + $item('arrived', __('Arrived', 'taxmod-stock'), Pages::INBOUND, 'arrived'),
+            $in + $item('test', __('Test', 'taxmod-stock'), Pages::INBOUND, 'test'),
+            $closed + $item('booked', __('Booked in', 'taxmod-stock'), Pages::INBOUND, 'booked'),
+            $closed + $item('dropped', __('Discarded', 'taxmod-stock'), Pages::PURCHASE, 'verworfen'),
+            $closed + $item('archive', __('Archive', 'taxmod-stock'), Pages::INBOUND, 'archived'),
+            // D-1825 (Mail 0.6.31): the modules' purchasing pages, the purchasing mailbox «Postfach» and the modeller's inbox as the
+            // group's head, under «Eingang» whatever path they bring — the papers the orders and their states are read from.
+            ...array_map(static fn (array $module): array => ['path' => [$inbox]] + $module, self::modules('purchasing')),
+        ];
     }
 
     /**
@@ -284,14 +305,18 @@ final class LogisticsShell
         $tab        = $page === Pages::PURCHASE && $tab === 'einlesen' ? (absint($_GET['bedarf'] ?? 0) > 0 ? 'bedarf' : 'bestellen') : $tab;
         // Nacht-Review 12.12. (lager-rest Nr. 12): «Beendet», «Archiviert» and «Angebote» are views of the demand without an item of
         // their own — the menu marks «Bedarf», not the page's first item.
-        $tab        = $page === Pages::PURCHASE && in_array($tab, ['beendet', 'archiviert', 'angebote'], true) ? 'bedarf' : $tab;
+        $tab        = $page === Pages::PURCHASE && $tab === 'angebote' ? 'bedarf' : $tab;
+        // Stefan 28.12.2026: «Bestellt» is the goods in's list, finished and archived demands stand under «Abgeschlossen › Archiv».
+        [$marked, $tab] = $page === Pages::PURCHASE && in_array($tab, ['bestellt', 'beendet', 'archiviert'], true)
+            ? [Pages::INBOUND, $tab === 'bestellt' ? InboundStage::Ordered->value : InboundStage::Archived->value]
+            : [$page, $tab];
         // Nacht-Review 12.12. (lager-rest Nr. 13, D14): the goods receipt marks the stage it drew — an order opened without `tab`
         // stands where it is now, not under «Bestellt».
         $tab        = $page === Pages::INBOUND && InboundPage::shownTab() !== '' ? InboundPage::shownTab() : $tab;
-        $overview   = $page === Pages::COCKPIT ? sanitize_key((string) ($_GET[CockpitPage::AREA] ?? '')) : '';
+        $overview   = $page === Pages::COCKPIT ? CockpitPage::areaKey(sanitize_key((string) ($_GET[CockpitPage::AREA] ?? ''))) : '';
         // D-1128: an area's overview opens its area in the navigation, no item marked; D-1134: a group's overview opens the group.
         $group      = $overview === '' ? '' : sanitize_text_field(wp_unslash((string) ($_GET[CockpitPage::GROUP] ?? '')));
-        $active     = $overview !== '' && $overview !== 'cockpit' ? ['area' => $overview, 'item' => '', 'group' => $group] : $navigation->active($page, $tab, $page === Pages::MODULE ? ModulePage::requested() : '');
+        $active     = $overview !== '' && $overview !== 'cockpit' ? ['area' => $overview, 'item' => '', 'group' => $group] : $navigation->active($marked, $tab, $page === Pages::MODULE ? ModulePage::requested() : '');
         // D-1581: a search begun on «Bestand» stays in «Bestand» — its list is the material tab, but the menu marks the area it came from.
         if ($page === Pages::STOCK && $tab === 'material' && StockPage::asksStock()) {
             $active = ['area' => 'stock', 'item' => '', 'group' => ''];

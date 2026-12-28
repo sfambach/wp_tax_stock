@@ -499,66 +499,13 @@ final class PurchasePage
             return '';
         }
 
-        $groups = ['bedarf' => [], 'bestellen' => [], 'bestellt' => [], 'beendet' => [], 'archiviert' => [], 'verworfen' => []];
-
-        $brackets = $p->brackets($purchases);
-        $into     = $p->passedInto($orders, $purchases);
-        // D-1692: the two dates from the orders' own fields, not every order's goods receipt.
-        $dates    = $this->inbound->orderDates();
-        $placed   = array_filter(array_map(static fn (array $d): string => $d['ordered'], $dates));
-        $days     = $this->stock->demandArchiveDays();
-        $today    = current_time('Y-m-d');
-
-        // Stefan 08.12. «sind die nicht alle schon we gebucht?»: 731 old imports stood «zugestellt» without «Eingegangen am»,
-        // though every purchase has its lot. An order all of whose purchases are booked or closed without stock is no longer
-        // «Bestellt» — read once from the lots' «Kauf» alone, not the whole book (D-1692).
-        $inStock = function (int $order) use ($orders): bool {
-            static $booked = null;
-            static $closed = null;
-
-            if ($booked === null) {
-                $s      = $this->stock->structure();
-                $lots   = $this->stock->table('lot');
-                $booked = [];
-
-                foreach ($lots->ids() as $lot) {
-                    $booked[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
-                }
-
-                $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
-            }
-
-            return NotStocked::allIn($this->stock->structure(), $orders, $order, $booked, $closed);
-        };
-
-        foreach ($orders->ids() as $id) {
-            $group = match (true) {
-                ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
-                $p->isDemand($id, $orders)                                                           => 'bedarf',
-                $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
-                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === '' && ! $inStock($id)  => 'bestellt',
-                $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
-                default                                                                              => null,
-            };
-
-            if ($group !== null) {
-                $groups[$group][] = $id;
-            }
-        }
+        $groups = $this->groups($orders, $purchases);
 
         // D-1692: the list below minimum reads the whole book; only its own tab draws it and counts it. Measured 05.12. live: a kept
         // count (D-1198) was forgotten by any booking in between, so «Bedarf» still read lots, lines and Lager whole (1.2 s, 86 MB).
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
-        // D-1500 (Prüftor 20.11. a): the purchasing stages as process arrows like the goods receipt (D-1197) — demand, draft,
-        // ordered, ended, archived; «below minimum» (feeds the demand) and «dropped» stand beside the process as tabs.
-        $bar     = StatusBar::process([
-            ['bedarf', __('Demand', 'taxmod-stock'), count($groups['bedarf'])],
-            ['bestellen', __('Place order', 'taxmod-stock'), count($groups['bestellen'])],
-            ['bestellt', __('Ordered', 'taxmod-stock'), count($groups['bestellt'])],
-            ['beendet', __('Finished', 'taxmod-stock'), count($groups['beendet'])],
-            ['archiviert', __('Archived', 'taxmod-stock'), count($groups['archiviert'])],
-        ], match ($tab) { 'neu' => 'nachbestellen', 'angebote' => 'bedarf', 'einlesen' => 'bestellen', default => $tab }, static fn (string $slug): string => self::url(['tab' => $slug]),
-            [['nachbestellen', __('Below minimum stock', 'taxmod-stock'), $reorder === null ? null : count($reorder)], ['verworfen', __('Discarded', 'taxmod-stock'), count($groups['verworfen'])]]);
+        // Stefan 28.12.2026 (card «Ja, wie im Bild»): one bar for purchasing and goods in; «Bestellt» is the goods in's list.
+        $bar     = PurchaseProcess::bar($tab, ['bedarf' => count($groups['bedarf']), 'bestellen' => count($groups['bestellen'])]);
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);
@@ -616,6 +563,93 @@ final class PurchasePage
             }) !== [] ? $this->bulkBar($tab, $bulk, $count)
                 : \Taxmod\WordPress\Admin\Bar::list(sprintf(/* translators: %d: entries */ _n('%d entry', '%d entries', $count, 'taxmod-stock'), $count), '', '', true))
             . \Taxmod\WordPress\Admin\Table::list($columns, $rows);
+    }
+
+
+    /**
+     * The lists of the purchasing page by tab — Bedarf and Einkaufsliste for the process bar, finished and archived demands for
+     * «Abgeschlossen › Archiv» — kept until an order, a purchase or a lot changes, like the goods in's
+     * stages (D-1738); the day is part of it, because a finished demand moves into the archive with it.
+     *
+     * @return array<string, int>
+     */
+    public static function stageCounts(): array
+    {
+        $build = static function (): array {
+            $page      = new self();
+            $groups    = $page->groups($page->stock->table('order'), $page->stock->table('purchase'));
+
+            return array_map('count', $groups);
+        };
+
+        try {
+            $s     = (new StockService())->structure();
+            $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line']);
+
+            return method_exists(\Taxmod\WordPress\Admin\Tiles::class, 'cachedCountsOf')
+                ? \Taxmod\WordPress\Admin\Tiles::cachedCountsOf($nodes, 'stock.purchase.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d'), $build)
+                : $build();
+        } catch (StockError) {
+            return [];
+        }
+    }
+
+    /**
+     * The orders of each purchasing list: demand, shopping list, ordered, finished, archived, discarded.
+     *
+     * @return array{bedarf: list<int>, bestellen: list<int>, bestellt: list<int>, beendet: list<int>, archiviert: list<int>, verworfen: list<int>}
+     */
+    private function groups(Table $orders, Table $purchases): array
+    {
+        $p      = $this->stock->purchasing();
+        $groups = ['bedarf' => [], 'bestellen' => [], 'bestellt' => [], 'beendet' => [], 'archiviert' => [], 'verworfen' => []];
+
+        $brackets = $p->brackets($purchases);
+        $into     = $p->passedInto($orders, $purchases);
+        // D-1692: the two dates from the orders' own fields, not every order's goods receipt.
+        $dates    = $this->inbound->orderDates();
+        $placed   = array_filter(array_map(static fn (array $d): string => $d['ordered'], $dates));
+        $days     = $this->stock->demandArchiveDays();
+        $today    = current_time('Y-m-d');
+
+        // Stefan 08.12. «sind die nicht alle schon we gebucht?»: 731 old imports stood «zugestellt» without «Eingegangen am»,
+        // though every purchase has its lot. An order all of whose purchases are booked or closed without stock is no longer
+        // «Bestellt» — read once from the lots' «Kauf» alone, not the whole book (D-1692).
+        $inStock = function (int $order) use ($orders): bool {
+            static $booked = null;
+            static $closed = null;
+
+            if ($booked === null) {
+                $s      = $this->stock->structure();
+                $lots   = $this->stock->table('lot');
+                $booked = [];
+
+                foreach ($lots->ids() as $lot) {
+                    $booked[(int) $lots->first($lot, $s->field('lot_purchase'))] = true;
+                }
+
+                $closed = NotStocked::purchases($s, $this->stock->table('purchase'));
+            }
+
+            return NotStocked::allIn($this->stock->structure(), $orders, $order, $booked, $closed);
+        };
+
+        foreach ($orders->ids() as $id) {
+            $group = match (true) {
+                ($end = $p->endState($id, $orders, $brackets, $into, $placed, $today, $days)) !== '' => $end,
+                $p->isDemand($id, $orders)                                                           => 'bedarf',
+                $p->isSupplierDraft($id, $orders)                                                    => 'bestellen',
+                $p->isOrdered($id, $orders) && ($dates[$id]['received'] ?? '') === '' && ! $inStock($id)  => 'bestellt',
+                $p->isCancelled($id, $orders) && $this->madeHere($id, $orders, $purchases)            => 'verworfen',
+                default                                                                              => null,
+            };
+
+            if ($group !== null) {
+                $groups[$group][] = $id;
+            }
+        }
+
+        return $groups;
     }
 
     /**

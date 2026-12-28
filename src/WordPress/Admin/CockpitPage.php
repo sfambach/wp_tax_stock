@@ -62,7 +62,7 @@ final class CockpitPage
             return (new ScanPage())->render();
         }
 
-        $area  = sanitize_key((string) ($_GET[self::AREA] ?? ''));
+        $area  = self::areaKey(sanitize_key((string) ($_GET[self::AREA] ?? '')));
         $group = sanitize_text_field(wp_unslash((string) ($_GET[self::GROUP] ?? '')));
         $found = $area === '' || $area === 'cockpit' ? null : self::areaOf($area);
 
@@ -78,7 +78,8 @@ final class CockpitPage
                     . Screen::title(__('Period', 'taxmod-stock'), 'taxmod-tiles-heading', PeriodPage::ANCHOR)
                     . (new PeriodPage($this->inbound->stock()))->render()
                 // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.
-                : $this->processBar($found['key'], $group) . ($found['key'] === 'inbound' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
+                // Stefan 28.12.2026: «Einkauf & Wareneingang» is one area with one bar; its overview keeps the order search.
+                : $this->processBar($found['key'], $group) . ($found['key'] === 'purchasing' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
                     // D-1385, his correction 2026-11-15: the material search on the page «Bestand» opens, below its tiles;
                     // D-1472: «Stammdaten» holds the material now, so its page carries the same search.
                     . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : '');
@@ -101,14 +102,32 @@ final class CockpitPage
             return '';
         }
 
-        if ($area === 'inbound') {
-            $counts = $this->stageCounts();
-
+        if ($area === 'purchasing') {
             // D-1303: a module may add its own line below, the production's receipt line.
-            return (string) apply_filters(self::PROCESS_BAR, InboundPage::processBar($counts, $counts['test'] ?? null, '', $counts['all'] ?? null), $area);
+            return (string) apply_filters(self::PROCESS_BAR, PurchaseProcess::bar('', null, $this->stageCounts()), $area);
         }
 
         return (string) apply_filters(self::PROCESS_BAR, '', $area);
+    }
+
+    /**
+     * The goods in's orders per stage, `test` and `all`, as the cockpit keeps them (D-1738) — for the one purchasing bar.
+     *
+     * @return array<string, int>
+     */
+    public static function inboundCounts(): array
+    {
+        try {
+            return (new self())->stageCounts();
+        } catch (StockError) {
+            return [];
+        }
+    }
+
+    /** Stefan 28.12.2026: the area «Wareneingang» went into «Einkauf & Wareneingang»; an old address opens that. */
+    public static function areaKey(string $area): string
+    {
+        return $area === 'inbound' ? 'purchasing' : $area;
     }
 
     /** The address of an area's overview, or of a group inside it (`$group` = its path, joined by «/»). */
@@ -139,7 +158,7 @@ final class CockpitPage
     private function overviewTiles(array $area, string $group): array
     {
         $depth  = $group === '' ? 0 : count(explode('/', $group));
-        $counts = $area['key'] === 'inbound' ? $this->stageCounts() : [];
+        $counts = $area['key'] === 'purchasing' ? $this->stageCounts() : [];
         $tiles  = [];
         $seen   = [];
 

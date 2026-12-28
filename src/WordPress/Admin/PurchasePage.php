@@ -936,13 +936,14 @@ final class PurchasePage
         if ($asked !== '') {
             $facts[] = [__('Questions from the shop', 'taxmod-stock'), $asked];
         }
-        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
-        // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
+        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed. Stefan 2026-12-28: only the
+        // supplier's logo stands there, the materials' pictures in the positions' first column; no logo, no picture.
+        // Open, its fields stay editable below the head.
         $recordHead = [
             'record'   => $order,
             'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order)) . ($firm === null ? '' : ' · ' . $facts[0][1]),
             'facts'    => $head === [] ? $facts : [],
-            'pictures' => [...($firm === null ? [] : [(int) $firm['record']]), ...$this->linePictures($lines, $purchases)],
+            'pictures' => $firm === null ? [] : [(int) $firm['record']],
         ];
         // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
         $summary = ($head === [] ? '' : ListPage::form([...array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head)),
@@ -1684,11 +1685,17 @@ final class PurchasePage
     /** E46: the positions that went into the cart with the maker's number, because the supplier's own is not known — said, not silent. */
     private static function byMakerNotice(CartFile $cart): string
     {
-        return $cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
+        return ($cart->byMaker === [] ? '' : '<div class="notice notice-info inline"><p>' . esc_html(sprintf(
             /* translators: %s: the positions */
             __('No item no. of this supplier known, in the cart with the manufacturer number: %s', 'taxmod-stock'),
             implode(' · ', $cart->byMaker)
-        )) . '</p></div>';
+        )) . '</p></div>')
+            // Live 28.12. (TME Quick Buy): a shop that reads only its own numbers gets no other — these still need its number.
+            . ($cart->foreign === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(
+                /* translators: %s: the positions */
+                __('Still without this supplier\'s own item no., not in the cart: %s', 'taxmod-stock'),
+                implode(' · ', $cart->foreign)
+            )) . '</p></div>');
     }
 
     /** Where the shop's cart made over its API is kept per draft, for the button that opens it (14 days). */

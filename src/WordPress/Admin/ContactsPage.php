@@ -235,6 +235,7 @@ final class ContactsPage
         $url    = static fn (array $change): string => self::url($change + ['tab' => (string) $node, 's' => $search, 'status' => $status]);
         $page   = ListView::page($rows, $paged, self::PER_PAGE);
         $uses   = $status === self::ARCHIVED ? [] : $this->stock->contactUses(array_column($page, 'id'));
+        $carrying = $this->stock->contactNodesWithRetired();
         $bulk   = $status === self::ARCHIVED
             ? ['reaktivieren' => [__('Reactivate', 'taxmod-stock'), \Taxmod\WordPress\Rights::WRITE_DATA]]
             : ['loeschen' => [__('Delete / archive', 'taxmod-stock'), \Taxmod\WordPress\Rights::WRITE_DATA, __('Contacts nobody uses are deleted, those in use are archived. Back via the list of recent changes.', 'taxmod-stock')]];
@@ -257,7 +258,7 @@ final class ContactsPage
                 esc_html($row['group'] === '' ? '—' : $row['group']),
                 ...($roles ? [esc_html(($row['roles'] ?? '') === '' ? '—' : $row['roles'])] : []),
                 esc_html((string) $row['sources']),
-            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)) . ' ' . $this->goButton((int) $row['id'], isset($retired[$row['id']]), $uses[$row['id']] ?? 0, self::ROW_FORM),
+            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)) . ' ' . $this->goButton((int) $row['id'], isset($retired[$row['id']]), $uses[$row['id']] ?? 0, self::ROW_FORM, isset($carrying[$row['node']])),
                 // Stefan 28.12.2026 «ausklapp button da ohne option»: only a contact some source names opens its materials.
                 (int) $row['sources'] > 0 ? ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]) : '');
         }
@@ -361,10 +362,15 @@ final class ContactsPage
      * Stefan 28.12.2026: the contact's way out — «Löschen» while nobody uses it, «Archivieren» once something points at it,
      * «Reaktivieren» for an archived one (D-1611). It asks first; the act is taken back via the recent changes.
      */
-    private function goButton(int $contact, bool $retired, int $uses, string $form = ''): string
+    private function goButton(int $contact, bool $retired, int $uses, string $form = '', bool $canArchive = true): string
     {
         if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
             return '';
+        }
+
+        // Earth 28.12.: a contact in use whose node lacks «Archiviert» can be neither deleted nor archived — greyed, with the reason.
+        if (! $retired && $uses > 0 && ! $canArchive) {
+            return ListPage::iconButton('archive', '', disabled: __('In use; archiving needs the field «Archiviert» at this contact node.', 'taxmod-stock'));
         }
 
         [$icon, $label, $ask, $value] = match (true) {
@@ -382,7 +388,8 @@ final class ContactsPage
     /** Stefan 28.12.2026: {@see self::goButton()} in the contact's own page, in a form of its own. */
     private function goForm(int $contact, int $node): string
     {
-        $button = $this->goButton($contact, isset($this->stock->retiredContacts([$contact])[$contact]), $this->stock->contactUses([$contact])[$contact] ?? 0);
+        $node   = (int) ($this->stock->nodesOf([$contact])[$contact] ?? 0);
+        $button = $this->goButton($contact, isset($this->stock->retiredContacts([$contact])[$contact]), $this->stock->contactUses([$contact])[$contact] ?? 0, '', isset($this->stock->contactNodesWithRetired()[$node]));
 
         return $button === '' ? '' : $this->formStart($node) . '<input type="hidden" name="kontakt" value="' . esc_attr((string) $contact) . '">' . $button . '</form>';
     }

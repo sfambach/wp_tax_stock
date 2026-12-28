@@ -3402,6 +3402,32 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $prAlt = (new StockService())->rememberSourcePrices([['thing' => $prDing, 'firm' => $apiFirma, 'number' => '__preis-1', 'price' => 0.5, 'quantity' => 1.0, 'date' => '2020-01-01']]);
     $pruefe($prAlt === 0 && abs((float) (((new StockService())->storedPrices([$prDing])[$prDing][0] ?? [])['price'] ?? 0) - 0.2) < 1e-9,
         'Stefan 16.12.: an older price never hides the newer one at the source');
+
+    // Live 28.12. (TME Quick Buy found none of the maker numbers): a cart line «{nr!}» takes only the supplier's own numbers.
+    $koDing  = (new StockService())->createThing('__KORB Teil', $r['teile']);
+    $koOhne  = (new StockService())->createThing('__KORB Ohne', $r['teile']);
+    (new StockService())->saveSources($koDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__KORB-1']]);
+    (new StockService())->reorder([$koDing => '3', $koOhne => '4'], null, '__KORB Bedarf');
+    $koDienst = new StockService();
+    $koBedarf = 0;
+    foreach ($koDienst->table('order')->ids() as $koOrder) {
+        if ($koDienst->table('order')->first((int) $koOrder, $r['label']) === '__KORB Bedarf') {
+            $koBedarf = (int) $koOrder;
+        }
+    }
+    $koZeilen = array_column((new StockService())->demandCartOffers($koBedarf), 'purchase', 'thing');
+    (new StockService())->sourcePosition($koBedarf, (int) ($koZeilen[$koDing] ?? 0), null, $apiShop, '__KORB-1', null);
+    (new StockService())->sourcePosition($koBedarf, (int) ($koZeilen[$koOhne] ?? 0), null, $apiShop, '', null);
+    $koDienst = new StockService();
+    $koEntwurf = 0;
+    foreach ($koDienst->table('order')->ids() as $koOrder) {
+        if (in_array((string) ($koZeilen[$koDing] ?? 0), $koDienst->table('order')->all((int) $koOrder, $koDienst->structure()->field('order_lines')), true)) {
+            $koEntwurf = (int) $koOrder;
+        }
+    }
+    $koKorb = TaxmodStock\Core\CartFile::build('', '{nr!};{menge}', (new StockService())->cartRows($koEntwurf, $apiFirma));
+    $pruefe(in_array('__KORB-1;3', $koKorb->lines, true) && in_array('__KORB Ohne', $koKorb->foreign, true) && $koKorb->missing === [],
+        'Live 28.12.: «{nr!}» puts only the supplier\'s own numbers into the cart, the rest listed as still without it (' . json_encode([$koKorb->lines, $koKorb->foreign]) . ')');
     // Stefan 28.12. («die einmal ausgewählten Ergebnisse in die Materialien reinschreiben mit Datum»): «Zuordnen» stores the hit's price.
     $prZeile = (int) (array_values(array_filter((new StockService())->demandCartOffers($prBedarf), static fn (array $l): bool => $l['thing'] === $prDing))[0]['purchase'] ?? 0);
     (new StockService())->assignOffer($prBedarf, $prZeile, $apiShop, '__PREIS-1', '', '0.15', 500);

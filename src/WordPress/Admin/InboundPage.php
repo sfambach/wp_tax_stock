@@ -954,7 +954,7 @@ final class InboundPage
                 ...$fact(__('Arrived', 'taxmod-stock'), esc_html(ListPage::date(substr((string) $order->receivedOn, 0, 10)))),
                 ...$fact(__('Order items', 'taxmod-stock'), esc_html(sprintf(/* translators: 1: purchases, 2: of them in stock */ __('%1$d, of which %2$d booked', 'taxmod-stock'), $counts['total'], $counts['booked']))),
             ], '', 'taxmod-max-40em')
-            . (in_array($stage, [InboundStage::Booked, InboundStage::Archived], true) ? $this->materialPictures($order->id) : '') . '</div>'
+            . $this->supplierLogo($order->id) . '</div>'
             . $this->details($order, $stage, $tab, true, $tab === self::ALL)
             . (new StockPage($this->inbound->stock()))->script(true);
     }
@@ -1142,30 +1142,26 @@ final class InboundPage
         };
     }
 
-    private function materialPictures(int $order): string
+    /**
+     * Stefan 2026-12-28 «für bestellungen könnten wir das logo des lieferanten oben anzeigen»: the supplier contact's title picture
+     * beside the order's facts, linked to the contact; nothing without one (no placeholder). The materials' pictures stand in the rows.
+     */
+    private function supplierLogo(int $order): string
     {
-        $stock  = $this->inbound->stock();
-        $s      = $stock->structure();
-        $ledger = $this->ledger ??= $stock->ledger();
-        $things = [];
+        $stock = $this->inbound->stock();
+        $firm  = $stock->firmOfOrder($order);
+        $media = $firm === null ? 0 : (int) ($stock->titleImages([$firm])[$firm] ?? 0);
+        $image = $media > 0 ? (string) wp_get_attachment_image($media, 'medium', false, ['class' => 'taxmod-record-head-image', 'loading' => 'lazy', 'decoding' => 'async', 'alt' => '']) : '';
 
-        foreach (array_map('intval', $stock->table('order')->all($order, $s->field('order_lines'))) as $purchase) {
-            foreach ($this->inbound->lotsOf($purchase) as $lot) {
-                $thing = $ledger->thingOf($lot);
-                $thing === null ? null : $things[$thing] = true;
-            }
+        if ($image === '') {
+            return '';
         }
 
-        $pictures = array_filter(ListPage::thumbnails($stock->titleImages(array_keys($things))));
-        $names    = $stock->things();
-        $out      = '';
+        $name  = (string) (array_replace([], ...array_values($stock->firms() ?: [[]]))[$firm] ?? '');
+        $found = $name === '' ? null : $stock->firmOf($name);
+        $link  = $found === null ? $image : '<a href="' . esc_url(ContactsPage::url(['tab' => (string) $found['node'], 'kontakt' => (string) $found['record']])) . '" title="' . esc_attr($name) . '" aria-label="' . esc_attr($name) . '">' . $image . '</a>';
 
-        foreach ($pictures as $thing => $img) {
-            $name = $names->word($thing);
-            $out .= '<a href="' . esc_url(StockPage::thingUrl($thing, 'daten')) . '" title="' . esc_attr($name) . '" aria-label="' . esc_attr($name) . '">' . $img . '</a>';
-        }
-
-        return $out === '' ? '' : '<div class="taxmod-stock-material-pictures taxmod-pictures-row">' . $out . '</div>';
+        return '<div class="taxmod-record-head-images">' . $link . '</div>';
     }
 
     /**
@@ -1437,9 +1433,38 @@ final class InboundPage
         // His wish 2026-11-09 (INF-116): «um zu entscheiden ob etwas angekommen ist ist das wenig info» — the picture (D-1204),
         // and what the purchase already says, read from the one table of this order's purchases (CD-7).
         $ids      = $merged ? [] : array_map('intval', $purchases);
-        $pictures = ListPage::thumbnails($stock->titleImages($ids));
         // D-1264, «Bild übernehmen»: offered where the purchase has a picture its material does not hold yet — one read for both.
         $models   = array_filter(array_combine($ids, array_map(static fn (int $p): int => (int) $table->first($p, $s->field('purchase_model')), $ids)) ?: []);
+        // Stefan 2026-12-28 «bilder sollten in der ersten spalte der zeile sein und nicht oben gesammelt»: each row's picture in its own
+        // leading column (12.12.: empty without one, all aligned) — the purchase's own, else its material's (the chosen one, else
+        // the one its lot went in as), linked to that material; one read for all.
+        $images   = ListPage::showsImages();
+        $ledger   = $images && $ids !== [] ? ($this->ledger ??= $stock->ledger()) : null;
+        $things   = [];
+
+        foreach ($ledger === null ? [] : $ids as $id) {
+            $thing = $models[$id] ?? 0;
+
+            foreach ($thing > 0 ? [] : $this->inbound->lotsOf($id) as $lot) {
+                $thing = (int) ($ledger->thingOf($lot) ?? 0);
+
+                if ($thing > 0) {
+                    break;
+                }
+            }
+
+            $thing > 0 && $things[$id] = $thing;
+        }
+
+        $titles   = $images ? $stock->titleImages(array_values(array_unique([...$ids, ...array_values($things)]))) : [];
+        $thumbs   = $images ? ListPage::thumbnails(array_map(static fn (int $p): int => ($titles[$p] ?? 0) ?: ($titles[$things[$p] ?? 0] ?? 0), array_combine($ids, $ids) ?: [])) : [];
+        $pictures = [];
+
+        foreach ($thumbs as $id => $img) {
+            $pictures[$id] = $img === '' || ! isset($things[$id]) ? $img
+                : '<a class="taxmod-stock-material-pictures" href="' . esc_url(StockPage::thingUrl($things[$id], 'daten')) . '" title="' . esc_attr(sprintf(/* translators: %d: material id */ __('Open material #%d', 'taxmod-stock'), $things[$id])) . '">' . $img . '</a>';
+        }
+
         $held     = $stock->picturesOf([...$ids, ...array_values($models)]);
 
         // D-1291, his word 2026-11-09 «auch fehlt die einheit (€)»: the prices as the modeller words them, with their unit.
@@ -1478,7 +1503,7 @@ final class InboundPage
             // His wish 2026-11-09: once booked, the purchase is named by its number only; where it went stands in its own columns.
             $went  = $done ? $this->whereItWent($purchase) : null;
             // D-1310: a link to one purchase jumps to its row.
-            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th><td class="taxmod-normal-wrap">' . ($pictures[$purchase] ?? '') . ' ' . esc_html($labels[$purchase] ?? '#' . $purchase)
+            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th>' . ($images ? '<td>' . ($pictures[$purchase] ?? '') . '</td>' : '') . '<td class="taxmod-normal-wrap">' . esc_html($labels[$purchase] ?? '#' . $purchase)
                 . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
                 . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
                 . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
@@ -1490,6 +1515,7 @@ final class InboundPage
 
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
         $columns = array_merge(
+            $images && ! $merged ? [[__('Image', 'taxmod-stock'), '52px']] : [],
             [[__('Order item', 'taxmod-stock')]],
             $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Storage place', 'taxmod-stock'), '12em'], [__('Booked in on', 'taxmod-stock'), '8em']] : [],
             $every ? [[__('Status', 'taxmod-stock'), '8em']] : [],

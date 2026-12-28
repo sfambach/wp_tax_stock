@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'in use; archiving needs the field «Archiviert» at this contact node' => 'wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten',
+        'In use; archiving needs the field «Archiviert» at this contact node.' => 'Wird verwendet; Archivieren braucht das Feld «Archiviert» an diesem Kontakt-Knoten.',
         'Reactivated: the contacts are back in the list.' => 'Wieder aktiviert: die Kontakte stehen wieder in der Liste.',
         '%d contact deleted (not in use).' => '%d Kontakt gelöscht (nicht verwendet).' . "\0" . '%d Kontakte gelöscht (nicht verwendet).',
         '%d contact archived (in use).' => '%d Kontakt archiviert (wird verwendet).' . "\0" . '%d Kontakte archiviert (werden verwendet).',
@@ -1393,6 +1395,7 @@ return [
         'Put on net prices — those a shop module marks net, else those of shops ticked «net prices» — so the comparison shows cost prices with tax. Stored prices are kept with tax.' => 'Wird auf Nettopreise aufgeschlagen (vom Shop-Modul als netto gemeldet, sonst bei Shops mit «Nettopreise»), damit der Vergleich Einstandspreise inkl. MwSt. zeigt. Gespeicherte Preise stehen schon inkl. MwSt.',
         'Everything at one shop (with VAT, shipping and duty)' => 'Alles bei einem Shop (inkl. MwSt., Versand und Zoll)',
         'Chosen (goods value with VAT, without shipping)' => 'Gewählt (Warenwert inkl. MwSt., ohne Versand)',
+        'Still without this supplier\'s own item no., not in the cart: %s' => 'Noch ohne eigene Art.-Nr. dieses Lieferanten, nicht im Warenkorb: %s',
         'buys %s pcs' => 'kauft %s Stück',
         'from %1$s pcs: %2$s in all' => 'ab %1$s Stück: %2$s gesamt',
         '%1$s: %2$d hits, %3$d shown — narrow the search for the rest.' => '%1$s: %2$d Treffer, %3$d gezeigt – für die übrigen genauer suchen.',

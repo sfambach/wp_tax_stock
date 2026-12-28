@@ -1436,10 +1436,35 @@ final class InboundPage
         // D-1264, «Bild übernehmen»: offered where the purchase has a picture its material does not hold yet — one read for both.
         $models   = array_filter(array_combine($ids, array_map(static fn (int $p): int => (int) $table->first($p, $s->field('purchase_model')), $ids)) ?: []);
         // Stefan 2026-12-28 «bilder sollten in der ersten spalte der zeile sein und nicht oben gesammelt»: each row's picture in its own
-        // leading column (12.12.: empty without one, all aligned) — the purchase's own, else its material's; one read for both.
+        // leading column (12.12.: empty without one, all aligned) — the purchase's own, else its material's (the chosen one, else
+        // the one its lot went in as), linked to that material; one read for all.
         $images   = ListPage::showsImages();
-        $titles   = $images ? $stock->titleImages(array_values(array_unique([...$ids, ...array_values($models)]))) : [];
-        $pictures = $images ? ListPage::thumbnails(array_map(static fn (int $p): int => ($titles[$p] ?? 0) ?: ($titles[$models[$p] ?? 0] ?? 0), array_combine($ids, $ids) ?: [])) : [];
+        $ledger   = $images && $ids !== [] ? ($this->ledger ??= $stock->ledger()) : null;
+        $things   = [];
+
+        foreach ($ledger === null ? [] : $ids as $id) {
+            $thing = $models[$id] ?? 0;
+
+            foreach ($thing > 0 ? [] : $this->inbound->lotsOf($id) as $lot) {
+                $thing = (int) ($ledger->thingOf($lot) ?? 0);
+
+                if ($thing > 0) {
+                    break;
+                }
+            }
+
+            $thing > 0 && $things[$id] = $thing;
+        }
+
+        $titles   = $images ? $stock->titleImages(array_values(array_unique([...$ids, ...array_values($things)]))) : [];
+        $thumbs   = $images ? ListPage::thumbnails(array_map(static fn (int $p): int => ($titles[$p] ?? 0) ?: ($titles[$things[$p] ?? 0] ?? 0), array_combine($ids, $ids) ?: [])) : [];
+        $pictures = [];
+
+        foreach ($thumbs as $id => $img) {
+            $pictures[$id] = $img === '' || ! isset($things[$id]) ? $img
+                : '<a class="taxmod-stock-material-pictures" href="' . esc_url(StockPage::thingUrl($things[$id], 'daten')) . '" title="' . esc_attr(sprintf(/* translators: %d: material id */ __('Open material #%d', 'taxmod-stock'), $things[$id])) . '">' . $img . '</a>';
+        }
+
         $held     = $stock->picturesOf([...$ids, ...array_values($models)]);
 
         // D-1291, his word 2026-11-09 «auch fehlt die einheit (€)»: the prices as the modeller words them, with their unit.

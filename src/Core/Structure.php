@@ -97,6 +97,8 @@ final class Structure
         'lager_alt_unit', 'lager_unit_factor', 'lager_batch_required', 'lager_serial_required', 'lot_serial',
         // F42 step 2 (Stefan 18.12.): «Stillgelegt» at the model's base node — a material laid still keeps its records, lists leave it out.
         'retired',
+        // Earth 28.12. (D-1850 fix): the contacts' own «Archiviert» at Kontakte 3083 (2.0 act pending) — not the material's `retired`.
+        'contact_retired',
         // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
         'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.

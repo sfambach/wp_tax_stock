@@ -590,10 +590,12 @@ final class InboundPage
             TestResult::Defect->value => __('Result: Defective', 'taxmod-stock'),
         ], sprintf(/* translators: %d: number of lots */ _n('%d lot', '%d lot', $count, 'taxmod-stock'), $count), $filters, true, [], $search);
 
-        // As {@see bulkBar()}: admin-post routes on «action», the choice travels as «bulk».
+        // As {@see bulkBar()}: admin-post routes on «action», the choice travels as «bulk». F62 (Stefan 28.12.2026): a bulk result
+        // asks first while a lot's own test result («Ergebnis speichern») is typed and not saved.
         return str_replace(
-            ['name="action" id="' . self::BULK_FORM . '-action"', '</form>'],
-            ['name="bulk" id="' . self::BULK_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>'],
+            ['name="action" id="' . self::BULK_FORM . '-action"', '</form>', 'id="' . self::BULK_FORM . '" action='],
+            ['name="bulk" id="' . self::BULK_FORM . '-action"', '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr(self::TEST) . '"></form>',
+                'id="' . self::BULK_FORM . '"' . \TaxmodStock\WordPress\Plugin::leaves() . ' action='],
             $bar
         );
     }

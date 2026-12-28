@@ -189,7 +189,23 @@ ModulePage::capture();
 $areas = LogisticsShell::navigation()->areas();
 // D-1825 (Mail 0.6.31): a module page with area «purchasing» (the purchasing mailbox) stands under Einkauf, after its own items.
 $einkauf = array_column(array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'purchasing'))[0]['items'] ?? [], 'key');
-$pruefe(end($einkauf) === 'module-__navcheck-purchasing', 'D-1825: a module page of area «purchasing» stands under Einkauf (' . implode(', ', $einkauf) . ')');
+$einkaufItems = array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'purchasing'))[0]['items'] ?? [];
+$pruefe(end($einkauf) === 'module-__navcheck-purchasing' && (end($einkaufItems)['path'] ?? []) === ['Eingang'], 'D-1825: a module page of area «purchasing» stands under Einkauf & Wareneingang › Eingang (' . implode(', ', $einkauf) . ')');
+// Stefan 28.12.2026 (card «Ja, wie im Bild», PR-9: visible change): Einkauf and Wareneingang are one area with four groups.
+$gruppeVon = static fn (string $key): array => (array) (array_values(array_filter($einkaufItems, static fn (array $item): bool => $item['key'] === $key))[0]['path'] ?? ['—']);
+$pruefe(array_values(array_filter(array_column($areas, 'key'), static fn (string $key): bool => $key === 'inbound')) === []
+    && (array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'purchasing'))[0]['label'] ?? '') === 'Einkauf & Wareneingang'
+    && array_map($gruppeVon, ['reorder', 'demand', 'to-order']) === [['Einkauf'], ['Einkauf'], ['Einkauf']]
+    && array_map($gruppeVon, ['inbound-all', 'awaited', 'on-the-way', 'arrived', 'test']) === array_fill(0, 5, ['Wareneingang'])
+    && array_map($gruppeVon, ['booked', 'dropped', 'archive']) === array_fill(0, 3, ['Abgeschlossen'])
+    && ! in_array('ordered', array_column($einkaufItems, 'key'), true),
+    'Einkauf & Wareneingang: Einkauf › Mindestbestand, Bedarf, Einkaufsliste · Wareneingang › Bestellt, Unterwegs, Angekommen, Test · Abgeschlossen › Eingebucht, Verworfen, Archiv; «Bestellt» once');
+$kopf = array_values(array_filter($einkaufItems, static fn (array $item): bool => $item['key'] === 'inbound-all'))[0] ?? [];
+$pruefe(! empty($kopf['head']) && $kopf['tab'] === 'all' && ! empty((array_values(array_filter($einkaufItems, static fn (array $item): bool => $item['key'] === 'arrived'))[0] ?? [])['opens_area']),
+    'a click on «Wareneingang» opens «Alle», a click on the area «Angekommen»');
+$pruefe(LogisticsShell::navigation()->active(\TaxmodStock\WordPress\Admin\Pages::INBOUND, 'shipped') === ['area' => 'purchasing', 'item' => 'on-the-way']
+    && in_array('Unterwegs', array_column($einkaufItems, 'label'), true) && in_array('Einkaufsliste', array_column($einkaufItems, 'label'), true),
+    '«Versendet» reads «Unterwegs», «Zu bestellen» reads «Einkaufsliste»');
 $einstellungen = array_values(array_filter($areas, static fn (array $area): bool => $area['key'] === 'settings'))[0]['items'] ?? [];
 $druck = array_values(array_filter($einstellungen, static fn (array $item): bool => ($item['module'] ?? '') === '__navcheck-print'))[0] ?? null;
 // D-1502 Stufe 3, his word 2026-11-20 «ein Arbeitsplatz ist ein Stammdatum»: a module page with area «masterdata» stands under Stammdaten, after Lagerstruktur.
@@ -277,8 +293,11 @@ $nav = LogisticsShell::wrap(CockpitPage::PAGE, $uebersicht);
 $pruefe(str_contains($nav, 'taxmod-shell-group is-open"><a href="' . esc_url(add_query_arg(LogisticsShell::VIA_MENU, '1', CockpitPage::overviewUrl('masterdata', 'Lagerstruktur'))) . '" style="--taxmod-depth:0" class="taxmod-shell-indent is-current"'), 'D-1134: the group\'s overview opens the group in the navigation, its sub-items shown');
 $pruefe(substr_count($uebersicht, 'class="taxmod-tile-figure"') === 2, 'D-1134: Layout and Platzarten show how many there are');
 // D-1258, his word «auf den hauptseiten mit den tiles sollte als erstes die prozess kette stehen also für we und für wa».
+// Stefan 28.12.2026: the old address of the Wareneingang overview opens the overview of «Einkauf & Wareneingang».
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'inbound'];
 $uebersicht = (new CockpitPage())->render();
+$pruefe(str_contains($uebersicht, 'Einkauf &amp; Wareneingang') && str_contains($uebersicht, '>Einkaufsliste<') && str_contains($uebersicht, '>Unterwegs<'),
+    'the overview of «inbound» is the one of «Einkauf & Wareneingang», its bar from Bedarf to Test');
 // F46 (Stefan 18.12., changes D-1258): the bar ends in «Alle» with its straight end, the order search below it, no tiles.
 $pruefe(str_contains($uebersicht, 'class="taxmod-steps"') && str_contains($uebersicht, 'taxmod-steps-total') && ! str_contains($uebersicht, 'taxmod-tile-label"')
     && strpos($uebersicht, 'class="taxmod-steps"') < strpos($uebersicht, 'taxmod-stock-order-search'), 'F46: the Wareneingang overview is its process bar ending in «Alle» and the order search, no tiles');
@@ -288,7 +307,8 @@ $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'outbound'];
 $pruefe(str_contains((new CockpitPage())->render(), '<nav class="taxmod-steps">WA</nav>'), 'D-1258: the Warenausgang overview shows the bar its module hands over');
 remove_filter(CockpitPage::PROCESS_BAR, $haken, 10);
 // D-1242: the reorder list is named for what it holds.
-$pruefe(in_array('Mindestbestand unterschritten', array_column(LogisticsShell::navigation()->areas()[1]['items'], 'label'), true), 'D-1242: «Nachbestellen» in the menu reads «Mindestbestand unterschritten»');
+// Stefan 28.12.2026 (PR-9, changes D-1242's word): it reads «Mindestbestand» under the group «Einkauf».
+$pruefe(in_array('Mindestbestand', array_column(LogisticsShell::navigation()->areas()[1]['items'], 'label'), true), 'D-1242: «Nachbestellen» in the menu reads «Mindestbestand»');
 
 // D-1241: the cockpit is one item; what is due and the period (D-1167) stand on its one page, the period below.
 $_GET    = ['page' => CockpitPage::PAGE];

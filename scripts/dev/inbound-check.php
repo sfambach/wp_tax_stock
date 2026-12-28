@@ -589,7 +589,7 @@ $wePage = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin
 $pruefe(! str_contains($html, 'name="purchases[]"') || preg_match('/value="wareneingangzurueck-\d+"/', $html) === 1, '«Eingebucht»: «Rückgängig» per position as in the bulk bar');
 $pruefe((! preg_match('/value="positioneinlagern-\d+"/', $angekommen) || preg_match('/value="nichtangekommen-\d+"/', $angekommen) === 1) && preg_match('/value="nichtangekommen-\d+"/', $assignForm) === 0, '«Angekommen»: «Auf Versendet zurückstellen» per position, not before arrival');
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "in_array(\$lock, ['purchase_undetermined', 'purchase_without_thing'], true) ? \$this->arrivedButton(\$assign, \$purchase) . \$this->notArrivedButton(\$assign, \$purchase)")
-    && preg_match('/value="nichtangekommen-\d+"[^>]*(?:title|aria-label)="Nicht angekommen \(zurück zu Versendet bzw\. Bestellt\)"/', $angekommen) === 1, 'Live-Check 43 (Stefan 12.12.): «Nicht angekommen» names where it goes, also on a lot or a purchase without material');
+    && preg_match('/value="nichtangekommen-\d+"[^>]*(?:title|aria-label)="Nicht angekommen \(zurück zu Unterwegs bzw\. Bestellt\)"/', $angekommen) === 1, 'Live-Check 43 (Stefan 12.12.): «Nicht angekommen» names where it goes, also on a lot or a purchase without material');
 $pruefe(str_contains($wePage, "\$to   = InboundPage::orderUrl(absint(\$_POST['order'] ?? 0), \\TaxmodStock\\Core\\InboundStage::tryFrom(\$stay) !== null ? \$stay :") && ! str_contains($wePage, "\$kind === 'wareneingang' && ! (\$failed ?? false) ? 'booked' : 'arrived'"),
     'after every act the order stays in the stage its form stood in; no act jumps on by itself');
 // D-1661: the square is the shared icon button.
@@ -611,7 +611,7 @@ $_GET = ['page' => InboundPage::PAGE, 'order' => $r['o10']];
 $alle = (new InboundPage())->render();
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
 $pruefe(str_contains($alle, 'HDMI-Adapter') && str_contains($alle, 'OLED-Anzeige') && preg_match('#taxmod-steps-total"><a class="taxmod-step is-active#', $alle) === 1
-    && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP1'] . '">Angekommen</a>') && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP2'] . '">Versendet</a>')
+    && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP1'] . '">Angekommen</a>') && str_contains($alle, '#taxmod-stock-purchase-' . $r['kaufP2'] . '">Unterwegs</a>')
     && str_contains($alle, 'taxmod-stock-order-search'), 'F46: «Alle» shows the order partly arrived with both purchases, each with its status, and the search for the next order');
 $hier = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, false, [], 'arrived');
 $weg  = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o10'], InboundPage::BACK, true, [], 'shipped');

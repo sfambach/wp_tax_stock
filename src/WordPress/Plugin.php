@@ -330,6 +330,17 @@ final class Plugin
                 exit;
             }
         });
+        // Stefan 28.12.2026 (card «Ja, wie im Bild»): «Einkauf › Bestellt» is gone — one list «Bestellt», the goods in's. An old
+        // address of the list goes there; an opened order (`order`) keeps its page under purchasing (quantities, way back).
+        add_action('admin_init', static function (): void {
+            if (sanitize_key((string) ($_GET['page'] ?? '')) !== Pages::PURCHASE || sanitize_key((string) ($_GET['tab'] ?? '')) !== 'bestellt' || absint($_GET['order'] ?? 0) > 0 || wp_doing_ajax()
+                || ! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::ofPage(Pages::INBOUND))) {
+                return;
+            }
+
+            wp_safe_redirect(InboundPage::url(['tab' => InboundStage::Ordered->value]));
+            exit;
+        });
         // Only where a setting is saved (options.php) or read over REST: naming the options compiled the 100 KB stock service on every page view (D-1187).
         if (($GLOBALS['pagenow'] ?? '') === 'options.php') {
             add_action('admin_init', [$this, 'registerSettings']);

@@ -194,6 +194,10 @@ final class InboundPage
                 'suggest' => $this->suggested($this->inbound->suggestionsFor(array_values($ids))),
                 // Nacht-Review 12.12. (Rückwege): every ticked order, not only the first.
                 'back'    => $this->applied($this->inbound->markNotArrivedMany(array_values($ids))),
+                // Stefan 28.12.2026: «Bestellt» is one list now; the purchasing's way back («Zurück zur Einkaufsliste») stands here too.
+                'draft'   => current_user_can(StockRights::PURCHASE)
+                    ? $this->applied($this->inbound->stock()->ordersBackToDraft(array_map(fn (int $one): string => (string) ($this->inbound->orderDates()[$one]['received'] ?? ''), array_combine($ids, $ids))))
+                    : Acts::deny(__('No permission.', 'taxmod-stock')),
                 'unbook'  => $this->applied($this->inbound->unbook((int) ($ids[0] ?? 0))),
                 // D-1638, his word 2026-12-02: one purchase, or every purchase of the ticked orders, back under «Angekommen».
                 'fetch'   => $this->fetchedText($this->fetch($ids, absint($_POST['purchase'] ?? 0), $today)),
@@ -313,10 +317,11 @@ final class InboundPage
         if ($tab === self::TEST) {
             $toTest = $this->inbound->lotsToTest();
 
-            return self::processBar($counts, count($toTest), $tab, $total) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->storedList() . $this->findingList();
+            return PurchaseProcess::bar($tab, null, $counts + ['test' => count($toTest), 'all' => $total]) . $this->testList($toTest, absint($_GET['ort'] ?? 0), $search) . $this->storeList() . $this->storedList() . $this->findingList();
         }
 
-        $bar     = self::processBar($counts, $testing ? $this->inbound->toTestCount() : null, $tab, $total);
+        // Stefan 28.12.2026: one bar for purchasing and goods in (Bedarf … Test · Alle).
+        $bar     = PurchaseProcess::bar($tab, null, $counts + ($testing ? ['test' => $this->inbound->toTestCount()] : []) + ['all' => $total]);
         $inTab   = array_keys(array_filter($stages, fn (InboundStage $stage, int $id): bool => $tab === self::ALL ? $stage->inAll(trim($search) !== '') : in_array(InboundStage::tryFrom($tab), $tabsOf[$id], true), ARRAY_FILTER_USE_BOTH));
         // Load time 22.12. (Slot 4: «Archiviert» built every archived order, 418 of 542 ms): a paged tab without search or filter
         // is sorted by the order date alone, and only its page is built.
@@ -372,7 +377,7 @@ final class InboundPage
 
         // D-1500 (D-1462): the search stands in the list's one bar, on the right — not in a row of its own above it.
         $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'), scan: \Taxmod\Core\Renderer\ScanCode::Text->value);
-        $html      = $bar;
+        $html      = $bar . ($tab === InboundStage::Archived->value ? self::demandArchive() : '');
 
         // D-1440, his words 2026-11-18 11:33/11:36: «oder ich zeige gleich die Position», «einbuchen … sollte das Teil des
         // angekommenen Bildschirms sein» — every purchase that arrived as a row under its order's line, one bar, one form.
@@ -810,6 +815,10 @@ final class InboundPage
             $actions['back'] = __('Undo arrived', 'taxmod-stock');
         }
 
+        if ($tab === InboundStage::Ordered->value && current_user_can(StockRights::PURCHASE)) {
+            $actions['draft'] = __('Back to the shopping list', 'taxmod-stock');
+        }
+
         if ($this->inbound->hasTracking()) {
             $actions['refresh'] = __('Update shipment status', 'taxmod-stock');
         }
@@ -1051,6 +1060,12 @@ final class InboundPage
             $html .= $this->trackingButton($order->id, $tab);
         }
 
+        // Stefan 28.12.2026: the way back of «Bestellen» in the one list «Bestellt» — an order without tracking back to its shopping list.
+        if ($stage === InboundStage::Ordered && $order->tracking === [] && current_user_can(StockRights::PURCHASE)) {
+            $html .= $this->button($order->id, 'draft', __('Back to the shopping list', 'taxmod-stock'), $tab, false,
+                __('Put this order back on the shopping list? It is then no longer ordered.', 'taxmod-stock'));
+        }
+
         // Nacht-Review 12.12. (Rückwege, D-1611): «Versendet → Bestellt» in the list row — on the order's own page each number
         // has its own «Entfernen» ({@see details()}).
         if ($stage === InboundStage::Shipped && $order->tracking !== [] && ! $this->detail) {
@@ -1092,6 +1107,7 @@ final class InboundPage
     private const ICONS = [
         'arrived'      => 'yes-alt',
         'back'         => 'undo',
+        'draft'        => 'undo',
         'untrack'      => 'undo',
         'unbook'       => 'undo',
         'fetch'        => 'undo',
@@ -1642,34 +1658,30 @@ final class InboundPage
     }
 
     /**
-     * D-1197, D-1258: the stages of the goods receipt as arrows with their counts, each opening its list; the same bar on the
-     * list and on the Wareneingang overview of the cockpit. «Alle» is no arrow (his word 2026-11-09), only a view by address.
-     *
-     * @param array<string, int> $counts orders per stage, by the stage's tab
-     * @param int|null           $toTest the lots waiting for their test, null when testing is not set up
-     * @param int|null           $total  F46: the orders not archived, counted on «Alle»; null draws «Alle» without a count
+     * Stefan 28.12.2026: «Abgeschlossen › Archiv» holds the finished and the archived demands too — demands whose positions all went
+     * on into shopping lists; their lists stay on the purchasing page, linked here with their counts.
      */
-    public static function processBar(array $counts, ?int $toTest, string $active, ?int $total = null): string
+    private static function demandArchive(): string
     {
-        $tabs = array_map(static fn (InboundStage $stage): array => [$stage->value, self::stageName($stage), $counts[$stage->value] ?? 0], InboundStage::tabs());
-
-        if ($toTest !== null) {
-            $tabs[] = [self::TEST, __('Test', 'taxmod-stock'), $toTest];
+        if (! current_user_can(StockRights::PURCHASE)) {
+            return '';
         }
 
-        // D-1008: «Archiviert» after the working stages.
-        $tabs[] = [InboundStage::Archived->value, self::stageName(InboundStage::Archived), $counts[InboundStage::Archived->value] ?? 0];
-        $url    = static fn (string $slug): string => self::url(['tab' => $slug]);
+        $counts = PurchasePage::stageCounts();
+        $links  = [];
 
-        // F46, Stefan 18.12.: «Alle» closes the row after «Archiviert», with a straight end — every order not archived.
-        return StatusBar::process($tabs, $active, $url, [], $total === null ? [self::ALL, __('All', 'taxmod-stock')] : [self::ALL, __('All', 'taxmod-stock'), $total]);
+        foreach (['beendet' => __('Finished demands', 'taxmod-stock'), 'archiviert' => __('Archived demands', 'taxmod-stock')] as $tab => $label) {
+            $links[] = \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['tab' => $tab]), $label . ' (' . (int) ($counts[$tab] ?? 0) . ')');
+        }
+
+        return '<p class="description">' . implode(' · ', $links) . '</p>';
     }
 
     private static function stageName(InboundStage $stage): string
     {
         return match ($stage) {
             InboundStage::Ordered => __('Ordered', 'taxmod-stock'),
-            InboundStage::Shipped => __('Shipped', 'taxmod-stock'),
+            InboundStage::Shipped => __('In transit', 'taxmod-stock'),
             InboundStage::Arrived => __('Arrived', 'taxmod-stock'),
             InboundStage::Booked  => __('Booked in', 'taxmod-stock'),
             InboundStage::Archived => __('Archived', 'taxmod-stock'),

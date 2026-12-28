@@ -1397,7 +1397,8 @@ $pruefe($offenR !== null && count($s->table('transaction')->all($offenR, $r['v_p
 // unterschritten» reads no node of the book or the Lager whole — the dates come from the orders' own fields, the list below
 // minimum and its count stand on its own tab only.
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'nachbestellen'];
-$unterMin = preg_match('/Mindestbestand unterschritten <span class="count">\((\d+)\)/', (new TaxmodStock\WordPress\Admin\PurchasePage())->render(), $mu) === 1 ? (int) $mu[1] : -1;
+// Stefan 28.12.2026: the count stands in the list's own bar, no longer on a tab of the process bar.
+$unterMin = preg_match('/(\d+) Eintr(?:ag|äge)\b/u', (new TaxmodStock\WordPress\Admin\PurchasePage())->render(), $mu) === 1 ? (int) $mu[1] : -1;
 $_GET     = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf'];
 $buchGanz = [];
 $einkaufHorcher = static function (string $q) use (&$buchGanz): string {
@@ -1413,8 +1414,9 @@ add_filter('query', $einkaufHorcher);
 $bedarfKalt = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 remove_filter('query', $einkaufHorcher);
 $_GET = [];
-$pruefe($buchGanz === [] && $unterMin >= 0 && str_contains($bedarfKalt, 'Mindestbestand unterschritten') && ! str_contains($bedarfKalt, 'Mindestbestand unterschritten <span class="count">'),
-    'D-1692: «Bedarf» reads no node of the book or the Lager whole, «Mindestbestand unterschritten» counts on its own tab only' . ($buchGanz === [] ? '' : ' (read whole: ' . implode(',', array_unique($buchGanz)) . ')'));
+// Stefan 28.12.2026 (PR-9, visible change): «Mindestbestand» left the bar for the menu; «Bedarf» still counts it nowhere.
+$pruefe($buchGanz === [] && $unterMin >= 0 && ! str_contains($bedarfKalt, 'Mindestbestand unterschritten <span class="count">') && str_contains($bedarfKalt, '>Einkaufsliste'),
+    'D-1692: «Bedarf» reads no node of the book or the Lager whole, «Mindestbestand» counts on its own tab only' . ($buchGanz === [] ? '' : ' (read whole: ' . implode(',', array_unique($buchGanz)) . ')'));
 
 // D-1320, his word 2026-11-14 «von bedarf muss man doch auf bestellen und nicht auf nochmal bestellen»: a demand offers «Bestellen»,
 // never «Nochmal bestellen»; the copy stays for what was ordered.
@@ -1596,7 +1598,9 @@ foreach (['bedarf', 'beendet', 'archiviert'] as $reiter) {
 }
 
 $_GET          = [];
-$uebergangOk   = str_contains($seiten['beendet'], '>Beendet') && str_contains($seiten['beendet'], '>Archiviert');
+// Stefan 28.12.2026 (PR-9, visible change): «Beendet» and «Archiviert» left the bar; they are linked from «Abgeschlossen › Archiv»
+// and keep their lists, under the one purchasing bar.
+$uebergangOk   = str_contains($seiten['beendet'], '>Einkaufsliste') && str_contains($seiten['archiviert'], '>Einkaufsliste');
 $uebergegangen = 0;
 
 foreach ($einkaufDienst->table('order')->ids() as $id) {

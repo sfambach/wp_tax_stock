@@ -94,10 +94,11 @@ $labels = static function (int $who): array {
 };
 
 $seen = $labels($stock);
-$pruefe(in_array('stock/group-stock', $seen, true) && in_array('inbound/arrived', $seen, true) && ! in_array('purchasing/to-order', $seen, true), 'Lager: sees Bestand and Wareneingang, not Einkauf');
+// Stefan 28.12.2026 (PR-9): Wareneingang is a group of «Einkauf & Wareneingang» (key 'purchasing'); each item keeps its right.
+$pruefe(in_array('stock/group-stock', $seen, true) && in_array('purchasing/arrived', $seen, true) && ! in_array('purchasing/to-order', $seen, true), 'Lager: sees Bestand and Wareneingang, not Einkauf');
 $pruefe(! in_array('masterdata/structure', $seen, true) && ! in_array('settings/basics', $seen, true) && in_array('settings/user', $seen, true), 'Lager: no Lagerstruktur, no Grundeinstellungen, but own settings');
 $seen = $labels($purchase);
-$pruefe(in_array('purchasing/to-order', $seen, true) && in_array('inbound/arrived', $seen, true) && ! in_array('stock/group-stock', $seen, true), 'Einkauf: sees Einkauf and Wareneingang, not Bestand');
+$pruefe(in_array('purchasing/to-order', $seen, true) && in_array('purchasing/arrived', $seen, true) && ! in_array('stock/group-stock', $seen, true), 'Einkauf: sees Einkauf and Wareneingang, not Bestand');
 $seen = $labels($reader);
 $pruefe(in_array('cockpit/cockpit', $seen, true) && in_array('settings/user', $seen, true) && ! in_array('stock/group-stock', $seen, true) && ! in_array('purchasing/to-order', $seen, true), 'Nur lesen: Cockpit and own settings only (C4)');
 $seen = $labels((int) (get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID'])[0] ?? 1));

@@ -3453,6 +3453,34 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe((bool) preg_match('~<input[^>]*name="number"[^>]*form="' . $leerForm . '"[^>]*>|<input[^>]*form="' . $leerForm . '"[^>]*name="number"[^>]*>~', $leerSeite, $leerNr) && str_contains($leerNr[0], 'value="' . esc_attr($apiNr) . '"'),
         'e2e 12.12. (0.64.392): that row\'s Art.-Nr. is the material\'s «Bezugsquelle» at the shop (' . $apiNr . ')');
 
+    // Stefan 28.12. (AliExpress item number brought EPROMs): a shop's own number asks only that shop — the word-search hits of
+    // others to it, and their errors, are left out; its exact hit stands first.
+    $fremd = static function (mixed $o, string $q) use ($apiShop, $apiNr): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $o['list'] = [...(array) ($o['list'] ?? []),
+            ['merchant' => '__Fremd', 'number' => '__FREMD-' . $q, 'price' => '0.01', 'currency' => 'EUR', 'stock' => 5],
+            ['merchant' => $apiShop, 'number' => $q === $apiNr ? $apiNr : '__AEHNLICH', 'price' => '0.90', 'currency' => 'EUR', 'stock' => 5]];
+        $o['errors']['__Fremd'] = '__FREMD-FEHLER';
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $fremd, 99, 2);
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile];
+    $fremdSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => $apiNr];
+    $tippSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET = [];
+    remove_filter('taxmod_supplier_offers', $fremd, 99);
+    $pruefe(str_contains($fremdSeite, '>' . $apiNr . '<') && ! str_contains($fremdSeite, '__FREMD-' . $apiNr) && ! str_contains($fremdSeite, '__AEHNLICH') && ! str_contains($fremdSeite, '__FREMD-FEHLER'),
+        'Stefan 28.12.: a source number asks only its shop — other shops\' hits and errors to it are left out');
+    $pruefe(str_contains($tippSeite, '__FREMD-' . $apiNr) && strpos($tippSeite, '>' . $apiNr . '<') !== false && strpos($tippSeite, '>' . $apiNr . '<') < (int) strpos($tippSeite, '__FREMD-' . $apiNr),
+        'Stefan 28.12.: a typed search shows every shop, the exact hit first even when another is cheaper');
+    // Stefan 28.12. (Mouser «InvalidCharacters» on «RX24/100W-4Ω±1%»): a number with signs outside ASCII is not asked.
+    $ohmDing = (new StockService())->createThing('__OHM Teil', $r['teile']);
+    (new StockService())->saveSources($ohmDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => 'RX24/100W-4Ω±1%'], 1 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => 'RX24-4R']]);
+    $ohmFragen = array_column((new StockService())->offerQueries($ohmDing, '__OHM Teil'), 'query');
+    $pruefe(! in_array('RX24/100W-4Ω±1%', $ohmFragen, true) && in_array('RX24-4R', $ohmFragen, true), 'Stefan 28.12.: a number with Ω or ± is not sent to the shops (' . implode(', ', $ohmFragen) . ')');
+
     // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): a hit taken in 🔍 only assigns — number to the material, the shop
     // a column with the price in euro; the position stays in the demand, no draft is made.
     $zuVorher = (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines'));

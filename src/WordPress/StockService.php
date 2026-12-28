@@ -16651,6 +16651,12 @@ final class StockService
             $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
             $key   = mb_strtolower($query);
 
+            // Stefan 28.12. (Mouser «InvalidCharacters» for «RX24/100W-4Ω±1%»): a number with signs outside ASCII is no shop's
+            // number — it is left out, not cleaned into another one. The name is made readable by searchableName().
+            if (! $name && preg_match('/[^\x20-\x7E]/', $query) === 1) {
+                return;
+            }
+
             if ($query !== '' && ! isset($seen[$key])) {
                 $seen[$key] = true;
                 $out[]      = ['query' => $query, 'why' => $why, 'name' => $name, 'firm' => $firm];

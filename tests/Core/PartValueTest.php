@@ -54,4 +54,18 @@ final class PartValueTest extends TestCase
         self::assertSame('0R22', PartValue::code(0.22));
         self::assertSame([], PartValue::queries('BC547 · TO-92'));
     }
+
+    /** Stefan 28.12. (TME «1/4W27R» found for 2,7 Ω): the description counts first; without a value there, the number's code. */
+    #[Test]
+    public function the_number_code_counts_only_where_the_description_names_no_value(): void
+    {
+        self::assertSame('27 Ω', PartValue::format(PartValue::other('2,7 Ω · 0207', '', '1/4W27R') ?? []));
+        self::assertNull(PartValue::other('2,7 Ω · 0207', '', 'CF1/4W-2R7'));
+        self::assertNull(PartValue::other('2,7 Ω · 0207', '', '1/4W2.7R'));
+        self::assertNull(PartValue::other('2,7 Ω · 0207', 'Widerstand: Kohle; 2,7Ω; THT', '1/4W27R'));
+        self::assertSame('270 kΩ', PartValue::format(PartValue::other('2,7 Ω · 0207', '', '603-MFR-12FTF52-270K') ?? []));
+        self::assertSame(4700.0, PartValue::ofCode('4K7')['value'] ?? null);
+        self::assertNull(PartValue::ofCode('MFR0W4F270KA50'));
+        self::assertNull(PartValue::other('100 nF · 50 V', '', '100R'));
+    }
 }

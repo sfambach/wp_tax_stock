@@ -936,13 +936,14 @@ final class PurchasePage
         if ($asked !== '') {
             $facts[] = [__('Questions from the shop', 'taxmod-stock'), $asked];
         }
-        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed, the supplier's logo or else the
-        // materials' pictures (his choice: the pictures of what it refers to). Open, its fields stay editable below the head.
+        // Stefan 2026-12-18: the head every record page has — the facts while the order is closed. Stefan 2026-12-28: only the
+        // supplier's logo stands there, the materials' pictures in the positions' first column; no logo, no picture.
+        // Open, its fields stay editable below the head.
         $recordHead = [
             'record'   => $order,
             'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-stock'), $order)) . ($firm === null ? '' : ' · ' . $facts[0][1]),
             'facts'    => $head === [] ? $facts : [],
-            'pictures' => [...($firm === null ? [] : [(int) $firm['record']]), ...$this->linePictures($lines, $purchases)],
+            'pictures' => $firm === null ? [] : [(int) $firm['record']],
         ];
         // D-1665 (G24): the head's fields in the renderer's form layout, not a table of its own.
         $summary = ($head === [] ? '' : ListPage::form([...array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $head)),

@@ -826,6 +826,7 @@ return [
         'Goods in suggests this place for used goods from these groups (not for new goods); empty: the usual suggestion.' => 'Der Wareneingang schlägt diesen Ort für Gebrauchtware aus diesen Gruppen vor (nicht für Neuware); leer: der übliche Vorschlag.',
         'Goods in warns when the unit price lies this much above or below the last order item of the same material; booking in then only works after «Price is right».' => 'Der Wareneingang warnt, wenn der Stückpreis so viel über oder unter der letzten Bestellposition desselben Materials liegt; einbuchen geht dann erst nach «Preis stimmt».',
         'Goods out'                                                                      => 'Warenausgang',
+        'Sales & shipping'                                                               => 'Verkauf & Versand',
         'Goods value according to the file of %1$s: %2$s (without shipping)'             => 'Warenwert laut Datei von %1$s: %2$s (ohne Versand)',
         'Goods-in storage place'                                                         => 'Lagerort Wareneingang',
         'Group'                                                                          => 'Gruppe',

@@ -246,6 +246,17 @@ $_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-h-head'];
 $kopfNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
 $pruefe(str_contains($kopfNav, '>Entwicklung &amp; Fertigung</a>') && str_contains($kopfNav, 'module=__navcheck-h-head') && str_contains($kopfNav, 'aria-current="page">Gruppe K</a>') && substr_count($kopfNav, '>Gruppe K</a>') === 1
     && preg_match('~<li class="taxmod-shell-group"><a href="[^"]*module=__navcheck-h-sub~', $kopfNav) === 1, 'a head page is the group\'s link, marked when open, not listed twice; the nested group stays shut off its branch');
+// Stefan 28.12.2026 (card «Ja, mit Verkauf & Versand»): the area «Warenausgang» reads «Verkauf & Versand», its points by group.
+add_filter(ModulePage::FILTER, static fn (array $pages): array => [...$pages,
+    ['slug' => '__navcheck-o-late', 'label' => 'Spät', 'area' => 'outbound', 'path' => ['Gruppe V'], 'position' => 90, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-o-mid', 'label' => 'Mitte', 'area' => 'outbound', 'path' => ['Gruppe W'], 'position' => 50, 'render' => static fn (): string => ''],
+    ['slug' => '__navcheck-o-first', 'label' => 'Erst', 'area' => 'outbound', 'path' => ['Gruppe V'], 'position' => 1, 'render' => static fn (): string => ''],
+]);
+ModulePage::capture();
+$outArea = array_values(array_filter(LogisticsShell::navigation()->areas(), static fn (array $area): bool => $area['key'] === 'outbound'))[0] ?? [];
+$outKeys = array_column($outArea['items'] ?? [], 'key');
+$pruefe(($outArea['label'] ?? '') === 'Verkauf & Versand' && array_search('module-__navcheck-o-late', $outKeys, true) === array_search('module-__navcheck-o-first', $outKeys, true) + 1,
+    'Verkauf & Versand: the area is named so and the points of one group stand together by position (' . implode(', ', $outKeys) . ')');
 $_GET = ['page' => ModulePage::PAGE, 'module' => '__navcheck-h-member'];
 $kopfNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
 $pruefe(str_contains($kopfNav, 'module=__navcheck-h-sub') && str_contains($kopfNav, 'aria-current="page">Glied</a>'), 'a point in the nested group opens both groups and is marked');

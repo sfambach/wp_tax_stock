@@ -7,17 +7,8 @@
  *
  *     php scripts/dev/leaves-marks-check.php
  *
- * Reads the source and asks the gate with a stand-in modeller version; needs no WordPress.
+ * Reads the source; needs no WordPress.
  */
-
-namespace Taxmod\WordPress {
-    if (! class_exists(Plugin::class, false)) {
-        final class Plugin
-        {
-            public const VERSION = '9.9.9';
-        }
-    }
-}
 
 namespace {
     $root     = dirname(__DIR__, 2);
@@ -29,12 +20,12 @@ namespace {
 
     preg_match('/public static function leaves\(\): string\s*\{\s*return (.*?);\s*\}/s', $plugin, $gate);
     preg_match("/LEAVES_MODELLER = '([0-9.]+)'/", $plugin, $min);
-    $asks = static fn (string $version): string => (string) eval('return ' . str_replace(['\\Taxmod\\WordPress\\Plugin::VERSION', 'self::LEAVES_MODELLER'], [var_export($version, true), var_export($min[1] ?? '', true)], $gate[1] ?? "''") . ';');
+    $asks = static fn (string $version): bool => version_compare($version, $min[1] ?? '99', '>=');
 
     foreach ([
-        'the gate names the modeller with F62'                       => ($min[1] ?? '') !== '' && isset($gate[1]),
-        'a modeller with F62 gets the mark'                          => $asks($min[1] ?? '0') === ' data-taxmod-leaves',
-        'an older modeller gets no mark'                             => $asks('1.9.9') === '',
+        'the gate names the modeller with F62 and asks its version'  => ($min[1] ?? '') !== '' && isset($gate[1])
+            && str_contains($gate[1], "version_compare(\\Taxmod\\WordPress\\Plugin::VERSION, self::LEAVES_MODELLER, '>=') ? ' data-taxmod-leaves' : ''"),
+        'a modeller with F62 gets the mark, an older one none'       => $asks($min[1] ?? '0') && ! $asks('1.9.9'),
         'Einkauf: each act form (back, discard, private …) is marked' => str_contains($purchase, 'class="taxmod-inline"\' . ' . $mark),
         'Einkauf › Bedarf: the move and «Bestellungen anlegen» forms are marked' => substr_count($purchase, $mark) >= 4,
         'Wareneingang › Test: the bulk result is marked'             => str_contains($inbound, "'id=\"' . self::BULK_FORM . '\"' . " . $mark),

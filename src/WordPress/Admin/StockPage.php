@@ -319,8 +319,15 @@ final class StockPage
             return Screen::record($this->openedScreen === '' ? __('Material', 'taxmod-stock') : $this->openedScreen, $record, (string) TAXMOD_STOCK_VERSION);
         }
 
-        // D-1373: the page in the modeller's template.
-        return Screen::settings(__('Warehouse', 'taxmod-stock'), '', '', $html . $question . $this->script($tab === 'wareneingang'), (string) TAXMOD_STOCK_VERSION);
+        // D-1373: the page in the modeller's template. Stefan 28.12. («da fehlt irgendwie der Kopf»): the head names the list it
+        // shows — «Bestand» reached from the menu «Bestand», «Material» under Stammdaten, «Gruppenbestand» — not only «Lager».
+        $title = match (true) {
+            $tab === 'material' => self::asksStock() ? __('Stock', 'taxmod-stock') : __('Material', 'taxmod-stock'),
+            $tab === 'gruppenbestand' => __('Group stock', 'taxmod-stock'),
+            default => __('Warehouse', 'taxmod-stock'),
+        };
+
+        return Screen::settings($title, '', '', $html . $question . $this->script($tab === 'wareneingang'), (string) TAXMOD_STOCK_VERSION);
     }
 
     /** admin-post handler: capability → nonce → validate → sanitize → act → back to the page with a notice. */
@@ -1973,7 +1980,7 @@ final class StockPage
         $money  = $this->stock->lotMoney($ledger->lotsOf($thing));
         $places = $this->stock->places();
         $lines  = [];
-        $html   = '';
+        $rows   = [];
         // Nacht-Review 12.12. (Preise ohne €): the price in the modeller's words, as in the lot table of «Bestand».
         $valueWords = $this->stock->fieldWords($ledger->lotsOf($thing), ['lot_value'])['lot_value'] ?? [];
 
@@ -1982,17 +1989,16 @@ final class StockPage
             $amount   = $value === null ? null : $money->first((int) $value, $s->field('money_amount'));
             $purchase = $lots->first($lot, $s->field('lot_purchase'));
             $built    = $purchase === null ? ($this->stock->producedLots()[$lot] ?? 0) : 0;
+            $price    = $amount === null ? '—' : esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4));
             // Stefan 21.11. 15:08: a lot an order built says «Produktion», not «Inventur».
-            $origin   = ($amount === null ? '' : ' · ' . esc_html($valueWords[$lot] ?? ListPage::number((float) $amount, 4)) . ' ' . esc_html__('per piece', 'taxmod-stock'))
-                // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
-                . ($purchase !== null ? ' · ' . \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
-                    : ($built > 0 ? ' · ' . $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : ' · ' . $this->unboughtOrigin($lot)));
-            // A list item is no table cell: the date as the site writes it, without the sort span.
+            // B14 (Nacht-Review 12.12., U2): the origin as a link to its page, not as bare text.
+            $origin   = $purchase !== null ? \Taxmod\WordPress\Admin\Link::to(PurchasePage::url(['kauf' => (string) (int) $purchase]), __('Order item', 'taxmod-stock') . ' #' . $purchase)
+                : ($built > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : $this->unboughtOrigin($lot));
             $date     = esc_html(ListPage::date(substr((string) $lots->first($lot, $s->field('lot_date')), 0, 10)));
             $at       = array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0);
 
             if ($at === []) {
-                $html .= '<li>' . $date . ' · ' . esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($ledger->restOf($lot))) . $origin . '</li>';
+                $rows[] = [$date, esc_html(ListPage::number($ledger->restOf($lot))), $price, $origin, esc_html('#' . $lot), '—', ''];
 
                 continue;
             }
@@ -2002,8 +2008,8 @@ final class StockPage
             $condition = $s->hasField('lot_condition') ? (string) $lots->first($lot, $s->field('lot_condition')) : '';
 
             foreach ($at as $place => $quantity) {
-                $key = $place . '|' . $date . '|' . $origin . '|' . $condition;
-                $lines[$key] ??= ['place' => (int) $place, 'text' => $date . ' · %s' . $origin, 'quantity' => 0.0, 'lots' => []];
+                $key = $place . '|' . $date . '|' . $price . '|' . $origin . '|' . $condition;
+                $lines[$key] ??= ['place' => (int) $place, 'date' => $date, 'price' => $price, 'origin' => $origin, 'quantity' => 0.0, 'lots' => []];
                 $lines[$key]['quantity'] += $quantity;
                 $lines[$key]['lots'][]    = $lot;
             }
@@ -2015,16 +2021,18 @@ final class StockPage
         $name    = $lines === [] ? '' : (string) ($this->stock->recordLabels([$thing])[$thing] ?? '');
 
         foreach ($lines as $line) {
-            $html .= '<li>' . sprintf($line['text'], esc_html__('Rest', 'taxmod-stock') . ' ' . esc_html(ListPage::number($line['quantity'])))
-                . ' · ' . esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots'])))
+            $rows[] = [$line['date'], esc_html(ListPage::number($line['quantity'])), $line['price'], $line['origin'],
+                esc_html(implode(', ', array_map(static fn (int $lot): string => '#' . $lot, $line['lots']))),
                 // Stefan 28.12.: the place by its last name as in the row above, the whole path on pointing.
-                . ' · ' . \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php')), self::lastOfPath($places[$line['place']] ?? '#' . $line['place']), title: $places[$line['place']] ?? '')
-                . ($withTransfer ? ' ' . $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
-                . implode('', array_map(fn (int $lot): string => ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? ''), $line['lots']))
-                . '</li>';
+                \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $line['place']], admin_url('admin.php')), self::lastOfPath($places[$line['place']] ?? '#' . $line['place']), title: $places[$line['place']] ?? ''),
+                ltrim(($withTransfer ? $this->transferDialog($thing, $line['lots'][0], $line['place'], $line['quantity'], $places, 0, true, $line['lots']) : '')
+                    . implode('', array_map(fn (int $lot): string => ' ' . $this->lotLabel($thing, $lot, $name, $charges[$lot] ?? ''), $line['lots'])))];
         }
 
-        return $html === '' ? '—' : '<ul class="taxmod-flush">' . $html . '</ul>';
+        // Stefan 28.12. («da fehlt irgendwie der Kopf»): the lots of an opened row stand as a small table with its own titles,
+        // not as running text.
+        return $rows === [] ? '—' : \Taxmod\WordPress\Admin\Table::plain([[__('Booking date', 'taxmod-stock')], [__('Quantity', 'taxmod-stock'), GridMarkup::NUMBER],
+            [__('Value per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Origin', 'taxmod-stock')], [__('Lot', 'taxmod-stock')], [__('Storage place', 'taxmod-stock')], [__('Actions', 'taxmod-stock')]], $rows);
     }
 
     /**

@@ -52,7 +52,7 @@ final class PartValue
      *
      * @return ?array{unit: string, value: float}
      */
-    public static function other(string $label, string $text): ?array
+    public static function other(string $label, string $text, string $number = ''): ?array
     {
         $own = self::ofLabel($label);
 
@@ -61,6 +61,8 @@ final class PartValue
         }
 
         $same = array_values(array_filter(self::all($text), static fn (array $v): bool => $v['unit'] === $own['unit']));
+        // Stefan 28.12. (TME «1/4W27R» = 27 Ω for 2,7 Ω): the description counts first; without a value there the number's code.
+        $same = $same === [] && $own['unit'] === 'ohm' && ($coded = self::ofCode($number)) !== null ? [$coded] : $same;
 
         foreach ($same as $value) {
             if (abs($value['value'] - $own['value']) <= 0.005 * $own['value']) {
@@ -69,6 +71,23 @@ final class PartValue
         }
 
         return $same[0] ?? null;
+    }
+
+    /**
+     * The resistance a part number ends with in the R/K/M code: «CF1/4W-2R7» 2,7 Ω, «1/4W27R» 27 Ω, «1/4W2.7R» 2,7 Ω,
+     * «MFR-12FTF52-270K» 270 kΩ, «4K7» 4,7 kΩ.
+     *
+     * @return ?array{unit: string, value: float}
+     */
+    public static function ofCode(string $number): ?array
+    {
+        if (preg_match('/(\d+(?:\.\d+)?)([RrKkM])(\d*)$/', trim($number), $m) !== 1 || (str_contains($m[1], '.') && $m[3] !== '')) {
+            return null;
+        }
+
+        $value = DecimalText::typed($m[1] . ($m[3] === '' ? '' : '.' . $m[3]));
+
+        return $value === null ? null : ['unit' => 'ohm', 'value' => (float) $value * ['r' => 1.0, 'k' => 1e3, 'm' => 1e6][strtolower($m[2])]];
     }
 
     /** A value as people write it: «270 kΩ», «2,7 Ω», «100 nF». */

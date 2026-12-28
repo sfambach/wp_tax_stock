@@ -435,7 +435,7 @@ $kopf = LogisticsShell::wrap(CockpitPage::PAGE, '<p>x</p>');
 // Grenzlauf 22.11. (changes this check, PR-9): an active manufacturing module marks its own page first — the head is the first
 // page marked, whichever module it is; of the two marked here the second never wins.
 $ersterKopf = (string) (array_values(array_filter(ModulePage::all(), static fn (array $m): bool => $m['area'] === 'production' && $m['opens_area']))[0]['slug'] ?? '');
-$pruefe($ersterKopf !== '__navcheck-head-2' && preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">Fertigung<\/a>/', $kopf) === 1 && preg_match('/<a href="[^"]*area=stock[^"]*">Bestand<\/a>/', $kopf) === 1,
+$pruefe($ersterKopf !== '__navcheck-head-2' && preg_match('/<a href="[^"]*module=' . preg_quote($ersterKopf, '/') . '[^"]*">Entwicklung &amp; Fertigung<\/a>/', $kopf) === 1 && preg_match('/<a href="[^"]*area=stock[^"]*">Bestand<\/a>/', $kopf) === 1,
     'D-1372: Fertigung opens the page its module marks (the first of two: ' . $ersterKopf . '), Bestand still its overview');
 
 // D-1483: a record this module keeps opens on its page wherever the modeller links to it — by its own node, and from a node above.

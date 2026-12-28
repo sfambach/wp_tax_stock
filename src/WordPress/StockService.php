@@ -678,7 +678,7 @@ final class StockService
     /**
      * Records with neither «Bezeichnung» nor «Beschreibung» are named by their first filled text field, as the modeller's search
      * shows them — a «Projektart» keeps its name in a field «Name» of its own, and the edit form showed «#145004» (A12, 28.12.).
-     * One read of the words per node.
+     * The fields come from the node read the page already holds, the values from the same kept first values as the names.
      *
      * @param array<int, string> $labels record → label
      * @param array<int, int>    $nodes  record → node
@@ -698,11 +698,11 @@ final class StockService
 
         foreach ($byNode as $node => $ids) {
             $texts = array_keys(array_filter($door->fields($node), static fn (array $f): bool => $f['type'] === 'text' && ! $f['records'] && $f['kind'] !== 'setting'));
-            $words = $texts === [] ? [] : $door->fieldWords($ids, $texts);
+            $table = $texts === [] ? null : $this->labelTable($ids, $texts);
 
-            foreach ($ids as $id) {
+            foreach ($table === null ? [] : $ids as $id) {
                 foreach ($texts as $relation) {
-                    $word = trim((string) ($words[$relation][$id] ?? ''));
+                    $word = trim((string) $table->first($id, $relation));
 
                     if ($word !== '') {
                         $labels[$id] = mb_strlen($word) > 60 ? rtrim(mb_substr($word, 0, 59)) . '…' : $word;

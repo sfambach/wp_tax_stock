@@ -3423,7 +3423,7 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $_GET    = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $mgBedarf];
     $mgSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
     $_GET    = [];
-    $pruefe(str_contains($mgSeite, 'kauft 100 Stück') && str_contains($mgSeite, 'ab 1.000 Stück: 0,60') && str_contains($mgSeite, '0,79'),
+    $pruefe(str_contains($mgSeite, 'kauft 100 Stück') && str_contains($mgSeite, 'ab 1000 Stück: 0,60') && str_contains($mgSeite, '0,79'),
         'Stefan 28.12.: the shop\'s column prices the 100 it sells for 50 wanted, names them and a cheaper higher break');
     // Prüftor 28.12.: minimum and steps come from the kept offer, not from the form — a posted mult of 1000 still buys 100.
     (new StockService())->sourcePicked($mgBedarf, [$mgZeile => ['merchant' => $apiShop, 'number' => '__MENGE-1', 'price' => '0.0079', 'min' => 1000, 'mult' => 1000]]);

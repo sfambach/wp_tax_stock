@@ -15,7 +15,10 @@ final class ApiOffers
      *
      * @param list<array<string, mixed>>  $offers   as the filter `taxmod_supplier_offers` brings them, all shops
      * @param \Closure(string): ?float   $rate     as for {@see OfferComparison::rank()}
-     * @return array{number: string, quantity: string, maker: string, price: float, stock: ?int}|null
+     * Stefan 28.12. (TME sells 100s, cheaper than 50 at Mouser): the minimum and the steps go along, so the demand prices what is
+     * really bought; `better` names a higher break whose total is lower than the quantity's — a hint, never bought by itself.
+     *
+     * @return array{number: string, quantity: string, maker: string, price: float, stock: ?int, min: int, mult: int, better?: array{amount: int, total: float}}|null
      */
     public static function best(array $offers, string $merchant, string $query, int $quantity, \Closure $rate): ?array
     {
@@ -42,7 +45,40 @@ final class ApiOffers
             'maker'    => trim((string) ($best['maker_number'] ?? '')),
             'price'    => round((float) $best['each_ref'], 4),
             'stock'    => isset($best['stock']) && is_numeric($best['stock']) ? (int) $best['stock'] : null,
-        ];
+            'min'      => max(1, (int) ($best['min'] ?? 1)),
+            'mult'     => max(1, (int) ($best['mult'] ?? 1)),
+        ] + self::better($best);
+    }
+
+    /**
+     * A higher price break that costs less in all than the quantity bought, in the reference currency.
+     *
+     * @param array<string, mixed> $best a row of {@see OfferComparison::rank()}
+     * @return array{better?: array{amount: int, total: float}}
+     */
+    public static function better(array $best): array
+    {
+        $price = (float) ($best['price'] ?? 0);
+        $mult  = max(1, (int) ($best['mult'] ?? 1));
+
+        if ($price <= 0.0 || ! is_numeric($best['each_ref'] ?? null)) {
+            return [];
+        }
+
+        $factor = (float) $best['each_ref'] / $price;
+        $found  = null;
+
+        foreach ((array) ($best['breaks'] ?? []) as $break) {
+            $break  = array_values((array) $break);
+            $amount = (int) (ceil(max(1, (int) ($break[0] ?? 0)) / $mult) * $mult);
+            $each   = $break[1] ?? null;
+
+            if ($amount > (int) $best['buy'] && is_numeric($each) && ($total = round((float) $each * $factor * $amount, 2)) < round((float) $best['total_ref'], 2) && ($found === null || $total < $found['total'])) {
+                $found = ['amount' => $amount, 'total' => $total];
+            }
+        }
+
+        return $found === null ? [] : ['better' => $found];
     }
 
     /**

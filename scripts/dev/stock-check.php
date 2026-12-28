@@ -3422,6 +3422,46 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(abs((float) ($prGewaehlt['price'] ?? 0) - 0.15) < 1e-9 && ($prGewaehlt['date'] ?? '') === current_time('Y-m-d'),
         'Stefan 28.12.: «Zuordnen» writes the chosen price with its day at the «Bezugsquelle» (' . json_encode($prGewaehlt) . ')');
 
+    // Stefan 28.12. (50 wanted, TME sells 100s — cheaper than 50 at Mouser): the column prices what is bought, names it, and
+    // «Bestellungen erzeugen» buys it; the rest stays free stock at the receipt.
+    $mgDing = (new StockService())->createThing('__MENGE Teil', $r['teile']);
+    (new StockService())->saveSources($mgDing, [0 => [(string) $c1Quellen['qu_firma'] => (string) $apiFirma, (string) $c1Quellen['qu_nr'] => '__MENGE-1']]);
+    (new StockService())->reorder([$mgDing => '50'], null, '__MENGE Bedarf');
+    $mgBedarf = 0;
+    foreach ((new StockService())->table('order')->ids() as $mgOrder) {
+        if ((new StockService())->table('order')->first((int) $mgOrder, $r['label']) === '__MENGE Bedarf') {
+            $mgBedarf = (int) $mgOrder;
+        }
+    }
+    (new StockService())->setAsked($mgBedarf, [$apiFirma]);
+    $mgFake = static function (mixed $o, string $q) use ($apiShop): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        if ($q === '__MENGE-1') {
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => $q, 'stock' => 15200, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.00785'], [1000, '0.0006']]]];
+        }
+
+        return $o;
+    };
+    add_filter('taxmod_supplier_offers', $mgFake, 10, 2);
+    (new StockService())->askShopApi($mgBedarf, $apiFirma);
+    remove_filter('taxmod_supplier_offers', $mgFake, 10);
+    $mgZeile = (int) ((new StockService())->demandCartOffers($mgBedarf)[0]['purchase'] ?? 0);
+    $_GET    = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $mgBedarf];
+    $mgSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET    = [];
+    $pruefe(str_contains($mgSeite, 'kauft 100 Stück') && str_contains($mgSeite, 'ab 1000 Stück: 0,60') && str_contains($mgSeite, '0,79'),
+        'Stefan 28.12.: the shop\'s column prices the 100 it sells for 50 wanted, names them and a cheaper higher break');
+    // Prüftor 28.12.: minimum and steps come from the kept offer, not from the form — a posted mult of 1000 still buys 100.
+    (new StockService())->sourcePicked($mgBedarf, [$mgZeile => ['merchant' => $apiShop, 'number' => '__MENGE-1', 'price' => '0.0079', 'min' => 1000, 'mult' => 1000]]);
+    $mgMenge = 0.0;
+    $mgListe = new StockService();
+    foreach ($mgListe->table('purchase')->ids() as $mgKauf) {
+        if ((int) ($mgListe->table('purchase')->first((int) $mgKauf, $mgListe->structure()->field('purchase_model')) ?? 0) === $mgDing) {
+            $mgMenge += (float) ($mgListe->table('purchase')->first((int) $mgKauf, $mgListe->structure()->field('purchase_quantity')) ?? 0);
+        }
+    }
+    $pruefe(abs($mgMenge - 100.0) < 1e-9, 'Stefan 28.12.: «Bestellungen erzeugen» buys the 100 the shop sells, not the 50 wanted — a posted mult of 1000 is not read (' . $mgMenge . ')');
+
     // Stefan 12.12. (Karte «Jetzt bauen», D-1758): a shop of the demand without a hit stands in 🔍 as a row of its own —
     // Art.-Nr. and price by hand, «Bestellen» into its list (op source, as «Von Hand»).
     (new StockService())->setAsked($apiBedarf, [$apiFirma]);

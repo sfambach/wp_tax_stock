@@ -423,7 +423,7 @@ final class PurchasePage
             'backLabel' => ['beendet' => __('To «Finished»', 'taxmod-stock'), 'archiviert' => __('To «Archived»', 'taxmod-stock')][$from] ?? __('To the demand', 'taxmod-stock'),
             // Stefan 2026-12-18: the head every record page has; a demand has no pictures of its own, so its materials' stand in.
             'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))]], 'pictures' => $this->linePictures($lines, $purchases)],
-            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
+            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
             'status'    => $this->demandSteps($demand, $lines, $orders, $purchases),
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
@@ -434,7 +434,7 @@ final class PurchasePage
                 ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Create orders', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
                     attributes: ['title' => __('One draft per chosen shop; way back: order → demand', 'taxmod-stock')])]),
                 $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]]),
-            'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('sourcepicked', 'bedarf')
+            'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('sourcepicked', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>')
             . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form, $matrix, $move),
         ];
@@ -898,7 +898,7 @@ final class PurchasePage
         // The ticks serve several acts, so the form carries no «op» of its own: each button sends its own.
         $form     = $tab === 'bestellen' && $lines !== [] ? 'taxmod-stock-draft-move' : '';
         $draft    = $form !== '';
-        $hold     = $form === '' ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '' . \TaxmodStock\WordPress\Plugin::leaves() . '>'
+        $hold     = $form === '' ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '"></form>';
         // Stefan 08.12. (D-1611): in a draft the ticked positions go back into their demand together.

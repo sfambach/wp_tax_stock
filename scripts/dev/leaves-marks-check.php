@@ -22,7 +22,29 @@ namespace {
     preg_match("/LEAVES_MODELLER = '([0-9.]+)'/", $plugin, $min);
     $asks = static fn (string $version): bool => version_compare($version, $min[1] ?? '99', '>=');
 
+    // Prüftor 28.12.: each marked form opener, put together as PHP builds it, read back by DOMDocument — action ends on
+    // admin-post.php and the hidden fields after it stay fields (a lost quote ate the markup up to the next one).
+    $openers = [];
+    preg_match_all("/'<form method=\"post\"[^;]*?" . preg_quote($mark, '/') . "[^;]*?'>'/s", $purchase . $inbound, $found);
+
+    foreach ($found[0] as $code) {
+        $code = preg_replace('/esc_attr\([^()]*(\([^()]*\))?[^()]*\)/', "'taxmod-x'", $code);
+        $code = str_replace(["esc_url(admin_url('admin-post.php'))", $mark, '($confirm === \'\' ? \'\' : ListPage::confirm($confirm))'], ["'/wp-admin/admin-post.php'", "' data-taxmod-leaves'", "''"], $code);
+        $openers[] = (string) eval('return ' . $code . ';');
+    }
+
+    $formsHold = $openers !== [];
+
+    foreach ($openers as $opener) {
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<html><body>' . $opener . '<input type="hidden" name="order" value="1"></form></body></html>');
+        $form  = $dom->getElementsByTagName('form')->item(0);
+        $formsHold = $formsHold && $form !== null && str_ends_with((string) $form->getAttribute('action'), 'admin-post.php')
+            && $form->hasAttribute('data-taxmod-leaves') && $dom->getElementsByTagName('input')->length === 1;
+    }
+
     foreach ([
+        'every marked form keeps its action and its fields (' . count($openers) . ' read back)' => $formsHold && count($openers) >= 3,
         'the gate names the modeller with F62 and asks its version'  => ($min[1] ?? '') !== '' && isset($gate[1])
             && str_contains($gate[1], "version_compare(\\Taxmod\\WordPress\\Plugin::VERSION, self::LEAVES_MODELLER, '>=') ? ' data-taxmod-leaves' : ''"),
         'a modeller with F62 gets the mark, an older one none'       => $asks($min[1] ?? '0') && ! $asks('1.9.9'),

@@ -37,6 +37,9 @@ final class ContactsPage
     private const NOTICE    = 'taxmod_stock_contact_notice_';
     private const UNDO      = 'taxmod_stock_contact_undo_';
     private const BULK_FORM = 'taxmod-stock-contacts-bulk';
+    private const ROW_FORM  = 'taxmod-stock-contacts-row';
+    /** Stefan 28.12.2026: the list shows the active contacts, or under this filter value the archived ones only. */
+    private const ARCHIVED  = 'archiviert';
     private const SEARCH    = 'taxmod-stock-contacts-search';
     private const PER_PAGE  = 50;
     /** The tree overview's name for the open branches the modeller keeps per user (`ListPage::sideTree()`). */
@@ -101,13 +104,27 @@ final class ContactsPage
 
         Acts::nonce(self::ACTION);
 
-        $kind = sanitize_key((string) ($_POST['booking'] ?? ''));
+        $kind = sanitize_key((string) ($_POST['booking'] ?? '')) ?: sanitize_key((string) ($_POST['bulk'] ?? ''));
         $node = absint($_POST['gruppe'] ?? 0);
         $user = get_current_user_id();
-        $back = ['tab' => (string) $node];
+        $back = ['tab' => (string) $node, 'status' => sanitize_key((string) ($_POST['status'] ?? ''))];
+        // A row's button names its contact in its value («loeschen-123»); the bulk bar sends the ticked ones.
+        $one  = preg_match('/^(loeschen|reaktivieren)-(\d+)$/', $kind, $m) === 1 ? (int) $m[2] : 0;
+        $kind = $one > 0 ? $m[1] : $kind;
 
         try {
-            if ($kind === 'neu') {
+            if ($kind === 'loeschen' || $kind === 'reaktivieren') {
+                $picked = $one > 0 ? [$one] : array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+                $done   = $this->stock->deleteOrRetireContacts($picked, $kind === 'loeschen');
+                Notice::remember('success', $kind === 'reaktivieren'
+                    ? __('Reactivated: the contacts are back in the list.', 'taxmod-stock')
+                    : self::deletedText($done['deleted'], $done['archived']), self::NOTICE);
+
+                // From the contact's own page: an archived or reactivated contact stays open; a deleted one is gone.
+                if (absint($_POST['kontakt'] ?? 0) > 0 && $done['deleted'] === 0) {
+                    $back['kontakt'] = (string) absint($_POST['kontakt']);
+                }
+            } elseif ($kind === 'neu') {
                 $created = $this->stock->createContact(
                     $node,
                     sanitize_text_field(wp_unslash((string) ($_POST['name'] ?? ''))),
@@ -136,6 +153,24 @@ final class ContactsPage
 
         wp_safe_redirect(self::url($back));
         exit;
+    }
+
+    /** Stefan 28.12.2026: what «Löschen / Archivieren» did — the unused contacts deleted, those in use archived. */
+    private static function deletedText(int $deleted, int $archived): string
+    {
+        $parts = [];
+
+        if ($deleted > 0) {
+            /* translators: %d: number of contacts */
+            $parts[] = sprintf(_n('%d contact deleted (not in use).', '%d contacts deleted (not in use).', $deleted, 'taxmod-stock'), $deleted);
+        }
+
+        if ($archived > 0) {
+            /* translators: %d: number of contacts */
+            $parts[] = sprintf(_n('%d contact archived (in use).', '%d contacts archived (in use).', $archived, 'taxmod-stock'), $archived);
+        }
+
+        return implode(' ', $parts) . ' ' . __('Back via the list of recent changes.', 'taxmod-stock');
     }
 
     /**
@@ -191,19 +226,30 @@ final class ContactsPage
         // Plan 2.0 N7: the column «Rollen» once the model has the field; the search finds a role too.
         $roles  = $this->stock->hasContactRoles();
         $all    = $this->stock->contacts($node);
-        $rows   = Contacts::filter($all, $search, Wildcard::matches(...));
+        // Stefan 28.12.2026: archived contacts stand only under the filter «Archived», and only they.
+        $status  = sanitize_key((string) ($_GET['status'] ?? '')) === self::ARCHIVED ? self::ARCHIVED : '';
+        $retired = $this->stock->retiredContacts(array_column($all, 'id'));
+        $active  = array_values(array_filter($all, static fn (array $row): bool => ! isset($retired[$row['id']])));
+        $rows    = Contacts::filter(array_values(array_filter($all, static fn (array $row): bool => isset($retired[$row['id']]) === ($status === self::ARCHIVED))), $search, Wildcard::matches(...));
         $paged  = absint($_GET['paged'] ?? 1);
-        $url    = static fn (array $change): string => self::url($change + ['tab' => (string) $node, 's' => $search]);
+        $url    = static fn (array $change): string => self::url($change + ['tab' => (string) $node, 's' => $search, 'status' => $status]);
+        $page   = ListView::page($rows, $paged, self::PER_PAGE);
+        $uses   = $status === self::ARCHIVED ? [] : $this->stock->contactUses(array_column($page, 'id'));
+        $bulk   = $status === self::ARCHIVED
+            ? ['reaktivieren' => [__('Reactivate', 'taxmod-stock'), \Taxmod\WordPress\Rights::WRITE_DATA]]
+            : ['loeschen' => [__('Delete / archive', 'taxmod-stock'), \Taxmod\WordPress\Rights::WRITE_DATA, __('Contacts nobody uses are deleted, those in use are archived. Back via the list of recent changes.', 'taxmod-stock')]];
+        $filter = ListPage::filters(self::SEARCH, [['status', ['' => __('Active', 'taxmod-stock'), self::ARCHIVED => __('Archived', 'taxmod-stock')], $status, __('Status', 'taxmod-stock')]]);
         $count  = sprintf(/* translators: %d: number of contacts */ _n('%d contact', '%d contacts', count($rows), 'taxmod-stock'), count($rows));
         $html   = Screen::title($node === $root ? __('All contacts', 'taxmod-stock') : $tree[$node]['name'])
-            . $this->tiles($tree, $node, $all)
+            . $this->tiles($tree, $node, $active)
             // D-1403, his word 2026-11-16 «was ist aus der einen toolbar geworden»: «Neu» stands in the bulk bar's row; D-1500: the
             // search on the right of the same row.
-            . Bar::bulk(self::BULK_FORM, self::ACTION, [], $count, $node === $root ? '' : '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>',
-                true, [], ListPage::searchBox(self::SEARCH, $search, $roles ? __('Name, group, role, number …', 'taxmod-stock') : __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]));
+            . self::withHidden(Bar::bulk(self::BULK_FORM, self::ACTION, $bulk, $count, ($node === $root ? '' : '<div class="alignleft actions">' . Bar::buttons([[$this->newDialog($node, $tree[$node]['name'])]]) . '</div>') . $filter,
+                true, [], ListPage::searchBox(self::SEARCH, $search, $roles ? __('Name, group, role, number …', 'taxmod-stock') : __('Name, group, number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => (string) $node]), route: self::ACTION), $node, $status)
+            . $this->formStart($node, self::ROW_FORM) . '<input type="hidden" name="status" value="' . esc_attr($status) . '"></form>';
         $body   = '';
 
-        foreach (ListView::page($rows, $paged, self::PER_PAGE) as $row) {
+        foreach ($page as $row) {
             $edit  = esc_url(self::url(['tab' => (string) $node, 'kontakt' => (string) $row['id']]));
             $body .= ListPage::row(self::BULK_FORM, (string) $row['id'], [
                 \Taxmod\WordPress\Admin\Link::to(html_entity_decode($edit), (string) $row['id']),
@@ -211,11 +257,13 @@ final class ContactsPage
                 esc_html($row['group'] === '' ? '—' : $row['group']),
                 ...($roles ? [esc_html(($row['roles'] ?? '') === '' ? '—' : $row['roles'])] : []),
                 esc_html((string) $row['sources']),
-            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)), ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]));
+            ], ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), html_entity_decode($edit)) . ' ' . $this->goButton((int) $row['id'], isset($retired[$row['id']]), $uses[$row['id']] ?? 0, self::ROW_FORM),
+                // Stefan 28.12.2026 «ausklapp button da ohne option»: only a contact some source names opens its materials.
+                (int) $row['sources'] > 0 ? ListPage::lazyDetails(self::DETAILS, ['contact' => (string) $row['id']]) : '');
         }
 
         if ($body === '') {
-            $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('No contact in this group.', 'taxmod-stock') . '</td></tr>';
+            $body = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html($status === self::ARCHIVED ? __('No archived contact in this group.', 'taxmod-stock') : __('No contact in this group.', 'taxmod-stock')) . '</td></tr>';
         }
 
         $columns = [[__('No.', 'taxmod-stock'), '6em'], [__('Name', 'taxmod-stock'), ''], [__('Group', 'taxmod-stock'), '16em']];
@@ -259,7 +307,7 @@ final class ContactsPage
     {
         $back   = self::url(['tab' => (string) $node, 'kontakt' => (string) $contact]);
         // D-1308: «Anlegen zurücknehmen» in the bar.
-        $undo   = [[$this->undoForm($contact, $node)]];
+        $undo   = [[$this->undoForm($contact, $node), $this->goForm($contact, $node)]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $contact, $back, $undo);
         $word   = (string) ($this->stock->contactTree()[$node]['name'] ?? __('Contact', 'taxmod-stock'));
         // Nacht-Review 12.12. (lager-rest Nr. 30): the page is named after the contact, not after its group.
@@ -309,9 +357,47 @@ final class ContactsPage
             . ListPage::button(__('Undo create', 'taxmod-stock'), '', false, 'booking', 'zuruecknehmen', attributes: ['data-taxmod-confirm' => __('Remove the contact just created with all values entered?', 'taxmod-stock')]) . '</form>';
     }
 
-    private function formStart(int $node): string
+    /**
+     * Stefan 28.12.2026: the contact's way out — «Löschen» while nobody uses it, «Archivieren» once something points at it,
+     * «Reaktivieren» for an archived one (D-1611). It asks first; the act is taken back via the recent changes.
+     */
+    private function goButton(int $contact, bool $retired, int $uses, string $form = ''): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        if (! current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA)) {
+            return '';
+        }
+
+        [$icon, $label, $ask, $value] = match (true) {
+            $retired  => [ListPage::ICON_UNDO, __('Reactivate', 'taxmod-stock'), __('Bring this contact back into the list?', 'taxmod-stock'), 'reaktivieren'],
+            $uses > 0 => ['archive',
+                /* translators: %d: number of records */
+                sprintf(_n('Archive (in use by %d record)', 'Archive (in use by %d records)', $uses, 'taxmod-stock'), $uses),
+                __('The contact is in use and is archived: records keep it, the list no longer shows it. Back: «Reactivate» under «Archived».', 'taxmod-stock'), 'loeschen'],
+            default   => [ListPage::ICON_DELETE, __('Delete (not in use)', 'taxmod-stock'), __('Delete this contact? Nothing uses it. Back via the list of recent changes.', 'taxmod-stock'), 'loeschen'],
+        };
+
+        return ListPage::iconButton($icon, $label, '', 'booking', $value . '-' . $contact, $form, attributes: ['data-taxmod-confirm' => $ask]);
+    }
+
+    /** Stefan 28.12.2026: {@see self::goButton()} in the contact's own page, in a form of its own. */
+    private function goForm(int $contact, int $node): string
+    {
+        $button = $this->goButton($contact, isset($this->stock->retiredContacts([$contact])[$contact]), $this->stock->contactUses([$contact])[$contact] ?? 0);
+
+        return $button === '' ? '' : $this->formStart($node) . '<input type="hidden" name="kontakt" value="' . esc_attr((string) $contact) . '">' . $button . '</form>';
+    }
+
+    /** The bulk bar's own form carries the group and the filter back, like the rows' form. */
+    private static function withHidden(string $bar, int $node, string $status): string
+    {
+        $hidden = '<input type="hidden" name="gruppe" value="' . esc_attr((string) $node) . '"><input type="hidden" name="status" value="' . esc_attr($status) . '">';
+
+        return (string) preg_replace('~(<form[^>]*id="' . preg_quote(self::BULK_FORM, '~') . '"[^>]*>)~', '$1' . $hidden, $bar, 1);
+    }
+
+    private function formStart(int $node, string $id = ''): string
+    {
+        return '<form method="post"' . ($id === '' ? '' : ' id="' . esc_attr($id) . '"') . ' action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="gruppe" value="' . esc_attr((string) $node) . '">'
             . wp_nonce_field(self::ACTION, '_wpnonce', true, false);

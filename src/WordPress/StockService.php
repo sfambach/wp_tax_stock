@@ -9285,6 +9285,100 @@ final class StockService
         return $this->modelWrite([['op' => 'remove_record', 'record' => $record]]);
     }
 
+    /**
+     * Stefan 28.12.2026 («tme» created as manufacturer by mistake, «Löschen sollte nur gehen wenn nicht verwendet, ansonsten
+     * archiviert»): how many other records point at each contact — one query for all (CD-7). A contact nobody uses is absent.
+     *
+     * @param list<int> $contacts
+     * @return array<int, int> contact → number of records referring to it
+     */
+    public function contactUses(array $contacts): array
+    {
+        $out = [];
+
+        foreach ($this->modelReferrersOf(array_values(array_unique(array_filter($contacts)))) as $contact => $records) {
+            $count = count(array_diff($records, [$contact]));
+
+            if ($count > 0) {
+                $out[(int) $contact] = $count;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 28.12.2026: the contacts archived — kept for the records that point at them, left out of the contact list unless asked
+     * for. The same field «Archiviert» as a material's or a place's (it lies at the model's base node); one read for all.
+     *
+     * @param list<int> $contacts
+     * @return array<int, true> contact → archived
+     */
+    public function retiredContacts(array $contacts): array
+    {
+        if ($contacts === [] || ! $this->structure()->hasField('retired')) {
+            return [];
+        }
+
+        $words = $this->fieldWords($contacts, ['retired'])['retired'] ?? [];
+
+        return array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
+    /**
+     * Stefan 28.12.2026: «Löschen / Archivieren» of contacts in one act — a contact nobody uses is removed, one in use is archived;
+     * «Reaktivieren» (`$retire` false) brings archived ones back (D-1611). Its change number takes the act back.
+     *
+     * @param list<int> $contacts
+     * @return array{answer: array<string, mixed>, deleted: int, archived: int}
+     */
+    public function deleteOrRetireContacts(array $contacts, bool $retire = true): array
+    {
+        $contacts = array_values(array_unique(array_filter($contacts)));
+
+        if ($contacts === []) {
+            throw StockError::nothingToBook();
+        }
+
+        $known = array_column($this->contacts($this->contactRoot()), 'id', 'id');
+
+        foreach ($contacts as $contact) {
+            if (! isset($known[$contact])) {
+                throw StockError::notAContactGroup($contact);
+            }
+        }
+
+        $s = $this->structure();
+
+        if (! $retire) {
+            if (! $s->hasField('retired')) {
+                throw StockError::cannotRetire(__('the model has no field «Retired»', 'taxmod-stock'));
+            }
+
+            $relation = (string) $s->field('retired');
+
+            return ['answer' => $this->modelWrite(array_map(static fn (int $one): array => ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '0']], $contacts)), 'deleted' => 0, 'archived' => 0];
+        }
+
+        $uses = $this->contactUses($contacts);
+        $used = array_values(array_filter($contacts, static fn (int $one): bool => isset($uses[$one])));
+
+        if ($used !== [] && ! $s->hasField('retired')) {
+            throw StockError::recordInUse('#' . implode(', #', $used) . ': ' . __('in use, and the model has no field «Retired» to archive it', 'taxmod-stock'));
+        }
+
+        $relation = $used === [] ? '' : (string) $s->field('retired');
+        $ops      = [];
+
+        foreach ($contacts as $one) {
+            $ops[] = isset($uses[$one])
+                ? ['op' => 'set_values', 'record' => (string) $one, 'values' => [$relation => '1']]
+                : ['op' => 'remove_record', 'record' => (string) $one];
+        }
+
+        return ['answer' => $this->modelWrite($ops), 'deleted' => count($contacts) - count($used), 'archived' => count($used)];
+    }
+
     /** D-1474: whether the modeller can keep choice lists (0.2.152). */
     public function canKeepChoiceLists(): bool
     {

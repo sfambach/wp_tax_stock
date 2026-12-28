@@ -37,6 +37,7 @@ use TaxmodStock\Core\SplitRow;
 use TaxmodStock\Core\SourcePack;
 use TaxmodStock\Core\StockError;
 use TaxmodStock\Core\StockList;
+use TaxmodStock\Core\SearchFirst;
 use TaxmodStock\Core\Purpose;
 use TaxmodStock\Core\FollowUpBookings;
 use TaxmodStock\Core\Storno;
@@ -1124,13 +1125,20 @@ final class StockPage
         // D-1147: nothing is drawn until a search, a filter or a group asks for it, or «Alle anzeigen».
         $waits     = $branch ? $group === 0 : ListPage::waitsForSearch($view, $group > 0 || $list->filter !== '');
 
-        $packs = $waits ? [] : $this->stock->packsOf(array_keys($all));
+        // Load time 28.12. (Bestandsliste 5.7 s with a search for four rows): with a search, only the materials that can match are
+        // read — the service scoped to them reads their lots, lines and Vorgänge along the references, not the whole book.
+        $parentOf = $waits ? [] : $this->stock->variantParents();
+        $scope    = $waits ? null : $this->searchScope($list->search, $all, $things, $parentOf);
+        $stock    = $scope === null ? $this->stock : $this->stock->scopedToThings($scope);
+        $ids      = $scope ?? array_keys($all);
+
+        $packs = $waits ? [] : $this->stock->packsOf($ids);
         // Ladezeit (17.11.2026): a list waiting for a search draws no row, so it reads no book — before, every opening of
         // «Material» read every lot, line and transaction to show an empty list.
-        $ledger = $waits ? null : $this->stock->ledger();
+        $ledger = $waits ? null : $stock->ledger();
         $lager  = $waits ? null : $this->stock->table('lager');
         // D-1568: the search also finds a material by its other names («DB9», «Sub-D 9») — read once for all, never per row (CD-7).
-        $aliases = $waits ? [] : $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
+        $aliases = $waits ? [] : ($scope === null ? $this->stock->fieldWords($ids, ['thing_aliases'])['thing_aliases'] ?? [] : $this->aliasesRead);
 
         // F42 step 2: retired materials stand only under the filter «Retired», and only they.
         $retired = $waits ? [] : $this->stock->retiredThings();
@@ -1138,21 +1146,21 @@ final class StockPage
 
         // Plan 2.0: the naming parts, the Bauform, what is reserved and ordered and the value per piece — each read once for
         // the whole list (CD-7), only when rows are drawn.
-        $members  = $waits ? [] : array_values(array_filter(array_keys($all), static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
+        $members  = $waits ? [] : array_values(array_filter($ids, static fn (int $id): bool => $group <= 0 || $things->nodeOf($id) === $group || $branch));
         $partOf   = $parts === [] || $members === [] ? [] : $this->stock->namePartsOf($group, $members)['values'];
         // Load time 28.12. (5.7 s): the Bauform, what is ordered and the value per piece are read only where their column shows.
         $shows    = array_flip(array_map(static fn (ListColumn $column): string => $column->key, $view->visible()));
         $formOf   = $forms && $members !== [] && isset($shows['form']) ? $this->formNames($members) : [];
-        $reserved = $waits ? [] : $this->stock->reservedByThing();
-        $ordered  = $waits || ! isset($shows['ordered']) ? [] : $this->stock->orderedByThing();
-        $values   = $members === [] || ! isset($shows['value']) ? [] : $this->stock->valuePerPieceByThing($members);
+        $reserved = $waits ? [] : $stock->reservedByThing();
+        $ordered  = $waits || ! isset($shows['ordered']) ? [] : $stock->orderedByThing();
+        $values   = $members === [] || ! isset($shows['value']) ? [] : $stock->valuePerPieceByThing($members);
         $numeric  = [];
 
         foreach (array_keys($parts) as $relation) {
             $numeric[$relation] = \TaxmodStock\Core\KeyValue::numeric(array_map(static fn (array $one): string => (string) ($one[$relation] ?? ''), $partOf));
         }
 
-        foreach ($waits ? [] : array_keys($all) as $id) {
+        foreach ($waits ? [] : $ids as $id) {
             if (isset($retired[$id]) !== $asksRetired) {
                 continue;
             }
@@ -1208,7 +1216,6 @@ final class StockPage
         }
 
         // D-1479: a parent stands as a row of its own with the sum of its variants' stock.
-        $parentOf = $waits ? [] : $this->stock->variantParents();
         $rows     = $this->withParentRows($rows, $parentOf, $technical, $groups, $things);
 
         if ($waits) {
@@ -1345,6 +1352,64 @@ final class StockPage
     private static function isNamePart(string $key): bool
     {
         return preg_match('/^p\d+$/', $key) === 1;
+    }
+
+    /**
+     * The materials with something left at one of these places — read along the references ({@see StockService::ledgerAt()});
+     * that ledger may hold other lots of the node too, so only those lying here count.
+     *
+     * @param list<int> $places
+     * @return list<int>
+     */
+    private function thingsLyingAt(array $places): array
+    {
+        $ledger = $this->stock->ledgerAt($places);
+        $wanted = array_flip($places);
+        $out    = [];
+
+        foreach ($ledger->things() as $thing) {
+            foreach ($ledger->lotsOf($thing) as $lot) {
+                if (array_intersect_key(array_filter($ledger->placesOf($lot), static fn (float $q): bool => $q > 0.0), $wanted) !== []) {
+                    $out[] = $thing;
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** @var array<int, string> the other names read for {@see searchScope()}, kept for the rows (one read, CD-7) */
+    private array $aliasesRead = [];
+
+    /**
+     * Load time 28.12.: the materials a search can match ({@see SearchFirst}) — by number, name, group path and other names, or by
+     * the path of a place they lie at; null without a search (the whole list is read as before).
+     *
+     * @param array<int, mixed> $all
+     * @param array<int, int>   $parentOf
+     * @return list<int>|null
+     */
+    private function searchScope(string $search, array $all, \TaxmodStock\Core\Things $things, array $parentOf): ?array
+    {
+        $words = array_values(array_filter(preg_split('/\s+/u', trim(\Taxmod\Core\Listing\Wildcard::canonical($search))) ?: [], static fn (string $word): bool => $word !== ''));
+
+        if ($words === []) {
+            return null;
+        }
+
+        $this->aliasesRead = $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
+        $paths             = [];
+        $texts             = [];
+
+        foreach (array_keys($all) as $id) {
+            $node        = $things->nodeOf($id);
+            $paths[$node ?? 0] ??= $node === null ? '' : $this->stock->path($node);
+            $texts[$id]  = array_values(array_filter([(string) $id, $things->word($id), $paths[$node ?? 0], (string) ($this->aliasesRead[$id] ?? '')]));
+        }
+
+        return SearchFirst::candidates($words, $texts, $this->stock->places(), $this->thingsLyingAt(...),
+            \Taxmod\Core\Listing\Wildcard::matches(...), $parentOf);
     }
 
     /**

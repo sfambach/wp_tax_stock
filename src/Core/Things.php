@@ -63,9 +63,11 @@ final class Things
      *
      * @return list<int>
      */
-    public static function known(Structure $structure, Table $lagerRecords, Ledger $ledger): array
+    public static function known(Structure $structure, Table $lagerRecords, Ledger|Table $lots): array
     {
-        $things = $ledger->things();
+        // Load time 28.12. (Bestandsliste): the lots' own records say their material — the whole book (lines, Vorgänge) is not
+        // needed for it; a ledger is still taken where one is at hand.
+        $things = $lots instanceof Ledger ? $lots->things() : array_map(static fn (int $lot): int => (int) $lots->first($lot, $structure->field('lot_thing')), $lots->ids());
 
         foreach ($lagerRecords->ids() as $record) {
             $things[] = (int) $lagerRecords->first($record, $structure->field('lager_thing'));

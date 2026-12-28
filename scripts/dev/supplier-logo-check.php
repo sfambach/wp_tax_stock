@@ -22,6 +22,7 @@ require_once ABSPATH . 'wp-admin/includes/image.php';
 require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodStock\WordPress\Admin\InboundPage;
+use TaxmodStock\WordPress\Admin\PurchasePage;
 use TaxmodStock\WordPress\StockService;
 
 wp_set_current_user(1);
@@ -43,6 +44,9 @@ $k    = $apply([
     ['op' => 'create_record', 'ref' => 'ohne', 'node' => '@firmen', 'values' => [(string) $r['label'] => '__Foto-Firma']],
     ['op' => 'create_record', 'ref' => 'o1', 'node' => (int) $r['ord'], 'values' => [(string) $r['o_hand'] => '__Logo-Firma']],
     ['op' => 'create_record', 'ref' => 'o2', 'node' => (int) $r['ord'], 'values' => [(string) $r['o_hand'] => '__Foto-Firma']],
+    // Earth 28.12. (Amazon 68840, 68897): the firm only as a reference, the merchant text empty.
+    $field('plat', (int) $r['ord'], '__Plattform', '@firmen', 'aggregation', '0..1'),
+    ['op' => 'create_record', 'ref' => 'o3', 'node' => (int) $r['ord']],
 ])['refs'] ?? [];
 $pruefe(isset($k['contact'], $k['kb'], $k['foto'], $k['mit'], $k['ohne'], $k['o1'], $k['o2']), 'two firms, «Bilder» and another picture field, an order of each');
 
@@ -50,12 +54,14 @@ $png  = wp_upload_bits('taxmod-logo-' . wp_generate_password(6, false) . '.png',
 $bild = (int) wp_insert_attachment(['post_mime_type' => 'image/png', 'post_title' => 'taxmod logo', 'post_status' => 'inherit'], $png['file']);
 wp_update_attachment_metadata($bild, wp_generate_attachment_metadata($bild, $png['file']));
 (new StockService())->write([
+    ['op' => 'set_values', 'record' => (string) $k['o3'], 'values' => [(string) $k['plat'] => (string) $k['mit']]],
     ['op' => 'set_values', 'record' => (string) $k['mit'], 'values' => [(string) $k['kb'] => ['values' => ['media:' . $bild]]]],
     ['op' => 'set_values', 'record' => (string) $k['ohne'], 'values' => [(string) $k['foto'] => ['values' => ['media:' . $bild]]]],
 ]);
 
 $struktur = get_option(StockService::OPTION);
 $struktur['nodes']['firm'] = (int) $k['contact'];
+$struktur['fields']['order_platform'] = (int) $k['plat'];
 unset($struktur['fields']['contact_images']);
 update_option(StockService::OPTION, $struktur);
 
@@ -76,6 +82,11 @@ $mit = $logo((int) $k['o1']);
 $pruefe(str_contains($mit, 'taxmod-record-head-image') && str_contains($mit, $file) && str_contains($mit, 'kontakt=' . $k['mit']), '(b) with the role and a picture in «Bilder» the head shows it, linked to the contact');
 $pruefe($logo((int) $k['o2']) === '', '(c) a contact whose picture is in another field shows no logo');
 $pruefe((new StockService())->firmLogos([(int) $k['mit'], (int) $k['ohne']]) === [(int) $k['mit'] => $bild, (int) $k['ohne'] => 0], '(d) firmLogos reads both firms in one call: logo / none');
+
+$stock = new StockService();
+$kopf  = (array) ((new ReflectionMethod(PurchasePage::class, 'orderView'))->invoke(new PurchasePage($stock), 'bestellt', (int) $k['o3'], $stock->table('order'), $stock->table('purchase'))['head'] ?? []);
+$pruefe(str_contains((string) ($kopf['line'] ?? ''), '__Logo-Firma') && str_contains((string) ($kopf['line'] ?? ''), 'kontakt=' . $k['mit']) && ($kopf['pictures'] ?? []) === [(int) $k['mit']],
+    '(e) Einkauf: an order with a firm reference and an empty merchant text names the supplier in the head and asks for its logo');
 
 wp_delete_attachment($bild, true);
 

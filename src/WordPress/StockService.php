@@ -8457,7 +8457,7 @@ final class StockService
     /**
      * Stefan 28.12.: the proposal taken over — the maker number into the material's «Teilenummer» (only where it has none), the
      * C-number as a «Bezugsquelle» of the shop that confirms it (a shop module answers the number with exactly that part).
-     * One act; its way back is {@see self::untakeNumbers()}.
+     * One act, read once for all materials (CD-7); its way back is {@see self::untakeNumbers()}.
      *
      * @param list<int> $things
      * @return array{applied: list<mixed>, taken: int, confirmed: array<int, list<string>>}
@@ -8470,104 +8470,94 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
+        $ids       = array_map('intval', array_keys($proposals));
+        $fields    = $this->makerNumberFields($ids);
+        $sources   = $this->sourcesOfThings($ids);
         $firms     = array_replace([], ...array_values($this->firms() ?: [[]]));
         $confirmed = [];
-        $writes    = [];
+        $changes   = [];
+        $taken     = [];
 
         foreach ($proposals as $thing => $proposal) {
-            $field = $this->makerNumberFieldOf((int) $thing);
+            $thing = (int) $thing;
+            $take  = ['mpn' => '', 'source' => null, 'at' => time()];
 
-            if ($field !== 0 && $proposal['mpn'] !== '') {
-                $writes[(int) $thing]['mpn'] = [$field, $proposal['mpn']];
+            if (($fields[$thing] ?? 0) !== 0 && $proposal['mpn'] !== '') {
+                // A list of one: a maker number such as «74LVC02AD,118» is not split at its comma.
+                $changes[]   = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $fields[$thing] => [$proposal['mpn']]]];
+                $take['mpn'] = $proposal['mpn'];
             }
 
-            if ($proposal['lcsc'] !== '') {
-                foreach (\TaxmodStock\Core\PartNumberSuggestion::confirmedBy($this->askOffers($proposal['lcsc']), $proposal['lcsc']) as $merchant) {
-                    $firm = \TaxmodStock\Core\ApiOffers::firmOf($firms, $merchant, \TaxmodStock\Core\ApiOffers::SHOP_FIRMS);
+            // The shop's answer is an outside call per number, not a read of the model.
+            foreach ($proposal['lcsc'] === '' ? [] : \TaxmodStock\Core\PartNumberSuggestion::confirmedBy($this->askOffers($proposal['lcsc']), $proposal['lcsc']) as $merchant) {
+                $firm = \TaxmodStock\Core\ApiOffers::firmOf($firms, $merchant, \TaxmodStock\Core\ApiOffers::SHOP_FIRMS);
 
-                    if ($firm !== null) {
-                        $writes[(int) $thing]['source'] = [$firm, $proposal['lcsc']];
-                        $confirmed[(int) $thing][]     = $merchant;
-                        break;
-                    }
+                if ($firm !== null) {
+                    $changes            = [...$changes, ...$this->sourceAdded($thing, $sources[$thing] ?? [], $firm, $proposal['lcsc'])];
+                    $take['source']     = [$firm, $proposal['lcsc']];
+                    $confirmed[$thing][] = $merchant;
+                    break;
                 }
+            }
+
+            if ($take['mpn'] !== '' || $take['source'] !== null) {
+                $taken[$thing] = $take;
             }
         }
 
-        if ($writes === []) {
+        if ($changes === []) {
             throw StockError::nothingToBook();
         }
 
-        $applied = $this->modelWhole(function () use ($writes): array {
-            $applied = [];
-
-            foreach ($writes as $thing => $write) {
-                // A list of one: a maker number such as «74LVC02AD,118» is not split at its comma.
-                if (isset($write['mpn'])) {
-                    $applied = [...$applied, ...(array) ($this->modelWrite([['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $write['mpn'][0] => [$write['mpn'][1]]]]])['applied'] ?? [])];
-                }
-
-                if (isset($write['source'])) {
-                    $this->forgetTables('lager', 'source');
-                    $applied = [...$applied, ...(array) ($this->addSource($thing, $write['source'][0], $write['source'][1])['applied'] ?? [])];
-                }
-            }
-
-            return $applied;
-        });
-
-        $kept = get_transient(self::TAKEN_NUMBERS);
-        $kept = is_array($kept) ? $kept : [];
-
-        foreach ($writes as $thing => $write) {
-            $kept[$demand][$thing] = ['mpn' => $write['mpn'][1] ?? '', 'source' => $write['source'] ?? null, 'at' => time()];
-        }
-
-        set_transient(self::TAKEN_NUMBERS, $kept, 14 * DAY_IN_SECONDS);
+        $applied = (array) ($this->modelWrite($changes)['applied'] ?? []);
+        $kept    = $this->takenStore();
+        $kept[$demand] = array_replace((array) ($kept[$demand] ?? []), $taken);
+        $this->keepTaken($kept);
         $this->forgetTables('lager', 'source');
         $this->demandOffers = [];
 
-        return ['applied' => (array) $applied, 'taken' => count($writes), 'confirmed' => $confirmed];
+        return ['applied' => $applied, 'taken' => count($taken), 'confirmed' => $confirmed];
     }
 
     /**
      * The way back of {@see self::takeNumbers()}: the taken maker number leaves the material again where it still stands, the
-     * «Bezugsquelle» it added goes; one act.
+     * «Bezugsquelle» it added goes; one act, read once for all materials. Asked again, there is nothing left to take back.
      *
      * @param list<int> $things
      * @return array{applied: list<mixed>}
      */
     public function untakeNumbers(int $demand, array $things): array
     {
-        $kept  = get_transient(self::TAKEN_NUMBERS);
-        $taken = is_array($kept) ? array_intersect_key((array) ($kept[$demand] ?? []), array_flip(array_map('intval', $things))) : [];
+        $kept  = $this->takenStore();
+        $taken = array_intersect_key((array) ($kept[$demand] ?? []), array_flip(array_map('intval', $things)));
 
         if ($taken === []) {
             throw StockError::nothingToBook();
         }
 
-        $records = $this->modelRecords(array_map('intval', array_keys($taken)));
+        $ids     = array_map('intval', array_keys($taken));
+        $fields  = $this->makerNumberFields($ids, true);
+        $records = $this->modelRecords($ids);
+        $sources = $this->sourcesOfThings($ids);
         $ops     = [];
 
         foreach ($taken as $thing => $take) {
-            $field = $this->makerNumberFieldOf((int) $thing, true);
+            $field = $fields[(int) $thing] ?? 0;
 
             if ($field !== 0 && (string) ($take['mpn'] ?? '') !== '' && SourcePack::key((string) $records?->first((int) $thing, $field)) === SourcePack::key((string) $take['mpn'])) {
                 $ops[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => '']];
             }
 
-            if (is_array($take['source'] ?? null)) {
-                foreach ($this->sourcesOf($this->lagerRecordOf((int) $thing)) as $row) {
-                    if ($row->part !== null && $row->firm === (int) $take['source'][0] && SourcePack::key($row->number) === SourcePack::key((string) $take['source'][1])) {
-                        $ops[] = ['op' => 'remove_record', 'record' => $row->part];
-                    }
+            foreach (is_array($take['source'] ?? null) ? $sources[(int) $thing] ?? [] : [] as $row) {
+                if ($row->part !== null && $row->firm === (int) $take['source'][0] && SourcePack::key($row->number) === SourcePack::key((string) $take['source'][1])) {
+                    $ops[] = ['op' => 'remove_record', 'record' => $row->part];
                 }
             }
         }
 
-        $applied = $ops === [] ? [] : (array) ($this->modelWrite($ops)['applied'] ?? []);
+        $applied       = $ops === [] ? [] : (array) ($this->modelWrite($ops)['applied'] ?? []);
         $kept[$demand] = array_diff_key((array) ($kept[$demand] ?? []), $taken);
-        set_transient(self::TAKEN_NUMBERS, $kept, 14 * DAY_IN_SECONDS);
+        $this->keepTaken($kept);
         $this->forgetTables('lager', 'source');
         $this->demandOffers = [];
 
@@ -8581,13 +8571,65 @@ final class StockService
     /** @return array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}> thing → what was taken over on this demand */
     public function takenNumbers(int $demand): array
     {
-        $kept = get_transient(self::TAKEN_NUMBERS);
+        $kept = $this->takenStore();
 
-        return is_array($kept) && is_array($kept[$demand] ?? null) ? $kept[$demand] : [];
+        return is_array($kept[$demand] ?? null) ? $kept[$demand] : [];
     }
 
-    /** The numbers taken over per demand, for their way back; derived, may be thrown away. */
-    private const TAKEN_NUMBERS = 'taxmod_stock_taken_numbers';
+    /**
+     * Prüftor 28.12. (#835): the numbers taken over per demand, for their way back — an option without autoload (a transient
+     * may vanish with an object cache); what is older than {@see self::TAKEN_DAYS} days goes when it is written next.
+     */
+    public const TAKEN_NUMBERS = 'taxmod_stock_taken_numbers';
+
+    private const TAKEN_DAYS = 14;
+
+    /** @return array<int, array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}>> */
+    private function takenStore(): array
+    {
+        $kept = get_option(self::TAKEN_NUMBERS, []);
+
+        return is_array($kept) ? $kept : [];
+    }
+
+    /** @param array<int, array<int, array<string, mixed>>> $kept */
+    private function keepTaken(array $kept): void
+    {
+        $until = time() - self::TAKEN_DAYS * DAY_IN_SECONDS;
+        $kept  = array_filter(array_map(static fn (array $of): array => array_filter($of, static fn (mixed $take): bool => is_array($take) && (int) ($take['at'] ?? 0) >= $until), $kept));
+
+        $kept === [] ? delete_option(self::TAKEN_NUMBERS) : update_option(self::TAKEN_NUMBERS, $kept, false);
+    }
+
+    /**
+     * The changes adding one «Bezugsquelle» to a material whose sources are known — as {@see self::addSource()}, without reading
+     * them again; nothing where the material has it already. A new Lager record gets a ref of its own, so several go in one act.
+     *
+     * @param list<SourceRow> $rows
+     * @return list<array<string, mixed>>
+     */
+    private function sourceAdded(int $thing, array $rows, int $firm, string $number): array
+    {
+        $s     = $this->structure();
+        $parts = [];
+
+        foreach ($rows as $row) {
+            if ($row->firm === $firm && SourcePack::key($row->number) === SourcePack::key($number)) {
+                return [];
+            }
+
+            $parts[(string) $row->part] = array_filter([
+                (string) $s->field('source_firm')   => $row->firm === null ? '' : (string) $row->firm,
+                (string) $s->field('source_number') => $row->number,
+            ] + ($s->hasField('source_content') ? [(string) $s->field('source_content') => $row->content] : []), static fn (string $v): bool => $v !== '');
+        }
+
+        $parts['new0'] = [(string) $s->field('source_firm') => (string) $firm, (string) $s->field('source_number') => trim($number)];
+        $lager         = $this->lagerRecordOf($thing);
+        $changes       = (new \TaxmodStock\Core\LagerChanges($s))->sourceLines($thing, $lager, $parts, []);
+
+        return $lager !== null ? $changes : array_map(static fn (array $c): array => array_replace($c, isset($c['ref']) ? ['ref' => 'lager' . $thing] : [], ($c['record'] ?? '') === '@lager' ? ['record' => '@lager' . $thing] : []), $changes);
+    }
 
     /**
      * The demand's materials without any number, with the position's text.
@@ -8634,18 +8676,31 @@ final class StockService
     }
 
     /**
-     * The «Teilenummer» field of the material's own node; 0 where it has none or (unless `$any`) already holds a number.
+     * The «Teilenummer» field of each material's own node — one read of the nodes and the maker numbers, the fields once per
+     * node (CD-7); 0 where it has none or (unless `$any`) already holds a number.
+     *
+     * @param list<int> $things
+     * @return array<int, int> thing → field
      */
-    private function makerNumberFieldOf(int $thing, bool $any = false): int
+    private function makerNumberFields(array $things, bool $any = false): array
     {
-        $node   = (int) (array_values($this->nodesOf([$thing]))[0] ?? 0);
-        $fields = $node === 0 ? [] : array_values(array_intersect($this->partNumberFields(), array_map('intval', array_keys($this->modelFields($node)))));
+        $nodes  = $this->nodesOf($things);
+        $makers = $any ? [] : $this->makerKeys($things);
+        $wanted = $this->partNumberFields();
+        $byNode = [];
+        $out    = [];
 
-        if ($fields === []) {
-            return 0;
+        foreach ($things as $thing) {
+            $node = (int) ($nodes[$thing] ?? 0);
+
+            if ($node !== 0 && ! isset($byNode[$node])) {
+                $byNode[$node] = array_values(array_intersect($wanted, array_map('intval', array_keys($this->modelFields($node)))));
+            }
+
+            $out[$thing] = $node !== 0 && ($byNode[$node] ?? []) !== [] && ($any || ($makers[$thing] ?? []) === []) ? (int) $byNode[$node][0] : 0;
         }
 
-        return $any || ($this->makerKeys([$thing])[$thing] ?? []) === [] ? (int) $fields[0] : 0;
+        return $out;
     }
 
     /**

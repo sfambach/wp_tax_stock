@@ -3018,10 +3018,84 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe(str_contains($ganzSeite, 'taxmod-stock-shop-whole') && str_contains($ganzSeite, 'taxmod-stock-shop-best') && str_contains($ganzSeite, '+ Zoll 3,00')
         && str_contains($ganzSeite, '+ Versand 4,95'), 'Stefan 28.12.: «Alles bei einem Shop» with shipping and duty, the only shop with everything marked');
     $pruefe(! array_key_exists($apiDing, (new StockService())->numberSuggestions($apiBedarf, false)['numbers']), 'Stefan 28.12.: a material with a number gets no number proposal');
+
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);
     $pruefe($apiSpalte() === [] && ! in_array($apiFirma, (new StockService())->askedFirms($apiBedarf), true), 'D-1611: ✕ of the column takes the shop and its API prices out again');
     $pruefe($apiStand() === $apiVorher && (new StockService())->table('order')->all($apiBedarf, (new StockService())->structure()->field('order_lines')) === $apiZeilen,
         'D-1314: asking a shop\'s API orders and books nothing');
+
+    // Prüftor 28.12. (#835, PR-9): the way of a proposed number on a real site — the AI's answer laid into its cache, the shop's
+    // answer through the offers filter. Written only where the material has no number, taken back in one step, the second way
+    // back refused; the book and its consistency untouched.
+    $nrDing   = (new StockService())->createThing('__Nr Teil 10k 0805', $r['teile']);
+    $nrMit    = (new StockService())->createThing('__Nr Teil mit Nummer', $r['teile']);
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $nrMit, 'values' => [(string) $e31Feld => 'SCHON-DA-1']]]]);
+    (new StockService())->reorder([$nrDing => '1', $nrMit => '1'], null, '__Nr Bedarf');
+    $nrBedarf = 0;
+    $nrSuche  = new StockService();
+
+    foreach ($nrSuche->table('order')->ids() as $nrOrder) {
+        if ($nrSuche->purchasing()->isDemand((int) $nrOrder, $nrSuche->table('order'))) {
+            foreach ($nrSuche->table('order')->all((int) $nrOrder, $r['o_pos']) as $nrPos) {
+                $nrBedarf = $nrSuche->table('purchase')->first((int) $nrPos, $r['k_mod']) === (string) $nrDing ? (int) $nrOrder : $nrBedarf;
+            }
+        }
+    }
+    $nrDienst = static function () use ($e31Feld): StockService {
+        $d = new StockService();
+        (new ReflectionProperty(StockService::class, 'elementFields'))->setValue($d, ['part_number' => [$e31Feld]]);
+
+        return $d;
+    };
+    $nrWert   = static function (int $ding) use ($e31Feld): string {
+        return (string) ((new ReflectionMethod(StockService::class, 'modelRecords'))->invoke(new StockService(), [$ding])?->first($ding, $e31Feld) ?? '');
+    };
+    $nrQuelle = static function (int $ding) use ($apiFirma): bool {
+        return array_filter((new StockService())->sourcesOfThings([$ding])[$ding] ?? [], static fn (TaxmodStock\Core\SourceRow $q): bool => $q->firm === $apiFirma && $q->number === 'C17414') !== [];
+    };
+    $nrOffen  = (new ReflectionMethod(StockService::class, 'demandLinesWithoutNumbers'))->invoke($nrDienst(), $nrBedarf);
+    $nrSchluessel = new ReflectionMethod(TaxmodStock\WordPress\Ai\Assistant::class, 'cacheKey');
+
+    foreach ($nrOffen as $nrD => $nrText) {
+        set_transient($nrSchluessel->invoke(null, TaxmodStock\Core\PartNumberSuggestion::TASK, TaxmodStock\WordPress\Ai\Assistant::settings()['model'], TaxmodStock\Core\PartNumberSuggestion::SYSTEM,
+            TaxmodStock\Core\PartNumberSuggestion::question((new StockService())->things()->word((int) $nrD), (string) $nrText), TaxmodStock\Core\PartNumberSuggestion::SCHEMA),
+            ['maker' => 'Yageo', 'mpn' => 'RC0805FR-0710KL', 'lcsc' => 'C17414', 'confidence' => 'high', 'note' => 'check'], HOUR_IN_SECONDS);
+    }
+
+    $nrLaden  = static function (mixed $o, string $q) use ($apiShop): array {
+        $o = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+
+        if ($q === 'C17414') {
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => 'C17414', 'stock' => 5000, 'currency' => 'EUR', 'breaks' => [[1, '0.002']]]];
+        }
+
+        return $o;
+    };
+    $nrBuch   = static function (): array {
+        $d = new StockService();
+
+        return [array_map(static fn (string $t): array => $d->table($t)->ids(), array_filter(['transaction', 'line', 'lot'], static fn (string $t): bool => $d->structure()->hasNode($t))), $d->consistency('2026-01-01')];
+    };
+    $nrVorher = $nrBuch();
+    $pruefe(isset($nrOffen[$nrDing]) && ! isset($nrOffen[$nrMit]) && (($nrDienst()->numberSuggestions($nrBedarf, false)['numbers'][$nrDing] ?? null)['mpn'] ?? '') === 'RC0805FR-0710KL',
+        'Prüftor 28.12.: only the material without a number has a proposal, read from the cache without asking');
+    add_filter('taxmod_supplier_offers', $nrLaden, 10, 2);
+    $nrNimm   = $nrDienst()->takeNumbers($nrBedarf, [$nrDing, $nrMit]);
+    remove_filter('taxmod_supplier_offers', $nrLaden, 10);
+    $pruefe($nrNimm['taken'] === 1 && $nrWert($nrDing) === 'RC0805FR-0710KL' && $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1' && ! $nrQuelle($nrMit),
+        'Prüftor 28.12.: taking over writes the maker number and the confirmed C-number as a source, only where the material had no number');
+    $pruefe(isset((new StockService())->takenNumbers($nrBedarf)[$nrDing]) && get_option(StockService::TAKEN_NUMBERS) !== false, 'Prüftor 28.12.: the way back is kept in an option, not a transient');
+    $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
+    $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
+
+    try {
+        $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
+        $pruefe(false, 'Prüftor 28.12.: a second way back is refused');
+    } catch (StockError $e) {
+        $pruefe($e->reason === 'nothing_to_book', 'Prüftor 28.12.: a second way back is refused (' . $e->reason . ')');
+    }
+
+    $pruefe($nrBuch() == $nrVorher, 'Prüftor 28.12.: taking over and back books nothing, the consistency is unchanged');
 
     // Stefan 12.12. «Order API Key»: a draft («Einkaufsliste») of that shop into a new cart over `taxmod_supplier_cart` —
     // its rows with the shop's number, nothing written, and the cart to open afterwards.

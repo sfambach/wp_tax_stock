@@ -1412,7 +1412,7 @@ final class StockPage
 
         $this->aliasesRead = $this->stock->fieldWords(array_keys($all), ['thing_aliases'])['thing_aliases'] ?? [];
         // Prüftor 28.12. (#856): the Bauform is a column of the list since D-1857, so the search finds it here too.
-        $this->formsRead   = $this->stock->structure()->hasField('thing_form') ? $this->formNames(array_keys($all)) : [];
+        $this->formsRead   = $this->stock->structure()->hasField('thing_form') && $this->wordNamesAForm($words) ? $this->formNames(array_keys($all)) : [];
         $paths             = [];
         $texts             = [];
 
@@ -1424,6 +1424,33 @@ final class StockPage
 
         return SearchFirst::candidates($words, $texts, $this->stock->places(), $this->thingsLyingAt(...),
             \Taxmod\Core\Listing\Wildcard::matches(...), $parentOf);
+    }
+
+    /**
+     * Load time 29.12. (search 2.9 s live): the Bauform of every material is read only where a word of the search can be one —
+     * the names of the Bauform tree are a handful, the values a read over all materials. A Bauform that is no node of a tree
+     * (the field points at records) cannot be told apart this way, so then it is read as before.
+     *
+     * @param list<string> $words
+     */
+    private function wordNamesAForm(array $words): bool
+    {
+        $door  = \Taxmod\WordPress\ModelDoor::shared();
+        $names = array_column($door->tree($door->targetOf($this->stock->structure()->field('thing_form'))), 'name');
+
+        if ($names === []) {
+            return true;
+        }
+
+        foreach ($words as $word) {
+            foreach ($names as $name) {
+                if (\Taxmod\Core\Listing\Wildcard::matches((string) $name, $word)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

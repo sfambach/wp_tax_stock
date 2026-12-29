@@ -8641,7 +8641,7 @@ final class StockService
         // Prüftor 29.12.: its way back is read from the changelog of this act — {@see self::takenNumbers()}.
         // The person accepts the AI's proposal: the act says so, and that is how its way back finds it.
         $write   = fn (): array => $this->modelWrite($changes);
-        $applied = (array) ((method_exists(ModelDoor::class, 'confirming') ? ModelDoor::confirming($write) : $write())['applied'] ?? []);
+        $applied = (array) ((Plugin::takenFromLog() ? ModelDoor::confirming($write) : $write())['applied'] ?? []);
         $this->forgetTables('lager', 'source');
         $this->demandOffers = [];
 
@@ -8706,7 +8706,7 @@ final class StockService
     {
         $s = $this->structure();
 
-        if (! method_exists(ModelDoor::class, 'valueSetInAct') || ! method_exists(ModelDoor::class, 'confirming')) {
+        if (! Plugin::takenFromLog()) {
             return [];
         }
 

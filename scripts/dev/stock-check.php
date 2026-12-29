@@ -3125,17 +3125,20 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $pruefe($nrNimm['taken'] === 1 && $nrWert($nrDing) === 'RC0805FR-0710KL' && $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1' && ! $nrQuelle($nrMit),
         'Prüftor 28.12.: taking over writes the maker number and the confirmed C-number as a source, only where the material had no number');
     $nrZurueck = $nrDienst()->takenNumbers($nrBedarf);
-    $pruefe(($nrZurueck[$nrDing]['mpn'] ?? '') === 'RC0805FR-0710KL' && ($nrZurueck[$nrDing]['source'][1] ?? '') === 'C17414' && (int) ($nrZurueck[$nrDing]['act'] ?? 0) > 0
+    $pruefe(! TaxmodStock\WordPress\Plugin::takenFromLog() ? $nrZurueck === [] && get_option('taxmod_stock_taken_numbers') === false : ($nrZurueck[$nrDing]['mpn'] ?? '') === 'RC0805FR-0710KL' && ($nrZurueck[$nrDing]['source'][1] ?? '') === 'C17414' && (int) ($nrZurueck[$nrDing]['act'] ?? 0) > 0
         && ! isset($nrZurueck[$nrMit]) && get_option('taxmod_stock_taken_numbers') === false,
-        'Prüftor 29.12.: the way back is read from the changelog of the act that took the numbers over — no option, no transient (' . json_encode($nrZurueck) . ')');
-    $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
-    $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
-
-    try {
+        'Prüftor 29.12.: the way back is read from the changelog of the act that took the numbers over — no option, no transient; an older modeller shows none (' . json_encode($nrZurueck) . ')');
+    // An older modeller has no way back from the changelog (TAKEN_MODELLER): nothing to take back there.
+    if (TaxmodStock\WordPress\Plugin::takenFromLog()) {
         $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
-        $pruefe(false, 'Prüftor 28.12.: a second way back is refused');
-    } catch (StockError $e) {
-        $pruefe($e->reason === 'nothing_to_book', 'Prüftor 28.12.: a second way back is refused (' . $e->reason . ')');
+        $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
+
+        try {
+            $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
+            $pruefe(false, 'Prüftor 28.12.: a second way back is refused');
+        } catch (StockError $e) {
+            $pruefe($e->reason === 'nothing_to_book', 'Prüftor 28.12.: a second way back is refused (' . $e->reason . ')');
+        }
     }
 
     $pruefe($nrBuch() == $nrVorher, 'Prüftor 28.12.: taking over and back books nothing, the consistency is unchanged');

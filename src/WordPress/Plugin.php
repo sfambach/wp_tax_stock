@@ -211,6 +211,15 @@ final class Plugin
     /** D-1861 (Stefan 28.12.2026): from this modeller on a tab names its `process` and takes added lines (SettingsScreen::TAB_LINES_FILTER, wp-taxonomy-modeler#1022) — Einstellungen › Prozesse. */
     public const PROCESS_MODELLER = '1.9.11';
 
+    /** Prüftor 29.12. (#874): from this modeller on a module writes acts confirmed by the person and reads its way back from the changelog (ModelDoor::confirming, ::valueSetInAct, wp-taxonomy-modeler#1041; «value appended» of a list field since the follow-up PR); the Prüftor sets the released version. */
+    public const TAKEN_MODELLER = '1.9.13';
+
+    /** Whether the modeller has {@see TAKEN_MODELLER}: the way back of taken-over numbers from the changelog. */
+    public static function takenFromLog(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::TAKEN_MODELLER, '>=');
+    }
+
     /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Einkauf, Wareneingang). */
     public static function leaves(): string
     {

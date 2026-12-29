@@ -2912,7 +2912,7 @@ if ($leerLot === 0) {
 }
 
 // E31 (e2e 12.12.): «Warenkorb einlesen» finds a material by the maker number the file carries — one material only, trimmed.
-$e31Feld = (int) (wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'add_field', 'ref' => 't', 'node' => (string) $r['teile'], 'name' => '__Herstellernummer E31', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1']]])['refs']['t'] ?? 0);
+$e31Feld = (int) (wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'add_field', 'ref' => 't', 'node' => (string) $r['teile'], 'name' => '__Herstellernummer E31', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..*']]])['refs']['t'] ?? 0);
 $e31     = [];
 foreach (['eins' => 'E31-ABC 123', 'zwei' => 'E31-DUP-7', 'drei' => 'E31-DUP-7'] as $wort => $nummer) {
     $e31[$wort] = (new StockService())->createThing('__E31 ' . $wort, $r['teile']);
@@ -3124,15 +3124,21 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     remove_filter('taxmod_supplier_offers', $nrLaden, 10);
     $pruefe($nrNimm['taken'] === 1 && $nrWert($nrDing) === 'RC0805FR-0710KL' && $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1' && ! $nrQuelle($nrMit),
         'Prüftor 28.12.: taking over writes the maker number and the confirmed C-number as a source, only where the material had no number');
-    $pruefe(isset((new StockService())->takenNumbers($nrBedarf)[$nrDing]) && get_option(StockService::TAKEN_NUMBERS) !== false, 'Prüftor 28.12.: the way back is kept in an option, not a transient');
-    $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
-    $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
-
-    try {
+    $nrZurueck = $nrDienst()->takenNumbers($nrBedarf);
+    $pruefe(! TaxmodStock\WordPress\Plugin::takenFromLog() ? $nrZurueck === [] && get_option('taxmod_stock_taken_numbers') === false : ($nrZurueck[$nrDing]['mpn'] ?? '') === 'RC0805FR-0710KL' && ($nrZurueck[$nrDing]['how'] ?? '') === 'appended' && ($nrZurueck[$nrDing]['source'][1] ?? '') === 'C17414' && (int) ($nrZurueck[$nrDing]['act'] ?? 0) > 0
+        && ! isset($nrZurueck[$nrMit]) && get_option('taxmod_stock_taken_numbers') === false,
+        'Prüftor 29.12.: the way back is read from the changelog of the act that took the numbers over (appended to the list field, Earth 29.12.) — no option, no transient; an older modeller shows none (' . json_encode($nrZurueck) . ')');
+    // An older modeller has no way back from the changelog (TAKEN_MODELLER): nothing to take back there.
+    if (TaxmodStock\WordPress\Plugin::takenFromLog()) {
         $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
-        $pruefe(false, 'Prüftor 28.12.: a second way back is refused');
-    } catch (StockError $e) {
-        $pruefe($e->reason === 'nothing_to_book', 'Prüftor 28.12.: a second way back is refused (' . $e->reason . ')');
+        $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
+
+        try {
+            $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
+            $pruefe(false, 'Prüftor 28.12.: a second way back is refused');
+        } catch (StockError $e) {
+            $pruefe($e->reason === 'nothing_to_book', 'Prüftor 28.12.: a second way back is refused (' . $e->reason . ')');
+        }
     }
 
     $pruefe($nrBuch() == $nrVorher, 'Prüftor 28.12.: taking over and back books nothing, the consistency is unchanged');

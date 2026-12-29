@@ -8638,10 +8638,10 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        $applied = (array) ($this->modelWrite($changes)['applied'] ?? []);
-        $kept    = $this->takenStore();
-        $kept[$demand] = array_replace((array) ($kept[$demand] ?? []), $taken);
-        $this->keepTaken($kept);
+        // Prüftor 29.12.: its way back is read from the changelog of this act — {@see self::takenNumbers()}.
+        // The person accepts the AI's proposal: the act says so, and that is how its way back finds it.
+        $write   = fn (): array => $this->modelWrite($changes);
+        $applied = (array) ((method_exists(ModelDoor::class, 'confirming') ? ModelDoor::confirming($write) : $write())['applied'] ?? []);
         $this->forgetTables('lager', 'source');
         $this->demandOffers = [];
 
@@ -8657,8 +8657,7 @@ final class StockService
      */
     public function untakeNumbers(int $demand, array $things): array
     {
-        $kept  = $this->takenStore();
-        $taken = array_intersect_key((array) ($kept[$demand] ?? []), array_flip(array_map('intval', $things)));
+        $taken = array_intersect_key($this->takenNumbers($demand), array_flip(array_map('intval', $things)));
 
         if ($taken === []) {
             throw StockError::nothingToBook();
@@ -8684,9 +8683,7 @@ final class StockService
             }
         }
 
-        $applied       = $ops === [] ? [] : (array) ($this->modelWrite($ops)['applied'] ?? []);
-        $kept[$demand] = array_diff_key((array) ($kept[$demand] ?? []), $taken);
-        $this->keepTaken($kept);
+        $applied = $ops === [] ? [] : (array) ($this->modelWrite($ops)['applied'] ?? []);
         $this->forgetTables('lager', 'source');
         $this->demandOffers = [];
 
@@ -8697,38 +8694,82 @@ final class StockService
         return ['applied' => $applied];
     }
 
-    /** @return array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}> thing → what was taken over on this demand */
+    /**
+     * Prüftor 29.12. (way back from the changelog, never from an option or transient): what {@see self::takeNumbers()} took over
+     * for the materials of a demand — the maker number an act confirmed by a person set where the material had none (the
+     * changelog's `confirmed_by`, {@see ModelDoor::confirming()}), still standing and at most {@see self::TAKEN_DAYS} days ago,
+     * and the «Bezugsquelle» that same act created. Nothing is kept beside the model.
+     *
+     * @return array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int, act: int}> thing → what was taken over
+     */
     public function takenNumbers(int $demand): array
     {
-        $kept = $this->takenStore();
+        $s = $this->structure();
 
-        return is_array($kept[$demand] ?? null) ? $kept[$demand] : [];
+        if (! method_exists(ModelDoor::class, 'valueSetInAct') || ! method_exists(ModelDoor::class, 'confirming')) {
+            return [];
+        }
+
+        $purchases = $this->table('purchase');
+        $things    = [];
+
+        foreach (array_map('intval', $this->table('order')->all($demand, $s->field('order_lines'))) as $line) {
+            $thing = (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0);
+
+            if ($thing > 0) {
+                $things[$thing] = true;
+            }
+        }
+
+        $ids     = array_keys($things);
+        $fields  = $ids === [] ? [] : $this->makerNumberFields($ids, true);
+        $byField = [];
+
+        foreach (array_filter($fields) as $thing => $field) {
+            $byField[$field][] = (int) $thing;
+        }
+
+        $since   = time() - self::TAKEN_DAYS * DAY_IN_SECONDS;
+        $records = $byField === [] ? null : $this->modelRecords(array_keys(array_filter($fields)));
+        $acts    = [];
+
+        foreach ($byField as $field => $of) {
+            foreach (ModelDoor::valueSetInAct($of, (int) $field) as $thing => $set) {
+                $now = trim((string) $records?->first((int) $thing, (int) $field));
+
+                // Taken over: confirmed by a person as {@see self::takeNumbers()} writes, where the field was empty, still standing,
+                // and not older than the way back lasts.
+                if (($set['confirmed_by'] ?? null) !== null && trim((string) $set['before']) === '' && $now !== '' && SourcePack::key($now) === SourcePack::key((string) $set['after'])
+                    && ($at = (new \DateTimeImmutable($set['at'], wp_timezone()))->getTimestamp()) >= $since) {
+                    $acts[(int) $thing] = ['mpn' => $now, 'source' => null, 'at' => $at, 'act' => (int) $set['act']];
+                }
+            }
+        }
+
+        $sources = $acts === [] ? [] : $this->sourcesOfThings(array_keys($acts));
+        $parts   = [];
+
+        foreach ($sources as $thing => $rows) {
+            foreach ($rows as $row) {
+                if ($row->part !== null && $row->firm !== null && trim($row->number) !== '') {
+                    $parts[$row->part] = [(int) $thing, $row];
+                }
+            }
+        }
+
+        foreach ($parts === [] ? [] : ModelDoor::createdInAct(array_keys($parts)) as $part => $act) {
+            [$thing, $row] = $parts[$part];
+
+            if (($acts[$thing]['act'] ?? 0) === (int) $act) {
+                $acts[$thing]['source'] = [(int) $row->firm, trim($row->number)];
+            }
+        }
+
+        return $acts;
     }
 
-    /**
-     * Prüftor 28.12. (#835): the numbers taken over per demand, for their way back — an option without autoload (a transient
-     * may vanish with an object cache); what is older than {@see self::TAKEN_DAYS} days goes when it is written next.
-     */
-    public const TAKEN_NUMBERS = 'taxmod_stock_taken_numbers';
-
+    /** Prüftor 28.12. (#835): how many days the way back of taken-over numbers is offered. */
     private const TAKEN_DAYS = 14;
-
-    /** @return array<int, array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int}>> */
-    private function takenStore(): array
-    {
-        $kept = get_option(self::TAKEN_NUMBERS, []);
-
-        return is_array($kept) ? $kept : [];
-    }
-
-    /** @param array<int, array<int, array<string, mixed>>> $kept */
-    private function keepTaken(array $kept): void
-    {
-        $until = time() - self::TAKEN_DAYS * DAY_IN_SECONDS;
-        $kept  = array_filter(array_map(static fn (array $of): array => array_filter($of, static fn (mixed $take): bool => is_array($take) && (int) ($take['at'] ?? 0) >= $until), $kept));
-
-        $kept === [] ? delete_option(self::TAKEN_NUMBERS) : update_option(self::TAKEN_NUMBERS, $kept, false);
-    }
 
     /**
      * The changes adding one «Bezugsquelle» to a material whose sources are known — as {@see self::addSource()}, without reading

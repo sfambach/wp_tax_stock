@@ -3124,7 +3124,10 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     remove_filter('taxmod_supplier_offers', $nrLaden, 10);
     $pruefe($nrNimm['taken'] === 1 && $nrWert($nrDing) === 'RC0805FR-0710KL' && $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1' && ! $nrQuelle($nrMit),
         'Prüftor 28.12.: taking over writes the maker number and the confirmed C-number as a source, only where the material had no number');
-    $pruefe(isset((new StockService())->takenNumbers($nrBedarf)[$nrDing]) && get_option(StockService::TAKEN_NUMBERS) !== false, 'Prüftor 28.12.: the way back is kept in an option, not a transient');
+    $nrZurueck = $nrDienst()->takenNumbers($nrBedarf);
+    $pruefe(($nrZurueck[$nrDing]['mpn'] ?? '') === 'RC0805FR-0710KL' && ($nrZurueck[$nrDing]['source'][1] ?? '') === 'C17414' && (int) ($nrZurueck[$nrDing]['act'] ?? 0) > 0
+        && ! isset($nrZurueck[$nrMit]) && get_option('taxmod_stock_taken_numbers') === false,
+        'Prüftor 29.12.: the way back is read from the changelog of the act that took the numbers over — no option, no transient (' . json_encode($nrZurueck) . ')');
     $nrDienst()->untakeNumbers($nrBedarf, [$nrDing]);
     $pruefe($nrWert($nrDing) === '' && ! $nrQuelle($nrDing) && $nrWert($nrMit) === 'SCHON-DA-1', 'Prüftor 28.12.: the way back removes the maker number and the source again');
 

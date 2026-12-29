@@ -2824,7 +2824,45 @@ final class StockService
         // Lauf 8: a role on a node the model no longer has (e.g. after the way back of a model act) is named, it breaks nothing.
         $found['stale_roles'] = $this->staleRoles();
 
+        // Stefan 29.12.2026: one bare board material per revision, whichever fab it came from.
+        $found['board_twice'] = $this->boardsTwice();
+
         return $found;
+    }
+
+    /**
+     * Stefan 29.12.2026: the revisions with more than one bare board material — read only; merging stays his call per case.
+     *
+     * @return list<array{revision: int, boards: list<int>, variant: bool}> variant: bought under other names — an own variant?
+     */
+    public function boardsTwice(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('bare_board') || ! $s->hasField('bare_board_revision') || ! self::nodeAlive($s->node('bare_board'))) {
+            return [];
+        }
+
+        $boards = $this->table('bare_board');
+        $of     = [];
+
+        foreach ($boards->ids() as $board) {
+            $of[(int) $board] = (int) ($boards->first($board, $s->field('bare_board_revision')) ?? 0);
+        }
+
+        // The names a board was bought under: its stock records' labels («Leiterplatte <Gerber file>»).
+        $names = [];
+        $lager = $this->table('lager');
+
+        foreach ($lager->ids() as $record) {
+            $thing = (int) ($lager->first($record, $s->field('lager_thing')) ?? 0);
+
+            if (isset($of[$thing])) {
+                $names[$thing][] = (string) ($lager->first($record, $s->field('label')) ?? '');
+            }
+        }
+
+        return \TaxmodStock\Core\BoardsPerRevision::twice($of, $names);
     }
 
     /** Plan 2.0 B3: what lies on a resource longer than this is a finding — it was taken and not put down. */

@@ -65,7 +65,9 @@ final class Structure
         // D-1541: the test rules and their filters «Feld · Operator · Wert»; D-1558: the root of every rule type.
         'test_rule', 'test_rule_filter', 'rules_root',
         // Stage 1.2 step 1 (Stefan 23.12. «Ja, schrittweise»): the stored place stock — material × place × lot × quantity.
-        'place_stock'];
+        'place_stock',
+        // Stefan 29.12.2026: the bare board materials (branch «Platine»); two naming one revision are a finding.
+        'bare_board'];
 
     /** Fields the module uses when they are there and leaves out when they are not. */
     /** D-1303: the stages a lot from production runs through, in this order; «In Reparatur» and «Verschrottet» step aside. */
@@ -104,6 +106,8 @@ final class Structure
         'contact_images',
         // Stage 1.2 step 1: a place stock row's lot, place, material, quantity; step 2: its Bezug (reservation, Stefan 23.12.).
         'place_stock_lot', 'place_stock_location', 'place_stock_thing', 'place_stock_quantity', 'place_stock_reference',
+        // Stefan 29.12.2026: the revision a bare board material is the board of.
+        'bare_board_revision',
         // D-1019: the base unit the Lager view counts in, and how much of it one pack of a source holds.
         'lager_unit', 'lager_prefix', 'source_content',
         // Stefan 16.12. (changes D-1314): the latest price of a source — price each, from which quantity, of which day.

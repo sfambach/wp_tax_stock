@@ -1,5 +1,6 @@
 {
     "nodes": {
+        "bare_board": 149000110408,
         "part_number": 149000111455,
         "lager": 149000110147,
         "lot": 149000110148,
@@ -44,6 +45,7 @@
         "cut_loss_element": 149000111600
     },
     "fields": {
+        "bare_board_revision": 149000110605,
         "label": 149000103839,
         "description": 149000107372,
         "lager_thing": 149000110113,

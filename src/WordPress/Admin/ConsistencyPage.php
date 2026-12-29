@@ -59,6 +59,7 @@ final class ConsistencyPage
             'place_stock'       => __('Stored place stock differs from the bookings', 'taxmod-stock'),
             'underway'          => __('Taken and not put down for a week', 'taxmod-stock'),
             'stale_roles'       => __('Role on a node no longer in the model', 'taxmod-stock'),
+            'board_twice'       => __('Two board materials for one revision', 'taxmod-stock'),
         ];
     }
 
@@ -148,6 +149,8 @@ final class ConsistencyPage
                     /* translators: 1: role, 2: node id */
                     default => __('Role «%1$s»: node %2$d is no longer in the model — remove the role under Settings › Structure', 'taxmod-stock'),
                 }, esc_html((string) $row['role']), (int) $row['node']), 0, '', ''],
+                // Stefan 29.12.2026: one board material per revision; which one stays is decided per case.
+                'board_twice'       => [sprintf(/* translators: 1: link to the revision, 2: links to the board materials */ (! empty($row['variant']) ? __('Revision %1$s: board materials %2$s, bought under other names — own variant without its revision?', 'taxmod-stock') : __('Revision %1$s: board materials %2$s', 'taxmod-stock')), self::record((int) $row['revision']), implode(', ', array_map(static fn (int $board): string => \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($board, 'bestand'), '#' . $board), array_map('intval', (array) $row['boards'])))), 0, '', ''],
                 default             => ['', 0, '', ''],
             };
             $any   = $any || $pick !== '';

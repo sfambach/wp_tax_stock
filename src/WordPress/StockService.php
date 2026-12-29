@@ -8672,8 +8672,12 @@ final class StockService
         foreach ($taken as $thing => $take) {
             $field = $fields[(int) $thing] ?? 0;
 
-            if ($field !== 0 && (string) ($take['mpn'] ?? '') !== '' && SourcePack::key((string) $records?->first((int) $thing, $field)) === SourcePack::key((string) $take['mpn'])) {
-                $ops[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => '']];
+            $held = array_values(array_filter(array_map('trim', $records?->all((int) $thing, $field) ?? [])));
+            $left = array_values(array_filter($held, static fn (string $v): bool => SourcePack::key($v) !== SourcePack::key((string) ($take['mpn'] ?? ''))));
+
+            // Only the taken number goes: a list field keeps the numbers beside it (Earth 29.12.), a single one is cleared.
+            if ($field !== 0 && (string) ($take['mpn'] ?? '') !== '' && count($left) < count($held)) {
+                $ops[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $field => ($take['how'] ?? 'set') === 'appended' && $left !== [] ? ['values' => $left] : '']];
             }
 
             foreach (is_array($take['source'] ?? null) ? $sources[(int) $thing] ?? [] : [] as $row) {
@@ -8700,7 +8704,7 @@ final class StockService
      * changelog's `confirmed_by`, {@see ModelDoor::confirming()}), still standing and at most {@see self::TAKEN_DAYS} days ago,
      * and the «Bezugsquelle» that same act created. Nothing is kept beside the model.
      *
-     * @return array<int, array{mpn: string, source: ?array{0: int, 1: string}, at: int, act: int}> thing → what was taken over
+     * @return array<int, array{mpn: string, how: 'set'|'appended', source: ?array{0: int, 1: string}, at: int, act: int}> thing → what was taken over
      */
     public function takenNumbers(int $demand): array
     {
@@ -8735,13 +8739,16 @@ final class StockService
 
         foreach ($byField as $field => $of) {
             foreach (ModelDoor::valueSetInAct($of, (int) $field) as $thing => $set) {
-                $now = trim((string) $records?->first((int) $thing, (int) $field));
+                $now   = array_map(static fn (string $v): string => SourcePack::key($v), array_filter(array_map('trim', $records?->all((int) $thing, (int) $field) ?? [])));
+                $wrote = trim((string) ($set['after'] ?? ''));
+                $how   = (string) ($set['how'] ?? 'set');
 
-                // Taken over: confirmed by a person as {@see self::takeNumbers()} writes, where the field was empty, still standing,
-                // and not older than the way back lasts.
-                if (($set['confirmed_by'] ?? null) !== null && trim((string) $set['before']) === '' && $now !== '' && SourcePack::key($now) === SourcePack::key((string) $set['after'])
+                // Taken over: confirmed by a person as {@see self::takeNumbers()} writes — appended to a list field (Earth 29.12.:
+                // «Teilenummer» is one) or set where the field was empty —, still standing, not older than the way back lasts.
+                if (($set['confirmed_by'] ?? null) !== null && $wrote !== '' && ($how === 'appended' || trim((string) $set['before']) === '')
+                    && in_array(SourcePack::key($wrote), $now, true)
                     && ($at = (new \DateTimeImmutable($set['at'], wp_timezone()))->getTimestamp()) >= $since) {
-                    $acts[(int) $thing] = ['mpn' => $now, 'source' => null, 'at' => $at, 'act' => (int) $set['act']];
+                    $acts[(int) $thing] = ['mpn' => $wrote, 'how' => $how === 'appended' ? 'appended' : 'set', 'source' => null, 'at' => $at, 'act' => (int) $set['act']];
                 }
             }
         }

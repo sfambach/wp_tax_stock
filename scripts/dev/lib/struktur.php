@@ -14,7 +14,9 @@ use TaxmodStock\WordPress\StockService;
 $field = static fn (string $ref, int|string $node, string $name, int|string $target, string $kind, string $mult): array
     => ['op' => 'add_field', 'ref' => $ref, 'node' => $node, 'name' => $name, 'target' => $target, 'kind' => $kind, 'multiplicity' => $mult];
 
-$apply = static fn (array $changes): array => (array) wp_get_ability('taxmod/apply')->execute(['changes' => $changes]);
+// Modeller D-1884 (1.9.17): a list with remove_record, merge_record … must state dry_run; older modellers refuse the key.
+$statedWrite = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
+$apply = static fn (array $changes): array => (array) wp_get_ability('taxmod/apply')->execute(['changes' => $changes] + $statedWrite);
 $aufbau = wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_node', 'ref' => 'stock', 'name' => '__Stock', 'parent' => 402],
     // On Model itself, so the things in __Teile carry it as well as the Stock records.

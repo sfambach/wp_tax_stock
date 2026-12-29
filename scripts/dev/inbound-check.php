@@ -834,7 +834,9 @@ if ($kind === 'composition') {
         $pruefe(count((new StockService())->table('line')->ids()) === $zahl, 'a receipt whose line is already named as cancelled is refused and nothing is written: ' . $e->reason);
     }
 
-    wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'remove_record', 'record' => (int) ($fremd['refs']['storno'] ?? 0)]]]);
+    // Modeller D-1884 (1.9.17): remove_record must state dry_run; older modellers refuse the key.
+    wp_get_ability('taxmod/write-data')->execute(['changes' => [['op' => 'remove_record', 'record' => (int) ($fremd['refs']['storno'] ?? 0)]]]
+        + (version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : []));
 }
 
 // W1-01 (D-1036 instead of D-1009): «Zurück» is a Storno — the receipt and its line stay, a counter line names it, nothing is removed.

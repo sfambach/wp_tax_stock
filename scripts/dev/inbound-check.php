@@ -537,6 +537,12 @@ $pruefe(preg_match('/name="booking" value="angekommen-\d+"/', $assignForm) === 1
     'each purchase on its way has its own «Angekommen», moving just that purchase; none once arrived');
 $pruefe(str_contains($assignForm, 'value="ask:taxmod-stock-arrive-') && ! str_contains($assignForm, '>Angehakte angekommen</button>'), 'D-1403: «Angehakte angekommen …» is a choice of the bulk bar, not a button of its own');
 wp_dequeue_script('taxmod-stock-store-ask');
+// Earth 30.12. (Runde 5): with the orders read whole already (labels('order'), as the receipt of «Angekommen» does), one order's
+// goods receipt reads only that order — not every order of the book and their purchases, lots and lines.
+$warm = new StockService();
+$warm->labels('order');
+$oneTables = $warm->inboundTablesOf([$r['o4']]);
+$pruefe($oneTables === null || $oneTables['order']->ids() === [$r['o4']], 'Earth 30.12.: one order\'s receipt tables hold only that order, though the order node was read whole');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
 $oneView = (new InboundPage())->render();
 // Earth r68 (30.12.): the receipt in the details is loaded afterwards — the page itself must bring store-ask.js (print question).

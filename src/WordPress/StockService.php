@@ -3071,7 +3071,9 @@ final class StockService
     {
         $s      = $this->structure();
         $orders = $this->ordersAmong($orders);
-        $order  = $this->recordsOf('order', $orders);
+        // Earth 30.12. (Runde 5): with the orders read whole already (labels('order') on «Angekommen») recordsOf() answered all
+        // 2 033 orders for one, and their purchases, lots and lines were read along — only the orders asked for.
+        $order  = $this->recordsOf('order', $orders)->only($orders);
         $bought = [];
 
         foreach ($order->ids() as $id) {
@@ -3087,7 +3089,7 @@ final class StockService
             return null;
         }
 
-        $dealTable = $this->recordsOf('transaction', $deals);
+        $dealTable = $this->recordsOf('transaction', $deals)->only($deals);
         $ofDeals   = [];
 
         foreach ($dealTable->ids() as $deal) {

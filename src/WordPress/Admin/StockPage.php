@@ -109,6 +109,9 @@ final class StockPage
     /** D-1574: the hosted list's way back, posted with its bulk form. */
     private const HOST_RETURN = 'host_return';
 
+    /** Stefan 30.12.: a goods-in row drawn on the order item's own page goes back there ({@see self::receiptTable()}). */
+    private const PURCHASE_RETURN = 'purchase_return';
+
     /** D-1579: the query key that opens «Aus <Elterngruppe> übernehmen» on the tab «Materialien». */
     private const TAKE_OVER = 'uebernehmen';
     /** The address word of a search begun on the page «Bestand» ({@see self::asksStock()}). */
@@ -866,6 +869,11 @@ final class StockPage
                 (new self(new StockService()))->printReceivedLabels(array_keys($this->receiptChoices()));
             }
 
+            // Stefan 30.12.: the row's «Put away» asks for the label too ({@see self::storeRowButton()}).
+            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty(((array) ($_POST['print_row'] ?? []))[$rowPurchase])) {
+                (new self(new StockService()))->printReceivedLabels([$rowPurchase]);
+            }
+
             $open = $kind === 'zuordnen' ? (int) array_key_first(array_filter(array_map('absint', (array) ($_POST['newgroup'] ?? [])))) : ($kind === 'kopiezuweisen' && count($arrivedPick) === 1 ? $arrivedPick[0] : 0);
             $back = match ($kind) {
                 'verschieben'  => ['material', ['thing' => $thing, 'view' => 'daten']],
@@ -961,6 +969,12 @@ final class StockPage
         // D-1574: a list drawn on Stammdaten › Materialgruppen goes back there — after success and refusal alike, the notice is kept.
         if (($hosted = self::hostReturn((string) ($_POST[self::HOST_RETURN] ?? ''))) !== '') {
             wp_safe_redirect($hosted);
+            exit;
+        }
+
+        // Stefan 30.12.: an act of the goods-in row on the order item's page goes back there — after success and refusal alike.
+        if (in_array($kind, self::RECEIPT_KINDS, true) && ($own = self::returnUrl((string) ($_POST[self::PURCHASE_RETURN] ?? ''))) !== '') {
+            wp_safe_redirect($own);
             exit;
         }
 
@@ -4313,13 +4327,14 @@ final class StockPage
             . esc_html__('Book nothing if one row cannot go in', 'taxmod-stock') . '</label>', 'hint' => __('Ticked, a row without a material or with a price still to confirm stops the whole booking; the error log names the rows. Unticked, the other rows go in.', 'taxmod-stock')]]);
     }
 
-    private function printTick(string $formId): string
+    /** @param string $name Prüftor 30.12.: a row's dialog ticks its own field ({@see self::storeRowButton()}), never the bulk one */
+    private function printTick(string $formId, string $name = 'print_labels'): string
     {
         if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
             return '';
         }
 
-        return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'print_labels', '1', ['form' => $formId]) . ' '
+        return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, $name, '1', ['form' => $formId]) . ' '
             . esc_html__('Print label', 'taxmod-stock') . '</label>', 'hint' => __('After booking in, each new stock lot\'s label goes to the print service, as its print rule says.', 'taxmod-stock')]]);
     }
 
@@ -7298,8 +7313,11 @@ final class StockPage
      * @param string             $stage the cockpit tab: only the purchases standing in it
      * @param \Closure|null      $went  D-1452, on «Eingebucht»: purchase → its escaped cells material, place, date
      * @param string             $search D-1500: the page's search box, on the right of the list's one bar
+     * @param list<int>          $only   Stefan 30.12.: just these purchases, without the bar — the order item's own page shows its
+     *                                    row as the overview does ({@see InboundPage::purchaseRow()}); a booking goes back there
+     * @param string             $return  the page a booking from such a row goes back to
      */
-    public function receiptTable(array $heads, string $back, string $stage, ?\Closure $went = null, string $search = '', string $pages = ''): string
+    public function receiptTable(array $heads, string $back, string $stage, ?\Closure $went = null, string $search = '', string $pages = '', array $only = [], string $return = ''): string
     {
         $tab    = \TaxmodStock\Core\InboundStage::tryFrom($stage);
         $orders = $tab === null ? [] : (new \TaxmodStock\WordPress\InboundService($this->stock))->ordersOf(array_keys($heads));
@@ -7314,6 +7332,10 @@ final class StockPage
             if ($tab === \TaxmodStock\Core\InboundStage::Booked) {
                 $plans[$order] = array_filter($plans[$order], static fn (array $row): bool => $row['lock'] === 'received');
             }
+
+            if ($only !== []) {
+                $plans[$order] = array_intersect_key($plans[$order], array_flip($only));
+            }
         }
 
         $all    = array_replace([], ...array_values($plans));
@@ -7327,13 +7349,14 @@ final class StockPage
         // Stefan 12.12. «am Anfang der Zeile … das Materialbild, und wenn das nicht da ist, das Bestellbild»: on «Eingebucht» the
         // picture is a column of its own in front, the material's (booking gave it the purchase's where it had none, D-1264).
         $look['leading']      = $look['booked_stage'] && ListPage::showsImages() ? $this->leadingPictures($all, $look['thumbs']) : null;
-        $html   = ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
-                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages, $this->withoutMaterial($all, $look)))
+        $html   = ($only !== [] ? '' : ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
+                : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages, $this->withoutMaterial($all, $look))))
             . $this->receiptFormStart($formId, 'wareneingang', false)
             . '<input type="hidden" name="multi" value="1">'
+            . (($return = self::returnUrl(rawurlencode($return))) === '' ? '' : '<input type="hidden" name="' . self::PURCHASE_RETURN . '" value="' . esc_attr(rawurlencode($return)) . '">')
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
             . ($tab === null ? '' : '<input type="hidden" name="stage" value="' . esc_attr($tab->value) . '">')
-            . ($look['booked_stage'] ? '' : $this->receiptHelp(false, $look['closing']))
+            . ($look['booked_stage'] || $only !== [] ? '' : $this->receiptHelp(false, $look['closing']))
             // Stefan 07.12. «Rückgängig … öffnet PDF»: on «Eingebucht» each row carries a label button with its own form; inside this
             // form the browser drops that inner <form>, its fields (action = label print) join this one and «Rückgängig» printed.
             // Here the form ends before the table, and the rows' controls name it.
@@ -7567,9 +7590,7 @@ final class StockPage
         // His finding 2026-11-18 17:19: «Einlagern» per row in the order's own view too, not only in the overview; never while assigning («Versendet»).
         // F59 (Earth 22.12.): without a material «Put away» stays grey and says what is missing, until one is chosen in the row.
         $store    = $assign ? '' : ($look['arrival'] > 0 || $proposed > 0
-            ? ($model === null
-                ? $this->iconOrWordButton('ICON_STORE', __('Put away — choose a material first', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true, needs: 'thing[' . $purchase . ']')
-                : $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), 'positioneinlagern-' . $purchase, true)) . ' '
+            ? $this->storeRowButton($purchase, $model === null, $formId) . ' '
             : $this->iconOrWordButton('ICON_STORE', __('Put away', 'taxmod-stock'), '', true, __('Without a storage place «Put away» needs the «Goods-in storage place» in the settings.', 'taxmod-stock')) . ' ');
 
         // The modeller's own record chooser on the purchase's «Modell» (his word 2026-10-28: «eigentlich haben wir doch den tax chooser»).
@@ -7597,6 +7618,29 @@ final class StockPage
             . $actions($store . ($assign ? '' : $this->setLink($order, $purchase, $back)) . $this->arrivedButton($assign, $purchase) . $this->notArrivedButton($assign, $purchase) . ($model === null ? '' : $this->materialDialog($purchase, $model, (string) ($models[$model] ?? ''))) . ($look['closing'] ? $this->closeControls($purchase) : '')
                 // His word 2026-11-29 «bilder übernehmen hat kein icon»: a square like the others, the word as tooltip (D-1451).
                 . (isset($look['takable'][$purchase]) ? ListPage::iconButton('format-image', __('Take over image', 'taxmod-stock'), name: 'booking', value: 'bilduebernehmen-' . $purchase) : '')) . '</tr>';
+    }
+
+    /**
+     * Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): the row's «Put away» asks as «Put away ticked …» does —
+     * a dialog with the print tick ({@see self::printTick()}); without a print service it books straight away as before.
+     */
+    private function storeRowButton(int $purchase, bool $withoutMaterial, string $formId): string
+    {
+        $word  = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
+        $needs = $withoutMaterial ? 'thing[' . $purchase . ']' : '';
+        // Prüftor 30.12.: each row its own field — a tick left in another row's dialog, or in the bulk one, never prints here.
+        $tick  = $this->printTick($formId, 'print_row[' . $purchase . ']');
+        $icon  = self::icon('ICON_STORE');
+
+        if ($tick === '') {
+            // Inside the receipt form already: no `form=` (bytes per row, inbound-check ceiling).
+            return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $needs);
+        }
+
+        return ListPage::dialogAction('taxmod-stock-store-' . $purchase, $word, __('Put away', 'taxmod-stock'),
+            '<p>' . esc_html__('The order item is booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $tick,
+            'booking', 'positioneinlagern-' . $purchase, __('Put away', 'taxmod-stock'), $formId, $icon, tooltip: $word, primary: $icon !== '', needs: $needs,
+            needsTitle: $withoutMaterial ? __('Choose a material in the row first.', 'taxmod-stock') : '');
     }
 
     /**

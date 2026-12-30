@@ -450,7 +450,11 @@ $pruefe(str_contains($html, '>Material</th>') && str_contains($html, '>Lagerort<
 // Beta 1.0.1 (S13): «Ausbuchen» at the booked order item — one lot at one place opens its dialog (lot and place fixed), else the material's stock.
 $pruefe(preg_match('/taxmod-stock-receipt-acts.*?(id="taxmod-stock-bookout-\\d+-\\d+-form"|tab=material&(amp;|#038;)?thing=\\d+&(amp;|#038;)?view=bestand[^"]*"[^>]*(title|aria-label)="(Book out|Ausbuchen)")/s', $html) === 1, 'S13: «Eingebucht» carries «Ausbuchen» at the order item (its dialog, or the material\'s stock where it lies in several places)');
 // His report 2026-11-09 «anstatt auf die bestellung geht der link auf das material ?»: under a booked purchase stands the order number, linked to the order.
-$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), '$this->purchaseNumber($order->id)') && preg_match('/function purchaseNumber\(int \$order\).*?orderLink\(\$order\)/s', (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php')) === 1, 'D-1283: «Eingebucht» names the purchase by its order number, linked to the order, not to the product');
+// Stefan 30.12. («Bild, Material, Lieferantenlink und dann Lagerort»): the order number stands in the order's head only; each row names
+// its material, the item's words as the link to the product (supplier link) and its place — at every stage (replaces D-1283's row number).
+$inboundSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php');
+$pruefe(! str_contains($inboundSource, 'function purchaseNumber(') && preg_match('/function supplierCell\(.*?productLink\(\$order, \$number\)/s', $inboundSource) === 1
+    && str_contains($inboundSource, "[[__('Material', 'taxmod-stock'), '14em'], [__('Supplier link', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']]"), 'Order page: columns Material · Supplier link · Storage place, the order number only in the head');
 // The fixture's lots lie nowhere, so the link is read from the source.
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), "'tab' => 'lagerorte', 'ort' => \$at"), 'his word «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand»: the place links to its stock');
 
@@ -1134,6 +1138,66 @@ if ($kind === 'aggregation') {
     $pruefe($f59m > 0 && str_contains($angekommen59, 'Ohne Material nicht eingelagert: #' . $f59k . ' __Kauf ohne Material'),
         'F59: «Angehakte einlagern …» names the row still without a material as not put away');
     // The booking itself (the rest put away, the left-out named) runs in stock-check, whose fields book for real.
+
+    // Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): with a print service the row's «Put away» is a dialog with
+    // its own print tick; without one it books straight away. A stand-in print service only — nothing is printed.
+    $druckdienst = get_option(PrintService::OPTION, []);
+    update_option(PrintService::OPTION, [], false);
+    $direkt = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
+    PrintService::addService('__bau30');
+    $gefragt30 = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
+    $pruefe(str_contains($direkt, 'value="positioneinlagern-' . $f59m . '"') && ! str_contains($direkt, 'print_row[' . $f59m . ']'),
+        'Stefan 30.12.: without a print service the row\'s «Put away» books straight away, no tick');
+    $pruefe(str_contains($gefragt30, 'name="print_row[' . $f59m . ']"') && str_contains($gefragt30, 'value="positioneinlagern-' . $f59m . '"')
+        && preg_match('/name="print_row\[' . $f59m . '\]"[^>]*checked/', $gefragt30) === 0,
+        'Stefan 30.12.: with a print service the row\'s «Put away» asks in a dialog with its own tick «Etikett drucken», off unless ticked');
+
+    // The order item's own page: arrived, the overview's row with its acts; before it arrives only the jump to goods in.
+    $vorher30 = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'v30k', 'node' => (string) $r['pur']],
+        ['op' => 'set_values', 'record' => '@v30k', 'values' => [(string) $r['label'] => '__Kauf unterwegs', (string) $r['k_mod'] => (string) $r['kabel']]],
+        ['op' => 'create_record', 'ref' => 'v30o', 'node' => (string) $r['ord']],
+        ['op' => 'set_values', 'record' => '@v30o', 'values' => [(string) $r['label'] => '__V30', (string) $r['o_best'] => '2026-12-20', (string) $r['o_pos'] => ['values' => ['@v30k']]]],
+    ]]);
+    $v30k = (int) ($vorher30['refs']['v30k'] ?? 0);
+    $_GET = $_REQUEST = [];
+    $angekommen30 = (array) $privat(new PurchasePage(), 'purchaseView', $f59m);
+    $unterwegs30  = (array) $privat(new PurchasePage(), 'purchaseView', $v30k);
+    $pruefe(str_contains((string) ($angekommen30['details'] ?? ''), 'value="positioneinlagern-' . $f59m . '"') && str_contains((string) ($angekommen30['details'] ?? ''), 'name="purchase_return"')
+        && ! str_contains((string) ($angekommen30['bar'] ?? ''), 'Im Wareneingang einbuchen'),
+        'Stefan 30.12.: an arrived order item\'s page shows its goods-in row with the overview\'s acts');
+    $pruefe($v30k > 0 && ! str_contains((string) ($unterwegs30['details'] ?? ''), 'positioneinlagern-') && str_contains((string) ($unterwegs30['bar'] ?? ''), 'Im Wareneingang einbuchen'),
+        'Stefan 30.12.: before it arrives the order item\'s page keeps only «Im Wareneingang einbuchen»');
+
+    // A booking from that page goes back there; a tick left in another row's dialog prints nothing.
+    $gerendert30 = null;
+    $fang30 = static function (mixed $answer, array $labels) use (&$gerendert30): array {
+        $gerendert30 = $labels;
+
+        return ['labels' => count($labels)];
+    };
+    add_filter('taxmod_label_render', $fang30, 1, 2);
+    $hier30 = PurchasePage::url(['kauf' => (string) $f59m]);
+    $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'positioneinlagern-' . $f59m,
+        'order' => '0', 'multi' => '1', 'stage' => 'arrived', 'order_of' => [$f59m => (string) $f59o, $f59k => (string) $f59o],
+        'thing' => [$f59m => (string) $r['kabel']], 'model' => [$f59m => (string) $r['kabel']], 'quantity' => [$f59m => '1'],
+        'print_row' => [$f59k => '1'], 'purchase_return' => rawurlencode($hier30)];
+    add_filter('wp_redirect', $weg, 1);
+    $zurueck = '';
+
+    try {
+        (new StockPage())->handle();
+    } catch (F59Redirect $redirect) {
+        $zurueck = $redirect->getMessage();
+    }
+
+    remove_filter('wp_redirect', $weg, 1);
+    remove_filter('taxmod_label_render', $fang30, 1);
+    $_POST = $_REQUEST = [];
+    delete_transient(StockPage::NOTICE . get_current_user_id());
+    $pruefe($zurueck !== '' && str_contains($zurueck, 'kauf=' . $f59m) && str_contains($zurueck, 'page=' . (string) (wp_parse_url($hier30, PHP_URL_QUERY) ? (wp_parse_args((string) wp_parse_url($hier30, PHP_URL_QUERY))['page'] ?? '') : '')), 'Stefan 30.12.: a booking from the order item\'s page comes back there (' . ($zurueck === '' ? 'no redirect' : $zurueck) . ')');
+    $pruefe($gerendert30 === null, 'Prüftor 30.12.: a tick left in another row\'s dialog prints no label');
+    update_option(PrintService::OPTION, $druckdienst, false);
     delete_option(StockService::RECEIPT_INBOUND);
 }
 

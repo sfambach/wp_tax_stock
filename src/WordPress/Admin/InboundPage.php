@@ -976,6 +976,30 @@ final class InboundPage
         return $stage === InboundStage::Arrived || ($purchases > 0 && in_array($stage, [InboundStage::Ordered, InboundStage::Shipped], true));
     }
 
+    /**
+     * Stefan 30.12. («in der Position … nicht die gleichen Optionen wie in der Übersicht»): an order item that arrived or is booked
+     * shows on its own page the very row of «Angekommen»/«Eingebucht» — same cells, buttons and dialogs ({@see StockPage::receiptTable()});
+     * a booking from it comes back to `$return`. '' while the item is not in one of those tabs.
+     */
+    public function purchaseRow(int $purchase, string $return): string
+    {
+        $order = $this->inbound->orderOfPurchase()[$purchase] ?? null;
+        $one   = $order === null ? null : ($this->inbound->ordersOf([$order])[$order] ?? null);
+        $stage = $one?->purchases[$purchase] ?? null;
+        $stage = $stage?->stage();
+
+        if ($order === null || ! in_array($stage, self::POSITION_STAGES, true)) {
+            return '';
+        }
+
+        $labels = $this->inbound->labelsOf([$order]);
+        $went   = $stage === InboundStage::Booked ? $this->wentWithPictures([$order]) : null;
+        $page   = new StockPage($this->inbound->stock());
+
+        return $page->receiptTable([$order => $this->orderCell($one, $labels[$order] ?? '#' . $order)], self::BACK, $stage->value, $went, only: [$purchase], return: $return)
+            . $page->script(true);
+    }
+
     /** D-1403: the order's own acts for the bar of the one table, as its view would show them. */
     public function orderActs(int $id): string
     {
@@ -1282,6 +1306,19 @@ final class InboundPage
     }
 
     /**
+     * Stefan 30.12.: the order item as the jump to the supplier — its own words linked to the product where its firm has a link
+     * template (D-1249), the article number and the description below in small.
+     */
+    private function supplierCell(Table $table, int $order, int $purchase, string $label): string
+    {
+        $s      = $this->inbound->stock()->structure();
+        $number = $s->hasField('purchase_number') ? trim((string) ($table->first($purchase, $s->field('purchase_number')) ?? '')) : '';
+        $link   = $number === '' ? null : $this->inbound->productLink($order, $number);
+
+        return ($link === null ? esc_html($label) : \Taxmod\WordPress\Admin\Link::to($link, $label)) . self::purchaseFacts($this->inbound, $table, $order, $purchase);
+    }
+
+    /**
      * INF-116: what tells two purchases apart before they arrive — the description (variant, pack) and the article number,
      * in full under the name; the number links to the product at the platform where its firm has a template (D-1249).
      */
@@ -1305,22 +1342,6 @@ final class InboundPage
         return $facts === [] ? '' : '<br><span class="description">' . implode(' · ', $facts) . '</span>';
     }
 
-    /**
-     * The order number, linked to the order at the platform (D-1249) — his word 2026-11-09 «auf den kauf soll nur noch
-     * bestellnummer mit link eingefügt werden», and again «anstatt auf die bestellung geht der link auf das material ?»: the
-     * article number linked to the product was a misreading (D-1283).
-     */
-    private function purchaseNumber(int $order): string
-    {
-        $value = $this->inbound->orderNumber($order);
-        $link  = $value === '' ? null : $this->inbound->orderLink($order);
-
-        return match (true) {
-            $value === ''   => '',
-            $link === null  => '<br><span class="description">' . esc_html($value) . '</span>',
-            default         => '<br><span class="description">' . \Taxmod\WordPress\Admin\Link::to($link, $value) . '</span>',
-        };
-    }
 
     /**
      * D-1375: the warning beside a unit price — how far above or below the last purchase, and a link to that one.
@@ -1519,12 +1540,17 @@ final class InboundPage
             $each  = $amountOf($table->first($purchase, $s->field('purchase_unit_price')));
             $total = $s->hasField('purchase_total_price') ? $amountOf($table->first($purchase, $s->field('purchase_total_price'))) : null;
             $total ??= $each === null || $count <= 0.0 ? null : $each * $count;
-            // His wish 2026-11-09: once booked, the purchase is named by its number only; where it went stands in its own columns.
-            $went  = $done ? $this->whereItWent($purchase) : null;
+            // Stefan 30.12. («Bild, Material, Lieferantenlink und dann Lagerort»): where it went in its own columns at every stage —
+            // the material linked (the chosen one before booking), the item's own words as the link to the supplier, the place;
+            // empty while nothing is assigned or booked. The order's number stands in the head, not in each row.
+            $went  = $this->inbound->lotsOf($purchase) === [] ? null : $this->whereItWent($purchase);
+            $chose = $went === null && isset($models[$purchase]) ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($models[$purchase], 'daten'), $stock->things()->word($models[$purchase])) : '';
             // D-1310: a link to one purchase jumps to its row.
-            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th>' . ($images ? '<td>' . ($pictures[$purchase] ?? '') . '</td>' : '') . '<td class="taxmod-normal-wrap">' . esc_html($labels[$purchase] ?? '#' . $purchase)
-                . ($done ? $this->purchaseNumber($order->id) : self::purchaseFacts($this->inbound, $table, $order->id, $purchase)) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
-                . ($went === null ? '' : '<td>' . $went['material'] . '</td><td>' . $went['place'] . '</td><td>' . $went['date'] . '</td>')
+            $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th>' . ($images ? '<td>' . ($pictures[$purchase] ?? '') . '</td>' : '')
+                . '<td>' . ($went['material'] ?? $chose) . '</td>'
+                . '<td class="taxmod-normal-wrap">' . $this->supplierCell($table, $order->id, $purchase, (string) ($labels[$purchase] ?? '#' . $purchase)) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
+                . '<td>' . ($went['place'] ?? '') . '</td>'
+                . ($done ? '<td>' . ($went['date'] ?? '') . '</td>' : '')
                 . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
                 . '<td class="taxmod-right">' . esc_html($count > 0.0 ? ListPage::number($count) : '—') . '</td>'
                 . '<td class="taxmod-right">' . esc_html($words['purchase_unit_price'][$purchase] ?? $shown($each)) . self::priceWarning($warned[$purchase] ?? null) . '</td>'
@@ -1535,8 +1561,8 @@ final class InboundPage
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
         $columns = array_merge(
             $images && ! $merged ? [[__('Image', 'taxmod-stock'), '52px']] : [],
-            [[__('Order item', 'taxmod-stock')]],
-            $done ? [[__('Material', 'taxmod-stock'), '14em'], [__('Storage place', 'taxmod-stock'), '12em'], [__('Booked in on', 'taxmod-stock'), '8em']] : [],
+            [[__('Material', 'taxmod-stock'), '14em'], [__('Supplier link', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']],
+            $done ? [[__('Booked in on', 'taxmod-stock'), '8em']] : [],
             $every ? [[__('Status', 'taxmod-stock'), '8em']] : [],
             [[__('Quantity', 'taxmod-stock'), '5em'], [__('Price per piece', 'taxmod-stock'), '7em'], [__('Total', 'taxmod-stock'), '7em']]
         );

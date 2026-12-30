@@ -79,7 +79,9 @@ final class CockpitPage
                     . (new PeriodPage($this->inbound->stock()))->render()
                 // F46, Stefan 18.12.: «Wareneingang» is its process bar and the search over every order, no tiles.
                 // Stefan 28.12.2026: «Einkauf & Wareneingang» is one area with one bar; its overview keeps the order search.
-                : $this->processBar($found['key'], $group) . ($found['key'] === 'purchasing' && $group === '' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
+                // Stefan 30.12.2026 (screenshot «Einkauf»: three tiles without a count): every overview of the area — its groups
+                // «Einkauf», «Abgeschlossen» too — is the one bar and the search over every order, «auf allen 3 Seiten gleich».
+                : $this->processBar($found['key'], $group) . ($found['key'] === 'purchasing' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
                     // D-1385, his correction 2026-11-15: the material search on the page «Bestand» opens, below its tiles;
                     // D-1472: «Stammdaten» holds the material now, so its page carries the same search.
                     . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : '');
@@ -98,7 +100,7 @@ final class CockpitPage
      */
     private function processBar(string $area, string $group): string
     {
-        if ($group !== '') {
+        if ($group !== '' && $area !== 'purchasing') {
             return '';
         }
 

@@ -26,6 +26,8 @@ use TaxmodStock\WordPress\Admin\CockpitPage;
 use TaxmodStock\WordPress\Admin\LogisticsShell;
 use TaxmodStock\WordPress\Admin\ProcessSettings;
 use TaxmodStock\WordPress\Admin\ModulePage;
+use TaxmodStock\WordPress\Admin\PurchasePage;
+use TaxmodStock\WordPress\Admin\PurchaseProcess;
 use TaxmodStock\WordPress\Admin\SettingsPage;
 use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\Plugin;
@@ -326,6 +328,19 @@ $pruefe(str_contains($uebersicht, 'Einkauf &amp; Wareneingang') && str_contains(
 // F46 (Stefan 18.12., changes D-1258): the bar ends in «Alle» with its straight end, the order search below it, no tiles.
 $pruefe(str_contains($uebersicht, 'class="taxmod-steps"') && str_contains($uebersicht, 'taxmod-steps-total') && ! str_contains($uebersicht, 'taxmod-tile-label"')
     && strpos($uebersicht, 'class="taxmod-steps"') < strpos($uebersicht, 'taxmod-stock-order-search'), 'F46: the Wareneingang overview is its process bar ending in «Alle» and the order search, no tiles');
+// Stefan 30.12.2026 (screenshots): «Mindestbestand» a box before the arrows, «Eingebucht» and «Verworfen» stacked with their counts,
+// «Archiv» after them — on every page of the area; the groups «Einkauf» and «Abgeschlossen» open the same bar and search, no tiles.
+$leiste = static fn (string $html): bool => str_contains($html, 'taxmod-steps-lead"><a class="taxmod-step') && str_contains($html, '>Mindestbestand<')
+    && preg_match('~<li class="taxmod-steps-ends">.*?>Eingebucht</span><span class="taxmod-step-count">\d+</span>.*?>Verworfen</span><span class="taxmod-step-count">\d+</span>.*?</li><li>.*?>Archiv</span>~s', $html) === 1;
+$pruefe($leiste($uebersicht), 'Stefan 30.12.: the bar starts with the box «Mindestbestand» and ends with «Eingebucht | Verworfen» (counted) and «Archiv»');
+foreach (['Einkauf', 'Abgeschlossen'] as $gruppe) {
+    $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'purchasing', CockpitPage::GROUP => $gruppe];
+    $seite = (new CockpitPage())->render();
+    $pruefe($leiste($seite) && str_contains($seite, 'taxmod-stock-order-search') && ! str_contains($seite, 'taxmod-tile-label"'), "Stefan 30.12.: the group «{$gruppe}» shows the bar and the order search, no tiles");
+}
+$_GET = ['page' => PurchasePage::PAGE, 'tab' => 'verworfen'];
+$pruefe(str_contains(PurchaseProcess::bar('verworfen', ['verworfen' => 4]), 'is-active" href="' . esc_url(PurchasePage::url(['tab' => 'verworfen'])) . '" aria-current="step"><span class="taxmod-step-label">Verworfen</span><span class="taxmod-step-count">4</span>'), 'Stefan 30.12.: «Verworfen» opens the purchasing list, marked there, with its count');
+$_GET = [];
 $haken = static fn (string $html, string $area): string => $area === 'outbound' ? '<nav class="taxmod-steps">WA</nav>' : $html;
 add_filter(CockpitPage::PROCESS_BAR, $haken, 10, 2);
 $_GET = ['page' => CockpitPage::PAGE, CockpitPage::AREA => 'outbound'];

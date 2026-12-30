@@ -1350,6 +1350,7 @@ return [
         'Repair'                                                                         => 'Reparatur',
         'Required for «Partly OK» and «Maintenance needed», e.g. «replace capacitors».' => 'Bei «Teilweise OK» und «Wartung nötig» Pflicht, z. B. «Kondensatoren tauschen».',
         'Required: what the goods leave the stock for.'                                  => 'Pflicht: wofür die Ware das Lager verlässt.',
+        'Choose the kind first.' => 'Erst die Art wählen.',
         'Reservation'                                                                    => 'Reservierung',
         'Reservation for %s'                                                             => 'Reservierung für %s',
         'Reservation of place %s'                                                        => 'Reservierung des Ortes %s',

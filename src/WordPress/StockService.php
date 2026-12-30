@@ -86,6 +86,8 @@ final class StockService
     public const TEST_STEPS_FILTER = 'taxmod_stock_test_steps';
 
     public const OPTION = 'taxmod_stock_structure';
+    /** D-1298: the prefix «Art» of Ausbuchen is posted under ({@see consumptionControls()}, {@see consumptionKindName()}). */
+    public const CONSUMPTION_KIND = 'vorgang';
 
 
     public const PLANNED_PLACES = 'taxmod_stock_planned_places';
@@ -1936,8 +1938,14 @@ final class StockService
 
         return [
             'quantity' => $this->modelControls($s->node('line'), [$quantity], 'menge', $formId)[$quantity] ?? '',
-            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], 'vorgang', $formId, 0, [], [$kind => $s->value('kind_consumption')])[$kind] ?? ''),
+            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], self::CONSUMPTION_KIND, $formId, 0, [], [$kind => $s->value('kind_consumption')])[$kind] ?? ''),
         ];
+    }
+
+    /** Earth r83: the posted name of «Art» in {@see consumptionControls()} — '' on a modeller without kinds below «Verbrauch». */
+    public function consumptionKindName(): string
+    {
+        return $this->consumptionLeaves() === [] ? '' : self::CONSUMPTION_KIND . '[' . $this->structure()->field('transaction_kind') . ']';
     }
 
     /**

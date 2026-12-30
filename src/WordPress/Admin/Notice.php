@@ -97,6 +97,8 @@ final class Notice
                 . \Taxmod\WordPress\Admin\ListPage::button(__('Undo', 'taxmod-stock')) . '</form>'
             : '';
 
-        return '<div class="notice notice-' . esc_attr($type) . ' is-dismissible"><p>' . esc_html($text) . $back . '</p></div>';
+        // Earth r83: an error stays on the page, whole — the message field beside the heading (D-1203) takes only notices
+        // without `inline`, and there a refusal stood red and cut off.
+        return '<div class="notice notice-' . esc_attr($type) . ($type === 'error' ? ' inline' : '') . ' is-dismissible"><p>' . esc_html($text) . $back . '</p></div>';
     }
 }

@@ -217,6 +217,15 @@ final class Plugin
     /** Prüftor 29.12. (#874): from this modeller on a module writes acts confirmed by the person and reads its way back from the changelog (ModelDoor::confirming, ::valueSetInAct, wp-taxonomy-modeler#1041; «value appended» of a list field since the follow-up PR); the Prüftor sets the released version. */
     public const TAKEN_MODELLER = '1.9.13';
 
+    /** Stefan 30.12. (Bedarf «Änderungen»): from this modeller on a module reads the acts of a record and its parts and embeds «Undo» (ModelDoor::actsOf, ChangesScreen::undoButton, wp-taxonomy-modeler#1099); the Prüftor sets the released version. */
+    public const CHANGES_MODELLER = '1.9.32';
+
+    /** Whether the modeller has {@see CHANGES_MODELLER}: a record's change list with «Undo» in a module. */
+    public static function changesOfRecords(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::CHANGES_MODELLER, '>=');
+    }
+
     /** Whether the modeller has {@see TAKEN_MODELLER}: the way back of taken-over numbers from the changelog. */
     public static function takenFromLog(): bool
     {

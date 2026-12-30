@@ -2247,7 +2247,7 @@ final class PurchasePage
      */
     private function demandChanges(int $demand, array $lines, Table $purchases): string
     {
-        if (! method_exists(ModelDoor::class, 'actsOf') || ! method_exists(\Taxmod\WordPress\Admin\ChangesScreen::class, 'undoButton')) {
+        if (! \TaxmodStock\WordPress\Plugin::changesOfRecords()) {
             return '<p>' . esc_html__('The list of changes needs a newer Taxonomy Modeller.', 'taxmod-stock') . '</p>';
         }
 

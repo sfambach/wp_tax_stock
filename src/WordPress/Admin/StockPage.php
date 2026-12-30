@@ -96,10 +96,9 @@ final class StockPage
     /** D-1794: admin-post action — make the group's preset record, then open it on the group page. */
     public const GROUP_PRESET = 'taxmod_stock_group_preset';
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
+    public const NOTICE     = 'taxmod_stock_notice';
     /** Earth r80/r83: posted by a row's «Ausbuchen» dialog — refused, it goes back to the dialog's page, not to «Verbrauch buchen». */
     private const IN_DIALOG = 'in_dialog';
-
-    public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
 
     /** Load time 22.12.: the lot's print dialog drawn when it opens ({@see self::lotLabelInside()}). */
@@ -476,7 +475,7 @@ final class StockPage
         try {
             // D-1298: «Menge» and «Art» of Ausbuchen come from the modeller's controls and are read back by it.
             $consumption = $kind === 'verbrauch'
-                ? $this->stock->consumptionTyped(is_array($_POST['menge'] ?? null) ? $_POST['menge'] : [], is_array($_POST['vorgang'] ?? null) ? $_POST['vorgang'] : [])
+                ? $this->stock->consumptionTyped(is_array($_POST['menge'] ?? null) ? $_POST['menge'] : [], is_array($_POST[StockService::CONSUMPTION_KIND] ?? null) ? $_POST[StockService::CONSUMPTION_KIND] : [])
                 : ['quantity' => '', 'kind' => 0];
             $result = match ($kind) {
                 // D-1650: one booking, two ways in — the material head's dialog posts one row under its own key.
@@ -505,7 +504,7 @@ final class StockPage
                     $today,
                     $this->title(__('Consumption', 'taxmod-stock'), $today),
                     sanitize_text_field(wp_unslash((string) ($_POST['reason'] ?? ''))),
-                    $this->stock->consumptionTyped([], is_array($_POST['vorgang'] ?? null) ? $_POST['vorgang'] : [])['kind']
+                    $this->stock->consumptionTyped([], is_array($_POST[StockService::CONSUMPTION_KIND] ?? null) ? $_POST[StockService::CONSUMPTION_KIND] : [])['kind']
                 ),
                 'postenreservieren' => $this->stock->reserveLots(
                     absint($_POST['subject'] ?? 0),

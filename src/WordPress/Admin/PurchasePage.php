@@ -323,7 +323,7 @@ final class PurchasePage
         // His choice 2026-12-18: an order item has no pictures of its own — its head shows the material's.
         $thing = (int) ($table->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
-        $row  = current_user_can(StockRights::INBOUND) ? (new InboundPage($this->inbound))->purchaseRow($purchase, StockPage::here()) : '';
+        $row  = current_user_can(StockRights::INBOUND) ? (new InboundPage($this->inbound))->purchaseRow($purchase, self::url(['kauf' => (string) $purchase])) : '';
 
         return [
             'kind'      => __('Order item', 'taxmod-stock'),

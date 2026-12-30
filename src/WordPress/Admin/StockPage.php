@@ -7633,7 +7633,8 @@ final class StockPage
         $icon  = self::icon('ICON_STORE');
 
         if ($tick === '') {
-            return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, form: $formId, needs: $needs);
+            // Inside the receipt form already: no `form=` (bytes per row, inbound-check ceiling).
+            return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $needs);
         }
 
         return ListPage::dialogAction('taxmod-stock-store-' . $purchase, $word, __('Put away', 'taxmod-stock'),

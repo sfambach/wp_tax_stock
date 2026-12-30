@@ -1153,13 +1153,13 @@ if ($kind === 'aggregation') {
         'Stefan 30.12.: with a print service the row\'s «Put away» asks in a dialog with its own tick «Etikett drucken», off unless ticked');
 
     // The order item's own page: arrived, the overview's row with its acts; before it arrives only the jump to goods in.
-    $vorher = wp_get_ability('taxmod/apply')->execute(['changes' => [
+    $vorher30 = wp_get_ability('taxmod/apply')->execute(['changes' => [
         ['op' => 'create_record', 'ref' => 'v30k', 'node' => (string) $r['pur']],
         ['op' => 'set_values', 'record' => '@v30k', 'values' => [(string) $r['label'] => '__Kauf unterwegs', (string) $r['k_mod'] => (string) $r['kabel']]],
         ['op' => 'create_record', 'ref' => 'v30o', 'node' => (string) $r['ord']],
         ['op' => 'set_values', 'record' => '@v30o', 'values' => [(string) $r['label'] => '__V30', (string) $r['o_best'] => '2026-12-20', (string) $r['o_pos'] => ['values' => ['@v30k']]]],
     ]]);
-    $v30k = (int) ($vorher['refs']['v30k'] ?? 0);
+    $v30k = (int) ($vorher30['refs']['v30k'] ?? 0);
     $_GET = $_REQUEST = [];
     $angekommen30 = (array) $privat(new PurchasePage(), 'purchaseView', $f59m);
     $unterwegs30  = (array) $privat(new PurchasePage(), 'purchaseView', $v30k);

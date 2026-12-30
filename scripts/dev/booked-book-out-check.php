@@ -22,6 +22,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodStock\Core\ReceiptChoice;
 use TaxmodStock\WordPress\Admin\InboundPage;
+use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\InboundService;
 use TaxmodStock\WordPress\StockService;
 
@@ -67,6 +68,42 @@ $pruefe(preg_match('/<td class="taxmod-stock-receipt-acts">(?:(?!<\/td>).)*?id="
     'S13: the booked order item carries the «Ausbuchen» dialog in its action cell (' . $form . ')');
 $pruefe(preg_match('/id="' . preg_quote($form, '/') . '"[^>]*action="[^"]*admin-post\.php".*?name="lot" value="' . $lot . '".*?name="place" value="' . $place . '".*?value="verbrauch"/s', $html) === 1,
     'S13: the dialog fixes lot and place and posts the consumption');
+
+// Earth r80 (1.9.21): «Ausbuchen» without «Art» booked nothing and said nothing; the quantity was gone. The real handler, its redirect
+// caught: a refused «Ausbuchen» (here for a material the lot is not of — this model has no kinds below «Verbrauch») goes back where the dialog
+// was, the error waits there, the stock is untouched.
+$zurueck = admin_url('admin.php?page=' . InboundPage::PAGE . '&tab=booked&order=' . $order);
+delete_transient(StockPage::NOTICE . get_current_user_id());
+$_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'verbrauch', 'thing' => (string) (int) $refs['lager'],
+    'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '2', 'reason' => '', 'return' => rawurlencode($zurueck)];
+$wohin = '';
+$weg   = static function (string $to): never {
+    throw new RuntimeException('r80 redirect ' . $to);
+};
+add_filter('wp_redirect', $weg, 1);
+try {
+    (new StockPage())->handle();
+} catch (RuntimeException $redirect) {
+    if (! str_starts_with($redirect->getMessage(), 'r80 redirect ')) {
+        throw $redirect;
+    }
+    $wohin = substr($redirect->getMessage(), strlen('r80 redirect '));
+}
+remove_filter('wp_redirect', $weg, 1);
+$_POST = $_REQUEST = [];
+$gesagt = get_transient(StockPage::NOTICE . get_current_user_id());
+$pruefe(is_array($gesagt) && ($gesagt['type'] ?? '') === 'error' && count((new InboundService(new StockService()))->lotsOf($purchase)) === 1,
+    'Earth r80: a refused «Ausbuchen» says why, nothing booked (' . json_encode($gesagt) . ')');
+$pruefe(str_starts_with($wohin, $zurueck), 'Earth r80: a refused «Ausbuchen» goes back where its dialog was (' . $wohin . ')');
+parse_str((string) parse_url($wohin, PHP_URL_QUERY), $_GET);
+$_GET  = $_GET + ['page' => InboundPage::PAGE];
+$seite = (new InboundPage())->render();
+$_GET  = [];
+$pruefe(str_contains($seite, 'notice-error') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))), 'Earth r80: the page it goes back to shows the error, its words included');
+$pruefe(get_transient(StockPage::NOTICE . get_current_user_id()) === false, 'Earth r80: shown once, the error is taken');
+$pflicht = (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, '<span><select name="vorgang[1]" class="taxmod-choice"><option value=""></option></select></span>');
+$pruefe(str_contains($pflicht, '<select required name="vorgang[1]"') && (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, $pflicht) === $pflicht,
+    'Earth r80: «Art» of Ausbuchen is required, once');
 
 // Grundlast 30.12. (Earth, «Eingebucht»): each row's «Ausbuchen» dialog read its material's name and form alone, two statements a
 // row. Three more booked rows of three more materials may not cost two statements more each for that.

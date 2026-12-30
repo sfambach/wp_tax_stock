@@ -1116,7 +1116,7 @@ final class InboundService
      *
      * @return array<string, mixed> the new breakdown, with `order`, `deal` and the model's `act`
      */
-    public function recalculateCost(int $lot, ?TestTime $test = null): array
+    public function recalculateCost(int $lot, ?TestTime $test = null, ?float $setupHours = null, ?float $workMinutes = null): array
     {
         $completion = $this->stock->completionOf($lot);
         $frozen     = $completion['breakdown'];
@@ -1124,14 +1124,19 @@ final class InboundService
         // D-1652: the parts refilled since the completion join the price, priced like the build's (D-1425).
         $added      = $this->refillParts($completion);
         $parts      = [...$parts, ...$added];
-        $minutes    = $frozen['work']['minutes'];
+        // Stefan 30.12.2026: the production may give the staging and the work time anew (time entries changed after the completion).
+        $minutes    = $workMinutes ?? $frozen['work']['minutes'];
+        $setup      = $setupHours ?? (float) $frozen['setup']['hours'];
         $was        = $frozen['test']['minutes'] ?? null;
         $tested     = $test === null ? ($was === null ? null : (float) $was * 60.0) : $test->seconds;
-        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], (float) $frozen['setup']['hours'] * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested,
+        $breakdown  = (new Calculation((float) $frozen['setup']['wage'], $setup * 3600.0, (float) $frozen['setup']['divisor'], $minutes === null ? null : (float) $minutes * 60.0, $parts, $frozen['scrap'], $tested,
             $frozen['consumables']['joints'] ?? null, (float) ($frozen['consumables']['amount'] ?? 0) > 0 ? (float) $frozen['consumables']['amount'] : null))->breakdown();
         // A second press with nothing new to price writes nothing (Prüftor 01.12., D-1609).
         $same       = $added === [] && $parts === $frozen['parts'] && abs($breakdown['total'] - (float) $frozen['total']) < 1e-9 && $breakdown['test']['minutes'] === $was;
-        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test, $added);
+        $times      = abs($setup - (float) $frozen['setup']['hours']) > 1e-6 || ($minutes !== null && ($frozen['work']['minutes'] === null || abs((float) $minutes - (float) $frozen['work']['minutes']) > 1e-6));
+        $same       = $same && ! $times;
+        $answer     = $same ? [] : $this->stock->rewriteCalculation($completion['records'], $parts, $breakdown['total'], $test, $added,
+            $times ? $setup * 3600.0 : null, $times && $minutes !== null ? (float) $minutes * 60.0 : null, $frozen['work']['minutes'] !== null);
 
         return $breakdown + ['order' => $frozen['order'], 'deal' => $frozen['deal'], 'act' => (int) ($answer['act'] ?? 0)];
     }

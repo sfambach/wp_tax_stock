@@ -505,7 +505,9 @@ final class PurchasePage
         // count (D-1198) was forgotten by any booking in between, so «Bedarf» still read lots, lines and Lager whole (1.2 s, 86 MB).
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
         // Stefan 28.12.2026 (card «Ja, wie im Bild»): one bar for purchasing and goods in; «Bestellt» is the goods in's list.
-        $bar     = PurchaseProcess::bar($tab, ['bedarf' => count($groups['bedarf']), 'bestellen' => count($groups['bestellen'])]);
+        // Stefan 30.12.2026: «Mindestbestand» stands before the arrows, «Verworfen» with its count beside «Eingebucht».
+        $bar     = PurchaseProcess::bar($tab, ['bedarf' => count($groups['bedarf']), 'bestellen' => count($groups['bestellen']), 'verworfen' => count($groups['verworfen'])]
+            + ($reorder === null ? [] : ['nachbestellen' => count($reorder)]));
 
         if ($tab === 'angebote') {
             return $bar . $this->offersView(absint($_GET['order'] ?? 0), absint($_GET['purchase'] ?? 0), $orders, $purchases);

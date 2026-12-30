@@ -10658,9 +10658,10 @@ final class StockPage
         // Earth-e2e 20.12. (WE 85063): the word typed in the chooser reaches the mask (data-browse-mask-name); without one the order
         // item's name stands, as before.
         // Inside the receipt form the name needs no `form=`; only a row standing outside it names the form (bytes per row).
-        $field   = self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
-            'control' => $chooser,
-            'hint' => __('Storage place and source come from the order.', 'taxmod-stock')],
+        // Prüftor 30.12. (bytes per goods-in row): where place and source come from is the dialog's lead line, not a «?» of its own.
+        $field   = '<p class="description">' . esc_html__('Storage place and source come from the order.', 'taxmod-stock') . '</p>'
+            . self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
+            'control' => $chooser],
             ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40] + ($outside ? ['form' => $formId] : []))]],
             // D-1255: the manufacturer goes into the new material, through the modeller's own control.
             $maker === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]));

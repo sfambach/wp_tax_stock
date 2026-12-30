@@ -2798,8 +2798,6 @@ final class StockPage
 
         // D-1249 on the material's purchases too (his report 2026-11-09 «habe kein link zur bestellung wie wirs vereinbart hatten»).
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
-        $linked  = static fn (string $text, ?string $url): string => $text === '' ? '—' : ($url === null ? esc_html($text)
-            : \Taxmod\WordPress\Admin\Link::to($url, $text));
 
         $rows   = [];
         $firmOf = [];
@@ -2837,8 +2835,6 @@ final class StockPage
 
         foreach ($about as $id) {
             $order    = $orderOf[$id] ?? null;
-            $merchant = $orderValue($order, 'order_merchant');
-            $merchant = $merchant !== '' ? $merchant : $this->stock->platformWord($orderValue($order, 'order_platform'));
             $total    = $s->hasField('purchase_total_price') ? $purchases->first($id, $s->field('purchase_total_price')) : null;
             // D-933, D-1022: «Preis je Stück» is what the merchant asked, «Einstandspreis je Stück» adds the shares of shipping and fees.
             // Both are shown, each under its own name, so the row reads like the Wareneingang and Menge × Preis je Stück = Gesamtpreis.
@@ -2850,27 +2846,19 @@ final class StockPage
             // Without a total of its own, the price per piece times the quantity.
             $sum      = $total !== null ? $amountOf($total) : ($netEach === null || $count <= 0.0 ? '—' : ListPage::number((float) $netEach * $count, 4));
             $article  = $s->hasField('purchase_number') ? trim((string) ($purchases->first($id, $s->field('purchase_number')) ?? '')) : '';
-            $number   = $order === null ? '' : $inbound->orderNumber($order);
-            // D-1310, his word 2026-11-11 «auf jeden fall sollte hier ein link zur internen bestellung bestehen»: purchase and order open
-            // the order's own view in the Wareneingang at the purchase's row, in a new tab; the shop's order page follows as an icon (D-1249).
-            $inside   = $order === null ? null : InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $id;
-            $shop     = $order === null ? null : $inbound->orderLink($order);
             // Stefan 09.12. (Design-Crawl): a purchase's name that only repeats the material of the page head is not repeated — the row
             // names it by its article number instead; never a bare record number (D-1282).
             $word     = (string) $purchases->first($id, $s->field('label'));
             $same     = \TaxmodStock\Core\PurchaseWording::repeatsMaterial($word, $name, $group);
             // Prüftor 09.12. (e2e 0.64.347): without an article number the linked «#Id», never a bare word.
             $word     = $same ? ($article !== '' ? $article : '#' . $id) : $word;
-            $below    = $same ? '' : $article;
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each,
                 'firm' => $order === null ? null : ($firmOf[$order] ??= $this->stock->firmOfOrder($order))];
-            $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
-                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>')
-                . $forOf($id),
-                ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
-                . ($shop === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop)),
+            // Stefan 30.12. («oben intern und unten Lieferant»): order item and order in two lines each ({@see TwoWayCell}); the
+            // shop's name («Professional Sample Kit Store») said nothing the order does not, its column is gone.
+            $rows[]   = [TwoWayCell::purchase($inbound, $id, $order, $word, $article) . $forOf($id),
+                $order === null ? '—' : TwoWayCell::order($inbound, $order),
                 esc_html($stageWord[$p->stageOf($id, $order, $orders, $purchases, $received)] ?? '—'),
-                esc_html($merchant === '' ? '—' : $merchant),
                 // Nacht-Review 12.12. (Datum/Zahl): date and quantity as the site writes them.
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : (ListPage::date($date) ?: $date)),
                 esc_html(($bought = $purchases->first($id, $s->field('purchase_quantity'))) === null ? '—' : ListPage::number((string) $bought)),
@@ -2880,7 +2868,7 @@ final class StockPage
         }
 
         return $this->sourcesSection($thing, $priced) . '<h3>' . esc_html__('Order items', 'taxmod-stock') . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Stage', 'taxmod-stock')], [__('Vendor', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Stage', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
                 [__('Quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Cost price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total price', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 
@@ -3159,6 +3147,7 @@ final class StockPage
         $bought     = array_values(array_unique(array_filter(array_map(static fn (int $lot): int => (int) ($lots->first($lot, $s->field('lot_purchase')) ?? 0), $ledger->lotsOf($thing)))));
         $boughtAs   = $this->stock->recordsOf('purchase', $bought);
         $articleOf  = static fn (int $purchase): string => $s->hasField('purchase_number') ? trim((string) ($boughtAs->first($purchase, $s->field('purchase_number')) ?? '')) : '';
+        $twoWay     = new \TaxmodStock\WordPress\InboundService($this->stock);
 
         foreach ($ledger->lotsOf($thing) as $lot) {
             if (! $showAll && in_array($lot, $empties, true)) {
@@ -3182,8 +3171,9 @@ final class StockPage
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : $this->unboughtOrigin((int) $lot))
-                        : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
-                            : PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]), $articleOf((int) $purchase) ?: '#' . (string) $purchase)) : '') . '</td>'
+                        // Stefan 30.12.: «intern» our order item page (back to this lot), «Lieferant» its article at the platform ({@see TwoWayCell}).
+                        : TwoWayCell::of('#' . (int) $purchase, PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]),
+                            $articleOf((int) $purchase), isset($orderOf[(int) $purchase]) && $articleOf((int) $purchase) !== '' ? $twoWay->productLink($orderOf[(int) $purchase], $articleOf((int) $purchase)) : null)) : '') . '</td>'
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>'
                     . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
@@ -7544,8 +7534,10 @@ final class StockPage
             . (($look['leading'] ?? null) === null ? '' : '<td>' . ($look['leading'][$purchase] ?? '') . '</td>')
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
             . '<td>' . (($look['leading'] ?? null) !== null || ($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
-            . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
-            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
+            // Stefan 30.12.: «intern» the order item's page, «Lieferant» its article at the platform ({@see TwoWayCell}).
+            . TwoWayCell::purchase($look['inbound'], $purchase, $order, (string) ($look['labels'][$purchase] ?? ''), $this->stock->structure()->hasField('purchase_number') ? trim((string) ($look['bought']->first($purchase, $this->stock->structure()->field('purchase_number')) ?? '')) : '')
+            . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
+            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase, false) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
                     . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit'], isset($look['refused'][$purchase])) : ''))
             . ($lock === null ? InboundPage::plausibilityHints($look['hints'][$purchase] ?? []) : '') . '</td>';

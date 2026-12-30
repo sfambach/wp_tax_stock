@@ -1224,6 +1224,7 @@ return [
         'Position %s'                                                                    => 'Position %s',
         'Position without lot or transaction'                                            => 'Position ohne Posten oder Vorgang',
         'Positions'                                                                      => 'Positionen',
+        'Loading order items …'                                                          => 'Positionen werden geladen …',
         'Positions could not be loaded.'                                                 => 'Positionen konnten nicht geladen werden.',
         'Preferred'                                                                      => 'Bevorzugt',
         'Prefix'                                                                         => 'Präfix',

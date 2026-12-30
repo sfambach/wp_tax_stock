@@ -10490,13 +10490,19 @@ final class StockPage
             // e2e 10.12.: a booking refused for «Preis stimmt» lands on the row that says so — without relying on the address's anchor.
             . 'function refused(r){var x=r.querySelector(".taxmod-stock-price-refused");if(x&&!window.taxmodRefusedShown){window.taxmodRefusedShown=1;x.scrollIntoView({block:"center"});}}'
             . 'addEventListener("load",function(){refused(document);});'
-            . 'function load(box){if(box.dataset.loaded){return;}box.dataset.loaded="1";var cell=box;cell.textContent="…";'
-            . 'fetch(pos+"&order="+encodeURIComponent(box.dataset.order)+(box.dataset.back?"&back="+encodeURIComponent(box.dataset.back):"")+(box.dataset.assign?"&assign=1":"")+(box.dataset.pick?"&pick="+encodeURIComponent(box.dataset.pick):"")+(box.dataset.stage?"&stage="+encodeURIComponent(box.dataset.stage):""),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){cell.innerHTML=(j.data&&j.data.html)||"";bind(cell);var h=location.hash&&document.getElementById(location.hash.slice(1));if(h&&cell.contains(h)){h.scrollIntoView({block:"center"});}refused(cell);})'
-            . '.catch(function(){delete box.dataset.loaded;cell.textContent=' . wp_json_encode(__('Positions could not be loaded.', 'taxmod-stock')) . ';});}'
+            // Stefan 30.12. «so ein Warten-Logo …, solange die noch nicht geladen sind»: the spinner and a word while the rows load.
+            . 'function load(box){if(box.dataset.loaded){return;}box.dataset.loaded="1";var cell=box;cell.setAttribute("aria-busy","true");cell.innerHTML=' . wp_json_encode('<span class="spinner is-active"></span>' . esc_html__('Loading order items …', 'taxmod-stock')) . ';'
+            . 'fetch(pos+"&order="+encodeURIComponent(box.dataset.order)+(box.dataset.back?"&back="+encodeURIComponent(box.dataset.back):"")+(box.dataset.assign?"&assign=1":"")+(box.dataset.pick?"&pick="+encodeURIComponent(box.dataset.pick):"")+(box.dataset.stage?"&stage="+encodeURIComponent(box.dataset.stage):""),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){cell.innerHTML=(j.data&&j.data.html)||"";cell.removeAttribute("aria-busy");cell.setAttribute("data-taxmod-keep","");bind(cell);var h=location.hash&&document.getElementById(location.hash.slice(1));if(h&&cell.contains(h)){h.scrollIntoView({block:"center"});}refused(cell);})'
+            . '.catch(function(){delete box.dataset.loaded;cell.removeAttribute("aria-busy");cell.textContent=' . wp_json_encode(__('Positions could not be loaded.', 'taxmod-stock')) . ';});}'
             // An order's purchases load once its details row shows: opened by hand, by «Expand all», or open from the start.
             . 'var seen="IntersectionObserver" in window?new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){seen.unobserve(e.target);load(e.target);}});},{rootMargin:"200px"}):null;'
             . 'function boxes(r){r.querySelectorAll(".taxmod-stock-positions:not([data-loaded])").forEach(function(box){if(seen){seen.observe(box);}else{load(box);}});}boxes(document);'
-            . 'document.addEventListener("taxmod:replaced",function(e){var r=e.target&&e.target.querySelectorAll?e.target:document;bind(r);boxes(r);});'
+            // Stefan 30.12. «lädt immer noch alle Positionen neu»: the page drawn again after a save keeps the rows already loaded
+            // (data-taxmod-keep, live.js); only the order a save came from loads its rows again.
+            . 'function dirty(e){var b=e.target&&e.target.closest?e.target.closest(".taxmod-stock-positions[data-loaded]"):null;if(b){b.dataset.dirty="1";}}'
+            . 'document.addEventListener("submit",dirty,true);document.addEventListener("taxmod:saved",dirty);'
+            . 'document.addEventListener("taxmod:replaced",function(e){var r=e.target&&e.target.querySelectorAll?e.target:document;'
+            . 'document.querySelectorAll(".taxmod-stock-positions[data-dirty]").forEach(function(b){delete b.dataset.dirty;delete b.dataset.loaded;b.removeAttribute("data-taxmod-keep");});bind(r);boxes(document);});'
             // D-1087: the branch he opened in the tree beside the material search is the group «Neues Material» proposes.
             . 'var browsed={};document.addEventListener("taxmod-browse-node",function(e){var pick=e.target.closest?e.target.closest("tr"):null,f=pick&&pick.querySelector("[name^=\\"thing[\\"]"),m=f&&/^thing\\[(\\d+)\\]/.exec(f.name);if(m){browsed[m[1]]=String(e.detail.node);}});'
             // D-1309: a view dialog's frame is loaded by the modeller's view-dialog.js, which STYLE_ACTION brings (modeller 0.2.69).

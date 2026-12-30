@@ -43,8 +43,14 @@ final class InboundPage
 
     private const ALL         = 'all';
 
-    /** D-1448, D-1452: the stages shown as one list of purchases, each naming its order — no order view of their own. */
-    private const POSITION_STAGES = [InboundStage::Arrived, InboundStage::Booked];
+    /**
+     * D-1452: the stages shown as one list of purchases, each naming its order — no order view of their own.
+     * Stefan 30.12.2026 (changes D-1440/D-1448): «Angekommen» is a list of orders again like Bedarf … Unterwegs — «damit man das
+     * einheitlich hat»; its order items are booked in the order's details ({@see details()}).
+     */
+    private const POSITION_STAGES = [InboundStage::Booked];
+    /** The stages whose order items have the receipt row (cells, buttons, dialogs) on their own page ({@see purchaseRow()}). */
+    private const RECEIPT_STAGES = [InboundStage::Arrived, InboundStage::Booked];
     /** D-1002: the lots that wait for their test, after «Eingebucht». */
     private const TEST        = 'test';
     private const OVERDUE     = 'overdue';
@@ -238,7 +244,8 @@ final class InboundPage
             };
             Notice::remember('success', $text);
             // A fetched purchase is to be booked again: the order opens where it now stands.
-            $tab = $op === 'fetch' ? InboundStage::Arrived->value : $tab;
+            // Stefan 30.12.2026: «ist angekommen» in an order's details opens it under «Angekommen», with its order items to book in.
+            $tab = $op === 'fetch' || ($op === 'arrived' && ! empty($_POST['detail'])) ? InboundStage::Arrived->value : $tab;
         } catch (StockError $e) {
             Notice::remember('error', Messages::of($e));
         }
@@ -338,8 +345,8 @@ final class InboundPage
                 return $bar . $this->detailView($orders[$open], $stages[$open], $labels[$open] ?? '#' . $open, $today, $tab);
             }
 
-            // D-1448, his word 2026-11-18 17:29: «Angekommen» has no order view; an old link to one lands on the list, at its rows.
-            // D-1452: nor has «Eingebucht».
+            // D-1452: «Eingebucht» has no order view; an old link to one lands on the list, at its rows. «Angekommen» has one again
+            // (Stefan 30.12.2026, changes D-1448): the order's items with their receipt acts.
             if (! in_array($stage, self::POSITION_STAGES, true)) {
                 return $bar . $this->detailView($orders[$open], $stage, $labels[$open] ?? '#' . $open, $today, $tab);
             }
@@ -813,8 +820,13 @@ final class InboundPage
             $actions['untrack'] = __('Remove tracking numbers (back to «Ordered»)', 'taxmod-stock');
         }
 
-        if ($tab === self::ALL) {
+        if (in_array($tab, [InboundStage::Arrived->value, self::ALL], true)) {
             $actions['back'] = __('Undo arrived', 'taxmod-stock');
+        }
+
+        // On «Angekommen» everything is arrived already (Stefan 30.12.: a list of orders there too).
+        if ($tab === InboundStage::Arrived->value) {
+            unset($actions['arrived']);
         }
 
         if ($tab === InboundStage::Ordered->value && current_user_can(StockRights::PURCHASE)) {
@@ -847,8 +859,8 @@ final class InboundPage
         $about  = $this->inbound->about($order->id);
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
-            // F46: an order opens under «Alle», every purchase with its status.
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
+            // F46: an order opens under «Alle», every purchase with its status — from «Angekommen» there, to book its items in (Stefan 30.12.).
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab === InboundStage::Arrived->value ? $tab : self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -987,7 +999,7 @@ final class InboundPage
         $stage = $one?->purchases[$purchase] ?? null;
         $stage = $stage?->stage();
 
-        if ($order === null || ! in_array($stage, self::POSITION_STAGES, true)) {
+        if ($order === null || ! in_array($stage, self::RECEIPT_STAGES, true)) {
             return '';
         }
 

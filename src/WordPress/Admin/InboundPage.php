@@ -1386,15 +1386,9 @@ final class InboundPage
     /** A number in its base unit with the prefix that reads best — 1.0E-7 F as «100 nF». */
     private static function inUnit(float $base, string $symbol): string
     {
-        $prefixes = [1e9 => 'G', 1e6 => 'M', 1e3 => 'k', 1.0 => '', 1e-3 => 'm', 1e-6 => 'µ', 1e-9 => 'n', 1e-12 => 'p'];
+        [$number, $prefix] = \TaxmodStock\Core\KeyValue::prefixed($base);
 
-        foreach ([1e9, 1e6, 1e3, 1.0, 1e-3, 1e-6, 1e-9, 1e-12] as $factor) {
-            if (abs($base) >= $factor * 0.9995 || $factor === 1e-12) {
-                return ListPage::number($base / $factor) . "\u{00A0}" . $prefixes[$factor] . $symbol;
-            }
-        }
-
-        return ListPage::number($base) . "\u{00A0}" . $symbol;
+        return ListPage::number($number) . "\u{00A0}" . $prefix . $symbol;
     }
 
     /** @param bool $every F46: every purchase of the order, each with its own status (the view «Alle») */

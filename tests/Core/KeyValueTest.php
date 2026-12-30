@@ -35,4 +35,16 @@ final class KeyValueTest extends TestCase
 
         self::assertSame(['100 nF · 0805', '4,7 µF · 1206', '1 Ω · 0207', '220 Ω · 0207', '1 kΩ · 0207', '2,2 kΩ · 0207', '10 kΩ · 0207', 'Buzzer'], $names);
     }
+
+    /** F1 (code review 2026-12-30): every small value read «p» because a float array key became 0. */
+    public function testSizeGetsThePrefixThatReadsBest(): void
+    {
+        $cases = [[1.0E-7, 100.0, 'n'], [4.7E-6, 4.7, 'µ'], [0.001, 1.0, 'm'], [2.2E-11, 22.0, 'p'], [4700.0, 4.7, 'k'], [16.0, 16.0, ''], [2.0E6, 2.0, 'M'], [3.0E9, 3.0, 'G'], [-1.0E-7, -100.0, 'n'], [0.0, 0.0, ''], [1.0E-15, 0.001, 'p']];
+
+        foreach ($cases as [$base, $number, $prefix]) {
+            [$shown, $got] = KeyValue::prefixed($base);
+            self::assertSame($prefix, $got, (string) $base);
+            self::assertEqualsWithDelta($number, $shown, 1e-9, (string) $base);
+        }
+    }
 }

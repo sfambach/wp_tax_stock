@@ -110,3 +110,5 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 /* On a phone the scan page stands alone: the logistics menu stays behind WordPress's own menu button. */
 .taxmod-shell:has(.taxmod-stock-scan-page) .taxmod-shell-column{display:none}
 }
+/* Prüftor 30.12.: the form's one «Put away» question opens from the rows (store-ask.js); its own opener stays hidden. */
+.taxmod-stock-store-ask>.taxmod-chooser>.taxmod-dialog-open{display:none}

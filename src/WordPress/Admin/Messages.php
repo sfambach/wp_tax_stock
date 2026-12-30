@@ -179,6 +179,12 @@ final class Messages
             /* translators: %s: record id of the lot */
             'loss_too_large'            => sprintf(__('Lot #%s does not have that much rest — no more can have been lost.', 'taxmod-stock'), $error->detail),
             'not_enough_free'           => sprintf(__('Lot #%s does not have that much free — part of it lies in a reserved area or is already reserved.', 'taxmod-stock'), $error->detail),
+            'consumption_too_large'     => (static function (string $detail): string {
+                [$lot, $rest] = array_pad(explode('|', $detail, 2), 2, '0');
+
+                /* translators: 1: the lot's id, 2: what lies at the place */
+                return sprintf(__('Not that much lies there: lot #%1$s holds %2$s at this place — book out at most that.', 'taxmod-stock'), $lot, \Taxmod\WordPress\Admin\ListPage::number((float) $rest));
+            })($error->detail),
             'sale_too_large'            => sprintf(__('Lot #%s does not have that much rest for this sale.', 'taxmod-stock'), $error->detail),
             'no_backfill_place'         => sprintf(__('No storage place for the late recording of material #%s: neither given nor set at the material, at its group or as «Storage place for order items without material».', 'taxmod-stock'), $error->detail),
             'place_in_use'              => sprintf(__('This storage place is still needed: %s', 'taxmod-stock'), $error->detail),

@@ -188,5 +188,42 @@ $pruefe(str_contains($seite, 'notice notice-error inline') && str_contains($seit
 [$wohin] = $abfangen(['thing' => (string) (int) $refs['teil'], 'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '1', 'return' => rawurlencode($zurueck), 'in_dialog' => '1']);
 $pruefe(str_starts_with($wohin, $zurueck), 'Earth r83: the row\'s dialog without «Art» goes back to its own page (' . $wohin . ')');
 
+// Earth r85 (also live): 999 booked out where 10 lay left −989. Every way in is refused at the service, the stock unchanged;
+// the page names the rest. «Umbuchen» of 999 asks no «empty afterwards?» but is refused with its words.
+$vorher = (new StockService())->ledger()->restAt($lot, $place);
+$grund  = '';
+try {
+    (new StockService())->bookConsumption((int) $refs['teil'], $lot, '999', \TaxmodStock\Core\Purpose::none(), current_time('Y-m-d'), '__r85', $place, '', (int) ($art['refs']['vb_projekt'] ?? 0));
+} catch (\TaxmodStock\Core\StockError $e) {
+    $grund = $e->reason;
+}
+$pruefe($grund === 'consumption_too_large' && abs((new StockService())->ledger()->restAt($lot, $place) - $vorher) < 1e-9 && $vorher > 0.0,
+    'Earth r85: 999 booked out where ' . $vorher . ' lie is refused, the stock unchanged (' . $grund . ')');
+[$wohin, $gesagt] = $abfangen([StockService::CONSUMPTION_KIND => [(string) $s83->structure()->field('transaction_kind') => (string) (int) ($art['refs']['vb_projekt'] ?? 0)],
+    'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '999']);
+$pruefe(is_array($gesagt) && ($gesagt['type'] ?? '') === 'error' && str_contains((string) $gesagt['text'], '#' . $lot) && str_contains((string) $gesagt['text'], \Taxmod\WordPress\Admin\ListPage::number($vorher))
+    && abs((new StockService())->ledger()->restAt($lot, $place) - $vorher) < 1e-9, 'Earth r85: the page «Verbrauch buchen» says the rest at the place (' . json_encode($gesagt) . ')');
+$ziel = (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_record', 'ref' => 'p2', 'node' => (string) $r['lo']], ['op' => 'set_values', 'record' => '@p2', 'values' => [(string) $r['label'] => '__Ziel r85']]]]);
+delete_transient(StockPage::NOTICE . get_current_user_id());
+delete_transient('taxmod_stock_empty_question_' . get_current_user_id());
+$_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'umbuchen', 'thing' => (string) (int) $refs['teil'],
+    'lot' => (string) $lot, 'from' => (string) $place, 'location' => (string) (int) ($ziel['refs']['p2'] ?? 0), 'quantity' => '999'];
+$weg = static function (string $to): never {
+    throw new RuntimeException('r85 redirect ' . $to);
+};
+add_filter('wp_redirect', $weg, 1);
+try {
+    (new StockPage())->handle();
+} catch (RuntimeException $redirect) {
+    if (! str_starts_with($redirect->getMessage(), 'r85 redirect ')) {
+        throw $redirect;
+    }
+}
+remove_filter('wp_redirect', $weg, 1);
+$_POST  = $_REQUEST = [];
+$gesagt = get_transient(StockPage::NOTICE . get_current_user_id());
+$pruefe(get_transient('taxmod_stock_empty_question_' . get_current_user_id()) === false && is_array($gesagt) && ($gesagt['type'] ?? '') === 'error'
+    && abs((new StockService())->ledger()->restAt($lot, $place) - $vorher) < 1e-9, 'Earth r85: «Umbuchen» of 999 is refused with an error, not asked, nothing moved (' . json_encode($gesagt) . ')');
+
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

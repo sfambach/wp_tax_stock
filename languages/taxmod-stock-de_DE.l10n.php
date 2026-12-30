@@ -921,6 +921,7 @@ return [
         'Lot #%s already lies there — please choose another place.'                    => 'Posten #%s liegt schon dort — bitte einen anderen Ort wählen.',
         'Lot #%s comes from a manufacturing order: its material is the order\'s — nothing changed.' => 'Posten #%s kommt aus einem Fertigungsauftrag: sein Material ist das des Auftrags — nichts geändert.',
         'Lot #%s does not have that much free — part of it lies in a reserved area or is already reserved.' => 'Posten #%s hat nicht so viel frei — ein Teil liegt in einem reservierten Bereich oder ist schon reserviert.',
+        'Not that much lies there: lot #%1$s holds %2$s at this place — book out at most that.' => 'So viel liegt dort nicht: Posten #%1$s hat an diesem Ort %2$s — höchstens so viel ausbuchen.',
         'Lot #%s does not have that much rest for this sale.'                            => 'Posten #%s hat nicht so viel Rest für diesen Verkauf.',
         'Lot #%s does not have that much rest — no more can have been lost.'           => 'Posten #%s hat nicht so viel Rest — mehr kann nicht verloren gegangen sein.',
         'Lot #%s from cutting no longer lies where the cutting put it (consumed or transferred) — book it back first, then cancel.' => 'Posten #%s aus dem Ablängen liegt nicht mehr, wo das Ablängen ihn hingelegt hat (verbraucht oder umgebucht) — erst zurückbuchen, dann stornieren.',

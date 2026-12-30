@@ -3746,7 +3746,10 @@ final class StockPage
         $quantity = sanitize_text_field(wp_unslash((string) ($_POST['quantity'] ?? '')));
         $amount   = (float) DecimalText::typed($quantity);
 
-        if ($lot <= 0 || $from <= 0 || $amount <= 0.0 || $amount < $this->stock->restOfThingAt($lot, $from) - 1e-9) {
+        $rest     = $lot > 0 && $from > 0 ? $this->stock->restOfThingAt($lot, $from) : 0.0;
+
+        // Earth r85: more than lies there is no «empty afterwards» — not asked, the booking refuses it with its words.
+        if ($lot <= 0 || $from <= 0 || $amount <= 0.0 || $amount < $rest - 1e-9 || $amount > $rest + 1e-9) {
             return;
         }
 

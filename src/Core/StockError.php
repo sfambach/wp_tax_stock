@@ -600,6 +600,12 @@ final class StockError extends \RuntimeException
         return new self('sale_too_large', (string) $lot);
     }
 
+    /** Earth r85: a consumption takes at most what lies at its place; the detail is «lot|rest», the rest as stored. */
+    public static function consumptionTooLarge(int $lot, string $rest): self
+    {
+        return new self('consumption_too_large', $lot . '|' . $rest);
+    }
+
     /** D-1260: an old sale is backfilled at a place: given, the material's, its group's or the one for purchases without material. */
     public static function noBackfillPlace(int $thing): self
     {

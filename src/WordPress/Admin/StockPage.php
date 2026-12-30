@@ -870,7 +870,7 @@ final class StockPage
             }
 
             // Stefan 30.12.: the row's «Put away» asks for the label too ({@see self::storeRowButton()}).
-            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty($_POST['print_labels'])) {
+            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty(((array) ($_POST['print_row'] ?? []))[$rowPurchase])) {
                 (new self(new StockService()))->printReceivedLabels([$rowPurchase]);
             }
 
@@ -4327,13 +4327,14 @@ final class StockPage
             . esc_html__('Book nothing if one row cannot go in', 'taxmod-stock') . '</label>', 'hint' => __('Ticked, a row without a material or with a price still to confirm stops the whole booking; the error log names the rows. Unticked, the other rows go in.', 'taxmod-stock')]]);
     }
 
-    private function printTick(string $formId): string
+    /** @param string $name Prüftor 30.12.: a row's dialog ticks its own field ({@see self::storeRowButton()}), never the bulk one */
+    private function printTick(string $formId, string $name = 'print_labels'): string
     {
         if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
             return '';
         }
 
-        return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, 'print_labels', '1', ['form' => $formId]) . ' '
+        return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, $name, '1', ['form' => $formId]) . ' '
             . esc_html__('Print label', 'taxmod-stock') . '</label>', 'hint' => __('After booking in, each new stock lot\'s label goes to the print service, as its print rule says.', 'taxmod-stock')]]);
     }
 
@@ -7627,7 +7628,8 @@ final class StockPage
     {
         $word  = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
         $needs = $withoutMaterial ? 'thing[' . $purchase . ']' : '';
-        $tick  = $this->printTick($formId);
+        // Prüftor 30.12.: each row its own field — a tick left in another row's dialog, or in the bulk one, never prints here.
+        $tick  = $this->printTick($formId, 'print_row[' . $purchase . ']');
         $icon  = self::icon('ICON_STORE');
 
         if ($tick === '') {

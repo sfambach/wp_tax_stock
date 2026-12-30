@@ -20,9 +20,9 @@ $stock    = (string) file_get_contents($root . '/src/WordPress/Admin/StockPage.p
 $inbound  = (string) file_get_contents($root . '/src/WordPress/Admin/InboundPage.php');
 $purchase = (string) file_get_contents($root . '/src/WordPress/Admin/PurchasePage.php');
 
-$pruefe(preg_match('/function storeRowButton\(.*?\$this->printTick\(\$formId\).*?ListPage::dialogAction\(.*?\'positioneinlagern-\' \. \$purchase/s', $stock) === 1, 'row «Put away» is a dialog with the print tick');
+$pruefe(preg_match('/function storeRowButton\(.*?\$this->printTick\(\$formId, \'print_row\[\' \. \$purchase \. \'\]\'\).*?ListPage::dialogAction\(.*?\'positioneinlagern-\' \. \$purchase/s', $stock) === 1, 'row «Put away» is a dialog with the print tick');
 $pruefe(substr_count($stock, '$this->storeRowButton(') === 1, 'the row draws «Put away» through storeRowButton() only');
-$pruefe(preg_match('/\$kind === \'positioneinlagern\' && \$rowPurchase > 0 && ! empty\(\$_POST\[\'print_labels\'\]\).*?printReceivedLabels\(\[\$rowPurchase\]\)/s', $stock) === 1, 'ticked, the row\'s booking prints the new lots\' labels');
+$pruefe(preg_match('/\$kind === \'positioneinlagern\' && \$rowPurchase > 0 && ! empty\(\(\(array\) \(\$_POST\[\'print_row\'\] \?\? \[\]\)\)\[\$rowPurchase\]\).*?printReceivedLabels\(\[\$rowPurchase\]\)/s', $stock) === 1, 'ticked in its own dialog only, the row\'s booking prints the new lots\' labels');
 $pruefe(preg_match('/array \$only = \[\], string \$return = \'\'/', $stock) === 1 && str_contains($stock, 'array_intersect_key($plans[$order], array_flip($only))'), 'receiptTable draws chosen purchases only');
 $pruefe(preg_match('/RECEIPT_KINDS, true\) && \(\$own = self::returnUrl\(\(string\) \(\$_POST\[self::PURCHASE_RETURN\]/', $stock) === 1, 'a booking from the order item\'s page goes back there');
 $pruefe(preg_match('/function purchaseRow\(int \$purchase, string \$return\).*?POSITION_STAGES.*?receiptTable\(.*?only: \[\$purchase\]/s', $inbound) === 1, 'InboundPage::purchaseRow() reuses the overview\'s row');

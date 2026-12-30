@@ -97,14 +97,24 @@ final class ApiOffers
 
     /**
      * Whether a module's merchant is this firm: the same name, or the firm's name begins with it («Mouser Electronics» is
-     * «Mouser»).
+     * «Mouser», «Digi-Key Electronics» is «DigiKey»).
      */
     public static function sameShop(string $firm, string $merchant): bool
     {
-        $firm     = mb_strtolower(trim($firm));
-        $merchant = mb_strtolower(trim($merchant));
+        // Prüftor 30.12.: «Digi-Key Electronics» is «DigiKey», «Farnell (element14)» is «Farnell» — the firm's first words,
+        // without spaces and signs, are the shop's name; «Mousertronic» is not «Mouser». The modules ask by the same rule.
+        $merchant = (string) preg_replace('/[^a-z0-9]/', '', mb_strtolower($merchant));
+        $joined   = '';
 
-        return $merchant !== '' && ($firm === $merchant || str_starts_with($firm, $merchant . ' '));
+        foreach (preg_split('/[^a-z0-9]+/', mb_strtolower($firm), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $joined .= $word;
+
+            if ($merchant !== '' && $joined === $merchant) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

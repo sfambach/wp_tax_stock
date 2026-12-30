@@ -15963,16 +15963,28 @@ final class StockService
         $quantity = max(1, (int) ceil((float) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_quantity')) ?? 1)));
         $answer   = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], trim($number), $quantity, [$name]);
         $list     = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
-        $rates    = [];
 
-        return \TaxmodStock\Core\ApiOffers::best($list, $name, trim($number), $quantity, static function (string $currency) use (&$rates): ?float {
+        return \TaxmodStock\Core\ApiOffers::best($list, $name, trim($number), $quantity, $this->euroRate());
+    }
+
+    /**
+     * Today's ECB quote per currency for {@see \TaxmodStock\Core\OfferComparison::rank()}, each currency read once
+     * (Prüftor 30.12.: one place for the background and the pasted number).
+     *
+     * @return \Closure(string): ?float
+     */
+    private function euroRate(): \Closure
+    {
+        $rates = [];
+
+        return static function (string $currency) use (&$rates): ?float {
             if (! array_key_exists($currency, $rates)) {
-                $quote            = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
+                $quote            = (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d'));
                 $rates[$currency] = $quote === null || ! is_numeric($quote) ? null : (float) $quote;
             }
 
             return $rates[$currency];
-        });
+        };
     }
 
     /**
@@ -16682,19 +16694,13 @@ final class StockService
         }
 
         $shop  = mb_strtolower($name);
-        $rates = [];
-        $rate  = static function (string $currency) use (&$rates): ?float {
-            if (! array_key_exists($currency, $rates)) {
-                $quote            = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
-                $rates[$currency] = $quote === null || ! is_numeric($quote) ? null : (float) $quote;
-            }
-
-            return $rates[$currency];
-        };
+        $rate  = $this->euroRate();
         $rows  = [];
         $until = $until > 0.0 ? $until : microtime(true) + 20.0;
         $lines = $this->demandCartOffers($demand);
         $terms = [];
+        // Prüftor 30.12. (CD-7): the Bauformen of all positions in one read, for the value search below.
+        $this->rememberForms(array_values(array_unique(array_filter(array_map('intval', array_column($lines, 'thing'))))));
 
         // Stefan 16.12.: a stored price is no answer of the shop — asking again renews it. Stefan 28.12. («einmal ausgewählte
         // Ergebnisse mit Datum … wenn veraltet, neu gesucht»): only once it is older than the fresh days; a fresh one counts as answered.

@@ -539,8 +539,9 @@ $pruefe(str_contains($assignForm, 'value="ask:taxmod-stock-arrive-') && ! str_co
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
 $oneView = (new InboundPage())->render();
 $_GET = [];
-// D-1448 (changes D-1440): «Angekommen» has no order view — a link to an arrived order lands on the one list.
-$pruefe(substr_count($oneView, 'class="taxmod-toolbar"') === 1 && ! str_contains($oneView, 'Zurück zu «Angekommen»') && str_contains($oneView, 'id="taxmod-stock-receipt-all"'), 'D-1448: a link to an arrived order shows the list of «Angekommen» with its one bar, no order view');
+// Stefan 30.12.2026 (changes D-1448): an arrived order opens its own view under «Angekommen» — its items load there with the receipt.
+$pruefe(str_contains($oneView, 'Zurück zu «Angekommen»') && str_contains($oneView, 'class="taxmod-stock-positions" data-order="' . $r['o4'] . '"') && str_contains($oneView, 'data-stage="arrived"') && ! str_contains($oneView, 'id="taxmod-stock-receipt-all"'),
+    'Stefan 30.12.: a link to an arrived order opens its view under «Angekommen», its order items loaded there to book in');
 $pruefe(substr_count($receiptForm, '" checked') <= 1, 'D-1400: the receipt opened after «Angehakte angekommen» ticks only those purchases');
 $pruefe(str_contains($assignForm, 'data-taxmod-fill="location"') && strpos($assignForm, 'taxmod-stock-receipt-bulk-') < strpos($assignForm, 'class="taxmod-stock-assign"'), 'his wish «bulk funktion platz für alle wählen»: the bar before the form sets the place of every ticked purchase');
 $pruefe(str_contains(InboundPage::orderUrl($r['o4'], 'ordered'), 'tab=arrived'), 'his word «sollte dann auf eingebucht oben springen … sollte generell so sein»: after an action the order opens at the stage it stands in now');
@@ -558,19 +559,25 @@ $pruefe(! preg_match('/\bwp_die\(|check_admin_referer\(|check_ajax_referer\(/', 
 
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
 $html = (new InboundPage())->render();
-$pruefe(str_contains($html, 'name="order_of[') && ! str_contains($html, 'taxmod-stock-order-head') && ! str_contains($html, 'Zurück zu «Angekommen»'), 'D-1448: an arrived order opens no view of its own; its purchases stand in the list, no line per order');
+$pruefe(str_contains($html, 'Zurück zu «Angekommen»') && str_contains($html, 'taxmod-order-head'), 'Stefan 30.12.: an arrived order opens a view of its own, like the orders of the other stages');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'ordered', 'order' => $r['o4']];
 $html = (new InboundPage())->render();
-$pruefe(preg_match('/is-active[^"]*" href="[^"]*tab=arrived[^"]*" aria-current="step"/', $html) === 1, 'his word «der blaue Pfeil ist immer noch bei bestellt»: an opened order stands at its own stage (D-1448: for «Angekommen» the list)');
-$pruefe(! str_contains($html, 'data-assign'), 'an arrived order has the booking form, not the choice alone');
+$pruefe(preg_match('/is-active[^"]*" href="[^"]*tab=arrived[^"]*" aria-current="step"/', $html) === 1, 'his word «der blaue Pfeil ist immer noch bei bestellt»: an opened order stands at its own stage');
+$pruefe(! str_contains($html, 'data-assign') && str_contains($html, 'data-stage="arrived"'), 'an arrived order has the booking form, not the choice alone');
 // D-1448: the order's line with its counts stands in the lists of orders, not on «Angekommen».
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'all'];
 $html = (new InboundPage())->render();
 $pruefe(str_contains($html, '1 unbestimmt'), 'it counts the purchases not yet determined (R1)');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
 $html = (new InboundPage())->render();
-$angekommen = $html;
-$pruefe(! str_contains($html, 'taxmod-stock-order-head') && ! str_contains($html, 'name="orders[]"') && str_contains($html, '>Bestellung</th>'), 'D-1448: «Angekommen» is one list of purchases with a column «Bestellung», no line and no tick per order');
+// Stefan 30.12.: the order items of «Angekommen» stand in the order's details, loaded as the receipt of that order.
+$angekommen = $html . (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o4'], InboundPage::BACK, false, [], 'arrived');
+$pruefe(! str_contains($html, 'id="taxmod-stock-receipt-all"') && ! str_contains($html, 'name="order_of[') && str_contains($html, '>Bestellung</th>') && str_contains($html, 'value="' . $r['o4'] . '"')
+    && preg_match('/tab=arrived(?:&amp;|&#038;|&)order=' . $r['o4'] . '\b/', $html) === 1 && str_contains($html, '>Angekommen zurücknehmen</option>') && ! str_contains($html, '<option value="arrived"'),
+    'Stefan 30.12. (changes D-1448): «Angekommen» is a list of orders like Bedarf … Unterwegs — a tick per order, the order opens under «Angekommen», «Angekommen zurücknehmen» in the bulk bar');
+$weSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php');
+$pruefe(str_contains($weSrc, "\$op === 'fetch' || (\$op === 'arrived' && ! empty(\$_POST['detail'])) ? InboundStage::Arrived->value : \$tab"),
+    'Stefan 30.12.: «Angekommen» in an order\'s details (e.g. under «Unterwegs») opens it under «Angekommen» with its order items');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
 $html = (new InboundPage())->render();
 $_GET = [];
@@ -1008,9 +1015,10 @@ if (is_array($gebaut) && $kind === 'aggregation') {
     };
     $messen = static function (): array {
         global $wpdb;
-        $_GET   = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
+        // Stefan 30.12.: «Angekommen» lists orders; the purchase rows are the receipt of every arrived order, as the old list drew them.
+        $heads  = array_map(static fn (): string => 'x', array_filter((new InboundService())->stageMap(current_time('Y-m-d')), static fn (array $at): bool => in_array(\TaxmodStock\Core\InboundStage::Arrived, $at[1], true)));
         $vorher = $wpdb->num_queries;
-        $html   = (new InboundPage())->render();
+        $html   = (new StockPage())->receiptTable($heads, InboundPage::BACK, 'arrived');
 
         return [$wpdb->num_queries - $vorher, strlen($html), substr_count($html, 'taxmod-stock-purchase-')];
     };
@@ -1133,8 +1141,7 @@ if ($kind === 'aggregation') {
         ['op' => 'set_values', 'record' => (string) $f59o, 'values' => [(string) $r['o_pos'] => ['values' => [(string) $f59k, '@f59m']]]],
     ]]);
     $f59m = (int) ($mit['refs']['f59m'] ?? 0);
-    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived'];
-    $angekommen59 = (new InboundPage())->render();
+    $angekommen59 = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
     $pruefe($f59m > 0 && str_contains($angekommen59, 'Ohne Material nicht eingelagert: #' . $f59k . ' __Kauf ohne Material'),
         'F59: «Angehakte einlagern …» names the row still without a material as not put away');
     // The booking itself (the rest put away, the left-out named) runs in stock-check, whose fields book for real.

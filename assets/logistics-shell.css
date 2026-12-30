@@ -110,3 +110,8 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 /* On a phone the scan page stands alone: the logistics menu stays behind WordPress's own menu button. */
 .taxmod-shell:has(.taxmod-stock-scan-page) .taxmod-shell-column{display:none}
 }
+/* Stefan 30.12.: an order item or order in two lines — «intern» our page, «Lieferant» the supplier's (TwoWayCell). */
+.taxmod-stock-two-way{display:inline-grid;grid-template-columns:auto 1fr;gap:2px 6px;align-items:baseline}
+.taxmod-stock-two-way>i{font-style:normal;font-size:10px;color:#8c8f94;text-transform:uppercase;letter-spacing:.03em}
+/* Prüftor 30.12.: the form's one «Put away» question opens from the rows (store-ask.js); its own opener stays hidden. */
+.taxmod-stock-store-ask>.taxmod-chooser>.taxmod-dialog-open{display:none}

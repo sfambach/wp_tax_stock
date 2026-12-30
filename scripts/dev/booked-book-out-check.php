@@ -67,5 +67,42 @@ $pruefe(preg_match('/<td class="taxmod-stock-receipt-acts">(?:(?!<\/td>).)*?id="
 $pruefe(preg_match('/id="' . preg_quote($form, '/') . '"[^>]*action="[^"]*admin-post\.php".*?name="lot" value="' . $lot . '".*?name="place" value="' . $place . '".*?value="verbrauch"/s', $html) === 1,
     'S13: the dialog fixes lot and place and posts the consumption');
 
+// Grundlast 30.12. (Earth, «Eingebucht»): each row's «Ausbuchen» dialog read its material's name and form alone, two statements a
+// row. Three more booked rows of three more materials may not cost two statements more each for that.
+$zaehlen = static function (): int {
+    global $wpdb;
+    // A write that changes nothing: the request's door forgets what it read, as a fresh request would.
+    $wpdb->query('UPDATE ' . \Taxmod\WordPress\Persistence\Schema::table('node_records') . ' SET id = id WHERE 1 = 0');
+    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+    $vor  = (int) $wpdb->num_queries;
+    (new InboundPage())->render();
+
+    return (int) $wpdb->num_queries - $vor;
+};
+// The second render of each counts: the first one fills what every request finds filled (snapshots, primed options).
+$zaehlen();
+$einer = $zaehlen();
+
+foreach (['2', '3', '4'] as $n) {
+    $mehr = (array) wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_record', 'ref' => 'teil', 'node' => (string) $r['teile']],
+        ['op' => 'set_values', 'record' => '@teil', 'values' => [(string) $r['label'] => '__Widerstand ' . $n . 'k S13']],
+        ['op' => 'create_record', 'ref' => 'lager', 'node' => (string) $r['mat']],
+        ['op' => 'set_values', 'record' => '@lager', 'values' => [(string) $r['m_ding'] => '@teil', (string) $r['m_einz'] => '0']],
+        ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']],
+        ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => '__Bestellung S13 ' . $n, (string) $r['o_pos'] => ['k' => [
+            (string) $r['label'] => '__Widerstand ' . $n . 'k', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => '@teil', (string) $r['k_anz'] => $anzahlWert('10'),
+        ]]]],
+    ]]);
+    $b = (int) ($mehr['refs']['b'] ?? 0);
+    $p = (int) ((new StockService())->table('order')->all($b, $r['o_pos'])[0] ?? 0);
+    (new StockService())->bookReceipt($b, [$p => ReceiptChoice::keep()->at($place)], current_time('Y-m-d'), '__Wareneingang S13 ' . $n);
+}
+
+$zaehlen();
+$vier = $zaehlen();
+$pruefe(substr_count((new InboundPage())->render(), 'taxmod-stock-bookout-') >= 4, 'setup: four booked rows with «Ausbuchen»');
+$pruefe(($vier - $einer) / 3 < 2, sprintf('Grundlast: a further booked row costs fewer than 2 statements (1 row %d, 4 rows %d, %.1f a row)', $einer, $vier, ($vier - $einer) / 3));
+
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

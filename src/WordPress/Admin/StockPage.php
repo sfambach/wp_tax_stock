@@ -870,7 +870,7 @@ final class StockPage
             }
 
             // Stefan 30.12.: the row's «Put away» asks for the label too ({@see self::storeRowButton()}).
-            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty(((array) ($_POST['print_row'] ?? []))[$rowPurchase])) {
+            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty($_POST[self::STORE_PRINT])) {
                 (new self(new StockService()))->printReceivedLabels([$rowPurchase]);
             }
 
@@ -2798,8 +2798,6 @@ final class StockPage
 
         // D-1249 on the material's purchases too (his report 2026-11-09 «habe kein link zur bestellung wie wirs vereinbart hatten»).
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
-        $linked  = static fn (string $text, ?string $url): string => $text === '' ? '—' : ($url === null ? esc_html($text)
-            : \Taxmod\WordPress\Admin\Link::to($url, $text));
 
         $rows   = [];
         $firmOf = [];
@@ -2837,8 +2835,6 @@ final class StockPage
 
         foreach ($about as $id) {
             $order    = $orderOf[$id] ?? null;
-            $merchant = $orderValue($order, 'order_merchant');
-            $merchant = $merchant !== '' ? $merchant : $this->stock->platformWord($orderValue($order, 'order_platform'));
             $total    = $s->hasField('purchase_total_price') ? $purchases->first($id, $s->field('purchase_total_price')) : null;
             // D-933, D-1022: «Preis je Stück» is what the merchant asked, «Einstandspreis je Stück» adds the shares of shipping and fees.
             // Both are shown, each under its own name, so the row reads like the Wareneingang and Menge × Preis je Stück = Gesamtpreis.
@@ -2850,27 +2846,19 @@ final class StockPage
             // Without a total of its own, the price per piece times the quantity.
             $sum      = $total !== null ? $amountOf($total) : ($netEach === null || $count <= 0.0 ? '—' : ListPage::number((float) $netEach * $count, 4));
             $article  = $s->hasField('purchase_number') ? trim((string) ($purchases->first($id, $s->field('purchase_number')) ?? '')) : '';
-            $number   = $order === null ? '' : $inbound->orderNumber($order);
-            // D-1310, his word 2026-11-11 «auf jeden fall sollte hier ein link zur internen bestellung bestehen»: purchase and order open
-            // the order's own view in the Wareneingang at the purchase's row, in a new tab; the shop's order page follows as an icon (D-1249).
-            $inside   = $order === null ? null : InboundPage::url(['order' => $order]) . '#taxmod-stock-purchase-' . $id;
-            $shop     = $order === null ? null : $inbound->orderLink($order);
             // Stefan 09.12. (Design-Crawl): a purchase's name that only repeats the material of the page head is not repeated — the row
             // names it by its article number instead; never a bare record number (D-1282).
             $word     = (string) $purchases->first($id, $s->field('label'));
             $same     = \TaxmodStock\Core\PurchaseWording::repeatsMaterial($word, $name, $group);
             // Prüftor 09.12. (e2e 0.64.347): without an article number the linked «#Id», never a bare word.
             $word     = $same ? ($article !== '' ? $article : '#' . $id) : $word;
-            $below    = $same ? '' : $article;
             $priced[] = ['purchase' => $id, 'number' => $article, 'date' => substr($orderValue($order, 'order_date'), 0, 10), 'price' => $each === null ? null : (float) $each,
                 'firm' => $order === null ? null : ($firmOf[$order] ??= $this->stock->firmOfOrder($order))];
-            $rows[]   = [($inside === null ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($inside, $word))
-                . ($below === '' ? '' : '<br><span class="description">' . $linked($below, $order === null ? null : $inbound->productLink($order, $below)) . '</span>')
-                . $forOf($id),
-                ($inside === null ? '—' : \Taxmod\WordPress\Admin\Link::to($inside, $number === '' ? '#' . $order : $number))
-                . ($shop === null ? '' : ' ' . ListPage::iconLink('external', __('Open at the supplier', 'taxmod-stock'), $shop)),
+            // Stefan 30.12. («oben intern und unten Lieferant»): order item and order in two lines each ({@see TwoWayCell}); the
+            // shop's name («Professional Sample Kit Store») said nothing the order does not, its column is gone.
+            $rows[]   = [TwoWayCell::purchase($inbound, $id, $order, $word, $article) . $forOf($id),
+                $order === null ? '—' : TwoWayCell::order($inbound, $order),
                 esc_html($stageWord[$p->stageOf($id, $order, $orders, $purchases, $received)] ?? '—'),
-                esc_html($merchant === '' ? '—' : $merchant),
                 // Nacht-Review 12.12. (Datum/Zahl): date and quantity as the site writes them.
                 esc_html(($date = substr($orderValue($order, 'order_date'), 0, 10)) === '' ? '—' : (ListPage::date($date) ?: $date)),
                 esc_html(($bought = $purchases->first($id, $s->field('purchase_quantity'))) === null ? '—' : ListPage::number((string) $bought)),
@@ -2880,7 +2868,7 @@ final class StockPage
         }
 
         return $this->sourcesSection($thing, $priced) . '<h3>' . esc_html__('Order items', 'taxmod-stock') . '</h3>'
-            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Stage', 'taxmod-stock')], [__('Vendor', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
+            . \Taxmod\WordPress\Admin\Table::plain([[__('Order item', 'taxmod-stock')], [__('Order', 'taxmod-stock')], [__('Stage', 'taxmod-stock')], [__('Date', 'taxmod-stock')],
                 [__('Quantity', 'taxmod-stock'), GridMarkup::NUMBER], [__('Price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Cost price per piece', 'taxmod-stock'), GridMarkup::NUMBER], [__('Total price', 'taxmod-stock'), GridMarkup::NUMBER]], $rows);
     }
 
@@ -3159,6 +3147,7 @@ final class StockPage
         $bought     = array_values(array_unique(array_filter(array_map(static fn (int $lot): int => (int) ($lots->first($lot, $s->field('lot_purchase')) ?? 0), $ledger->lotsOf($thing)))));
         $boughtAs   = $this->stock->recordsOf('purchase', $bought);
         $articleOf  = static fn (int $purchase): string => $s->hasField('purchase_number') ? trim((string) ($boughtAs->first($purchase, $s->field('purchase_number')) ?? '')) : '';
+        $twoWay     = new \TaxmodStock\WordPress\InboundService($this->stock);
 
         foreach ($ledger->lotsOf($thing) as $lot) {
             if (! $showAll && in_array($lot, $empties, true)) {
@@ -3182,8 +3171,9 @@ final class StockPage
                     // D-1310, his wishes 2026-11-11 «Absprung zum Kauf … in einem neuen Tab», «link zur internen bestellung»: the purchase opens
                     // its order's view in the Wareneingang; without an order, its own view in «Einkauf».
                     . '<td>' . ($first ? ($purchase === null ? (($built = $this->stock->producedLots()[$lot] ?? 0) > 0 ? $this->recordLink($built, __('Production', 'taxmod-stock') . ' #' . $built) : $this->unboughtOrigin((int) $lot))
-                        : \Taxmod\WordPress\Admin\Link::to(isset($orderOf[(int) $purchase]) ? InboundPage::url(['order' => $orderOf[(int) $purchase]]) . '#taxmod-stock-purchase-' . (int) $purchase
-                            : PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]), $articleOf((int) $purchase) ?: '#' . (string) $purchase)) : '') . '</td>'
+                        // Stefan 30.12.: «intern» our order item page (back to this lot), «Lieferant» its article at the platform ({@see TwoWayCell}).
+                        : TwoWayCell::of('#' . (int) $purchase, PurchasePage::url(['kauf' => (string) (int) $purchase, 'return' => rawurlencode(self::lotUrl($thing, $lot))]),
+                            $articleOf((int) $purchase), isset($orderOf[(int) $purchase]) && $articleOf((int) $purchase) !== '' ? $twoWay->productLink($orderOf[(int) $purchase], $articleOf((int) $purchase)) : null)) : '') . '</td>'
                     // His word 2026-11-21: «kein absprung zum ort in item» — the place opens its own page, as in the material list.
                     . '<td>'
                     . ($place > 0 && isset($places[$place]) ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $places[$place]) : esc_html($places[$place] ?? '—'))
@@ -7312,6 +7302,7 @@ final class StockPage
         $formId = self::receiptFormId($order);
         $html   = $this->receiptBar($order, count($plan), $formId, $assign, $look['closing'] && $open > 0, ! $assign && $booked > 0, $back, without: $this->withoutMaterial($plan, $look))
             . $this->receiptFormStart($formId, $first, $assign)
+            . ($assign ? '' : $this->storeAsk($formId))
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
             . ($tab === null ? '' : '<input type="hidden" name="stage" value="' . esc_attr($tab->value) . '">')
@@ -7375,6 +7366,7 @@ final class StockPage
         $html   = ($only !== [] ? '' : ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
                 : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages, $this->withoutMaterial($all, $look))))
             . $this->receiptFormStart($formId, 'wareneingang', false)
+            . ($look['booked_stage'] ? '' : $this->storeAsk($formId))
             . '<input type="hidden" name="multi" value="1">'
             . (($return = self::returnUrl(rawurlencode($return))) === '' ? '' : '<input type="hidden" name="' . self::PURCHASE_RETURN . '" value="' . esc_attr(rawurlencode($return)) . '">')
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
@@ -7503,6 +7495,10 @@ final class StockPage
     {
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
 
+        // Grundlast 30.12. (Earth, «Eingebucht»): each booked row's «Ausbuchen» dialog read its material's name and form alone
+        // (prefetchRowFacts with one id, two statements a row). The materials of every booked row are read here, once for the list.
+        $this->prefetchRowFacts(array_values(array_filter(array_column(array_filter($plan, static fn (array $row): bool => $row['lock'] === 'received'), 'model'))));
+
         return [
             'labels'    => $this->stock->labels('purchase'),
             'about'     => $this->purchaseAbout(array_keys($plan)),
@@ -7567,8 +7563,10 @@ final class StockPage
             . (($look['leading'] ?? null) === null ? '' : '<td>' . ($look['leading'][$purchase] ?? '') . '</td>')
             . ($multi ? '<td>' . ($look['heads'][$order] ?? esc_html('#' . $order)) . '</td>' : '')
             . '<td>' . (($look['leading'] ?? null) !== null || ($look['thumbs'][$purchase] ?? '') === '' ? '' : '<span class="taxmod-pictures-beside">' . $look['thumbs'][$purchase] . '</span>')
-            . esc_html($look['labels'][$purchase] ?? '#' . $purchase) . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
-            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
+            // Stefan 30.12.: «intern» the order item's page, «Lieferant» its article at the platform ({@see TwoWayCell}).
+            . TwoWayCell::purchase($look['inbound'], $purchase, $order, (string) ($look['labels'][$purchase] ?? ''), $this->stock->structure()->hasField('purchase_number') ? trim((string) ($look['bought']->first($purchase, $this->stock->structure()->field('purchase_number')) ?? '')) : '')
+            . ($lock === null ? '' : ' <em>(' . esc_html(Messages::lockReason($lock)) . ')</em>')
+            . ($assign ? InboundPage::purchaseFacts($look['inbound'], $look['bought'], $order, $purchase, false) . $this->priceLine($purchase, $look['prices'], $look['warned'], $look['limit'])
                 : (($look['about'][$purchase] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($look['about'][$purchase]) . '</span>')
                     . ($lock === null ? self::priceConfirm($purchase, $look['warned'][$purchase] ?? null, $look['limit'], isset($look['refused'][$purchase])) : ''))
             . ($lock === null ? InboundPage::plausibilityHints($look['hints'][$purchase] ?? []) : '') . '</td>';
@@ -7626,7 +7624,7 @@ final class StockPage
                 // Stefan 20.12.: the tree's «anlegen» opens the same «Neues Material» as the square beside it, group chosen there.
                 $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true, true, ['mask' => 'taxmod-stock-new-' . $purchase, 'mask-name' => 'newname[' . $purchase . ']']),
                 // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
-                $this->newThingDialog($purchase, $formId),
+                $this->newThingDialog($purchase, $formId, $outside),
                 // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
                 '',
                 'thing[' . $purchase . ']'
@@ -7644,26 +7642,45 @@ final class StockPage
     }
 
     /**
-     * Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): the row's «Put away» asks as «Put away ticked …» does —
-     * a dialog with the print tick ({@see self::printTick()}); without a print service it books straight away as before.
+     * Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): the row's «Put away» asks as «Put away ticked …» does.
+     * Prüftor 30.12. (Earth r65, 8236 bytes a row): not a dialog per row — assets/store-ask.js opens the form's one question
+     * ({@see self::storeAsk()}, id «taxmod-stock-store-ask-<form id>») for the row's button; without the script, or without a print
+     * service, the button books straight away as before.
      */
     private function storeRowButton(int $purchase, bool $withoutMaterial, string $formId): string
     {
-        $word  = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
-        $needs = $withoutMaterial ? 'thing[' . $purchase . ']' : '';
-        // Prüftor 30.12.: each row its own field — a tick left in another row's dialog, or in the bulk one, never prints here.
-        $tick  = $this->printTick($formId, 'print_row[' . $purchase . ']');
-        $icon  = self::icon('ICON_STORE');
+        $word = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
+
+        // Inside the receipt form already: no `form=`, and nothing extra per row — store-ask.js finds the question by the form's id
+        // (bytes per row, inbound-check ceiling).
+        return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $withoutMaterial ? 'thing[' . $purchase . ']' : '');
+    }
+
+    /** The tick of the shared «Put away» question: read only for the row's booking, never for «Put away ticked …». */
+    private const STORE_PRINT = 'print_store';
+
+    private static function storeAskId(string $formId): string
+    {
+        return 'taxmod-stock-store-ask-' . $formId;
+    }
+
+    /**
+     * The one «Put away» question of a receipt form, with the print tick; its opener is hidden — the rows open it
+     * (assets/store-ask.js), which sets the confirm button to the row's booking and clears the tick. '' without a print service.
+     */
+    private function storeAsk(string $formId): string
+    {
+        $tick = $this->printTick($formId, self::STORE_PRINT);
 
         if ($tick === '') {
-            // Inside the receipt form already: no `form=` (bytes per row, inbound-check ceiling).
-            return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $needs);
+            return '';
         }
 
-        return ListPage::dialogAction('taxmod-stock-store-' . $purchase, $word, __('Put away', 'taxmod-stock'),
+        wp_enqueue_script('taxmod-stock-store-ask', plugins_url('assets/store-ask.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+
+        return '<span class="taxmod-stock-store-ask">' . ListPage::dialogAction(self::storeAskId($formId), __('Put away', 'taxmod-stock'), __('Put away', 'taxmod-stock'),
             '<p>' . esc_html__('The order item is booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $tick,
-            'booking', 'positioneinlagern-' . $purchase, __('Put away', 'taxmod-stock'), $formId, $icon, tooltip: $word, primary: $icon !== '', needs: $needs,
-            needsTitle: $withoutMaterial ? __('Choose a material in the row first.', 'taxmod-stock') : '');
+            'booking', 'positioneinlagern', __('Put away', 'taxmod-stock'), $formId) . '</span>';
     }
 
     /**
@@ -10657,7 +10674,7 @@ final class StockPage
      * D-1072, his word 2026-11-01: «wir brauc hen einen button für neues material erst suchen ist doof» — the group asked in a dialog,
      * the material created at once (D-1062, D-1071) and then filled through «Material».
      */
-    private function newThingDialog(int $purchase, string $formId): string
+    private function newThingDialog(int $purchase, string $formId, bool $outside = true): string
     {
         // D-1075: the modeller's node chooser — search and tree, the one view he set for choosing in the tree.
         $chooser = $this->stock->groupChooser('newgroup[' . $purchase . ']', 0, $formId, '', true, true);
@@ -10667,10 +10684,12 @@ final class StockPage
         $label     = (string) ($purchases->first($purchase, $s->field('label')) ?? '');
         // Earth-e2e 20.12. (WE 85063): the word typed in the chooser reaches the mask (data-browse-mask-name); without one the order
         // item's name stands, as before.
-        $field   = self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
-            'control' => $chooser,
-            'hint' => __('Storage place and source come from the order.', 'taxmod-stock')],
-            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40, 'form' => $formId])]],
+        // Inside the receipt form the name needs no `form=`; only a row standing outside it names the form (bytes per row).
+        // Prüftor 30.12. (bytes per goods-in row): where place and source come from is the dialog's lead line, not a «?» of its own.
+        $field   = '<p class="description">' . esc_html__('Storage place and source come from the order.', 'taxmod-stock') . '</p>'
+            . self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
+            'control' => $chooser],
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40] + ($outside ? ['form' => $formId] : []))]],
             // D-1255: the manufacturer goes into the new material, through the modeller's own control.
             $maker === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]));
         // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens and as the name is typed.
@@ -10678,7 +10697,9 @@ final class StockPage
 
         // Earth-e2e 20.12.: without a group «Anlegen» only saved the row and made nothing, silently — it stays grey until a group is
         // chosen, its reason as tooltip. Design-Nachtcheck 21.12.: through the modeller's dialogAction(needs:), not rewritten HTML.
-        return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW'),
+        // Its own opener stays hidden — the chooser's «+» opens it (taxmod-stock-receipt-material, logistics-shell.css) — so it is
+        // drawn as its word, not as an icon square: the dialog stands in every goods-in row (inbound-check ceiling, bytes per row).
+        return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', '',
             needs: 'newgroup[' . $purchase . ']', needsTitle: __('Choose a group first.', 'taxmod-stock')) . ' ';
     }
 

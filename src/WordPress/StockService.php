@@ -10376,6 +10376,16 @@ final class StockService
             [$quantity, $rests] = $this->pinPieces($thing, $lot, $place ?? $ledger->homeOf($lot), $pieces, $piecePins, $ledger);
         }
 
+        // Earth r85 (1.9.21): 999 booked out where 10 lay left −989 — every way in (dialog, page, abilities, Ersatzversand) comes
+        // through here, so here it is refused: at most what lies at the place, or in the whole lot where no place is known.
+        if ($pieces <= 0) {
+            $rest = $place !== null ? $ledger->restAt($lot, $place) : $ledger->restOf($lot);
+
+            if ((float) Quantity::positive($quantity) > $rest + 1e-9) {
+                throw StockError::consumptionTooLarge($lot, DecimalText::stored($rest));
+            }
+        }
+
         $this->reservations()->checkConsumption($lot, $quantity, $place ?? $ledger->homeOf($lot), $purpose, $ledger, $reserved);
 
         return $this->modelWrite(($this->bookings($today))->consumption($lot, $quantity, $purpose, $title, $place, $reason, $leaves === [] ? 0 : $art, $rests));

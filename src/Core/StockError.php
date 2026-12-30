@@ -595,6 +595,12 @@ final class StockError extends \RuntimeException
 
     /** D-1083: a reservation needs its subject — a project or a sale (D-1088: build runs and repairs are no Bezug). */
     /** D-1260: a sale takes no more from a lot than it holds; the detail is the lot. */
+    /** Earth r85: a consumption takes at most what lies at its place; the detail is «lot|rest», the rest as stored. */
+    public static function consumptionTooLarge(int $lot, string $rest): self
+    {
+        return new self('consumption_too_large', $lot . '|' . $rest);
+    }
+
     public static function saleTooLarge(int $lot): self
     {
         return new self('sale_too_large', (string) $lot);

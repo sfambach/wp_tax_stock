@@ -6842,12 +6842,16 @@ final class StockPage
 
             // Stefan 30.12. «du hast recht ist die falsche sicherung» (FS1 asks 1812, the dialog offered a radial one): a hit of another
             // Bauform than the wanted material says so — a hint only, it can still be chosen.
-            $wanted = empty($_GET['where']) || $preferred === [] ? '' : $this->stock->formNameOf($preferred[0]);
             $notes  = [];
+            $wanted = '';
+
+            if (! empty($_GET['where']) && $preferred !== []) {
+                // CD-7: the wanted material and every hit in one read.
+                $this->stock->rememberForms([...$ids, $preferred[0]]);
+                $wanted = $this->stock->formNameOf($preferred[0]);
+            }
 
             if ($wanted !== '') {
-                $this->stock->rememberForms($ids);
-
                 foreach ($ids as $id) {
                     $form = $this->stock->formNameOf($id);
 

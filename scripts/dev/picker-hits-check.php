@@ -26,7 +26,8 @@ foreach ([
     'stock reserved elsewhere shows in the picker'       => str_contains($page, "(\$where[(int) \$hit['id']] ?? []) !== []"),
     'a hit does not carry its stocks'                     => str_contains($page, "['places' => \$where[(int) \$hit['id']] ?? []]") && str_contains($page, '$this->stock->freeStockByPlace($things, $except, $within, $for)'),
     'a stock is not taken with one click'                 => str_contains($picker, 'b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();take(h,p);});'),
-    'the picker hands on more than thing and place'       => str_contains($picker, 'var v={thing:h.id,place:p.place};') && ! str_contains($picker, 'data-part="quantity"'),
+    // Stefan 30.12. «Da sollten wir eine Zahl angeben»: a quantity only where the use asks for one, from the modeller that sends it.
+    'the picker hands on more than thing and place'       => str_contains($picker, 'var v={thing:h.id,place:p.place};') && str_contains($picker, "(\$amount === null ? '' : '<input type=\"hidden\" class=\"taxmod-material-search-out\" data-part=\"quantity\""),
     // Live-Check 66: every search went out twice (open + focus), and «16 elektrolyt» came in the database's order.
     'a search goes out twice when the picker opens'       => str_contains($picker, 'else if(d.mode==="pick"&&!ask){search();}'),
     'the material search is not ordered by its words'     => str_contains((string) file_get_contents($root . '/src/WordPress/StockService.php'), '\\Taxmod\\Core\\Listing\\SearchRank::ordered($ids, $labels, $words,'),

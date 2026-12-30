@@ -58,7 +58,7 @@ final class MaterialPicker
      *
      * Stefan 30.12. «Wie viel Stück würde er hier denn ins Gebinde buchen? … Da sollten wir eine Zahl angeben»: `quantity` (with
      * `unit`) — a use that books an amount has it shown prefilled in the dialog beside its button; what stands there travels as
-     * `{name}[quantity]` (Modeller {@see \Taxmod\WordPress\Admin\RecordPick::BROWSE_QUANTITY}).
+     * `{name}[quantity]` (from Modeller {@see \TaxmodStock\WordPress\Plugin::BROWSE_QUANTITY_MODELLER}).
      *
      * @param array{key?: string, name?: string, term?: string, chips?: list<string>, preferred?: list<int>, except?: int, within?: int, for?: int, ok?: string, label?: string, title?: string, quantity?: float, unit?: string} $args
      */
@@ -78,7 +78,7 @@ final class MaterialPicker
         // E45: `for` names the order that asks — its own reservations count as free for it.
         $where     = ['where' => 1, 'except' => absint($args['except'] ?? 0), 'within' => absint($args['within'] ?? 0), 'for' => absint($args['for'] ?? 0)];
         $address   = static fn (string $action, array $more): string => add_query_arg(array_filter(['action' => $action, '_ajax_nonce' => wp_create_nonce($action)] + $more), admin_url('admin-post.php'));
-        $amount    = isset($args['quantity']) && defined(\Taxmod\WordPress\Admin\RecordPick::class . '::BROWSE_QUANTITY') ? \Taxmod\Core\Renderer\DecimalText::stored(max(0.0, (float) $args['quantity'])) : null;
+        $amount    = isset($args['quantity']) && self::takesQuantity((string) \Taxmod\WordPress\Plugin::VERSION) ? \Taxmod\Core\Renderer\DecimalText::stored(max(0.0, (float) $args['quantity'])) : null;
 
         return '<div class="taxmod-material-search is-picker" id="' . esc_attr($id) . '" data-key="' . esc_attr($key) . '">'
             . \Taxmod\WordPress\Admin\RecordPick::browseButton((string) ($args['label'] ?? __('Choose from stock', 'taxmod-stock')), $chips, array_filter([
@@ -96,6 +96,12 @@ final class MaterialPicker
             . '<input type="hidden" class="taxmod-material-search-out" data-part="place" name="' . esc_attr($name . '[place]') . '">'
             . ($amount === null ? '' : '<input type="hidden" class="taxmod-material-search-out" data-part="quantity" name="' . esc_attr($name . '[quantity]') . '" value="' . esc_attr($amount) . '">')
             . '</div>' . self::assets();
+    }
+
+    /** D-1422: whether this modeller's tree dialog shows and sends a quantity ({@see \TaxmodStock\WordPress\Plugin::BROWSE_QUANTITY_MODELLER}). */
+    public static function takesQuantity(string $modeller): bool
+    {
+        return version_compare($modeller, \TaxmodStock\WordPress\Plugin::BROWSE_QUANTITY_MODELLER, '>=');
     }
 
     /** The stock's words for the tree dialog (its nodes, «Nichts gefunden», failures) — once per page. */

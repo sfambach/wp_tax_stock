@@ -30,6 +30,20 @@ final class ApiOffers
             && isset($offer['breaks'])
             && (SourcePack::key((string) ($offer['number'] ?? '')) === $key || SourcePack::key((string) ($offer['maker_number'] ?? '')) === $key)));
 
+        return self::pickBest($fit, $quantity, $rate);
+    }
+
+    /**
+     * Of offers already found fitting, the row of the one delivered in the quantity bought first, then the cheapest total.
+     * Stefan 30.12.: also for the resistors of the same value ({@see ValueOffers}); what an offer could not be compared in
+     * (`open`) goes along.
+     *
+     * @param list<array<string, mixed>> $fit
+     * @param \Closure(string): ?float  $rate
+     * @return array<string, mixed>|null
+     */
+    public static function pickBest(array $fit, int $quantity, \Closure $rate): ?array
+    {
         $ranked = array_values(array_filter(OfferComparison::rank($fit, max(1, $quantity), $rate), static fn (array $row): bool => $row['each_ref'] !== null));
 
         if ($ranked === []) {
@@ -47,7 +61,7 @@ final class ApiOffers
             'stock'    => isset($best['stock']) && is_numeric($best['stock']) ? (int) $best['stock'] : null,
             'min'      => max(1, (int) ($best['min'] ?? 1)),
             'mult'     => max(1, (int) ($best['mult'] ?? 1)),
-        ] + (is_bool($best['net'] ?? null) ? ['net' => $best['net']] : []) + self::better($best);
+        ] + (is_bool($best['net'] ?? null) ? ['net' => $best['net']] : []) + (is_array($best['open'] ?? null) ? ['open' => array_values($best['open'])] : []) + self::better($best);
     }
 
     /**
@@ -83,14 +97,24 @@ final class ApiOffers
 
     /**
      * Whether a module's merchant is this firm: the same name, or the firm's name begins with it («Mouser Electronics» is
-     * «Mouser»).
+     * «Mouser», «Digi-Key Electronics» is «DigiKey»).
      */
     public static function sameShop(string $firm, string $merchant): bool
     {
-        $firm     = mb_strtolower(trim($firm));
-        $merchant = mb_strtolower(trim($merchant));
+        // Prüftor 30.12.: «Digi-Key Electronics» is «DigiKey», «Farnell (element14)» is «Farnell» — the firm's first words,
+        // without spaces and signs, are the shop's name; «Mousertronic» is not «Mouser». The modules ask by the same rule.
+        $merchant = (string) preg_replace('/[^a-z0-9]/', '', mb_strtolower($merchant));
+        $joined   = '';
 
-        return $merchant !== '' && ($firm === $merchant || str_starts_with($firm, $merchant . ' '));
+        foreach (preg_split('/[^a-z0-9]+/', mb_strtolower($firm), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $joined .= $word;
+
+            if ($merchant !== '' && $joined === $merchant) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

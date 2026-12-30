@@ -68,6 +68,12 @@ final class ApiOffersTest extends TestCase
         self::assertTrue(ApiOffers::sameShop('TME', 'tme'));
         self::assertFalse(ApiOffers::sameShop('Mousertronic', 'Mouser'));
         self::assertFalse(ApiOffers::sameShop('Mouser', ''));
+        // Prüftor 30.12.: the live firms' names.
+        self::assertTrue(ApiOffers::sameShop('Digi-Key Electronics', 'DigiKey'));
+        self::assertTrue(ApiOffers::sameShop('Farnell (element14)', 'Farnell'));
+        self::assertTrue(ApiOffers::sameShop('TME Germany', 'TME'));
+        self::assertTrue(ApiOffers::sameShop('LCSC Electronics', 'LCSC'));
+        self::assertFalse(ApiOffers::sameShop('TME Germany', 'Mouser'));
     }
 
     public function testShopIsAssignedToItsFirmByAFixedTableNotBySimilarNames(): void

@@ -163,4 +163,23 @@ final class OfferMatrixTest extends TestCase
         self::assertEqualsWithDelta(1.00, $m['rows'][1]['DigiKey']['total'], 1e-9);
         self::assertEqualsWithDelta(1.00, $m['rows'][1]['TME']['total'], 1e-9);
     }
+
+    #[Test]
+    public function a_proposal_of_the_same_value_is_shown_but_never_preselected(): void
+    {
+        $m = OfferMatrix::build([
+            ['purchase' => 1, 'quantity' => 50.0, 'offers' => [
+                ['merchant' => 'TME', 'number' => 'CF1/4W-15K', 'price' => '0.0092', 'min' => 100, 'mult' => 100, 'value' => true, 'open' => ['power']],
+                ['merchant' => 'Mouser', 'number' => '603-MFR', 'price' => '0.05'],
+            ]],
+            ['purchase' => 2, 'quantity' => 10.0, 'offers' => [
+                ['merchant' => 'TME', 'number' => 'CF1/4W-22K', 'price' => '0.0092', 'value' => true],
+            ]],
+        ]);
+
+        self::assertTrue($m['rows'][1]['TME']['value']);
+        self::assertSame(['power'], $m['rows'][1]['TME']['open']);
+        self::assertEqualsWithDelta(100.0, $m['rows'][1]['TME']['buy'], 1e-9);
+        self::assertSame([1 => 'Mouser'], $m['pick']);
+    }
 }

@@ -53,6 +53,11 @@ final class CartOffers
                 'better'       => isset($row['better']) && is_array($row['better']) ? $row['better'] : null,
                 // Koordinator 28.12.: the price comes without VAT (shop module or «Nettopreise»), false: a final price.
                 'net'          => isset($row['net']) && is_bool($row['net']) ? $row['net'] : null,
+                // Stefan 30.12.: a resistor of the same value, not the material's own number — kept for that material only,
+                // with what could not be compared ({@see ValueOffers}).
+                'thing'        => ! empty($row['value']) && isset($row['thing']) && (int) $row['thing'] > 0 ? (int) $row['thing'] : null,
+                'value'        => ! empty($row['value']) && isset($row['thing']) && (int) $row['thing'] > 0 ? true : null,
+                'open'         => ! empty($row['value']) && isset($row['open']) && is_array($row['open']) && $row['open'] !== [] ? array_values(array_map('strval', $row['open'])) : null,
                 'until'        => $now + self::DAYS * 86400,
             ], static fn (mixed $v): bool => $v !== null && $v !== '');
         }
@@ -74,6 +79,27 @@ final class CartOffers
         foreach ($kept as $offer) {
             if ($key !== '' && (int) ($offer['until'] ?? 0) > $now
                 && (SourcePack::key((string) ($offer['number'] ?? '')) === $key || SourcePack::key((string) ($offer['maker_number'] ?? '')) === $key)) {
+                // Found by its number it is that number's offer, no proposal of the same value any more.
+                unset($offer['until'], $offer['thing'], $offer['value'], $offer['open']);
+                $out[] = $offer;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 30.12.: the kept resistors of the same value proposed for this material ({@see ValueOffers}), one per shop.
+     *
+     * @param array<string, array<string, mixed>> $kept
+     * @return list<array<string, mixed>>
+     */
+    public static function ofThing(array $kept, int $thing, int $now): array
+    {
+        $out = [];
+
+        foreach ($kept as $offer) {
+            if ($thing > 0 && ! empty($offer['value']) && (int) ($offer['thing'] ?? 0) === $thing && (int) ($offer['until'] ?? 0) > $now) {
                 unset($offer['until']);
                 $out[] = $offer;
             }

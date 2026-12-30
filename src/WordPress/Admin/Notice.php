@@ -14,9 +14,12 @@ final class Notice
 
     private const REPORT = 'report_';
 
-    public static function remember(string $type, string $text, string $key = StockPage::NOTICE): void
+    /**
+     * @param int $undo Stefan 30.12.: the act the notice offers to take back («Rückgängig», the modeller's undo of «Änderungen»)
+     */
+    public static function remember(string $type, string $text, string $key = StockPage::NOTICE, int $undo = 0): void
     {
-        set_transient($key . get_current_user_id(), ['type' => $type, 'text' => $text], 60);
+        set_transient($key . get_current_user_id(), ['type' => $type, 'text' => $text] + ($undo > 0 ? ['undo' => $undo] : []), 60);
     }
 
     /** F33: one more sentence to the notice already remembered (the booking's), the graver kind of the two winning. */
@@ -80,13 +83,20 @@ final class Notice
 
         delete_transient($key . get_current_user_id());
 
-        return self::box((string) $notice['type'], (string) $notice['text']);
+        return self::box((string) $notice['type'], (string) $notice['text'], (int) ($notice['undo'] ?? 0));
     }
 
-    private static function box(string $type, string $text): string
+    private static function box(string $type, string $text, int $undo = 0): string
     {
         $type = in_array($type, self::TYPES, true) ? $type : 'error';
+        // The modeller's «Änderungen» takes the act back and returns here; only for who may undo there.
+        $back = $undo > 0 && class_exists(\Taxmod\WordPress\Admin\ChangesScreen::class) && current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)
+            ? ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
+                . '<input type="hidden" name="action" value="' . esc_attr(\Taxmod\WordPress\Admin\ChangesScreen::ACTION) . '">'
+                . '<input type="hidden" name="act" value="' . esc_attr((string) $undo) . '">' . wp_nonce_field(\Taxmod\WordPress\Admin\ChangesScreen::ACTION, '_wpnonce', true, false)
+                . \Taxmod\WordPress\Admin\ListPage::button(__('Undo', 'taxmod-stock')) . '</form>'
+            : '';
 
-        return '<div class="notice notice-' . esc_attr($type) . ' is-dismissible"><p>' . esc_html($text) . '</p></div>';
+        return '<div class="notice notice-' . esc_attr($type) . ' is-dismissible"><p>' . esc_html($text) . $back . '</p></div>';
     }
 }

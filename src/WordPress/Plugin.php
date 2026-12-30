@@ -248,7 +248,7 @@ final class Plugin
     public const JOURNAL_SKIP_FILTER = 'taxmod_settings_journal_skip';
 
     /** @var list<string> */
-    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, NightOffers::LAST, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST];
+    public const QUIET_OPTIONS = [StockService::PLANNED_PLACES, ConsistencyWatch::OPTION, NightOffers::LAST, StockService::BRANCH_MOVE_FAILURES, QuantityConversionAbility::LAST, \TaxmodStock\WordPress\Admin\PurchasePage::REORDER_KEPT];
 
     public static function boot(): void
     {
@@ -349,6 +349,8 @@ final class Plugin
         // Abhakliste 79 (2.0): the logistics on the phone's home screen.
         WebApp::boot();
         NightOffers::boot();
+        // Stefan 30.12.2026: «Mindestbestand» counts in the bar on every page — counted in the background, kept between.
+        add_action(\TaxmodStock\WordPress\Admin\PurchasePage::REORDER_HOOK, [\TaxmodStock\WordPress\Admin\PurchasePage::class, 'refreshReorderCount']);
         // D-1656: «Menge» becomes a unit value, once, over the WP upload.
         add_action('wp_abilities_api_init', static fn () => (new QuantityConversionAbility())->register());
         add_action('wp_abilities_api_init', static fn () => (new SetValueRepairAbility())->register());

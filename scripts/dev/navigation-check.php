@@ -338,6 +338,24 @@ foreach (['Einkauf', 'Abgeschlossen'] as $gruppe) {
     $seite = (new CockpitPage())->render();
     $pruefe($leiste($seite) && str_contains($seite, 'taxmod-stock-order-search') && ! str_contains($seite, 'taxmod-tile-label"'), "Stefan 30.12.: the group «{$gruppe}» shows the bar and the order search, no tiles");
 }
+// Stefan 30.12.2026 («beim Mindestbestand hätte ich eine 0 erwartet»): outside its page the box shows the kept count, also 0;
+// a kept count older than ten minutes asks the background for a new one; its own page counts and keeps it.
+$keptVorher = get_option(PurchasePage::REORDER_KEPT);
+wp_clear_scheduled_hook(PurchasePage::REORDER_HOOK);
+update_option(PurchasePage::REORDER_KEPT, ['n' => 0, 'at' => time()], false);
+$frisch = PurchaseProcess::bar('bedarf', ['bedarf' => 1]);
+$ohneLauf = ! wp_next_scheduled(PurchasePage::REORDER_HOOK);
+update_option(PurchasePage::REORDER_KEPT, ['n' => 3, 'at' => time() - 3600], false);
+$alt = PurchaseProcess::bar('bedarf', ['bedarf' => 1]);
+$mitLauf = (bool) wp_next_scheduled(PurchasePage::REORDER_HOOK);
+wp_clear_scheduled_hook(PurchasePage::REORDER_HOOK);
+PurchasePage::refreshReorderCount();
+$gezaehlt = get_option(PurchasePage::REORDER_KEPT);
+$keptVorher === false ? delete_option(PurchasePage::REORDER_KEPT) : update_option(PurchasePage::REORDER_KEPT, $keptVorher, false);
+$pruefe(preg_match('~taxmod-steps-lead"><a [^>]*><span class="taxmod-step-label">Mindestbestand</span><span class="taxmod-step-count">0</span>~', $frisch) === 1 && $ohneLauf
+    && str_contains($alt, '>Mindestbestand</span><span class="taxmod-step-count">3</span>') && $mitLauf
+    && is_array($gezaehlt) && is_int($gezaehlt['n'] ?? null) && ($gezaehlt['at'] ?? 0) >= time() - 60,
+    'Stefan 30.12.: «Mindestbestand» shows the kept count (0 too); an old one asks the background, which counts and keeps it');
 $_GET = ['page' => PurchasePage::PAGE, 'tab' => 'verworfen'];
 $pruefe(str_contains(PurchaseProcess::bar('verworfen', ['verworfen' => 4]), 'is-active" href="' . esc_url(PurchasePage::url(['tab' => 'verworfen'])) . '" aria-current="step"><span class="taxmod-step-label">Verworfen</span><span class="taxmod-step-count">4</span>'), 'Stefan 30.12.: «Verworfen» opens the purchasing list, marked there, with its count');
 $_GET = [];

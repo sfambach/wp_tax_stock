@@ -3236,6 +3236,10 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
             ];
         }
 
+        if ($q === '__WERT-22R') {
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-22R', 'description' => 'Resistor: metal film; 22Ω; THT; axial', 'stock' => 500, 'currency' => 'EUR', 'breaks' => [[1, '0.02']]]];
+        }
+
         if ($q === '__WERT-DIREKT') {
             $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-DIREKT', 'stock' => 500, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.02']]]];
         }
@@ -3293,6 +3297,31 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         $wertZelle  = $wertMatrix['rows'][$wertZeile][$apiShop] ?? [];
         $pruefe($wertDirekt !== [] && ($wertZelle['number'] ?? '') === '__WERT-DIREKT' && empty($wertZelle['value']) && ($wertZelle['buy'] ?? 0) == 100,
             'Stefan 30.12.: a pasted shop number is assigned without the search, priced with the shop\'s minimum (' . json_encode($wertZelle) . ')');
+
+        // Koordinator 30.12. (#47055 «33 Ω» carried a 22 Ω number) + Stefan 30.12. («kenntlich machen»): a shop number of another
+        // value is not written unconfirmed; confirmed, it is assigned and replaces the shop's earlier choice in the column.
+        $wertQuelle = static fn (string $nr): bool => array_filter((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? [], static fn ($row): bool => (string) $row->number === $nr) !== [];
+        $wertAnders = '';
+        add_filter('taxmod_supplier_offers', $wertFake, 10, 4);
+        try {
+            (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R');
+        } catch (\TaxmodStock\Core\StockError $e) {
+            $wertAnders = $e->reason;
+        }
+        $pruefe($wertAnders === 'other_value' && ! $wertQuelle('__WERT-22R'), 'Koordinator 30.12.: a shop number of another value is not written unconfirmed (' . $wertAnders . ')');
+        (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R', true);
+        remove_filter('taxmod_supplier_offers', $wertFake, 10);
+        $wertZelle = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf))['rows'][$wertZeile][$apiShop] ?? [];
+        $pruefe($wertQuelle('__WERT-22R') && ($wertZelle['number'] ?? '') === '__WERT-22R',
+            'Stefan 30.12.: confirmed, it is assigned and the new choice replaces the earlier one in the column (' . json_encode($wertZelle) . ')');
+
+        // Stefan 30.12. (deleted the whole position to get rid of an assignment): one assignment is taken back, the position stays.
+        (new StockService())->unassignOffer($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R');
+        $wertZelle = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf))['rows'][$wertZeile][$apiShop] ?? [];
+        $pruefe(! $wertQuelle('__WERT-22R') && ($wertZelle['number'] ?? '') !== '__WERT-22R'
+            && in_array((string) $wertZeile, (new StockService())->table('order')->all($wertBedarf, (new StockService())->structure()->field('order_lines')), true),
+            'Stefan 30.12.: ✕ takes one assignment back — source and price leave, the position stays in the demand');
+
         // Review 10.12. (M2) keeps a shop's prices while another demand compares it: the fixture's demand lets go of the shop.
         (new StockService())->setAsked($wertBedarf, [$apiFirma], false);
     }

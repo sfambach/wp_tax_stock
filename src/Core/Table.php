@@ -42,6 +42,16 @@ final class Table
         return $this->records[$recordId] ?? [];
     }
 
+    /**
+     * Only these of the records — Earth 30.12. (Runde 5): a node read whole already answers a few records as the whole book.
+     *
+     * @param list<int> $recordIds
+     */
+    public function only(array $recordIds): self
+    {
+        return new self(array_intersect_key($this->records, array_flip(array_map('intval', $recordIds))));
+    }
+
     /** The same records with one value replaced — what a booking reads when it writes that value in the same step. */
     public function with(int $recordId, int $relationId, string $value): self
     {

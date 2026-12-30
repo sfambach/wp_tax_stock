@@ -55,6 +55,7 @@ final class ApiOffers
 
         return [
             'number'   => trim((string) ($best['number'] ?? '')),
+            'description' => trim((string) ($best['description'] ?? '')),
             'quantity' => (string) $best['buy'],
             'maker'    => trim((string) ($best['maker_number'] ?? '')),
             'price'    => round((float) $best['each_ref'], 4),

@@ -1167,6 +1167,7 @@ return [
         'Ordered: the places of this level are now in the new order.'                    => 'Eingereiht: die Orte dieser Ebene stehen jetzt in der neuen Reihenfolge.',
         'Orders'                                                                         => 'Bestellungen',
         'Other file'                                                                     => 'Andere Datei',
+        'Other package: %1$s instead of %2$s'                                            => 'Andere Bauform: %1$s statt %2$s',
         'Otherwise the list with the one row stays. Everyone can choose differently for themselves in the user settings.' => 'Sonst bleibt die Liste mit der einen Zeile stehen. Jede Person kann das in den Benutzereinstellungen für sich anders wählen.',
         'Inbound overdue' => 'Wareneingang überfällig',
         'Not shipped after %1$d days or not arrived after %2$d days' => 'Nach %1$d Tagen nicht versandt oder nach %2$d Tagen nicht angekommen',

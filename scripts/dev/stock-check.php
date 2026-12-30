@@ -1690,6 +1690,20 @@ $_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'kauf' => (
 $kauf   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
 $_GET   = [];
 $pruefe($hinaus === [] && str_contains($kauf, 'Bestellposition – ') && str_contains($kauf, 'taxmod-back'), 'no link leads into the modeller; a purchase opens in «Einkauf» with its editor and the way back' . ($hinaus === [] ? '' : ': ' . implode(', ', $hinaus)));
+// Stefan 30.12.2026 («geht nicht wirklich dahin zurück, woher ich gekommen bin»): opened from an order's details, the way back
+// leads there — also after a save, which keeps it in the address.
+$vonDa  = TaxmodStock\WordPress\Admin\InboundPage::url(['tab' => 'arrived', 'order' => 4711]);
+$_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'kauf' => (string) $einKauf];
+$_SERVER['HTTP_REFERER'] = $vonDa;
+$kaufZ  = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_SERVER['HTTP_REFERER'] = TaxmodStock\WordPress\Admin\PurchasePage::url(['kauf' => (string) $einKauf]);
+$kaufS  = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+unset($_SERVER['HTTP_REFERER']);
+$_GET   = [];
+$pruefe(str_contains($kaufZ, 'href="' . esc_url($vonDa) . '"') && preg_match('/kauf=' . $einKauf . '(&amp;|&#038;|&)return=[^"]*4711/', $kaufZ) === 1
+    && ! str_contains($kaufS, 'href="' . esc_url($vonDa) . '"'),
+    'Stefan 30.12.: an order item opened from the details under «Angekommen» leads back there, its save keeps the way back; from its own page none');
+
 
 // D-1301: the manufacturing module reserves, reads and releases for its order in one call each.
 $t1Ledger  = (new StockService())->ledger();

@@ -331,14 +331,18 @@ final class PurchasePage
         $word  = (string) ($table->first($purchase, $this->stock->structure()->field('label')) ?? '#' . $purchase);
         // His choice 2026-12-18: an order item has no pictures of its own — its head shows the material's.
         $thing = (int) ($table->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
-        $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
-        $row  = current_user_can(StockRights::INBOUND) ? (new InboundPage($this->inbound))->purchaseRow($purchase, self::url(['kauf' => (string) $purchase])) : '';
+        // Stefan 30.12.2026 («geht nicht wirklich dahin zurück, woher ich gekommen bin»): without `return` the page it was opened
+        // from (e.g. an order's details under «Angekommen») is the way back; saving here keeps it in the address.
+        $return = self::cameFrom($purchase);
+        $here   = self::url(array_filter(['kauf' => (string) $purchase, 'return' => $return === '' ? '' : rawurlencode($return)]));
+        $form = (string) apply_filters('taxmod_record_editor', '', $purchase, $here, []);
+        $row  = current_user_can(StockRights::INBOUND) ? (new InboundPage($this->inbound))->purchaseRow($purchase, $here) : '';
 
         return [
             'kind'      => __('Order item', 'taxmod-stock'),
             'name'      => $word,
             // Nacht-Review 12.12. (lager-rest Nr. 17): back to where it was opened (`return`, e.g. Material › Einkauf), else the purchasing page.
-            'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
+            'back'      => $return !== '' ? $return : self::url(),
             'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
             'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
             // Stefan 30.12.: arrived or booked, the item's goods-in row with the overview's acts stands above its data; the jump to
@@ -346,6 +350,24 @@ final class PurchasePage
             'bar'       => Bar::buttons([[$row === '' ? $this->bookInGoodsIn($purchase) : '', $this->complaintDialog($purchase)]]),
             'details'   => $row . ($form === '' ? StockPage::editorMissing() : $form),
         ];
+    }
+
+    /**
+     * Where an order item's page was opened from: `return`, else the page the browser came from — a page of this admin, not this
+     * item's own page (a save comes back to it) and not admin-post. '' for none.
+     */
+    private static function cameFrom(int $purchase): string
+    {
+        $return = StockPage::returnUrl((string) ($_GET['return'] ?? ''));
+
+        if ($return !== '') {
+            return $return;
+        }
+
+        $from = StockPage::returnUrl(rawurlencode((string) wp_get_referer()));
+        parse_str((string) wp_parse_url($from, PHP_URL_QUERY), $query);
+
+        return $from === '' || str_contains($from, 'admin-post.php') || absint($query['kauf'] ?? 0) === $purchase ? '' : $from;
     }
 
     /**

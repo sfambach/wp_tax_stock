@@ -27,7 +27,7 @@ $pruefe(str_contains($stock, "\$kind === 'positioneinlagern' && \$rowPurchase > 
 $pruefe(preg_match('/array \$only = \[\], string \$return = \'\'/', $stock) === 1 && str_contains($stock, 'array_intersect_key($plans[$order], array_flip($only))'), 'receiptTable draws chosen purchases only');
 $pruefe(preg_match('/RECEIPT_KINDS, true\) && \(\$own = self::returnUrl\(\(string\) \(\$_POST\[self::PURCHASE_RETURN\]/', $stock) === 1, 'a booking from the order item\'s page goes back there');
 $pruefe(preg_match('/function purchaseRow\(int \$purchase, string \$return\).*?RECEIPT_STAGES.*?receiptTable\(.*?only: \[\$purchase\]/s', $inbound) === 1, 'InboundPage::purchaseRow() reuses the overview\'s row');
-$pruefe(str_contains($purchase, "->purchaseRow(\$purchase, self::url(['kauf' => (string) \$purchase]))") && str_contains($purchase, "'details'   => \$row ."), 'the order item\'s page shows that row');
+$pruefe(str_contains($purchase, "->purchaseRow(\$purchase, \$here)") && str_contains($purchase, "'details'   => \$row ."), 'the order item\'s page shows that row');
 
 echo $bad === 0 ? "All good.\n" : "{$bad} failed.\n";
 exit($bad === 0 ? 0 : 1);

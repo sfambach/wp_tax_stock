@@ -323,6 +323,7 @@ final class PurchasePage
         // His choice 2026-12-18: an order item has no pictures of its own — its head shows the material's.
         $thing = (int) ($table->first($purchase, $this->stock->structure()->field('purchase_model')) ?? 0);
         $form = (string) apply_filters('taxmod_record_editor', '', $purchase, self::url(['kauf' => (string) $purchase]), []);
+        $row  = current_user_can(StockRights::INBOUND) ? (new InboundPage($this->inbound))->purchaseRow($purchase, StockPage::here()) : '';
 
         return [
             'kind'      => __('Order item', 'taxmod-stock'),
@@ -331,8 +332,10 @@ final class PurchasePage
             'back'      => ($return = StockPage::returnUrl((string) ($_GET['return'] ?? ''))) !== '' ? $return : self::url(),
             'backLabel' => $return !== '' ? __('Back', 'taxmod-stock') : __('To purchasing', 'taxmod-stock'),
             'head'      => ['record' => $purchase, 'pictures' => $thing > 0 ? [$thing] : []],
-            'bar'       => Bar::buttons([[$this->bookInGoodsIn($purchase), $this->complaintDialog($purchase)]]),
-            'details'   => $form === '' ? StockPage::editorMissing() : $form,
+            // Stefan 30.12.: arrived or booked, the item's goods-in row with the overview's acts stands above its data; the jump to
+            // goods in stays for the stages before.
+            'bar'       => Bar::buttons([[$row === '' ? $this->bookInGoodsIn($purchase) : '', $this->complaintDialog($purchase)]]),
+            'details'   => $row . ($form === '' ? StockPage::editorMissing() : $form),
         ];
     }
 

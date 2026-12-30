@@ -450,7 +450,11 @@ $pruefe(str_contains($html, '>Material</th>') && str_contains($html, '>Lagerort<
 // Beta 1.0.1 (S13): «Ausbuchen» at the booked order item — one lot at one place opens its dialog (lot and place fixed), else the material's stock.
 $pruefe(preg_match('/taxmod-stock-receipt-acts.*?(id="taxmod-stock-bookout-\\d+-\\d+-form"|tab=material&(amp;|#038;)?thing=\\d+&(amp;|#038;)?view=bestand[^"]*"[^>]*(title|aria-label)="(Book out|Ausbuchen)")/s', $html) === 1, 'S13: «Eingebucht» carries «Ausbuchen» at the order item (its dialog, or the material\'s stock where it lies in several places)');
 // His report 2026-11-09 «anstatt auf die bestellung geht der link auf das material ?»: under a booked purchase stands the order number, linked to the order.
-$pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), '$this->purchaseNumber($order->id)') && preg_match('/function purchaseNumber\(int \$order\).*?orderLink\(\$order\)/s', (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php')) === 1, 'D-1283: «Eingebucht» names the purchase by its order number, linked to the order, not to the product');
+// Stefan 30.12. («Bild, Material, Lieferantenlink und dann Lagerort»): the order number stands in the order's head only; each row names
+// its material, the item's words as the link to the product (supplier link) and its place — at every stage (replaces D-1283's row number).
+$inboundSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php');
+$pruefe(! str_contains($inboundSource, 'function purchaseNumber(') && preg_match('/function supplierCell\(.*?productLink\(\$order, \$number\)/s', $inboundSource) === 1
+    && str_contains($inboundSource, "[[__('Material', 'taxmod-stock'), '14em'], [__('Supplier link', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']]"), 'Order page: columns Material · Supplier link · Storage place, the order number only in the head');
 // The fixture's lots lie nowhere, so the link is read from the source.
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), "'tab' => 'lagerorte', 'ort' => \$at"), 'his word «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand»: the place links to its stock');
 

@@ -112,6 +112,6 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 }
 /* Stefan 30.12.: an order item or order in two lines — «intern» our page, «Lieferant» the supplier's (TwoWayCell). */
 .taxmod-stock-two-way{display:inline-grid;grid-template-columns:auto 1fr;gap:2px 6px;align-items:baseline}
-.taxmod-stock-two-way-tag{font-size:10px;color:#8c8f94;text-transform:uppercase;letter-spacing:.03em}
+.taxmod-stock-two-way>i{font-style:normal;font-size:10px;color:#8c8f94;text-transform:uppercase;letter-spacing:.03em}
 /* Prüftor 30.12.: the form's one «Put away» question opens from the rows (store-ask.js); its own opener stays hidden. */
 .taxmod-stock-store-ask>.taxmod-chooser>.taxmod-dialog-open{display:none}

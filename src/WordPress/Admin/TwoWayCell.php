@@ -28,11 +28,14 @@ final class TwoWayCell
         return self::of($word, InboundPage::url(['order' => $order]), $facts['number'], $facts['link']);
     }
 
-    /** The two lines; a line without words is left out, a line without address stands as text. */
+    /**
+     * The two lines; a line without words is left out, a line without address stands as text. Tag and word (a text run is a grid
+     * item too) are the grid's two columns (logistics-shell.css), with no wrapper of their own: the cell stands in every goods-in row (inbound-check ceiling).
+     */
     public static function of(string $internal, ?string $internalUrl, string $supplier, ?string $supplierUrl): string
     {
         $line = static fn (string $tag, string $word, ?string $url): string => $word === '' ? ''
-            : '<span class="taxmod-stock-two-way-tag">' . esc_html($tag) . '</span><span>' . ($url === null || $url === '' ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($url, $word)) . '</span>';
+            : '<i>' . esc_html($tag) . '</i>' . ($url === null || $url === '' ? esc_html($word) : \Taxmod\WordPress\Admin\Link::to($url, $word));
         $lines = $line(__('internal', 'taxmod-stock'), $internal, $internalUrl) . $line(__('Supplier', 'taxmod-stock'), $supplier, $supplierUrl);
 
         return $lines === '' ? '' : '<span class="taxmod-stock-two-way">' . $lines . '</span>';

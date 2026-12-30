@@ -465,7 +465,7 @@ $pruefe(str_contains($html, 'Unterwegs') && ! str_contains($html, '>Bestellt</st
 $pruefe(str_contains($html, '00340434AA') && str_contains($html, 'unterwegs') && str_contains($html, 'Köln'), 'it shows the number, DHL\'s stage and its last event');
 // D-1400: on its way, the order's purchases stand in the one table of the material choice, loaded with the page.
 $html .= (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o2'], InboundPage::BACK, true);
-$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#taxmod-stock-two-way-tag">[^<]+</span><span>(<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116 (Stefan 30.12.: the number in the order item\'s «Lieferant» line), his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
+$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#<i>[^<]+</i>(<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116 (Stefan 30.12.: the number in the order item\'s «Lieferant» line), his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
 $pruefe($asked === 0, 'drawing the page never asks DHL');
 $pruefe(str_contains($html, 'href="https://shop.test/order?id=8199"') && str_contains($html, 'href="https://shop.test/item/1005003647067417.html"'), 'D-1249: the order and the article number link to the platform, from the template of the firm its «Plattform» names');
 $pruefe(! str_contains($html, '{nr}'), 'a template is never shown as it stands');

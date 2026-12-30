@@ -7597,7 +7597,7 @@ final class StockPage
                 // Stefan 20.12.: the tree's «anlegen» opens the same «Neues Material» as the square beside it, group chosen there.
                 $this->recordPicker('thing[' . $purchase . ']', $model, $model === null ? '' : ($models[$model] ?? '#' . $model), $purchase, '', true, true, ['mask' => 'taxmod-stock-new-' . $purchase, 'mask-name' => 'newname[' . $purchase . ']']),
                 // Prüftor 03.12. (Earth): «Neues Material» on a row with a material too — V1 field · tree · create · view.
-                $this->newThingDialog($purchase, $formId),
+                $this->newThingDialog($purchase, $formId, $outside),
                 // Sichtprüfung 03.12.: the page's one «view» shows on a chosen material too, so no row draws a second (D-1684 V3).
                 '',
                 'thing[' . $purchase . ']'
@@ -10647,7 +10647,7 @@ final class StockPage
      * D-1072, his word 2026-11-01: «wir brauc hen einen button für neues material erst suchen ist doof» — the group asked in a dialog,
      * the material created at once (D-1062, D-1071) and then filled through «Material».
      */
-    private function newThingDialog(int $purchase, string $formId): string
+    private function newThingDialog(int $purchase, string $formId, bool $outside = true): string
     {
         // D-1075: the modeller's node chooser — search and tree, the one view he set for choosing in the tree.
         $chooser = $this->stock->groupChooser('newgroup[' . $purchase . ']', 0, $formId, '', true, true);
@@ -10657,10 +10657,11 @@ final class StockPage
         $label     = (string) ($purchases->first($purchase, $s->field('label')) ?? '');
         // Earth-e2e 20.12. (WE 85063): the word typed in the chooser reaches the mask (data-browse-mask-name); without one the order
         // item's name stands, as before.
+        // Inside the receipt form the name needs no `form=`; only a row standing outside it names the form (bytes per row).
         $field   = self::actForm(array_merge([['label' => __('Group', 'taxmod-stock'),
             'control' => $chooser,
             'hint' => __('Storage place and source come from the order.', 'taxmod-stock')],
-            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40, 'form' => $formId])]],
+            ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'newname[' . $purchase . ']', $label, ['size' => 40] + ($outside ? ['form' => $formId] : []))]],
             // D-1255: the manufacturer goes into the new material, through the modeller's own control.
             $maker === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]));
         // D-1695: the materials that look like the one the purchase would make, asked when the dialog opens and as the name is typed.
@@ -10668,7 +10669,9 @@ final class StockPage
 
         // Earth-e2e 20.12.: without a group «Anlegen» only saved the row and made nothing, silently — it stays grey until a group is
         // chosen, its reason as tooltip. Design-Nachtcheck 21.12.: through the modeller's dialogAction(needs:), not rewritten HTML.
-        return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', self::icon('ICON_NEW'),
+        // Its own opener stays hidden — the chooser's «+» opens it (taxmod-stock-receipt-material, logistics-shell.css) — so it is
+        // drawn as its word, not as an icon square: the dialog stands in every goods-in row (inbound-check ceiling, bytes per row).
+        return ListPage::dialogAction('taxmod-stock-new-' . $purchase, __('New material', 'taxmod-stock'), __('Create new material', 'taxmod-stock'), $field, 'booking', 'zuordnen', __('Create', 'taxmod-stock'), '', '',
             needs: 'newgroup[' . $purchase . ']', needsTitle: __('Choose a group first.', 'taxmod-stock')) . ' ';
     }
 

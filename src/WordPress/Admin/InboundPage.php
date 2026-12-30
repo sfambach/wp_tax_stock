@@ -873,10 +873,9 @@ final class InboundPage
      */
     private function orderCell(InboundOrder $order, string $label): string
     {
-        $facts  = $this->inbound->orderFacts($order->id);
-        $number = $facts['number'] === '' ? '' : ($facts['link'] === null ? esc_html($facts['number'])
-            : \Taxmod\WordPress\Admin\Link::to($facts['link'], $facts['number']));
-        $first  = $facts['platform'] === '' && $number === '' ? esc_html($label) : implode(' · ', array_filter([esc_html($facts['platform']), $number]));
+        // Stefan 30.12.: «intern» the order's page, «Lieferant» the order at the platform ({@see TwoWayCell}).
+        $facts = $this->inbound->orderFacts($order->id);
+        $first = TwoWayCell::order($this->inbound, $order->id, $facts['platform'] === '' && $facts['number'] === '' ? $label : '');
 
         return $first . $this->questionMark($order->id) . ($order->tracking === [] ? '' : '<br><span class="description">' . esc_html(implode(', ', $order->tracking)) . '</span>');
     }
@@ -1306,28 +1305,28 @@ final class InboundPage
     }
 
     /**
-     * Stefan 30.12.: the order item as the jump to the supplier — its own words linked to the product where its firm has a link
-     * template (D-1249), the article number and the description below in small.
+     * Stefan 30.12.: the order item in two lines — «intern» its page, «Lieferant» its article at the platform ({@see TwoWayCell}) —
+     * the description below in small.
      */
-    private function supplierCell(Table $table, int $order, int $purchase, string $label): string
+    private function purchaseCell(Table $table, int $order, int $purchase, string $label): string
     {
-        $s      = $this->inbound->stock()->structure();
-        $number = $s->hasField('purchase_number') ? trim((string) ($table->first($purchase, $s->field('purchase_number')) ?? '')) : '';
-        $link   = $number === '' ? null : $this->inbound->productLink($order, $number);
+        $s       = $this->inbound->stock()->structure();
+        $article = $s->hasField('purchase_number') ? trim((string) ($table->first($purchase, $s->field('purchase_number')) ?? '')) : '';
 
-        return ($link === null ? esc_html($label) : \Taxmod\WordPress\Admin\Link::to($link, $label)) . self::purchaseFacts($this->inbound, $table, $order, $purchase);
+        return TwoWayCell::purchase($this->inbound, $purchase, $order, $label, $article) . self::purchaseFacts($this->inbound, $table, $order, $purchase, false);
     }
 
     /**
      * INF-116: what tells two purchases apart before they arrive — the description (variant, pack) and the article number,
      * in full under the name; the number links to the product at the platform where its firm has a template (D-1249).
      */
-    public static function purchaseFacts(InboundService $inbound, Table $table, int $order, int $purchase): string
+    public static function purchaseFacts(InboundService $inbound, Table $table, int $order, int $purchase, bool $withNumber = true): string
     {
         $s     = $inbound->stock()->structure();
         $facts = [];
 
-        foreach (['description' => '', 'purchase_number' => __('Item number', 'taxmod-stock')] as $key => $name) {
+        // Stefan 30.12.: beside a {@see TwoWayCell} the article number stands in its «Lieferant» line already.
+        foreach (['description' => '', ...($withNumber ? ['purchase_number' => __('Item number', 'taxmod-stock')] : [])] as $key => $name) {
             $value = $s->hasField($key) ? trim((string) ($table->first($purchase, $s->field($key)) ?? '')) : '';
 
             if ($value === '') {
@@ -1548,7 +1547,7 @@ final class InboundPage
             // D-1310: a link to one purchase jumps to its row.
             $rows .= '<tr id="taxmod-stock-purchase-' . esc_attr((string) $purchase) . '"><th scope="row" class="check-column"></th>' . ($images ? '<td>' . ($pictures[$purchase] ?? '') . '</td>' : '')
                 . '<td>' . ($went['material'] ?? $chose) . '</td>'
-                . '<td class="taxmod-normal-wrap">' . $this->supplierCell($table, $order->id, $purchase, (string) ($labels[$purchase] ?? '#' . $purchase)) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
+                . '<td class="taxmod-normal-wrap">' . $this->purchaseCell($table, $order->id, $purchase, (string) ($labels[$purchase] ?? '')) . self::plausibilityHints($hinted[$purchase] ?? []) . '</td>'
                 . '<td>' . ($went['place'] ?? '') . '</td>'
                 . ($done ? '<td>' . ($went['date'] ?? '') . '</td>' : '')
                 . ($every ? '<td>' . $this->statusCell($order, $purchase, $stage) . '</td>' : '')
@@ -1561,7 +1560,7 @@ final class InboundPage
         // His wish 2026-11-01: «wissen wir doch schon anzahl und preis und sowas können wir das nicht schöner anzeigen».
         $columns = array_merge(
             $images && ! $merged ? [[__('Image', 'taxmod-stock'), '52px']] : [],
-            [[__('Material', 'taxmod-stock'), '14em'], [__('Supplier link', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']],
+            [[__('Material', 'taxmod-stock'), '14em'], [__('Order item', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']],
             $done ? [[__('Booked in on', 'taxmod-stock'), '8em']] : [],
             $every ? [[__('Status', 'taxmod-stock'), '8em']] : [],
             [[__('Quantity', 'taxmod-stock'), '5em'], [__('Price per piece', 'taxmod-stock'), '7em'], [__('Total', 'taxmod-stock'), '7em']]

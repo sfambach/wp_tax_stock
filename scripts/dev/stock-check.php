@@ -2198,8 +2198,9 @@ foreach (array_filter($buch->lotsOf($r['t1']), static fn (int $l): bool => ! $bu
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'bestand'];
 $html = (new StockPage())->render();
 // D-1680/D-1682: the new tab is the tab of the purchase's menu area (Wareneingang or Einkauf), named so a second jump reuses it.
-$pruefe($mitKauf === 0 || preg_match('/#taxmod-stock-purchase-' . $mitKauf . '" target="(_blank|taxmod-[a-z-]+)"/', $html) === 1 || str_contains($html, 'taxmod_open_record=' . $mitKauf . '" target="_blank"'),
-    'D-1310: the Bestand list links a lot\'s purchase to its order\'s view at the purchase, in a new tab');
+// Stefan 30.12. («oben intern und unten Lieferant»): «intern» is the order item's own page (it shows its goods-in row), in its area's tab.
+$pruefe($mitKauf === 0 || preg_match('/kauf=' . $mitKauf . '[^"]*" target="(_blank|taxmod-[a-z-]+)"/', $html) === 1,
+    'D-1310/Stefan 30.12.: the Bestand list links a lot\'s purchase to the order item\'s page, in a new tab');
 // Stefan 01.12. «warum dann da kein Link zum Wareneingang ist»: a Vorgang links to its origin — the receipt to its order — with the way back.
 $pruefe((bool) preg_match('~href="[^"]*page=' . preg_quote(TaxmodStock\WordPress\Admin\InboundPage::PAGE, '~') . '[^"]*order=\\d+[^"]*taxmod_from_label=[^"]*"[^>]*>Wareneingang\b~', $html),
     'Vorgänge: «Wareneingang» links to its order in the Wareneingang, with the way back to the Bestand');
@@ -2216,10 +2217,10 @@ foreach (wp_scripts()->queue as $griff) {
 }
 $pruefe(str_contains($beigabe, ':target>*{background:') && str_contains($beigabe, 'addEventListener("load"') && str_contains($beigabe, 'scrollIntoView({block:"center"})'),
     'a link to one row (#taxmod-stock-…) is scrolled to after load and marked');
-// D-1310: Material › Einkauf links purchase and order to the order's own view in the Wareneingang.
+// D-1310, Stefan 30.12. («oben intern und unten Lieferant»): Material › Einkauf links order item and order to our own pages, each above its supplier line.
 $_GET = ['page' => StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $r['t1'], 'view' => 'einkauf'];
 $html = (new StockPage())->render();
-$pruefe(! str_contains($html, '<table class="widefat striped"><thead><tr><th>Bestellposition') || str_contains($html, '#taxmod-stock-purchase-'), 'D-1310: Material › Einkauf links to the internal order view');
+$pruefe(! str_contains($html, '<th>Bestellposition') || (str_contains($html, 'taxmod-stock-two-way') && str_contains($html, 'kauf=') && ! str_contains($html, '<th>Lieferant</th>')), 'D-1310/Stefan 30.12.: Material › Einkauf links order item and order internally, intern/Lieferant in two lines, no shop column');
 
 // D-1309 (S14): the receipt's «Material» dialog is the modeller's one view dialog; the module draws no frame of its own.
 $quelle = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php');

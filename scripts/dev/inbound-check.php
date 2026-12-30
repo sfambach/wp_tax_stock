@@ -453,8 +453,8 @@ $pruefe(preg_match('/taxmod-stock-receipt-acts.*?(id="taxmod-stock-bookout-\\d+-
 // Stefan 30.12. («Bild, Material, Lieferantenlink und dann Lagerort»): the order number stands in the order's head only; each row names
 // its material, the item's words as the link to the product (supplier link) and its place — at every stage (replaces D-1283's row number).
 $inboundSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php');
-$pruefe(! str_contains($inboundSource, 'function purchaseNumber(') && preg_match('/function supplierCell\(.*?productLink\(\$order, \$number\)/s', $inboundSource) === 1
-    && str_contains($inboundSource, "[[__('Material', 'taxmod-stock'), '14em'], [__('Supplier link', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']]"), 'Order page: columns Material · Supplier link · Storage place, the order number only in the head');
+$pruefe(! str_contains($inboundSource, 'function purchaseNumber(') && preg_match('/function purchaseCell\(.*?TwoWayCell::purchase\(/s', $inboundSource) === 1
+    && str_contains($inboundSource, "[[__('Material', 'taxmod-stock'), '14em'], [__('Order item', 'taxmod-stock')], [__('Storage place', 'taxmod-stock'), '12em']]"), 'Order page: columns Material · Order item (intern/Lieferant) · Storage place, the order number only in the head');
 // The fixture's lots lie nowhere, so the link is read from the source.
 $pruefe(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php'), "'tab' => 'lagerorte', 'ort' => \$at"), 'his word «weiterhin fehlt der platz auf dem es jetzt liegt mit absprunglink zu platz bestand»: the place links to its stock');
 
@@ -465,7 +465,7 @@ $pruefe(str_contains($html, 'Unterwegs') && ! str_contains($html, '>Bestellt</st
 $pruefe(str_contains($html, '00340434AA') && str_contains($html, 'unterwegs') && str_contains($html, 'Köln'), 'it shows the number, DHL\'s stage and its last event');
 // D-1400: on its way, the order's purchases stand in the one table of the material choice, loaded with the page.
 $html .= (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o2'], InboundPage::BACK, true);
-$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#Artikelnummer: (<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116, his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
+$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#<i>[^<]+</i>(<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116 (Stefan 30.12.: the number in the order item\'s «Lieferant» line), his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
 $pruefe($asked === 0, 'drawing the page never asks DHL');
 $pruefe(str_contains($html, 'href="https://shop.test/order?id=8199"') && str_contains($html, 'href="https://shop.test/item/1005003647067417.html"'), 'D-1249: the order and the article number link to the platform, from the template of the firm its «Plattform» names');
 $pruefe(! str_contains($html, '{nr}'), 'a template is never shown as it stands');

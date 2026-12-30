@@ -6,7 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
-        'Supplier link' => 'Lieferantenlink',
+        'internal' => 'intern',
+        'Supplier' => 'Lieferant',
         'Choose a material in the row first.' => 'Erst in der Zeile ein Material wählen.',
         'The order item is booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.' => 'Die Bestellposition wird mit Material, Menge und Lagerort eingebucht; ohne Lagerort an den «Lagerort Wareneingang», von dort per Umbuchung weiter.',
         'Nothing in the stock carries this code or name.' => 'Kein Code und kein Name im Lager passt dazu.',

@@ -7676,11 +7676,20 @@ final class StockPage
             return '';
         }
 
-        wp_enqueue_script('taxmod-stock-store-ask', plugins_url('assets/store-ask.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+        self::enqueueStoreAsk();
 
         return '<span class="taxmod-stock-store-ask">' . ListPage::dialogAction(self::storeAskId($formId), __('Put away', 'taxmod-stock'), __('Put away', 'taxmod-stock'),
             '<p>' . esc_html__('The order item is booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $tick,
             'booking', 'positioneinlagern', __('Put away', 'taxmod-stock'), $formId) . '</span>';
+    }
+
+    /**
+     * assets/store-ask.js on the page. Earth r68 (30.12.): the receipt of an order's details under «Angekommen» is loaded
+     * afterwards (admin-post), where an enqueue reaches no page — so {@see script()} with a receipt enqueues it as well.
+     */
+    private static function enqueueStoreAsk(): void
+    {
+        wp_enqueue_script('taxmod-stock-store-ask', plugins_url('assets/store-ask.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
     }
 
     /**
@@ -10440,6 +10449,10 @@ final class StockPage
         $search    = add_query_arg(['action' => self::THING_SEARCH, '_ajax_nonce' => wp_create_nonce(self::THING_SEARCH)], admin_url('admin-post.php'));
         $positions = add_query_arg(['action' => self::POSITIONS, '_ajax_nonce' => wp_create_nonce(self::POSITIONS)], admin_url('admin-post.php'));
         $failed    = __('Saving failed.', 'taxmod-stock');
+
+        if ($receipt) {
+            self::enqueueStoreAsk();
+        }
 
         // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to one row (a purchase, a lot) lands on it once the page has settled
         // — pictures loading above it shift the list after the browser jumped — and the row stands out.

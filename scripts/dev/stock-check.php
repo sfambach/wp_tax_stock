@@ -1552,7 +1552,8 @@ $vergleich = static fn (mixed $o, string $q, int $n): array => ['list' => [
     ['merchant' => '__Unbekannt', 'number' => 'U-1', 'price' => '0.60', 'currency' => 'EUR', 'stock' => null],
 ], 'errors' => []];
 add_filter('taxmod_supplier_offers', $vergleich, 10, 3);
-$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $einBedarf, 'purchase' => $mengeZeile[1] ?? '0'];
+// Stefan 30.12.: the page opens without asking — «Suchen» asks.
+$_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $einBedarf, 'purchase' => $mengeZeile[1] ?? '0', 'suchen' => '1'];
 $angeboteSeite = isset($mengeZeile[1]) ? (new TaxmodStock\WordPress\Admin\PurchasePage())->render() : '';
 $_GET = [];
 remove_filter('taxmod_supplier_offers', $vergleich, 10);
@@ -3236,6 +3237,10 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
             ];
         }
 
+        if ($q === '__WERT-22R') {
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-22R', 'description' => 'Resistor: metal film; 22Ω; THT; axial', 'stock' => 500, 'currency' => 'EUR', 'breaks' => [[1, '0.02']]]];
+        }
+
         if ($q === '__WERT-DIREKT') {
             $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-DIREKT', 'stock' => 500, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.02']]]];
         }
@@ -3293,6 +3298,31 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         $wertZelle  = $wertMatrix['rows'][$wertZeile][$apiShop] ?? [];
         $pruefe($wertDirekt !== [] && ($wertZelle['number'] ?? '') === '__WERT-DIREKT' && empty($wertZelle['value']) && ($wertZelle['buy'] ?? 0) == 100,
             'Stefan 30.12.: a pasted shop number is assigned without the search, priced with the shop\'s minimum (' . json_encode($wertZelle) . ')');
+
+        // Koordinator 30.12. (#47055 «33 Ω» carried a 22 Ω number) + Stefan 30.12. («kenntlich machen»): a shop number of another
+        // value is not written unconfirmed; confirmed, it is assigned and replaces the shop's earlier choice in the column.
+        $wertQuelle = static fn (string $nr): bool => array_filter((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? [], static fn ($row): bool => (string) $row->number === $nr) !== [];
+        $wertAnders = '';
+        add_filter('taxmod_supplier_offers', $wertFake, 10, 4);
+        try {
+            (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R');
+        } catch (\TaxmodStock\Core\StockError $e) {
+            $wertAnders = $e->reason;
+        }
+        $pruefe($wertAnders === 'other_value' && ! $wertQuelle('__WERT-22R'), 'Koordinator 30.12.: a shop number of another value is not written unconfirmed (' . $wertAnders . ')');
+        (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R', true);
+        remove_filter('taxmod_supplier_offers', $wertFake, 10);
+        $wertZelle = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf))['rows'][$wertZeile][$apiShop] ?? [];
+        $pruefe($wertQuelle('__WERT-22R') && ($wertZelle['number'] ?? '') === '__WERT-22R',
+            'Stefan 30.12.: confirmed, it is assigned and the new choice replaces the earlier one in the column (' . json_encode($wertZelle) . ')');
+
+        // Stefan 30.12. (deleted the whole position to get rid of an assignment): one assignment is taken back, the position stays.
+        (new StockService())->unassignOffer($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R');
+        $wertZelle = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf))['rows'][$wertZeile][$apiShop] ?? [];
+        $pruefe(! $wertQuelle('__WERT-22R') && ($wertZelle['number'] ?? '') !== '__WERT-22R'
+            && in_array((string) $wertZeile, (new StockService())->table('order')->all($wertBedarf, (new StockService())->structure()->field('order_lines')), true),
+            'Stefan 30.12.: ✕ takes one assignment back — source and price leave, the position stays in the demand');
+
         // Review 10.12. (M2) keeps a shop's prices while another demand compares it: the fixture's demand lets go of the shop.
         (new StockService())->setAsked($wertBedarf, [$apiFirma], false);
     }
@@ -3573,7 +3603,7 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     (new StockService())->setAsked($apiBedarf, [$apiFirma]);
     $leer = static fn (mixed $o): array => ['list' => [], 'errors' => [], 'notes' => []];
     add_filter('taxmod_supplier_offers', $leer, 99, 1);
-    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => '__KEIN-TREFFER'];
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => '__KEIN-TREFFER', 'suchen' => '1'];
     $leerSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
     $_GET = [];
     remove_filter('taxmod_supplier_offers', $leer, 99);
@@ -3597,9 +3627,9 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         return $o;
     };
     add_filter('taxmod_supplier_offers', $fremd, 99, 2);
-    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile];
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'suchen' => '1'];
     $fremdSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
-    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => $apiNr];
+    $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'angebote', 'order' => (string) $apiBedarf, 'purchase' => (string) $apiZeile, 'q' => $apiNr, 'suchen' => '1'];
     $tippSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
     $_GET = [];
     remove_filter('taxmod_supplier_offers', $fremd, 99);
@@ -3629,19 +3659,27 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
 
     // Stefan 18.12. «kein Link zu AliExpress»: «Zuordnen» keeps the offer's page (http/https only) and the shop's column of
     // the demand links the number to it (the cheapest of the shop stands there); a javascript: address is dropped.
-    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-LINK', 'MK-LI', '0.2', null, 'https://example.test/item/__API-LINK.html');
-    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-JS', 'MK-JS', '0.3', null, 'javascript:alert(1)');
-    $liOffers = [];
-    foreach ((new StockService())->demandCartOffers($apiBedarf) as $liLine) {
-        if ($liLine['purchase'] === $apiZeile) {
-            $liOffers = array_column($liLine['offers'], null, 'number');
+    $liAngebote = static function () use ($apiBedarf, $apiZeile): array {
+        foreach ((new StockService())->demandCartOffers($apiBedarf) as $liLine) {
+            if ($liLine['purchase'] === $apiZeile) {
+                return array_column($liLine['offers'], null, 'number');
+            }
         }
-    }
-    $pruefe(($liOffers['__API-LINK']['url'] ?? '') === 'https://example.test/item/__API-LINK.html' && isset($liOffers['__API-JS']) && ! isset($liOffers['__API-JS']['url']),
-        'Stefan 18.12.: «Zuordnen» stores the offer\'s page (http/https only, javascript: dropped)');
+
+        return [];
+    };
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-LINK', 'MK-LI', '0.2', null, 'https://example.test/item/__API-LINK.html');
+    $liOffers = $liAngebote();
     $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $apiBedarf];
     $liSeite = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
     $_GET = [];
+    // Stefan 30.12. («wenn er einmal zugewiesen hat, macht er das nicht mehr»): the next choice at the same shop replaces this one.
+    (new StockService())->assignOffer($apiBedarf, $apiZeile, $apiShop, '__API-JS', 'MK-JS', '0.3', null, 'javascript:alert(1)');
+    $jsOffers = $liAngebote();
+    $pruefe(($liOffers['__API-LINK']['url'] ?? '') === 'https://example.test/item/__API-LINK.html' && isset($jsOffers['__API-JS']) && ! isset($jsOffers['__API-JS']['url']),
+        'Stefan 18.12.: «Zuordnen» stores the offer\'s page (http/https only, javascript: dropped)');
+    $pruefe(isset($liOffers['__API-LINK']) && ! isset($jsOffers['__API-LINK']),
+        'Stefan 30.12.: a new choice at the same shop replaces the earlier one in the column');
     $pruefe(str_contains($liSeite, 'href="https://example.test/item/__API-LINK.html"') && ! str_contains($liSeite, 'href="javascript:'),
         'Stefan 18.12. «kein Link zu AliExpress»: the shop\'s column of the demand links the number to the offer\'s page');
     (new StockService())->setAsked($apiBedarf, [$apiFirma], false);

@@ -15902,7 +15902,7 @@ final class StockService
      *
      * @return array<string, mixed>
      */
-    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock, string $url = '', ?bool $net = null): array
+    public function assignOffer(int $demand, int $purchase, string $merchant, string $number, string $maker, ?string $euro, ?int $stock, string $url = '', ?bool $net = null, bool $confirmed = false): array
     {
         $names = array_replace(...array_values($this->firms() ?: [[]]));
         $firm  = null;
@@ -15923,11 +15923,19 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        $done = $this->addSource($thing, $firm, $number);
-        $this->setAsked($demand, [$firm]);
         // Stefan 30.12. («übernimmt er nicht die Mindestbestellmenge … müsste er 100 draus machen»): what the shop sells at least
         // and in which steps comes with the shop's own answer for this number (Prüftor 28.12.: never from the form).
-        $shop = $euro !== null && is_numeric($euro) ? $this->shopOffer((string) $names[$firm], $number, $purchase) : null;
+        $shop = $this->shopOffer((string) $names[$firm], $number, $purchase);
+        // Koordinator 30.12. (#47055 «33 Ω» carried TME MF0W4FF220JA50, a 22 Ω part): a number whose shop names another value
+        // is assigned only once Stefan confirmed it (Stefan 30.12. «kenntlich machen» — warn, not refuse).
+        $other = \TaxmodStock\Core\PartValue::other((string) $this->table('purchase')->first($purchase, $this->structure()->field('label')), (string) ($shop['description'] ?? ''), trim($number));
+
+        if ($other !== null && ! $confirmed) {
+            throw StockError::otherValue(\TaxmodStock\Core\PartValue::format($other));
+        }
+
+        $done = $this->addSource($thing, $firm, $number);
+        $this->setAsked($demand, [$firm]);
 
         // Stefan 28.12.: the chosen hit's price stays with its «Bezugsquelle», dated — the next estimate needs no question.
         if ($euro !== null && is_numeric($euro)) {
@@ -15936,15 +15944,80 @@ final class StockService
                 'quantity' => max(1.0, (float) ($shop['min'] ?? 1)), 'date' => current_time('Y-m-d')]]);
         }
 
+        // Stefan 30.12. («wenn er einmal zugewiesen hat, macht er das nicht mehr»): a new choice replaces the shop's earlier
+        // price for this material — its other numbers there and a proposal of the same value leave the column.
+        $kept = get_transient(self::CART_OFFERS);
+        $kept = $this->forgetShopOffers(is_array($kept) ? $kept : [], $thing, $firm, (string) $names[$firm], [trim($number)]);
+        set_transient(self::CART_OFFERS, $kept, \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        unset($this->demandOffers[$demand]);
+
         if ($euro !== null && is_numeric($euro)) {
-            $kept = get_transient(self::CART_OFFERS);
-            set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
+            set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember($kept, (string) $names[$firm],
                 [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url, 'net' => $this->quotesNet($firm, $net)]
                     + array_intersect_key($shop ?? [], array_flip(['min', 'mult', 'better']))], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
             unset($this->demandOffers[$demand]);
         }
 
         return $done;
+    }
+
+    /**
+     * The kept offers without this shop's prices for this material: its numbers at the firm (but `$keep`) and a proposal of the
+     * same value ({@see \TaxmodStock\Core\ValueOffers}).
+     *
+     * @param array<string, array<string, mixed>> $kept
+     * @param list<string>                        $keep numbers that stay
+     * @return array<string, array<string, mixed>>
+     */
+    private function forgetShopOffers(array $kept, int $thing, int $firm, string $name, array $keep = []): array
+    {
+        $stay    = array_map(static fn (string $n): string => SourcePack::key($n), $keep);
+        $numbers = [];
+
+        foreach ($this->sourcesOf($this->lagerRecordOf($thing)) as $row) {
+            if ($row->firm === $firm && ! in_array(SourcePack::key($row->number), $stay, true)) {
+                $numbers[] = (string) $row->number;
+            }
+        }
+
+        foreach (\TaxmodStock\Core\CartOffers::ofThing($kept, $thing, time()) as $offer) {
+            if (\TaxmodStock\Core\ApiOffers::sameShop($name, (string) ($offer['merchant'] ?? ''))) {
+                $numbers[] = (string) ($offer['number'] ?? '');
+            }
+        }
+
+        return \TaxmodStock\Core\CartOffers::forget($kept, $name, array_values(array_filter($numbers)));
+    }
+
+    /**
+     * Stefan 30.12. (deleted the whole position to get rid of an assignment): one shop's choice for one position taken back —
+     * its «Bezugsquelle» with that number leaves the material in one act (the way back: «Rückgängig» / Änderungen), its price
+     * leaves the column; the position stays in the demand.
+     *
+     * @return array<string, mixed>
+     */
+    public function unassignOffer(int $demand, int $purchase, int $firm, string $number): array
+    {
+        $name  = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
+        $thing = (int) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_model')) ?? 0);
+        $key   = SourcePack::key($number);
+
+        if ($name === '') {
+            throw StockError::noMerchant();
+        }
+        if ($thing <= 0 || $key === '') {
+            throw StockError::nothingToBook();
+        }
+
+        $lager   = $this->lagerRecordOf($thing);
+        $removed = array_values(array_map(static fn ($row): int => (int) $row->part, array_filter($this->sourcesOf($lager),
+            static fn ($row): bool => $row->part !== null && $row->firm === $firm && SourcePack::key($row->number) === $key)));
+        $kept    = get_transient(self::CART_OFFERS);
+        set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::forget(is_array($kept) ? $kept : [], $name, [$number]), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+        unset($this->demandOffers[$demand]);
+
+        // A proposal of the same value has no source: its price alone leaves.
+        return $removed === [] ? ['applied' => []] : $this->modelWrite((new \TaxmodStock\Core\LagerChanges($this->structure()))->sourceLines($thing, $lager, [], $removed));
     }
 
     /**
@@ -15994,7 +16067,7 @@ final class StockService
      *
      * @return array<string, mixed>
      */
-    public function assignNumber(int $demand, int $purchase, int $firm, string $number): array
+    public function assignNumber(int $demand, int $purchase, int $firm, string $number, bool $confirmed = false): array
     {
         $name   = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
         $number = trim($number);
@@ -16009,7 +16082,7 @@ final class StockService
         $row = $this->shopOffer($name, $number, $purchase);
 
         return $this->assignOffer($demand, $purchase, $name, $row === null ? $number : $row['number'], $row['maker'] ?? '', $row === null ? null : (string) $row['price'],
-            $row['stock'] ?? null, '', isset($row['net']) && is_bool($row['net']) ? $row['net'] : null);
+            $row['stock'] ?? null, '', isset($row['net']) && is_bool($row['net']) ? $row['net'] : null, $confirmed);
     }
 
     /**

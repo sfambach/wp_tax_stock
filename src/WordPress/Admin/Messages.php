@@ -141,6 +141,7 @@ final class Messages
             'demand_without_name'       => __('A new demand needs a name, e.g. the project.', 'taxmod-stock'),
             'no_merchant'               => __('Please choose or enter a supplier.', 'taxmod-stock'),
             /* translators: %s: supplier */
+            'other_value'               => sprintf(__('Not assigned: the shop names another value (%s) than the position. Check the number or confirm it in the search.', 'taxmod-stock'), $error->detail),
             'one_per_supplier'          => sprintf(__('Tick only one hit per supplier (%s twice).', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id of the order */
             'other_merchant'            => sprintf(__('Draft #%s belongs to another supplier: merging and moving only within one supplier.', 'taxmod-stock'), $error->detail),

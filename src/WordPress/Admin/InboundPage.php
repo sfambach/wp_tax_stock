@@ -43,11 +43,6 @@ final class InboundPage
 
     private const ALL         = 'all';
 
-    /**
-     * Stefan 30.12.2026 (changes D-1440/D-1448/D-1452): every stage is a list of orders — «damit man das einheitlich hat»; the order
-     * items of «Angekommen» and «Eingebucht» stand in the order's details, with their acts ({@see details()}).
-     */
-    private const POSITION_STAGES = [];
     /** The stages whose order items have the receipt row (cells, buttons, dialogs) on their own page ({@see purchaseRow()}). */
     private const RECEIPT_STAGES = [InboundStage::Arrived, InboundStage::Booked];
     /** D-1002: the lots that wait for their test, after «Eingebucht». */
@@ -340,17 +335,9 @@ final class InboundPage
             $here  = InboundStage::tryFrom($tab);
             $stage = $here !== null && in_array($here, $tabsOf[$open], true) ? $here : $stages[$open];
 
-            if ($tab === self::ALL) {
-                return $bar . $this->detailView($orders[$open], $stages[$open], $labels[$open] ?? '#' . $open, $today, $tab);
-            }
-
-            // Stefan 30.12.2026 (changes D-1448, D-1452): every stage has its order view again — «Angekommen» and «Eingebucht» with
-            // the order items' acts.
-            if (! in_array($stage, self::POSITION_STAGES, true)) {
-                return $bar . $this->detailView($orders[$open], $stage, $labels[$open] ?? '#' . $open, $today, $tab);
-            }
-
-            $tab = $stage->value;
+            // Stefan 30.12.2026 (changes D-1440/D-1448/D-1452, D-1914): every stage is a list of orders — «damit man das einheitlich
+            // hat»; each opens its order view, «Angekommen» and «Eingebucht» with the order items' acts ({@see details()}).
+            return $bar . $this->detailView($orders[$open], $tab === self::ALL ? $stages[$open] : $stage, $labels[$open] ?? '#' . $open, $today, $tab);
         }
 
         $shown  = [];

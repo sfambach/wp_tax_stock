@@ -28,7 +28,7 @@ final class PurchaseProcess
 
     /**
      * @param array<string, int>|null $purchase lists of the purchasing page by tab (bedarf, bestellen, verworfen; nachbestellen only
-     *        where its page counted it, D-1692); null reads the kept counts
+     *        where its page counted it, D-1692, else the kept count); null reads the kept counts
      * @param array<string, int>|null $inbound  orders per goods in stage by tab, `test` and `all`; null reads the kept counts
      */
     public static function bar(string $active, ?array $purchase = null, ?array $inbound = null): string
@@ -55,8 +55,10 @@ final class PurchaseProcess
         $steps[] = $stage(InboundStage::Archived, __('Archive', 'taxmod-stock'));
 
         $all  = isset($inbound['all']) ? ['all', __('All', 'taxmod-stock'), $inbound['all']] : ['all', __('All', 'taxmod-stock')];
-        // D-1692: the list below minimum reads the whole book; only its own page counts it.
-        $lead = isset($purchase['nachbestellen']) ? ['nachbestellen', __('Minimum stock', 'taxmod-stock'), $purchase['nachbestellen']] : ['nachbestellen', __('Minimum stock', 'taxmod-stock')];
+        // D-1692: the list below minimum reads the whole book; only its own page counts it. Stefan 30.12.2026 («eine 0 erwartet»):
+        // the other pages show the count kept from the last run ({@see PurchasePage::keptReorderCount()}).
+        $reorder = $purchase['nachbestellen'] ?? PurchasePage::keptReorderCount();
+        $lead    = $reorder !== null ? ['nachbestellen', __('Minimum stock', 'taxmod-stock'), $reorder] : ['nachbestellen', __('Minimum stock', 'taxmod-stock')];
 
         // The box before the arrows needs the modeller's `$lead` (StatusBar since Modeller #1034); an older modeller ignores it.
         return StatusBar::process($steps, self::arrow($active), static fn (string $slug): string => self::url($slug), [], $all, $lead);

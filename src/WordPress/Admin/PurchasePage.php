@@ -553,6 +553,10 @@ final class PurchasePage
         // D-1692: the list below minimum reads the whole book; only its own tab draws it and counts it. Measured 05.12. live: a kept
         // count (D-1198) was forgotten by any booking in between, so «Bedarf» still read lots, lines and Lager whole (1.2 s, 86 MB).
         $reorder = $tab === 'nachbestellen' || ! in_array($tab, [...self::TABS, 'angebote', 'neu', 'einlesen'], true) ? $this->reorderRows($orders, $purchases) : null;
+
+        if ($reorder !== null) {
+            self::keepReorderCount(count($reorder));
+        }
         // Stefan 28.12.2026 (card «Ja, wie im Bild»): one bar for purchasing and goods in; «Bestellt» is the goods in's list.
         // Stefan 30.12.2026: «Mindestbestand» stands before the arrows, «Verworfen» with its count beside «Eingebucht».
         $bar     = PurchaseProcess::bar($tab, ['bedarf' => count($groups['bedarf']), 'bestellen' => count($groups['bestellen']), 'verworfen' => count($groups['verworfen'])]
@@ -642,6 +646,44 @@ final class PurchasePage
                 : $build();
         } catch (StockError) {
             return [];
+        }
+    }
+
+    /** Stefan 30.12.2026 («beim Mindestbestand hätte ich eine 0 erwartet»): the last count of the list below minimum, with its time. */
+    public const REORDER_KEPT = 'taxmod_stock_reorder_kept';
+    /** The background run that counts it anew (WP cron, once, when the kept count is older than {@see self::REORDER_FRESH}). */
+    public const REORDER_HOOK = 'taxmod_stock_reorder_count';
+    private const REORDER_FRESH = 600;
+
+    /**
+     * The count «Mindestbestand» shows outside its own page. D-1692: counting reads the whole book (1.2 s, 86 MB live), so the
+     * other pages show the kept count and ask the background for a new one once it is older than ten minutes; null before the first.
+     */
+    public static function keptReorderCount(): ?int
+    {
+        $kept = get_option(self::REORDER_KEPT);
+        $kept = is_array($kept) && isset($kept['n'], $kept['at']) ? $kept : null;
+
+        if (($kept === null || (int) $kept['at'] < time() - self::REORDER_FRESH) && ! wp_next_scheduled(self::REORDER_HOOK)) {
+            wp_schedule_single_event(time(), self::REORDER_HOOK);
+        }
+
+        return $kept === null ? null : (int) $kept['n'];
+    }
+
+    private static function keepReorderCount(int $count): void
+    {
+        update_option(self::REORDER_KEPT, ['n' => $count, 'at' => time()], false);
+    }
+
+    /** The background run: the list below minimum counted as its page counts it. */
+    public static function refreshReorderCount(): void
+    {
+        try {
+            $page = new self();
+            self::keepReorderCount(count($page->reorderRows($page->stock->table('order'), $page->stock->table('purchase'))));
+        } catch (StockError) {
+            // Without the stock model there is nothing to count; the bar shows the box without a number.
         }
     }
 

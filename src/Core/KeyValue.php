@@ -12,6 +12,33 @@ final class KeyValue
 {
     private const PREFIXES = ['p' => 1e-12, 'n' => 1e-9, 'µ' => 1e-6, 'μ' => 1e-6, 'u' => 1e-6, 'm' => 1e-3, 'k' => 1e3, 'K' => 1e3, 'M' => 1e6, 'G' => 1e9, 'T' => 1e12];
 
+    /**
+     * The prefixes a reader sees, largest first: a list of pairs, not an array keyed by the factor — PHP turns a float key
+     * into an int, so 1e-3 … 1e-12 would all fall on key 0 and every small value would read «p» («100 pF» for 100 nF).
+     */
+    private const SHOWN = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1.0, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p']];
+
+    /**
+     * A size in its base unit with the prefix that reads best: 1.0E-7 → [100.0, 'n'], 4700.0 → [4.7, 'k']; below the smallest
+     * prefix it stays at «p», zero stays without one.
+     *
+     * @return array{0: float, 1: string} the number to show and its prefix
+     */
+    public static function prefixed(float $base): array
+    {
+        if ($base === 0.0) {
+            return [0.0, ''];
+        }
+
+        foreach (self::SHOWN as [$factor, $prefix]) {
+            if (abs($base) >= $factor * 0.9995) {
+                return [$base / $factor, $prefix];
+            }
+        }
+
+        return [$base / 1e-12, 'p'];
+    }
+
     /** @return array{number: string, unit: string}|null null where the text does not start with a number */
     public static function split(string $text): ?array
     {

@@ -3861,7 +3861,7 @@ final class StockService
         $wanted = array_flip($lots);
         $lines  = $this->table('line');
         $deals  = $this->table('transaction');
-        $moves  = [];
+        $out    = [];
         $ids    = $deals->ids();
         sort($ids);
 
@@ -3872,6 +3872,11 @@ final class StockService
                 if (isset($wanted[$lot]) && ! isset($out[$lot])) {
                     $out[$lot] = (int) $deal;
                 }
+            }
+
+            // Ids rise with time, so the first transaction found is a lot's first: once every lot has one, the rest is not read.
+            if (count($out) === count($wanted)) {
+                break;
             }
         }
 

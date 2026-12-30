@@ -99,7 +99,11 @@ parse_str((string) parse_url($wohin, PHP_URL_QUERY), $_GET);
 $_GET  = $_GET + ['page' => InboundPage::PAGE];
 $seite = (new InboundPage())->render();
 $_GET  = [];
-$pruefe(str_contains($seite, 'notice-error'), 'Earth r80: the page it goes back to shows the error');
+$pruefe(str_contains($seite, 'notice-error') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))), 'Earth r80: the page it goes back to shows the error, its words included');
+$pruefe(get_transient(StockPage::NOTICE . get_current_user_id()) === false, 'Earth r80: shown once, the error is taken');
+$pflicht = (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, '<span><select name="vorgang[1]" class="taxmod-choice"><option value=""></option></select></span>');
+$pruefe(str_contains($pflicht, '<select required name="vorgang[1]"') && (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, $pflicht) === $pflicht,
+    'Earth r80: «Art» of Ausbuchen is required, once');
 
 // Grundlast 30.12. (Earth, «Eingebucht»): each row's «Ausbuchen» dialog read its material's name and form alone, two statements a
 // row. Three more booked rows of three more materials may not cost two statements more each for that.

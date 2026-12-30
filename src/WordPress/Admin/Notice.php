@@ -90,7 +90,7 @@ final class Notice
     {
         $type = in_array($type, self::TYPES, true) ? $type : 'error';
         // The modeller's «Änderungen» takes the act back and returns here; only for who may undo there.
-        $back = $undo > 0 && class_exists(\Taxmod\WordPress\Admin\ChangesScreen::class) && current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)
+        $back = $undo > 0 && current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)
             ? ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
                 . '<input type="hidden" name="action" value="' . esc_attr(\Taxmod\WordPress\Admin\ChangesScreen::ACTION) . '">'
                 . '<input type="hidden" name="act" value="' . esc_attr((string) $undo) . '">' . wp_nonce_field(\Taxmod\WordPress\Admin\ChangesScreen::ACTION, '_wpnonce', true, false)

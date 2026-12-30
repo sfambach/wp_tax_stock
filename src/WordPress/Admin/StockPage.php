@@ -7472,6 +7472,10 @@ final class StockPage
     {
         $inbound = new \TaxmodStock\WordPress\InboundService($this->stock);
 
+        // Grundlast 30.12. (Earth, «Eingebucht»): each booked row's «Ausbuchen» dialog read its material's name and form alone
+        // (prefetchRowFacts with one id, two statements a row). The materials of every booked row are read here, once for the list.
+        $this->prefetchRowFacts(array_values(array_filter(array_column(array_filter($plan, static fn (array $row): bool => $row['lock'] === 'received'), 'model'))));
+
         return [
             'labels'    => $this->stock->labels('purchase'),
             'about'     => $this->purchaseAbout(array_keys($plan)),

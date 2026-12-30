@@ -10453,7 +10453,11 @@ final class StockPage
 
         if ($receipt) {
             self::enqueueStoreAsk();
-            self::duplicateScript();
+
+            // D-1422: the second button comes with modeller 1.9.33 (D-1910); before it the script would wait for an event never sent.
+            if (version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::BROWSE_ALSO_MODELLER, '>=')) {
+                self::duplicateScript();
+            }
         }
 
         // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to one row (a purchase, a lot) lands on it once the page has settled

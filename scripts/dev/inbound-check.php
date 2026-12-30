@@ -536,8 +536,11 @@ $pruefe(preg_match('/name="booking" value="angekommen-\d+"/', $assignForm) === 1
     && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/StockPage.php'), "if (in_array(\$kind, ['angekommen', 'nichtangekommen'], true) && \$rowPurchase > 0) {"),
     'each purchase on its way has its own «Angekommen», moving just that purchase; none once arrived');
 $pruefe(str_contains($assignForm, 'value="ask:taxmod-stock-arrive-') && ! str_contains($assignForm, '>Angehakte angekommen</button>'), 'D-1403: «Angehakte angekommen …» is a choice of the bulk bar, not a button of its own');
+wp_dequeue_script('taxmod-stock-store-ask');
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'arrived', 'order' => $r['o4']];
 $oneView = (new InboundPage())->render();
+// Earth r68 (30.12.): the receipt in the details is loaded afterwards — the page itself must bring store-ask.js (print question).
+$pruefe(wp_script_is('taxmod-stock-store-ask', 'enqueued'), 'Earth r68: the details under «Angekommen» enqueue store-ask.js for the receipt loaded afterwards');
 $_GET = [];
 // Stefan 30.12.2026 (changes D-1448): an arrived order opens its own view under «Angekommen» — its items load there with the receipt.
 $pruefe(str_contains($oneView, 'Zurück zu «Angekommen»') && str_contains($oneView, 'class="taxmod-stock-positions" data-order="' . $r['o4'] . '"') && str_contains($oneView, 'data-stage="arrived"') && ! str_contains($oneView, 'id="taxmod-stock-receipt-all"'),

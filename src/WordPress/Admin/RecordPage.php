@@ -66,6 +66,8 @@ final class RecordPage
 
         $back = wp_get_referer();
         $back = is_string($back) && $back !== '' ? $back : add_query_arg(['page' => Pages::COCKPIT], admin_url('admin.php'));
+        // Earth r89: the modeller's save comes back here with its refusal in `taxmod_message`; the page draws it like the modeller's.
+        $said = self::refusal();
         // D-1665: the page type «Satz» — head «← Datensatz – Name», the bar, the details, the folded sections.
         $page = static fn (string $details, string $bar = '', array $sections = []): string => Screen::record($title, [
             'kind'      => $title,
@@ -75,7 +77,7 @@ final class RecordPage
             // Stefan 2026-12-18: the head every record page has, here for any record the eye opens.
             'head'      => $record > 0 ? ['record' => $record] : [],
             'bar'       => $bar,
-            'details'   => $details,
+            'details'   => $said . $details,
             'sections'  => $sections,
         ], (string) TAXMOD_STOCK_VERSION, __('Logistics', 'taxmod-stock'));
 
@@ -104,6 +106,17 @@ final class RecordPage
         return $page($view, $bar, [
             ['title' => __('Used by', 'taxmod-stock'), 'open' => false, 'html' => ListPage::lazyDetails(self::DETAILS, ['record' => (string) $record])],
         ]);
+    }
+
+    /**
+     * Earth r89: a refusal of the record editor's save («taxmod_message», as on the modeller's page, D-1909) — on the page,
+     * whole, as an error (D-1916); «ok» and nothing say nothing here.
+     */
+    private static function refusal(): string
+    {
+        $message = isset($_GET['taxmod_message']) ? sanitize_text_field(rawurldecode(wp_unslash((string) $_GET['taxmod_message']))) : '';
+
+        return $message === '' || $message === 'ok' ? '' : '<div class="notice notice-error inline is-dismissible"><p>' . esc_html($message) . '</p></div>';
     }
 
     /**

@@ -163,5 +163,20 @@ $pruefe($leser !== null && str_contains($nurLesen, '__rp NE555') && ! str_contai
 wp_set_current_user(1);
 $_GET = [];
 
+echo "\n== Ablehnung nach dem Speichern (Earth r89) ==\n";
+// The modeller's save comes back as NodesScreen builds it: `taxmod_message` rawurlencoded into the host's address.
+$abgelehnt = 'Nicht gespeichert: «Bauform» – __rp gibt es in dieser Auswahl nicht & <b>so</b>';
+$zurueck   = add_query_arg(['taxmod_message' => rawurlencode($abgelehnt)], RecordPage::url($ref('chip')));
+parse_str((string) parse_url($zurueck, PHP_URL_QUERY), $_GET);
+$seite = (new RecordPage())->render();
+$pruefe(str_contains($seite, '<div class="notice notice-error inline is-dismissible"><p>' . esc_html(sanitize_text_field($abgelehnt)) . '</p></div>'),
+    'Earth r89: die Ablehnung steht ganz auf der Seite, als Fehler (inline, D-1916), escaped');
+$_GET[\Taxmod\WordPress\Admin\NodesScreen::openRecordArgument()] = (string) $ref('chip');
+$_GET['bearbeiten'] = '1';
+$pruefe(str_contains((new RecordPage())->render(), 'notice notice-error inline'), 'Earth r89: auch im Satz-Editor');
+$_GET = ['page' => Pages::RECORD, $open => (string) $ref('chip'), 'taxmod_message' => 'ok'];
+$pruefe(! str_contains((new RecordPage())->render(), 'notice-error'), 'Earth r89: «ok» ist keine Ablehnung');
+$_GET = [];
+
 echo $fehler === 0 ? "\nrecord-page-check: ok\n" : "\nrecord-page-check: {$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

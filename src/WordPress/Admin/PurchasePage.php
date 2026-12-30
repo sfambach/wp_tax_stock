@@ -8,6 +8,7 @@ use Taxmod\Core\Renderer\GridMarkup;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
+use Taxmod\WordPress\ModelDoor;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodStock\Core\CartFile;
 use TaxmodStock\Core\SupplierNumber;
@@ -412,6 +413,16 @@ final class PurchasePage
         // Stefan 10.12. «sieht noch nicht so aus wie besprochen»: one bar, the shops are columns of the position list itself.
         $matrix = $lines === [] ? null : $this->offerMatrix($demand);
 
+        // Stefan 30.12. (Bild «Vorschlag A»): every position in exactly one stage; a click on a stage shows only its positions.
+        $sourced = $this->sourcedFrom($demand, $orders, $purchases);
+        $stages  = $this->demandStages($lines, $sourced, $matrix, $orders);
+        $filter  = sanitize_key((string) ($_GET['stufe'] ?? ''));
+        $filter  = isset($stages['counts'][$filter]) ? $filter : '';
+        $shown   = $filter === '' ? $lines : array_values(array_filter($lines, static fn (int $line): bool => ($stages['of'][$line] ?? '') === $filter));
+        $went    = $filter === '' ? $sourced : array_values(array_filter($sourced, static fn (int $line): bool => ($stages['of'][$line] ?? '') === $filter));
+        // Stefan 30.12. (Bild «Vorschlag B»): the demand's changes as a tab beside its positions, each with «Undo».
+        $view    = sanitize_key((string) ($_GET['ansicht'] ?? '')) === 'aenderungen' ? 'aenderungen' : 'positionen';
+
         // D-1320 ergänzt: a demand that passed on names the orders it went into and offers its copy.
         $into   = $p->passedInto($orders, $purchases)[$demand] ?? [];
         $ended  = $lines === [] && $into !== [];
@@ -425,21 +436,26 @@ final class PurchasePage
             'back'      => self::url(['tab' => $from]),
             'backLabel' => ['beendet' => __('To «Finished»', 'taxmod-stock'), 'archiviert' => __('To «Archived»', 'taxmod-stock')][$from] ?? __('To the demand', 'taxmod-stock'),
             // Stefan 2026-12-18: the head every record page has; a demand has no pictures of its own, so its materials' stand in.
-            'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))]], 'pictures' => $this->linePictures($lines, $purchases)],
+            // Stefan 30.12.: «Status: Entwurf» (the stored field) gives way to the stage the demand stands in — the earliest with positions.
+            'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
+                ...($s->hasField('order_status') ? [[__('Status', 'taxmod-stock'), esc_html(self::stageLabels()[$stages['overall']]), (int) $s->field('order_status')]] : [])],
+                'pictures' => $this->linePictures($lines, $purchases)],
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
-            'status'    => $this->demandSteps($demand, $lines, $orders, $purchases),
+            'status'    => $this->demandSteps($demand, $from, $stages, $filter),
+            'views'     => \Taxmod\WordPress\Admin\StatusBar::views([['positionen', __('Positions', 'taxmod-stock'), count($lines) + count($sourced)], ['aenderungen', __('Changes', 'taxmod-stock')]], $view,
+                static fn (string $tab): string => self::url(['tab' => $from, 'bedarf' => $demand, 'ansicht' => $tab === 'aenderungen' ? $tab : ''])),
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
-            'bar'       => \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Copy as new demand', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
+            'bar'       => $view === 'aenderungen' ? '' : \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Copy as new demand', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
                 ...($lines === [] ? [] : [$this->addShop($demand)]),
                 ...($lines === [] || $this->stock->askedFirms($demand) === [] ? [] : [$this->button('askall', $demand, 0, __('Query all shops', 'taxmod-stock'), 'bedarf', false)]),
                 ...(array_filter($matrix['numbers'] ?? [], static fn (?array $p): bool => $p === null) === [] || ! \TaxmodStock\WordPress\Ai\Assistant::usable() ? [] : [$this->button('suggestnumbers', $demand, 0, __('Propose numbers', 'taxmod-stock'), 'bedarf', false)]),
                 ...($matrix === null || $matrix['shops'] === [] ? [] : [ListPage::button(__('Create orders', 'taxmod-stock'), '', false, '', '', self::pickFormId($demand), icon: 'cart',
                     attributes: ['title' => __('One draft per chosen shop; way back: order → demand', 'taxmod-stock')])]),
                 $this->privateButtons($ended ? 'beendet' : 'bedarf', $demand)]]),
-            'details'   => $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('sourcepicked', 'bedarf')
+            'details'   => $view === 'aenderungen' ? $this->demandChanges($demand, [...$lines, ...$sourced], $purchases) : $passed . ($matrix === null ? '' : '<form method="post" id="' . esc_attr(self::pickFormId($demand)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('sourcepicked', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>')
-            . $this->details('bedarf', $demand, $lines, $this->sourcedFrom($demand, $orders, $purchases), $orders, $purchases, $form, $matrix, $move),
+            . $this->details('bedarf', $demand, $shown, $went, $orders, $purchases, $form, $matrix, $move),
         ];
     }
 
@@ -2149,47 +2165,293 @@ final class PurchasePage
     }
 
     /**
-     * D-1743: where a demand stands in its own steps — counted, never stored: Offen → Angebot angefragt («Angefragt bei») →
-     * Angebot geladen (a cart of an asked shop in the cache; after 14 days it falls back) → Ausgewählt (= in a supplier's order) → Bestellt.
+     * Stefan 30.12. (Bild «Vorschlag A», replaces D-1743's mix of positions and shops): the stages of a demand's positions, counted,
+     * never stored — Offen (no offer of an asked shop) → Angebot da (a shop is preselected) | Nicht jetzt (offers, none preselected) →
+     * In Bestellung (in a supplier's draft) → Bestellt. Each position stands in exactly one; the demand stands in the earliest that
+     * still holds positions.
      *
-     * @param list<int> $lines the open positions
+     * @param list<int> $lines   the open positions
+     * @param list<int> $sourced the positions that went from the demand into a supplier's order
+     * @param array<string, mixed>|null $matrix the offer comparison ({@see self::offerMatrix()})
+     * @return array{of: array<int, string>, counts: array<string, int>, overall: string}
      */
-    private function demandSteps(int $demand, array $lines, Table $orders, Table $purchases): string
+    private function demandStages(array $lines, array $sourced, ?array $matrix, Table $orders): array
     {
-        if (! $this->stock->structure()->hasField('order_asked')) {
-            return '';
+        $of = [];
+
+        foreach ($lines as $line) {
+            $of[$line] = match (true) {
+                ($matrix['rows'][$line] ?? []) === [] => 'offen',
+                isset($matrix['pick'][$line])         => 'angebot',
+                default                               => 'nichtjetzt',
+            };
         }
 
-        $asked   = $this->stock->askedFirms($demand);
-        $loaded  = count($this->loadedShops($demand, $asked));
-        $sourced = $this->sourcedFrom($demand, $orders, $purchases);
-        $in      = [];
-        $lineOf  = $this->stock->structure()->field('order_lines');
+        $in     = [];
+        $lineOf = $this->stock->structure()->field('order_lines');
 
         foreach ($sourced === [] ? [] : $orders->ids() as $order) {
             foreach ($orders->all($order, $lineOf) as $line) {
-                if ((int) $order !== $demand) {
-                    $in[(int) $line] = (int) $order;
+                $in[(int) $line] = (int) $order;
+            }
+        }
+
+        foreach ($sourced as $line) {
+            // Review 10.12. (M7): what came in was ordered — only a position still in a supplier's draft is «In Bestellung».
+            $of[$line] = isset($in[$line]) && $this->stock->purchasing()->isSupplierDraft($in[$line], $orders) ? 'bestellung' : 'bestellt';
+        }
+
+        $counts = array_map(static fn (string $stage): int => count(array_keys($of, $stage, true)), array_combine(array_keys(self::stageLabels()), array_keys(self::stageLabels())));
+        $held   = array_keys(array_filter($counts));
+
+        return ['of' => $of, 'counts' => $counts, 'overall' => $held[0] ?? 'offen'];
+    }
+
+    /** @return array<string, string> the stages of a demand's positions, in their order */
+    private static function stageLabels(): array
+    {
+        return [
+            'offen'      => __('Pending', 'taxmod-stock'),
+            'angebot'    => __('Quote there', 'taxmod-stock'),
+            'nichtjetzt' => __('Not now', 'taxmod-stock'),
+            'bestellung' => __('In an order', 'taxmod-stock'),
+            'bestellt'   => __('Ordered', 'taxmod-stock'),
+        ];
+    }
+
+    /**
+     * The stage bar of a demand: every stage a link that shows only its positions, «Alle» at the end shows all again. Marked is the
+     * chosen stage, else the stage the demand stands in.
+     *
+     * @param array{of: array<int, string>, counts: array<string, int>, overall: string} $stages
+     */
+    private function demandSteps(int $demand, string $from, array $stages, string $filter): string
+    {
+        $steps = [];
+
+        foreach (self::stageLabels() as $key => $label) {
+            $steps[] = [$key, $label, $stages['counts'][$key]];
+        }
+
+        return \Taxmod\WordPress\Admin\StatusBar::process($steps, $filter === '' ? $stages['overall'] : $filter,
+            static fn (string $stage): string => self::url(['tab' => $from, 'bedarf' => $demand, 'stufe' => $stage === 'alle' ? '' : $stage]),
+            all: ['alle', __('All', 'taxmod-stock'), array_sum($stages['counts'])]);
+    }
+
+    /**
+     * Stefan 30.12. (Bild «Vorschlag B»): the changes of a demand and its positions, newest first, in words — what was added, removed,
+     * assigned, which quantity changed —, each with the modeller's «Undo» (the same way as Modeller › Änderungen; a change written over
+     * since is refused with the later one named) at the row and for the ticked ones together.
+     *
+     * @param list<int> $lines the positions it holds now and the ones that went into orders
+     */
+    private function demandChanges(int $demand, array $lines, Table $purchases): string
+    {
+        if (! method_exists(ModelDoor::class, 'actsOf') || ! method_exists(\Taxmod\WordPress\Admin\ChangesScreen::class, 'undoButton')) {
+            return '<p>' . esc_html__('The list of changes needs a newer Taxonomy Modeller.', 'taxmod-stock') . '</p>';
+        }
+
+        $s      = $this->stock->structure();
+        $acts   = ModelDoor::actsOf([$demand, ...$lines], self::CHANGES);
+        $door   = ModelDoor::shared();
+        $fields = [];
+
+        foreach (['order', 'purchase'] as $node) {
+            foreach ($s->hasNode($node) ? $door->fields($s->node($node)) : [] as $id => $field) {
+                $fields[(int) $id] = (string) $field['name'];
+            }
+        }
+
+        $firms = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $named = [];
+
+        // A removed position is no longer in the table: its name and material are read from the rows of the act that wrote them.
+        foreach (array_reverse($acts) as $act) {
+            foreach ($act['entries'] as $entry) {
+                if ($entry['kind'] === 'record_value' && $entry['after'] !== null && $s->hasField('label') && $entry['relation'] === $s->field('label')) {
+                    $named[$entry['record']] = (string) $entry['after'];
                 }
             }
         }
-        // Review 10.12. (M7): what came in was ordered — only a position still in a supplier's draft counts as «Ausgewählt».
-        $ordered = count(array_filter($sourced, fn (int $pu): bool => isset($in[$pu]) && ! $this->stock->purchasing()->isSupplierDraft($in[$pu], $orders)));
-        $active  = match (true) {
-            $lines === [] && $sourced !== [] => $ordered === count($sourced) ? 'bestellt' : 'gewaehlt',
-            $sourced !== []                  => 'gewaehlt',
-            $loaded > 0                      => 'geladen',
-            $asked !== []                    => 'angefragt',
-            default                          => 'offen',
-        };
 
-        return \Taxmod\WordPress\Admin\StatusBar::status([
-            ['offen', __('Pending', 'taxmod-stock'), count($lines)],
-            ['angefragt', __('Quote requested', 'taxmod-stock'), count($asked)],
-            ['geladen', __('Quote loaded', 'taxmod-stock'), $loaded],
-            ['gewaehlt', __('Selected', 'taxmod-stock'), count($sourced) - $ordered],
-            ['bestellt', __('Ordered', 'taxmod-stock'), $ordered],
-        ], $active);
+        $rows  = '';
+        $form  = 'taxmod-stock-demand-changes';
+        $moved = $this->listMoves($acts, $demand);
+
+        foreach ($acts as $act) {
+            $what = $this->actWords($act['entries'], $demand, $moved[$act['act']] ?? [], $fields, $firms, $named, $purchases);
+            $user = $act['by_user'] === null ? false : get_userdata($act['by_user']);
+            $who  = $user !== false ? $user->display_name : match ($act['actor_kind']) {
+                'ai'      => __('AI', 'taxmod-stock'),
+                'process' => __('Process', 'taxmod-stock'),
+                default   => __('the machine', 'taxmod-stock'),
+            };
+
+            $rows .= ListPage::row($form, (string) $act['act'], [
+                esc_html('#' . $act['act']),
+                esc_html(mysql2date('d.m.Y H:i', $act['at'])),
+                esc_html($who),
+                $what === [] ? '<span class="description">' . esc_html__('Other fields', 'taxmod-stock') . '</span>' : implode('<br>', array_map('esc_html', $what)),
+                $act['undone_by'] === null ? '' : esc_html(sprintf(/* translators: %d: change number */ __('taken back by #%d', 'taxmod-stock'), $act['undone_by'])),
+            ], $act['undone_by'] === null ? \Taxmod\WordPress\Admin\ChangesScreen::undoButton($act['act']) : '', '');
+        }
+
+        if ($rows === '') {
+            $rows = '<tr><td colspan="7">' . esc_html__('No changes yet.', 'taxmod-stock') . '</td></tr>';
+        }
+
+        return \Taxmod\WordPress\Admin\ChangesScreen::notice()
+            . \Taxmod\WordPress\Admin\Bar::bulk($form, \Taxmod\WordPress\Admin\ChangesScreen::ACTION, [\Taxmod\WordPress\Admin\ChangesScreen::ACTION => __('Undo', 'taxmod')],
+                sprintf(/* translators: %d: number of changes */ _n('the latest %d change', 'the latest %d changes', count($acts), 'taxmod-stock'), count($acts)), '', false)
+            . \Taxmod\WordPress\Admin\Table::list([
+                [__('No.', 'taxmod-stock'), '6em'],
+                [__('When', 'taxmod-stock'), '9em'],
+                [__('Who', 'taxmod-stock'), '9em'],
+                [__('What', 'taxmod-stock')],
+                [__('Status', 'taxmod-stock'), '10em'],
+            ], $rows);
+    }
+
+    /**
+     * What left the demand's list of positions and what joined it, per act. The modeller writes a list anew as «value cleared» (naming
+     * only the first value it had) and one «value appended» per value — so the list before an act is the one the act before it left,
+     * read from the oldest act on; before the first act shown it is unknown, and only what is named for sure is said.
+     *
+     * @param list<array{act: int, entries: list<array{record: int, kind: string, what: string, relation: int, before: ?string, after: ?string}>}> $acts newest first
+     * @return array<int, array<int, int>> act → position → 1 removed, -1 added
+     */
+    private function listMoves(array $acts, int $demand): array
+    {
+        $s     = $this->stock->structure();
+        $field = (int) $s->field('order_lines');
+        $list  = null;
+        $moves = [];
+
+        foreach (array_reverse($acts) as $act) {
+            $rows = array_values(array_filter($act['entries'], static fn (array $e): bool => $e['record'] === $demand && $e['relation'] === $field && $e['kind'] === 'record_value'));
+
+            if ($rows === []) {
+                continue;
+            }
+
+            $cleared = null;
+            $added   = [];
+
+            foreach ($rows as $row) {
+                if ($row['what'] === 'value cleared') {
+                    $cleared = $row['before'] === null ? [] : [(int) $row['before']];
+                    $added   = [];
+                } elseif ($row['after'] !== null) {
+                    $added[] = (int) $row['after'];
+                }
+            }
+
+            $born = in_array(['record' => $demand, 'what' => 'record created'], array_map(static fn (array $e): array => ['record' => $e['record'], 'what' => $e['what']], $act['entries']), true);
+            $list = $list ?? ($born ? [] : null);
+            $new  = $cleared !== null ? $added : [...($list ?? []), ...$added];
+            $old  = $list ?? ($cleared ?? []);
+
+            $moves[$act['act']] = array_replace(
+                array_fill_keys(array_values(array_diff($old, $new)), 1),
+                array_fill_keys($list === null && $cleared !== null ? [] : array_values(array_diff($new, $old)), -1)
+            );
+            // Unknown before, the list is known once an act wrote it whole.
+            $list = $list !== null || $cleared !== null ? $new : null;
+        }
+
+        return $moves;
+    }
+
+    /** How many changes the tab «Änderungen» of a demand lists. */
+    private const CHANGES = 50;
+
+    /**
+     * One act of a demand in words, each line once.
+     *
+     * @param list<array{record: int, kind: string, what: string, relation: int, before: ?string, after: ?string}> $entries
+     * @param array<int, int>    $out    position → 1 left the demand's list, -1 joined it ({@see self::listMoves()})
+     * @param array<int, string> $fields relation → field name
+     * @param array<int, string> $firms  firm → name
+     * @param array<int, string> $named  position → its name, also for one removed since
+     * @return list<string>
+     */
+    private function actWords(array $entries, int $demand, array $out, array $fields, array $firms, array $named, Table $purchases): array
+    {
+        $s     = $this->stock->structure();
+        $key   = static fn (string $role): int => $s->hasField($role) ? (int) $s->field($role) : -1;
+        $name  = function (int $line) use ($purchases, $s, $named): string {
+            $label = trim((string) ($purchases->first($line, $s->field('label')) ?? '')) ?: ($named[$line] ?? '');
+
+            return $label === '' ? '#' . $line : $label;
+        };
+        $short = static fn (?string $value): string => $value === null || $value === '' ? '—' : (mb_strlen($value) > 40 ? mb_substr($value, 0, 39) . '…' : $value);
+        $words = [];
+        $made  = [];
+        $into  = [];
+        $lines = $key('order_lines');
+
+        foreach ($entries as $entry) {
+            if ($entry['kind'] === 'record' && $entry['what'] === 'record created') {
+                $made[$entry['record']] = true;
+            }
+
+            // Sourced: the position now points back at its demand from a supplier's order (D-1098).
+            if ($entry['kind'] === 'record_value' && $entry['relation'] === $key('purchase_demand') && $entry['after'] === (string) $demand) {
+                $into[$entry['record']] = true;
+            }
+        }
+
+        foreach ($out as $line => $balance) {
+            $words[] = match (true) {
+                $balance > 0 && isset($into[$line]) => sprintf(/* translators: %s: position */ __('Position into an order: %s', 'taxmod-stock'), $name($line)),
+                $balance > 0                        => sprintf(/* translators: %s: position */ __('Position removed: %s', 'taxmod-stock'), $name($line)),
+                $balance < 0                        => sprintf(/* translators: %s: position */ __('Position added: %s', 'taxmod-stock'), $name($line)),
+                default                             => '',
+            };
+        }
+
+        foreach ($entries as $entry) {
+            $record = $entry['record'];
+
+            if ($entry['kind'] === 'record') {
+                $words[] = $record === $demand && $entry['what'] === 'record created' ? __('Demand created', 'taxmod-stock')
+                    // A position removed with its record; one only made in this act was named above, an order made beside it is not the demand's.
+                    : ($entry['what'] === 'record removed' && ! isset($out[$record]) ? sprintf(/* translators: %s: position */ __('Position removed: %s', 'taxmod-stock'), $name($record)) : '');
+                continue;
+            }
+
+            if ($entry['relation'] <= 0 || $entry['relation'] === $lines || isset($made[$record]) || isset($into[$record])) {
+                continue;
+            }
+
+            $words[] = match ($entry['relation']) {
+                $key('order_asked') => $entry['after'] !== null
+                    ? sprintf(/* translators: %s: shop */ __('Shop added: %s', 'taxmod-stock'), $firms[(int) $entry['after']] ?? '#' . $entry['after'])
+                    : sprintf(/* translators: %s: shop */ __('Shop removed: %s', 'taxmod-stock'), $firms[(int) $entry['before']] ?? '#' . $entry['before']),
+                $key('label')       => '',
+                $key('order_status') => sprintf(/* translators: 1: before, 2: after */ __('Status: %1$s → %2$s', 'taxmod-stock'), $short($this->valueName($entry['before'])), $short($this->valueName($entry['after']))),
+                default             => sprintf(/* translators: 1: field, 2: position or demand, 3: before, 4: after */ __('%1$s (%2$s): %3$s → %4$s', 'taxmod-stock'),
+                    $fields[$entry['relation']] ?? '#' . $entry['relation'], $record === $demand ? __('Demand', 'taxmod-stock') : $name($record), $short($entry['before']), $short($entry['after'])),
+            };
+        }
+
+        return array_values(array_unique(array_filter($words)));
+    }
+
+    /** A stored status (a value record's id) by its word, else the raw value. */
+    private function valueName(?string $value): ?string
+    {
+        $s     = $this->stock->structure();
+        $words = ['status_draft' => __('Draft', 'taxmod-stock'), 'status_ordered' => __('Ordered', 'taxmod-stock'), 'status_cancelled' => __('Discarded', 'taxmod-stock'),
+            'status_shipped' => __('Shipped', 'taxmod-stock'), 'status_received' => __('Received', 'taxmod-stock')];
+
+        foreach ($value === null ? [] : $words as $role => $word) {
+            if ($s->hasValue($role) && (string) $s->value($role) === $value) {
+                return $word;
+            }
+        }
+
+        return $value;
     }
 
     /**

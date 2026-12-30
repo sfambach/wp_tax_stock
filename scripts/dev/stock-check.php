@@ -1202,6 +1202,22 @@ if ($eineFirma > 0) {
     (new StockService())->unsourcePosition($getippt, $nachT1);
 }
 
+// Stefan 30.12. (Bild «Vorschlag A/B»): the demand's stage bar counts positions only, each stage a link that shows its positions;
+// the head's «Status» is the stage the demand stands in; the tab «Änderungen» lists its acts in words with «Rückgängig».
+$_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf];
+$stufen = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET['stufe'] = 'bestellt';
+$gefiltert = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf, 'ansicht' => 'aenderungen'];
+$verlauf = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET   = [];
+$pruefe(str_contains($stufen, 'stufe=angebot') && str_contains($stufen, 'stufe=bestellung') && str_contains($stufen, 'Alle') && ! str_contains($stufen, 'Angebot angefragt'),
+    'Stefan 30.12.: the demand\'s stages are links over positions, «Alle» at the end, no shop count «Angebot angefragt»');
+$pruefe(preg_match('/Stand: <strong>Offen<\/strong>|Status: <strong>Offen<\/strong>/u', $stufen) === 1 && ! str_contains($stufen, 'Entwurf</strong>'), 'the head shows the stage the demand stands in, not the stored «Entwurf»');
+$pruefe(! str_contains($gefiltert, 'name="quantity[' . $nachT1 . ']"'), 'a stage without positions shows none of the open ones');
+$pruefe(str_contains($stufen, 'ansicht=aenderungen') && str_contains($verlauf, 'Position hinzugefügt') && str_contains($verlauf, 'taxmod_undo_act'),
+    'the tab «Änderungen» lists what was added in words, each act with «Rückgängig»');
+
 // F59 rest (coordinator 22.12.): «Angehakte einlagern …» with a ticked order item without a material books the others and names the
 // one left out; with only such items ticked it is refused, naming them — the real handler, its redirect caught.
 if ($kind !== 'composition') {

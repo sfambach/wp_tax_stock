@@ -628,6 +628,27 @@ final class PurchasePage
      *
      * @return array<string, int>
      */
+    public static function stageCounts(): array
+    {
+        $build = static function (): array {
+            $page      = new self();
+            $groups    = $page->groups($page->stock->table('order'), $page->stock->table('purchase'));
+
+            return array_map('count', $groups);
+        };
+
+        try {
+            $s     = (new StockService())->structure();
+            $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line']);
+
+            return method_exists(\Taxmod\WordPress\Admin\Tiles::class, 'cachedCountsOf')
+                ? \Taxmod\WordPress\Admin\Tiles::cachedCountsOf($nodes, 'stock.purchase.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d'), $build)
+                : $build();
+        } catch (StockError) {
+            return [];
+        }
+    }
+
     /** Stefan 30.12.2026 («beim Mindestbestand hätte ich eine 0 erwartet»): the last count of the list below minimum, with its time. */
     public const REORDER_KEPT = 'taxmod_stock_reorder_kept';
     /** The background run that counts it anew (WP cron, once, when the kept count is older than {@see self::REORDER_FRESH}). */
@@ -663,27 +684,6 @@ final class PurchasePage
             self::keepReorderCount(count($page->reorderRows($page->stock->table('order'), $page->stock->table('purchase'))));
         } catch (StockError) {
             // Without the stock model there is nothing to count; the bar shows the box without a number.
-        }
-    }
-
-    public static function stageCounts(): array
-    {
-        $build = static function (): array {
-            $page      = new self();
-            $groups    = $page->groups($page->stock->table('order'), $page->stock->table('purchase'));
-
-            return array_map('count', $groups);
-        };
-
-        try {
-            $s     = (new StockService())->structure();
-            $nodes = array_map(static fn (string $key): int => $s->hasNode($key) ? $s->node($key) : 0, ['order', 'purchase', 'lot', 'line']);
-
-            return method_exists(\Taxmod\WordPress\Admin\Tiles::class, 'cachedCountsOf')
-                ? \Taxmod\WordPress\Admin\Tiles::cachedCountsOf($nodes, 'stock.purchase.stages.' . TAXMOD_STOCK_VERSION . '.' . current_time('Y-m-d'), $build)
-                : $build();
-        } catch (StockError) {
-            return [];
         }
     }
 

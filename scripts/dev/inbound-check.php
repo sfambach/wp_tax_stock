@@ -426,10 +426,27 @@ $details = static function (string $tab): string {
 
     return $html;
 };
+// Stefan 30.12.2026 (card «Ja, je Bestellung», changes D-1452): «Eingebucht» lists orders; their booked items stand in each order's
+// details. What the old list of items showed is the list and every booked order's details together.
+$eingebucht = static function (): string {
+    $_GET  = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+    $html  = (new InboundPage())->render();
+    $map   = (new InboundService())->stageMap(current_time('Y-m-d'));
+
+    foreach (array_keys(array_filter($map, static fn (array $at): bool => in_array(InboundStage::Booked, $at[1], true))) as $order) {
+        $_GET  = ['page' => InboundPage::PAGE, 'tab' => 'booked', 'order' => $order];
+        $html .= (new InboundPage())->render();
+    }
+
+    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+
+    return $html;
+};
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
-$html = (new InboundPage())->render();
-// D-1452 (changes the order list of «Eingebucht»): its purchases as rows, no rows to open, no order view.
-$pruefe(! str_contains($html, 'button taxmod-list-toggle') && ! str_contains($html, 'Expand all') && str_contains($html, 'name="order_of[') && ! str_contains($html, 'taxmod-stock-order-head'), 'D-1452: «Eingebucht» lists its purchases without opening rows, each naming its order');
+$liste = (new InboundPage())->render();
+$html  = $eingebucht();
+$pruefe(! str_contains($liste, 'name="order_of[') && ! str_contains($liste, 'id="taxmod-stock-receipt-all"') && str_contains($liste, 'tab=booked') && str_contains($html, 'name="order_of[') && str_contains($html, 'Zurück zu «Eingebucht»'),
+    'Stefan 30.12. (changes D-1452): «Eingebucht» lists orders, each opening under «Eingebucht» with its booked order items');
 // His wish 2026-11-09: «bei eingebucht auch die materialbilder anzeigen … rechts neben der box oben» — a real picture of the library.
 $png  = wp_upload_bits('taxmod-check-' . wp_generate_password(6, false) . '.png', null, (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
 $bild = (int) wp_insert_attachment(['post_mime_type' => 'image/png', 'post_title' => 'taxmod check', 'post_status' => 'inherit'], $png['file']);
@@ -581,17 +598,15 @@ $pruefe(! str_contains($html, 'id="taxmod-stock-receipt-all"') && ! str_contains
 $weSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/InboundPage.php');
 $pruefe(str_contains($weSrc, "\$op === 'fetch' || (\$op === 'arrived' && ! empty(\$_POST['detail'])) ? InboundStage::Arrived->value : \$tab"),
     'Stefan 30.12.: «Angekommen» in an order\'s details (e.g. under «Unterwegs») opens it under «Angekommen» with its order items');
-$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
-$html = (new InboundPage())->render();
+$html = $eingebucht();
 $_GET = [];
-$pruefe(str_contains($html, 'id="taxmod-stock-receipt-all"') && ! str_contains($html, 'taxmod-stock-order-head') && str_contains($html, '>Bestellung</th>')
-    && ! str_contains($html, 'Angehakte einlagern …') && ! str_contains($html, 'Lagerort für alle …'), 'D-1452: «Eingebucht» is the same list of purchases as «Angekommen», its bar without the acts of booking');
+$pruefe(str_contains($html, 'id="taxmod-stock-receipt-all"') && str_contains($html, '>Bestellung</th>')
+    && ! str_contains($html, 'Angehakte einlagern …') && ! str_contains($html, 'Lagerort für alle …'), 'D-1452: the booked order items stand in the receipt table, its bar without the acts of booking');
 // D-1461, his wishes 2026-11-18 18:41/19:00: «Eingebucht» shows only what was booked, each lot with its label button.
 $marke = static fn (string $html, string $code, int $lot): string => '<span class="taxmod-check-label" data-lot="' . $lot . '"></span>';
 // After the labels module's own answer (priority 20), which draws its button whatever came before.
 add_filter('taxmod_label_button', $marke, 99, 3);
-$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
-$html = (new InboundPage())->render();
+$html = $eingebucht();
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'test'];
 $test = (new InboundPage())->render();
 $_GET = [];
@@ -829,8 +844,7 @@ update_option(StockService::TESTS, ['place' => $r['ortTest']]);
 
 // D-1009 · back from «Eingebucht».
 $pruefe((new InboundService())->orders()[$r['o8']]->stage((new StockService())->structure()) === InboundStage::Booked, 'a booked order stands under «Eingebucht»');
-$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
-$pruefe(str_contains((new InboundPage())->render(), 'wieder aus dem Bestand'), 'D-1452: its «Wareneingang rückgängig …» warns that the stock goes out again');
+$pruefe(str_contains($eingebucht(), 'wieder aus dem Bestand'), 'D-1452: its «Wareneingang rückgängig …» warns that the stock goes out again');
 $pruefe((new InboundService())->stock()->structureWithKinds()->composes('transaction_lines') === ($kind === 'composition'), "the module reads «Positionen» as {$kind} from the model");
 
 if ($kind === 'composition') {
@@ -1251,8 +1265,7 @@ $gebucht = is_array($beide);
 $pruefe($gebucht, 'Stefan 22.12.: «Eingebucht» bulk acts — o9 booked in for the test' . (is_wp_error($beide) ? ' (' . $beide->get_error_message() . ')' : ''));
 
 if ($gebucht) {
-    $_GET  = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
-    $seite = (new InboundPage())->render();
+    $seite = $eingebucht();
     $pruefe(str_contains($seite, 'value="eingangsammelumbuchen"') && str_contains($seite, 'value="eingangetiketten"') && str_contains($seite, 'wieder aus dem Bestand'),
         'Stefan 22.12.: «Eingebucht» offers «Umbuchen nach …» and «Etiketten drucken …» for the ticked order items, «Wareneingang rückgängig …» still warns');
 

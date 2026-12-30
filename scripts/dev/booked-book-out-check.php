@@ -59,7 +59,8 @@ $lots = (new InboundService(new StockService()))->lotsOf($purchase);
 $pruefe(count($lots) === 1, 'setup: the receipt booked one lot at place #' . $place . ' (' . json_encode($lots) . ')');
 $lot = (int) ($lots[0] ?? 0);
 
-$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+// Stefan 30.12.2026 («Ja, je Bestellung»): «Eingebucht» lists orders, the booked items stand in each order's details.
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked', 'order' => $order];
 $html = (new InboundPage())->render();
 $form = 'taxmod-stock-bookout-' . $lot . '-' . $place . '-form';
 $pruefe(preg_match('/<td class="taxmod-stock-receipt-acts">(?:(?!<\/td>).)*?id="' . preg_quote($form, '/') . '"/s', $html) === 1,
@@ -69,38 +70,39 @@ $pruefe(preg_match('/id="' . preg_quote($form, '/') . '"[^>]*action="[^"]*admin-
 
 // Grundlast 30.12. (Earth, «Eingebucht»): each row's «Ausbuchen» dialog read its material's name and form alone, two statements a
 // row. Three more booked rows of three more materials may not cost two statements more each for that.
-$zaehlen = static function (): int {
+$zaehlen = static function (int $order): int {
     global $wpdb;
     // A write that changes nothing: the request's door forgets what it read, as a fresh request would.
     $wpdb->query('UPDATE ' . \Taxmod\WordPress\Persistence\Schema::table('node_records') . ' SET id = id WHERE 1 = 0');
-    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked'];
+    $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked', 'order' => $order];
     $vor  = (int) $wpdb->num_queries;
     (new InboundPage())->render();
 
     return (int) $wpdb->num_queries - $vor;
 };
 // The second render of each counts: the first one fills what every request finds filled (snapshots, primed options).
-$zaehlen();
-$einer = $zaehlen();
+$zaehlen($order);
+$einer = $zaehlen($order);
 
-foreach (['2', '3', '4'] as $n) {
-    $mehr = (array) wp_get_ability('taxmod/apply')->execute(['changes' => [
-        ['op' => 'create_record', 'ref' => 'teil', 'node' => (string) $r['teile']],
-        ['op' => 'set_values', 'record' => '@teil', 'values' => [(string) $r['label'] => '__Widerstand ' . $n . 'k S13']],
-        ['op' => 'create_record', 'ref' => 'lager', 'node' => (string) $r['mat']],
-        ['op' => 'set_values', 'record' => '@lager', 'values' => [(string) $r['m_ding'] => '@teil', (string) $r['m_einz'] => '0']],
-        ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']],
-        ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => '__Bestellung S13 ' . $n, (string) $r['o_pos'] => ['k' => [
-            (string) $r['label'] => '__Widerstand ' . $n . 'k', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => '@teil', (string) $r['k_anz'] => $anzahlWert('10'),
-        ]]]],
-    ]]);
-    $b = (int) ($mehr['refs']['b'] ?? 0);
-    $p = (int) ((new StockService())->table('order')->all($b, $r['o_pos'])[0] ?? 0);
-    (new StockService())->bookReceipt($b, [$p => ReceiptChoice::keep()->at($place)], current_time('Y-m-d'), '__Wareneingang S13 ' . $n);
+// One order of four items of four materials, against the order of one.
+$aenderungen = [];
+$teile       = [];
+foreach (['2', '3', '4', '5'] as $n) {
+    $aenderungen[] = ['op' => 'create_record', 'ref' => 'teil' . $n, 'node' => (string) $r['teile']];
+    $aenderungen[] = ['op' => 'set_values', 'record' => '@teil' . $n, 'values' => [(string) $r['label'] => '__Widerstand ' . $n . 'k S13']];
+    $aenderungen[] = ['op' => 'create_record', 'ref' => 'lager' . $n, 'node' => (string) $r['mat']];
+    $aenderungen[] = ['op' => 'set_values', 'record' => '@lager' . $n, 'values' => [(string) $r['m_ding'] => '@teil' . $n, (string) $r['m_einz'] => '0']];
+    $teile['k' . $n] = [(string) $r['label'] => '__Widerstand ' . $n . 'k', (string) $r['k_offen'] => '0', (string) $r['k_mod'] => '@teil' . $n, (string) $r['k_anz'] => $anzahlWert('10')];
 }
+$aenderungen[] = ['op' => 'create_record', 'ref' => 'b', 'node' => (string) $r['ord']];
+$aenderungen[] = ['op' => 'set_values', 'record' => '@b', 'values' => [(string) $r['label'] => '__Bestellung S13 vier', (string) $r['o_pos'] => $teile]];
+$mehr = (array) wp_get_ability('taxmod/apply')->execute(['changes' => $aenderungen]);
+$b    = (int) ($mehr['refs']['b'] ?? 0);
+(new StockService())->bookReceipt($b, array_fill_keys(array_map('intval', (new StockService())->table('order')->all($b, $r['o_pos'])), ReceiptChoice::keep()->at($place)), current_time('Y-m-d'), '__Wareneingang S13 vier');
 
-$zaehlen();
-$vier = $zaehlen();
+$zaehlen($b);
+$vier = $zaehlen($b);
+$_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked', 'order' => $b];
 $pruefe(substr_count((new InboundPage())->render(), 'taxmod-stock-bookout-') >= 4, 'setup: four booked rows with «Ausbuchen»');
 $pruefe(($vier - $einer) / 3 < 2, sprintf('Grundlast: a further booked row costs fewer than 2 statements (1 row %d, 4 rows %d, %.1f a row)', $einer, $vier, ($vier - $einer) / 3));
 

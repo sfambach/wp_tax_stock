@@ -44,11 +44,10 @@ final class InboundPage
     private const ALL         = 'all';
 
     /**
-     * D-1452: the stages shown as one list of purchases, each naming its order — no order view of their own.
-     * Stefan 30.12.2026 (changes D-1440/D-1448): «Angekommen» is a list of orders again like Bedarf … Unterwegs — «damit man das
-     * einheitlich hat»; its order items are booked in the order's details ({@see details()}).
+     * Stefan 30.12.2026 (changes D-1440/D-1448/D-1452): every stage is a list of orders — «damit man das einheitlich hat»; the order
+     * items of «Angekommen» and «Eingebucht» stand in the order's details, with their acts ({@see details()}).
      */
-    private const POSITION_STAGES = [InboundStage::Booked];
+    private const POSITION_STAGES = [];
     /** The stages whose order items have the receipt row (cells, buttons, dialogs) on their own page ({@see purchaseRow()}). */
     private const RECEIPT_STAGES = [InboundStage::Arrived, InboundStage::Booked];
     /** D-1002: the lots that wait for their test, after «Eingebucht». */
@@ -345,8 +344,8 @@ final class InboundPage
                 return $bar . $this->detailView($orders[$open], $stages[$open], $labels[$open] ?? '#' . $open, $today, $tab);
             }
 
-            // D-1452: «Eingebucht» has no order view; an old link to one lands on the list, at its rows. «Angekommen» has one again
-            // (Stefan 30.12.2026, changes D-1448): the order's items with their receipt acts.
+            // Stefan 30.12.2026 (changes D-1448, D-1452): every stage has its order view again — «Angekommen» and «Eingebucht» with
+            // the order items' acts.
             if (! in_array($stage, self::POSITION_STAGES, true)) {
                 return $bar . $this->detailView($orders[$open], $stage, $labels[$open] ?? '#' . $open, $today, $tab);
             }
@@ -386,52 +385,23 @@ final class InboundPage
         $searchBox = ListPage::searchBox(self::FILTER_FORM, $search, __('Order, supplier, tracking number …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => $tab], __('Search', 'taxmod-stock'));
         $html      = $bar . ($tab === InboundStage::Archived->value ? self::demandArchive() : '');
 
-        // D-1440, his words 2026-11-18 11:33/11:36: «oder ich zeige gleich die Position», «einbuchen … sollte das Teil des
-        // angekommenen Bildschirms sein» — every purchase that arrived as a row under its order's line, one bar, one form.
-        // D-1452, his word 2026-11-18 17:57: «ab angekommen würde ich die Positionen anzeigen … auch bei eingebucht, zu testen, und bei
-        // archiviert würde ich dann wieder nur die Aufträge anzeigen» — «Eingebucht» is the same list of purchases.
-        if (in_array(InboundStage::tryFrom($tab), self::POSITION_STAGES, true)) {
-            $heads = [];
-            $pages = '';
-
-            // Review 10.12. (M9, live 11,4 s and a page 60 000 px high): «Eingebucht» holds every order ever booked — it is
-            // shown page by page (D-1545); an order opened by a link stands first, so its rows are on the page it lands on.
-            if ($tab === InboundStage::Booked->value && $early !== null) {
-                $shown = self::inPageOrder($shown, $early['rows']);
-                $pages = $early['pages'];
-            } elseif ($tab === InboundStage::Booked->value) {
-                if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
-                    $shown = [$open => $shown[$open]] + $shown;
-                }
-
-                $page  = ListPage::paged('stock-inbound-booked', array_keys($shown), static fn (array $query): string => add_query_arg($query, self::url(array_filter(['tab' => $tab, 's' => $search]))));
-                $shown = array_intersect_key($shown, array_flip($page['rows']));
-                $pages = $page['pages'];
-            }
-
-            foreach ($shown as $id => $order) {
-                $heads[$id] = $this->orderCell($order, $labels[$id] ?? '#' . $id);
-            }
-
-            $went = $tab === InboundStage::Booked->value ? $this->wentWithPictures(array_keys($heads)) : null;
-
-            return $html . (new StockPage($this->inbound->stock()))->receiptTable($heads, self::BACK, $tab, $went, $searchBox, $pages) . (new StockPage($this->inbound->stock()))->script(true);
-        }
-
         // Load time 11.12. («Archiviert» 2018 rows, 3,6 s on the server and 20 s in the browser): the archive is shown page by page
         // (D-1545), like «Eingebucht»; an order opened by a link stands first.
         $pages = '';
         $count = $early !== null ? $early['total'] : count($shown);
 
-        if ($tab === InboundStage::Archived->value && $early !== null) {
+        // Stefan 30.12.2026: «Eingebucht» is paged the same way, a list of orders like the archive.
+        $paged = in_array($tab, [InboundStage::Booked->value, InboundStage::Archived->value], true);
+
+        if ($paged && $early !== null) {
             $shown = self::inPageOrder($shown, $early['rows']);
             $pages = $early['pages'];
-        } elseif ($tab === InboundStage::Archived->value) {
+        } elseif ($paged) {
             if ($open > 0 && isset($shown[$open]) && absint($_GET[ListPage::PAGE_QUERY] ?? 0) < 2) {
                 $shown = [$open => $shown[$open]] + $shown;
             }
 
-            $page  = ListPage::paged('stock-inbound-archived', array_keys($shown), static fn (array $query): string => add_query_arg($query, self::url(array_filter(['tab' => $tab, 's' => $search, 'filter' => $filter]))));
+            $page  = ListPage::paged($tab === InboundStage::Archived->value ? 'stock-inbound-archived' : 'stock-inbound-booked', array_keys($shown), static fn (array $query): string => add_query_arg($query, self::url(array_filter(['tab' => $tab, 's' => $search, 'filter' => $filter]))));
             $shown = array_intersect_key($shown, array_flip($page['rows']));
             $pages = $page['pages'];
         }
@@ -860,7 +830,7 @@ final class InboundPage
         $late   = $order->overdue($s, $today, $this->inbound->stock()->inboundArchive($today));
         $cells  = [
             // F46: an order opens under «Alle», every purchase with its status — from «Angekommen» there, to book its items in (Stefan 30.12.).
-            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => $tab === InboundStage::Arrived->value ? $tab : self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
+            '<strong>' . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => in_array($tab, [InboundStage::Arrived->value, InboundStage::Booked->value], true) ? $tab : self::ALL, 'order' => $order->id]), $label) . '</strong>' . $this->questionMark($order->id) . ($late ? ' <span class="taxmod-error taxmod-semibold">' . esc_html__('overdue', 'taxmod-stock') . '</span>' : '')
                 . ($about === '' ? '' : '<br><span class="description">' . esc_html($about) . '</span>'),
             ListPage::dateCell(substr((string) $order->orderedOn, 0, 10)),
             $this->trackingCell($order),
@@ -1443,6 +1413,13 @@ final class InboundPage
     /** @param bool $every F46: every purchase of the order, each with its own status (the view «Alle») */
     private function details(InboundOrder $order, InboundStage $stage, string $tab, bool $open, bool $every = false): string
     {
+        // Stefan 30.12.2026: the booked order items with the acts of «Eingebucht» (undo, transfer, labels) — the list's rows.
+        if ($stage === InboundStage::Booked && ! $every) {
+            $page = new StockPage($this->inbound->stock());
+
+            return $page->receiptTable([$order->id => $this->orderCell($order, $this->inbound->labelsOf([$order->id])[$order->id] ?? '#' . $order->id)], self::BACK, $stage->value, $this->wentWithPictures([$order->id]));
+        }
+
         if ($stage === InboundStage::Arrived && ! $every) {
             $pick = implode(',', array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['pick'] ?? '')))))));
 

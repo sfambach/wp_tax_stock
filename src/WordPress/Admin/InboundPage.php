@@ -1446,7 +1446,7 @@ final class InboundPage
         if ($stage === InboundStage::Arrived && ! $every) {
             $pick = implode(',', array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['pick'] ?? '')))))));
 
-            return '<div class="taxmod-stock-positions" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-stage="' . esc_attr($stage->value) . '"' . ($pick === '' ? '' : ' data-pick="' . esc_attr($pick) . '"') . '></div>';
+            return '<div class="taxmod-stock-positions" id="taxmod-stock-positions-' . esc_attr((string) $order->id) . '" data-order="' . esc_attr((string) $order->id) . '" data-back="' . esc_attr(self::BACK) . '" data-stage="' . esc_attr($stage->value) . '"' . ($pick === '' ? '' : ' data-pick="' . esc_attr($pick) . '"') . '></div>';
         }
 
         $labels    = $this->inbound->stock()->labels('purchase');

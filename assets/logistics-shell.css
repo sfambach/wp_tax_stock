@@ -115,3 +115,10 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 .taxmod-stock-two-way>i{font-style:normal;font-size:10px;color:#8c8f94;text-transform:uppercase;letter-spacing:.03em}
 /* Prüftor 30.12.: the form's one «Put away» question opens from the rows (store-ask.js); its own opener stays hidden. */
 .taxmod-stock-store-ask>.taxmod-chooser>.taxmod-dialog-open{display:none}
+
+/* Stefan 30.12.: the spinner while an order's items load stands before its word, not floated to the right. */
+.taxmod-stock-positions[aria-busy="true"] > .spinner {
+	float: none;
+	margin: 0 6px 0 0;
+	vertical-align: middle;
+}

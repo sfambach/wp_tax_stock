@@ -543,7 +543,7 @@ $oneView = (new InboundPage())->render();
 $pruefe(wp_script_is('taxmod-stock-store-ask', 'enqueued'), 'Earth r68: the details under «Angekommen» enqueue store-ask.js for the receipt loaded afterwards');
 $_GET = [];
 // Stefan 30.12.2026 (changes D-1448): an arrived order opens its own view under «Angekommen» — its items load there with the receipt.
-$pruefe(str_contains($oneView, 'Zurück zu «Angekommen»') && str_contains($oneView, 'class="taxmod-stock-positions" data-order="' . $r['o4'] . '"') && str_contains($oneView, 'data-stage="arrived"') && ! str_contains($oneView, 'id="taxmod-stock-receipt-all"'),
+$pruefe(str_contains($oneView, 'Zurück zu «Angekommen»') && str_contains($oneView, 'class="taxmod-stock-positions" id="taxmod-stock-positions-' . $r['o4'] . '" data-order="' . $r['o4'] . '"') && str_contains($oneView, 'data-stage="arrived"') && ! str_contains($oneView, 'id="taxmod-stock-receipt-all"'),
     'Stefan 30.12.: a link to an arrived order opens its view under «Angekommen», its order items loaded there to book in');
 $pruefe(substr_count($receiptForm, '" checked') <= 1, 'D-1400: the receipt opened after «Angehakte angekommen» ticks only those purchases');
 $pruefe(str_contains($assignForm, 'data-taxmod-fill="location"') && strpos($assignForm, 'taxmod-stock-receipt-bulk-') < strpos($assignForm, 'class="taxmod-stock-assign"'), 'his wish «bulk funktion platz für alle wählen»: the bar before the form sets the place of every ticked purchase');

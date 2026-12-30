@@ -202,6 +202,9 @@ final class Plugin
     /** Stefan 30.12.: from this modeller on the tree dialog shows and sends a quantity (RecordPick::BROWSE_QUANTITY, modeller PR #1089). */
     public const BROWSE_QUANTITY_MODELLER = '1.9.29';
 
+    /** Stefan 30.12.: from this modeller on the tree dialog carries a second button «Duplicate and adapt» (data-browse-also, modeller PR #1102, D-1910). */
+    public const BROWSE_ALSO_MODELLER = '1.9.33';
+
     /**
      * Stage 2.0 item B2: from this modeller on ModelDoor::quantitiesOf reads key values in their base unit (modeller PR #993);
      * before, the plausibility rules on key values stay quiet. Released with modeller 1.9.5 (Prüftor 26.12.).

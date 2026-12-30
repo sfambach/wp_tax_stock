@@ -6830,7 +6830,30 @@ final class StockPage
             // Stefan 19.12. «auch hier sehe ich die Bestandsnummer nicht»: hits of the same name differ by their number.
             $hits  = empty($_GET['where']) ? $hits : array_map(static fn (array $hit): array => ['word' => (string) $hit['word'] . ' · #' . (int) $hit['id']] + $hit, $hits);
 
+            // Stefan 30.12. «du hast recht ist die falsche sicherung» (FS1 asks 1812, the dialog offered a radial one): a hit of another
+            // Bauform than the wanted material says so — a hint only, it can still be chosen.
+            $notes  = [];
+            $wanted = '';
+
+            if (! empty($_GET['where']) && $preferred !== []) {
+                // CD-7: the wanted material and every hit in one read.
+                $this->stock->rememberForms([...$ids, $preferred[0]]);
+                $wanted = $this->stock->formNameOf($preferred[0]);
+            }
+
+            if ($wanted !== '') {
+                foreach ($ids as $id) {
+                    $form = $this->stock->formNameOf($id);
+
+                    if ($form !== '' && $form !== $wanted) {
+                        /* translators: 1: the hit's Bauform, 2: the wanted material's Bauform */
+                        $notes[$id] = sprintf(__('Other package: %1$s instead of %2$s', 'taxmod-stock'), $form, $wanted);
+                    }
+                }
+            }
+
             wp_send_json_success(array_map(static fn (array $hit): array => $hit + ['url' => self::thingUrl($hit['id'], 'bestand'), 'unit' => $units[(int) $hit['id']] ?? '']
+                + (isset($notes[(int) $hit['id']]) ? ['note' => $notes[(int) $hit['id']]] : [])
                 + (empty($_GET['where']) ? [] : ['places' => $where[(int) $hit['id']] ?? []])
                 + (isset($group[(int) $hit['id']]) ? ['group' => $group[(int) $hit['id']]] : []), $hits));
         } catch (StockError $e) {

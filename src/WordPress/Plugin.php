@@ -199,6 +199,9 @@ final class Plugin
     /** Load time 22.12.: from this modeller on a dialog loads its lazy inside when it opens (modeller PR #912). */
     public const LAZY_LABELS_MODELLER = '0.2.444';
 
+    /** Stefan 30.12.: from this modeller on the tree dialog shows and sends a quantity (RecordPick::BROWSE_QUANTITY, modeller PR #1089). */
+    public const BROWSE_QUANTITY_MODELLER = '1.9.29';
+
     /**
      * Stage 2.0 item B2: from this modeller on ModelDoor::quantitiesOf reads key values in their base unit (modeller PR #993);
      * before, the plausibility rules on key values stay quiet. Released with modeller 1.9.5 (Prüftor 26.12.).

@@ -11151,7 +11151,7 @@ final class StockService
      *        `$parts`, refilled since the completion — written as new part records
      * @return array<mixed> the model's answer
      */
-    public function rewriteCalculation(array $records, array $parts, float $total, ?TestTime $test = null, array $added = []): array
+    public function rewriteCalculation(array $records, array $parts, float $total, ?TestTime $test = null, array $added = [], ?float $setupSeconds = null, ?float $workSeconds = null, bool $workHeld = true): array
     {
         $s      = $this->structure();
         $table  = $this->table('lot');
@@ -11163,7 +11163,8 @@ final class StockService
 
         // D-1652: refilled parts are new records of the calculation; the priced ones above are those it holds.
         $changes = [...CostRecalculation::changes($s, $records['parts'], array_slice($parts, 0, count($parts) - count($added)), $values, $total),
-            ...CostRecalculation::addedParts($s, (int) $records['calc'], $added), ...CostRecalculation::testChanges($s, $records, $test)];
+            ...CostRecalculation::addedParts($s, (int) $records['calc'], $added), ...CostRecalculation::testChanges($s, $records, $test),
+            ...CostRecalculation::timeChanges($s, $records, $setupSeconds, $workSeconds, $workHeld)];
 
         return $changes === [] ? [] : $this->modelWrite($changes);
     }

@@ -1967,6 +1967,7 @@ final class Plugin
      * completion's breakdown priced again with today's value per piece of the lots its build took, written into its
      * calculation and the value of its lots in one act — nothing booked — or a WP_Error. D-1624: with `'test_minutes' =>
      * minutes per board` the test time is set (the boards passed), with `'test_minutes' => null` it is cleared (D-1611).
+     * Stefan 30.12.2026: `'setup_hours'` (per order) and `'work_minutes'` (per board) set those times anew.
      *
      * @param mixed $previous an answer another callback gave already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
@@ -1989,7 +1990,10 @@ final class Plugin
             $test = ! array_key_exists('test_minutes', $args) ? null : ($args['test_minutes'] === null ? TestTime::cleared()
                 : (is_numeric($args['test_minutes']) ? TestTime::perBoard((float) $args['test_minutes']) : throw StockError::notAQuantity(is_scalar($args['test_minutes']) ? (string) $args['test_minutes'] : '')));
 
-            return (new InboundService(self::writing()))->recalculateCost(absint($args['lot'] ?? 0), $test);
+            // Stefan 30.12.2026: 'setup_hours' (per order) and 'work_minutes' (per board) set the times anew, from the time entries.
+            $time = static fn (string $key): ?float => ! isset($args[$key]) ? null : (is_numeric($args[$key]) && (float) $args[$key] >= 0.0 ? (float) $args[$key] : throw StockError::notAQuantity(is_scalar($args[$key]) ? (string) $args[$key] : ''));
+
+            return (new InboundService(self::writing()))->recalculateCost(absint($args['lot'] ?? 0), $test, $time('setup_hours'), $time('work_minutes'));
         } catch (StockError $e) {
             return new \WP_Error('taxmod_stock_' . $e->reason, Messages::of($e));
         }

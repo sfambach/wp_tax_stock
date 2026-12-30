@@ -186,6 +186,29 @@ $nachher = $breakdown($riser);
 $pruefe(is_array($antwort) && is_array($nachher) && $nachher['test']['minutes'] === null && abs($nachher['total'] - 24.2) < 1e-6 && abs((float) $wert($riser) - 24.2) < 1e-6,
     'D-1611: «Zurück in Test» clears the test time; total and value are those before the test' . ($antwort instanceof WP_Error ? ': ' . $antwort->get_error_message() : ''));
 
+// Stefan 30.12.2026 «löschen oder reduzieren wenn der preis zu hoch ist»: the production gives staging and work time anew.
+$zeit    = static fn (int $lot, mixed $setup, mixed $work): mixed => Plugin::booking(static fn (): mixed => Plugin::recalculateCost(null, ['lot' => $lot, 'setup_hours' => $setup, 'work_minutes' => $work]));
+$antwort = $zeit($riser, 0.25, 15.0);
+$nachher = $breakdown($riser);
+$pruefe(is_array($antwort) && $antwort['act'] > 0 && is_array($nachher) && abs($nachher['setup']['hours'] - 0.25) < 1e-6 && abs($nachher['work']['minutes'] - 15.0) < 1e-6
+    && abs($nachher['total'] - 14.2) < 1e-6 && abs((float) $wert($riser) - 14.2) < 1e-6,
+    '30.12.: setup_hours 0,25 + work_minutes 15 rewrite the calculation; total and value per piece follow (14,20)' . ($antwort instanceof WP_Error ? ': ' . $antwort->get_error_message() : ' ' . json_encode([$nachher['setup'] ?? null, $nachher['work'] ?? null, $nachher['total'] ?? null])));
+if (is_array($antwort) && $antwort['act'] > 0) {
+    (new \Taxmod\WordPress\ModelDoor())->undo((int) $antwort['act']);
+}
+$zurueck = $breakdown($riser);
+$pruefe(is_array($zurueck) && abs($zurueck['setup']['hours'] - 0.5) < 1e-6 && abs($zurueck['work']['minutes'] - 30.0) < 1e-6 && abs($zurueck['total'] - 24.2) < 1e-6 && abs((float) $wert($riser) - 24.2) < 1e-6,
+    '30.12.: one undo takes times, total and value back together — one act');
+$antwort = $neu($riser);
+$pruefe(is_array($antwort) && $antwort['act'] === 0 && abs($breakdown($riser)['work']['minutes'] - 30.0) < 1e-6 && abs($breakdown($riser)['setup']['hours'] - 0.5) < 1e-6,
+    '30.12.: without the keys the frozen times stay and a press writes nothing (D-1609)');
+$antwort = $zeit($riser, 0.5, 30.0);
+$pruefe(is_array($antwort) && $antwort['act'] === 0, '30.12.: the same times again write nothing');
+foreach ([[-1.0, 15.0], [0.5, 'viel'], [0.5, -3.0]] as [$setup, $work]) {
+    $antwort = $zeit($riser, $setup, $work);
+    $pruefe($antwort instanceof WP_Error && abs((float) $wert($riser) - 24.2) < 1e-6, '30.12.: setup_hours ' . json_encode($setup) . ' / work_minutes ' . json_encode($work) . ' refused, the value untouched');
+}
+
 // 4. No build for the receipt: refused, nothing written.
 $ohne = (function () use ($platz, $karte, $heute, $cost, $lotOf, $k): int {
     Plugin::bookOutput(null, ['reference' => (int) $k['auftrag2'], 'place' => $platz, 'lines' => [$karte => 1], 'title' => 'Fertig', 'date' => $heute, 'cost' => $cost(null)]);

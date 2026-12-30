@@ -265,6 +265,22 @@ final class CostRecalculation
     }
 
     /**
+     * Stefan 30.12.2026 «löschen oder reduzieren wenn der preis zu hoch ist»: the staging and the work time at the calculation set
+     * anew, in seconds like the test time; a time not given (null) stays. `$workHeld`: the calculation holds a work time already.
+     *
+     * @param array{calc: int} $records
+     * @return list<array<string, mixed>>
+     */
+    public static function timeChanges(Structure $s, array $records, ?float $setupSeconds, ?float $workSeconds, bool $workHeld): array
+    {
+        $unit   = $s->hasValue('unit_second') ? (string) $s->value('unit_second') : null;
+        $values = ($setupSeconds === null ? [] : [(string) $s->field('calc_setup_hours') => self::money($s, $setupSeconds, true, $unit)])
+            + ($workSeconds === null ? [] : [(string) $s->field('calc_minutes') => self::money($s, $workSeconds, $workHeld, $unit)]);
+
+        return $values === [] ? [] : [['op' => 'set_values', 'record' => (string) $records['calc'], 'values' => $values]];
+    }
+
+    /**
      * D-1624: the test time at the calculation — set (key «0» fills the part it holds), or cleared again (D-1611), in
      * seconds like the other times; nothing when `$test` is null.
      *

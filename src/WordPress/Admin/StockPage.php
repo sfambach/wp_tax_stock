@@ -988,7 +988,9 @@ final class StockPage
 
         // D-1377, his word 2026-11-15 «nach ausbuchen des verbrauch sollte der zurück springen woher er kam»: a booking goes back
         // to where its form was opened; without that, to where it always went.
-        if (in_array($kind, self::RETURNING, true) && ! ($failed ?? false) && ($return = self::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
+        // Earth r80 (1.9.21): a refused «Ausbuchen» of a row's dialog went to the page «Verbrauch buchen», away from the row and
+        // without its words — it goes back to the dialog's page too, where the error waits.
+        if (in_array($kind, self::RETURNING, true) && (! ($failed ?? false) || $kind === 'verbrauch') && ($return = self::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
             wp_safe_redirect($return);
             exit;
         }
@@ -5722,7 +5724,8 @@ final class StockPage
         ];
 
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            // Earth r80: «Art» is required — the dialog does not send without it.
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $controls['kind'], 1) ?? $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
 
         $rows[] = ['label' => __('Reason (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
@@ -8302,7 +8305,8 @@ final class StockPage
         $rows     = [$this->purposeRow(0, $form, false, $form)];
 
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            // Earth r80: «Art» is required — the dialog does not send without it.
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $controls['kind'], 1) ?? $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
 
         $rows[] = ['label' => __('Reason (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['form' => $form, 'list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
@@ -9537,7 +9541,8 @@ final class StockPage
         ];
         // D-1297, D-1298: the kind, from the modeller's chooser narrowed to the leaves under «Verbrauch»; required there.
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            // Earth r80: «Art» is required — the dialog does not send without it.
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $controls['kind'], 1) ?? $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
         $rows = [...$rows,
             ['label' => __('Reason (optional)', 'taxmod-stock'), 'for' => 'taxmod-stock-consumption-reason', 'control' => ListPage::field(InputKind::Line, 'reason', '', ['id' => 'taxmod-stock-consumption-reason', 'list' => 'taxmod-stock-consumption-reasons', 'size' => 32])

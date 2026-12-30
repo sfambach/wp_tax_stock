@@ -10457,7 +10457,7 @@ final class StockPage
         // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to one row (a purchase, a lot) lands on it once the page has settled
         // — pictures loading above it shift the list after the browser jumped — and the row stands out.
         return $this->modellerAssets($receipt)
-            . PageAssets::style('taxmod-stock-stockpage-style-5', 'tr[id^="taxmod-stock-"]:target>*{background:#fcf0c3}')
+            . PageAssets::style('taxmod-stock-stockpage-style-5', 'tr[id^="taxmod-stock-"]:target>*{background:#fcf0c3}.taxmod-stock-loading .spinner{float:none;margin:0 6px 0 0}')
             . PageAssets::script('taxmod-stock-stockpage-script-6', 'addEventListener("load",function(){var h=location.hash&&document.getElementById(location.hash.slice(1));if(h){h.scrollIntoView({block:"center"});}});')
             . PageAssets::script('taxmod-stock-stockpage-script-7', '(function(){'
             . 'var url=' . wp_json_encode($search) . ',pos=' . wp_json_encode($positions) . ',post=' . wp_json_encode(admin_url('admin-post.php')) . ';'
@@ -10490,7 +10490,7 @@ final class StockPage
             // e2e 10.12.: a booking refused for «Preis stimmt» lands on the row that says so — without relying on the address's anchor.
             . 'function refused(r){var x=r.querySelector(".taxmod-stock-price-refused");if(x&&!window.taxmodRefusedShown){window.taxmodRefusedShown=1;x.scrollIntoView({block:"center"});}}'
             . 'addEventListener("load",function(){refused(document);});'
-            . 'function load(box){if(box.dataset.loaded){return;}box.dataset.loaded="1";var cell=box;cell.textContent="…";'
+            . 'function load(box){if(box.dataset.loaded){return;}box.dataset.loaded="1";var cell=box;cell.innerHTML=' . wp_json_encode('<p class="description taxmod-stock-loading"><span class="spinner is-active"></span>' . esc_html__('Loading order items …', 'taxmod-stock') . '</p>') . ';'
             . 'fetch(pos+"&order="+encodeURIComponent(box.dataset.order)+(box.dataset.back?"&back="+encodeURIComponent(box.dataset.back):"")+(box.dataset.assign?"&assign=1":"")+(box.dataset.pick?"&pick="+encodeURIComponent(box.dataset.pick):"")+(box.dataset.stage?"&stage="+encodeURIComponent(box.dataset.stage):""),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){cell.innerHTML=(j.data&&j.data.html)||"";bind(cell);var h=location.hash&&document.getElementById(location.hash.slice(1));if(h&&cell.contains(h)){h.scrollIntoView({block:"center"});}refused(cell);})'
             . '.catch(function(){delete box.dataset.loaded;cell.textContent=' . wp_json_encode(__('Positions could not be loaded.', 'taxmod-stock')) . ';});}'
             // An order's purchases load once its details row shows: opened by hand, by «Expand all», or open from the start.

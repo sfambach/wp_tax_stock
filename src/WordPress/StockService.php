@@ -15923,19 +15923,11 @@ final class StockService
             throw StockError::nothingToBook();
         }
 
-        // Stefan 30.12. («übernimmt er nicht die Mindestbestellmenge … müsste er 100 draus machen»): what the shop sells at least
-        // and in which steps comes with the shop's own answer for this number (Prüftor 28.12.: never from the form).
-        $shop = $this->shopOffer((string) $names[$firm], $number, $purchase);
-        // Koordinator 30.12. (#47055 «33 Ω» carried TME MF0W4FF220JA50, a 22 Ω part): a number whose shop names another value
-        // is refused, from 🔍 as from a pasted number.
-        $other = \TaxmodStock\Core\PartValue::other((string) $this->table('purchase')->first($purchase, $this->structure()->field('label')), (string) ($shop['description'] ?? ''), trim($number));
-
-        if ($other !== null) {
-            throw StockError::otherValue(\TaxmodStock\Core\PartValue::format($other));
-        }
-
         $done = $this->addSource($thing, $firm, $number);
         $this->setAsked($demand, [$firm]);
+        // Stefan 30.12. («übernimmt er nicht die Mindestbestellmenge … müsste er 100 draus machen»): what the shop sells at least
+        // and in which steps comes with the shop's own answer for this number (Prüftor 28.12.: never from the form).
+        $shop = $euro !== null && is_numeric($euro) ? $this->shopOffer((string) $names[$firm], $number, $purchase) : null;
 
         // Stefan 28.12.: the chosen hit's price stays with its «Bezugsquelle», dated — the next estimate needs no question.
         if ($euro !== null && is_numeric($euro)) {

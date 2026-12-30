@@ -3060,10 +3060,6 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
             ];
         }
 
-        if ($q === '__WERT-22R') {
-            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-22R', 'description' => 'Resistor: metal film; 22Ω; THT; axial', 'stock' => 500, 'currency' => 'EUR', 'breaks' => [[1, '0.02']]]];
-        }
-
         if ($q === '__WERT-DIREKT') {
             $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-DIREKT', 'stock' => 500, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.02']]]];
         }
@@ -3121,18 +3117,6 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         $wertZelle  = $wertMatrix['rows'][$wertZeile][$apiShop] ?? [];
         $pruefe($wertDirekt !== [] && ($wertZelle['number'] ?? '') === '__WERT-DIREKT' && empty($wertZelle['value']) && ($wertZelle['buy'] ?? 0) == 100,
             'Stefan 30.12.: a pasted shop number is assigned without the search, priced with the shop\'s minimum (' . json_encode($wertZelle) . ')');
-
-        // Koordinator 30.12. (#47055 «33 Ω» carried a 22 Ω number): a number whose shop names another value is refused.
-        $wertAnders = '';
-        add_filter('taxmod_supplier_offers', $wertFake, 10, 4);
-        try {
-            (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-22R');
-        } catch (\TaxmodStock\Core\StockError $e) {
-            $wertAnders = $e->reason;
-        }
-        remove_filter('taxmod_supplier_offers', $wertFake, 10);
-        $pruefe($wertAnders === 'other_value' && array_filter((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? [], static fn ($row): bool => (string) $row->number === '__WERT-22R') === [],
-            'Koordinator 30.12.: a shop number of another value is refused and not written (' . $wertAnders . ')');
     }
 
     // Stefan 28.12. (Karte «Alles in einer Stufe»): the demand shows what everything costs at one shop alone, with shipping and

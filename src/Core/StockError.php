@@ -455,12 +455,6 @@ final class StockError extends \RuntimeException
         return new self('no_merchant', '');
     }
 
-    /** Koordinator 30.12. (a 22 Ω number stood at 33 Ω): the shop names another value than the material's — not assigned. */
-    public static function otherValue(string $value): self
-    {
-        return new self('other_value', $value);
-    }
-
     /** Stefan 28.12.: of the ticked hits only one per supplier. */
     public static function onePerSupplier(string $merchant): self
     {

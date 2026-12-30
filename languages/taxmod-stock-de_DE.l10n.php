@@ -1919,7 +1919,6 @@ return [
         'Where a click on this area of the menu lands. If the page is gone or someone may not open it, the default applies.' => 'Wo ein Klick auf diesen Bereich im Menü landet. Gibt es die Seite nicht mehr oder darf jemand sie nicht öffnen, gilt der Standard.',
         'Not the material\'s own number: the shop\'s cheapest resistor of the same value, the same or a higher power and the same Bauform. Assign it in 🔍 to keep it.' => 'Nicht die eigene Nummer des Materials: der günstigste Widerstand des Shops mit gleichem Wert, gleicher oder höherer Leistung und gleicher Bauform. In 🔍 zuordnen, um ihn zu übernehmen.',
         'looser tolerance' => 'Toleranz größer',
-        'Not assigned: the shop names another value (%s) than the position. Check the number.' => 'Nicht zugeordnet: Der Shop nennt einen anderen Wert (%s) als die Position. Nummer prüfen.',
         'Tolerance ±%1$s %% instead of ±%2$s %%' => 'Toleranz ±%1$s %% statt ±%2$s %%',
         'Power %1$s W instead of %2$s W' => 'Leistung %1$s W statt %2$s W',
         'same value' => 'gleicher Wert',

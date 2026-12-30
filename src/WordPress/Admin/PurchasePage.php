@@ -1545,8 +1545,7 @@ final class PurchasePage
                 $best !== null && $offer['total_ref'] === $best ? '<strong>' . esc_html($total) . '</strong>' : esc_html($total),
                 // Stefan 12.12. (Karte «Zuordnen, bleibt im Bedarf»): the hit is assigned — number to the material, price into the
                 // shop's column of the demand; the position stays there. Main function of the row: the blue square (D-1683).
-                // Koordinator 30.12.: a hit of another value cannot be assigned, as it cannot be ticked.
-                $other[$i] !== null ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assign', 'bedarf')
+                '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-control-row">' . $this->hidden('assign', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
                 . '<input type="hidden" name="merchant" value="' . esc_attr($text('merchant')) . '"><input type="hidden" name="number" value="' . esc_attr($text('number')) . '">'
                 . '<input type="hidden" name="maker" value="' . esc_attr($text('maker_number')) . '"><input type="hidden" name="url" value="' . esc_attr($text('url')) . '">'

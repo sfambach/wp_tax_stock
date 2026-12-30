@@ -86,6 +86,12 @@ final class Notice
         return self::box((string) $notice['type'], (string) $notice['text'], (int) ($notice['undo'] ?? 0));
     }
 
+    /** An error on the page, whole (D-1916) — for a refusal a page reads itself, not from the remembered notice. */
+    public static function error(string $text): string
+    {
+        return self::box('error', $text);
+    }
+
     private static function box(string $type, string $text, int $undo = 0): string
     {
         $type = in_array($type, self::TYPES, true) ? $type : 'error';

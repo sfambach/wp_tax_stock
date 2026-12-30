@@ -116,7 +116,7 @@ final class RecordPage
     {
         $message = isset($_GET['taxmod_message']) ? sanitize_text_field(rawurldecode(wp_unslash((string) $_GET['taxmod_message']))) : '';
 
-        return $message === '' || $message === 'ok' ? '' : '<div class="notice notice-error inline is-dismissible"><p>' . esc_html($message) . '</p></div>';
+        return $message === '' || $message === 'ok' ? '' : Notice::error($message);
     }
 
     /**

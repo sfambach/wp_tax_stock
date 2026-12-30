@@ -1940,6 +1940,12 @@ final class StockService
         ];
     }
 
+    /** Earth r83: the posted name of «Art» in {@see consumptionControls()} — '' on a modeller without kinds below «Verbrauch». */
+    public function consumptionKindName(): string
+    {
+        return $this->consumptionLeaves() === [] ? '' : 'vorgang[' . $this->structure()->field('transaction_kind') . ']';
+    }
+
     /**
      * D-1298: what was typed into {@see consumptionControls()}, read back by the modeller.
      *

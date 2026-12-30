@@ -75,7 +75,7 @@ $pruefe(preg_match('/id="' . preg_quote($form, '/') . '"[^>]*action="[^"]*admin-
 $zurueck = admin_url('admin.php?page=' . InboundPage::PAGE . '&tab=booked&order=' . $order);
 delete_transient(StockPage::NOTICE . get_current_user_id());
 $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'verbrauch', 'thing' => (string) (int) $refs['lager'],
-    'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '2', 'reason' => '', 'return' => rawurlencode($zurueck)];
+    'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '2', 'reason' => '', 'return' => rawurlencode($zurueck), 'in_dialog' => '1'];
 $wohin = '';
 $weg   = static function (string $to): never {
     throw new RuntimeException('r80 redirect ' . $to);
@@ -99,7 +99,7 @@ parse_str((string) parse_url($wohin, PHP_URL_QUERY), $_GET);
 $_GET  = $_GET + ['page' => InboundPage::PAGE];
 $seite = (new InboundPage())->render();
 $_GET  = [];
-$pruefe(str_contains($seite, 'notice-error') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))), 'Earth r80: the page it goes back to shows the error, its words included');
+$pruefe(str_contains($seite, 'notice notice-error inline') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))), 'Earth r80/r83: the page it goes back to shows the error on the page (inline, not only in the message field), its words included');
 $pruefe(get_transient(StockPage::NOTICE . get_current_user_id()) === false, 'Earth r80: shown once, the error is taken');
 $pflicht = (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, '<span><select name="vorgang[1]" class="taxmod-choice"><option value=""></option></select></span>');
 $pruefe(str_contains($pflicht, '<select required name="vorgang[1]"') && (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, $pflicht) === $pflicht,
@@ -142,6 +142,51 @@ $vier = $zaehlen($b);
 $_GET = ['page' => InboundPage::PAGE, 'tab' => 'booked', 'order' => $b];
 $pruefe(substr_count((new InboundPage())->render(), 'taxmod-stock-bookout-') >= 4, 'setup: four booked rows with «Ausbuchen»');
 $pruefe(($vier - $einer) / 3 < 2, sprintf('Grundlast: a further booked row costs fewer than 2 statements (1 row %d, 4 rows %d, %.1f a row)', $einer, $vier, ($vier - $einer) / 3));
+
+// Earth r83 (#903 only in part): with kinds below «Verbrauch» (as live), «Art» is asked — the bar's novalidate form keeps its
+// confirm off until it is chosen; a refusal on the page «Verbrauch buchen» opens it again with lot, material and place.
+$art = (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'vb_projekt', 'name' => '__Projekt S13', 'parent' => (string) $r['k_vb'], 'class' => 'Constant']]]);
+$s83  = new StockService();
+$name = $s83->consumptionKindName();
+$pruefe($name !== '' && str_starts_with($name, 'vorgang['), 'Earth r83: «Art» has a posted name once «Verbrauch» has kinds (' . $name . ', ' . json_encode($art['refs'] ?? $art) . ')');
+$sammel = (string) json_encode((new ReflectionMethod(StockPage::class, 'lotsBookOutAsk'))->invoke(new StockPage()));
+$pruefe($name !== '' && str_contains($sammel, 'disabled data-taxmod-needs=\\"' . $name . '\\"'),
+    'Earth r83: «Ausbuchen …» of ticked lots keeps its confirm off until «Art» is chosen');
+$abfangen = static function (array $post): array {
+    delete_transient(StockPage::NOTICE . get_current_user_id());
+    $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'verbrauch'] + $post;
+    $wohin = '';
+    $weg   = static function (string $to): never {
+        throw new RuntimeException('r83 redirect ' . $to);
+    };
+    add_filter('wp_redirect', $weg, 1);
+    try {
+        (new StockPage())->handle();
+    } catch (RuntimeException $redirect) {
+        if (! str_starts_with($redirect->getMessage(), 'r83 redirect ')) {
+            throw $redirect;
+        }
+        $wohin = substr($redirect->getMessage(), strlen('r83 redirect '));
+    }
+    remove_filter('wp_redirect', $weg, 1);
+    $_POST = $_REQUEST = [];
+
+    return [$wohin, get_transient(StockPage::NOTICE . get_current_user_id())];
+};
+$woher = admin_url('admin.php?page=' . StockPage::PAGE . '&tab=material&thing=' . (int) $refs['teil'] . '&view=bestand');
+[$wohin, $gesagt] = $abfangen(['lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '1', 'return' => rawurlencode($woher)]);
+parse_str((string) parse_url($wohin, PHP_URL_QUERY), $zurueckIn);
+$pruefe(is_array($gesagt) && ($gesagt['type'] ?? '') === 'error' && count((new InboundService(new StockService()))->lotsOf($purchase)) === 1
+    && ($zurueckIn['tab'] ?? '') === 'verbrauch' && (int) ($zurueckIn['thing'] ?? 0) === (int) $refs['teil'] && (int) ($zurueckIn['lot'] ?? 0) === $lot && (int) ($zurueckIn['place'] ?? 0) === $place
+    && StockPage::returnUrl((string) ($zurueckIn['return'] ?? '')) === $woher,
+    'Earth r83: «Verbrauch buchen» without «Art» is refused and opens again with lot, material, place and its way back (' . $wohin . ')');
+$_GET  = $zurueckIn;
+$seite = (new StockPage())->render();
+$_GET  = [];
+$pruefe(str_contains($seite, 'notice notice-error inline') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))) && str_contains($seite, 'name="lot" value="' . $lot . '"'),
+    'Earth r83: there the error stands on the page and the lot is chosen again');
+[$wohin] = $abfangen(['thing' => (string) (int) $refs['teil'], 'lot' => (string) $lot, 'place' => (string) $place, 'quantity' => '1', 'return' => rawurlencode($zurueck), 'in_dialog' => '1']);
+$pruefe(str_starts_with($wohin, $zurueck), 'Earth r83: the row\'s dialog without «Art» goes back to its own page (' . $wohin . ')');
 
 echo $fehler === 0 ? "all ok\n" : "{$fehler} FAIL\n";
 exit($fehler === 0 ? 0 : 1);

@@ -96,6 +96,9 @@ final class StockPage
     /** D-1794: admin-post action — make the group's preset record, then open it on the group page. */
     public const GROUP_PRESET = 'taxmod_stock_group_preset';
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
+    /** Earth r80/r83: posted by a row's «Ausbuchen» dialog — refused, it goes back to the dialog's page, not to «Verbrauch buchen». */
+    private const IN_DIALOG = 'in_dialog';
+
     public const NOTICE     = 'taxmod_stock_notice';
     private const LAST_LIST = 'taxmod_stock_last_list_';
 
@@ -952,7 +955,8 @@ final class StockPage
                 'postenumbuchen', 'postenheim', 'postenausbuchen', 'postenreservieren' => ['material', $thing > 0 ? ['thing' => $thing, 'view' => 'bestand'] : []],
                 // D-1073: refused because values would fall — named, nothing moved (his doubt 2026-11-01: «das verschieben ist problematisch»).
                 'verschieben'       => ['material', ['thing' => $thing, 'view' => 'daten']],
-                'verbrauch'         => ['verbrauch', ['thing' => $thing]],
+                // Earth r83: refused on the page «Verbrauch buchen», it opens again with its lot, material and place — not empty.
+                'verbrauch'         => ['verbrauch', $this->consumptionAgain($thing)],
                 'kopieren'          => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'neuevariante', 'variantegruppe', 'varianteloesen', 'gruppeaufloesen' => ['material', ['thing' => $thing, 'view' => 'daten']],
                 'reservierungensammelstorno' => ['reservierungen', []],
@@ -990,7 +994,7 @@ final class StockPage
         // to where its form was opened; without that, to where it always went.
         // Earth r80 (1.9.21): a refused «Ausbuchen» of a row's dialog went to the page «Verbrauch buchen», away from the row and
         // without its words — it goes back to the dialog's page too, where the error waits.
-        if (in_array($kind, self::RETURNING, true) && (! ($failed ?? false) || $kind === 'verbrauch') && ($return = self::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
+        if (in_array($kind, self::RETURNING, true) && (! ($failed ?? false) || ($kind === 'verbrauch' && isset($_POST[self::IN_DIALOG]))) && ($return = self::returnUrl((string) ($_POST['return'] ?? ''))) !== '') {
             wp_safe_redirect($return);
             exit;
         }
@@ -5728,7 +5732,8 @@ final class StockPage
         }
 
         $rows[] = ['label' => __('Reason (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
-        $body   = '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
+        $body   = '<input type="hidden" name="' . self::IN_DIALOG . '" value="1">'
+            . '<input type="hidden" name="thing" value="' . esc_attr((string) $thing) . '"><input type="hidden" name="lot" value="' . esc_attr((string) $lot) . '">'
             . '<input type="hidden" name="place" value="' . esc_attr((string) $place) . '">'
             . (self::here() === '' ? '' : '<input type="hidden" name="return" value="' . esc_attr(rawurlencode(self::returnUrl(rawurlencode(self::here())))) . '">')
             . self::actForm($rows) . self::consumptionReasonList();
@@ -5746,6 +5751,21 @@ final class StockPage
     private static function requiredKind(string $control): string
     {
         return preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $control, 1) ?? $control;
+    }
+
+    /**
+     * Earth r83: where a refused «Verbrauch buchen» opens again — its lot, the lot's material and the place, and where the
+     * page itself was to return to.
+     *
+     * @return array<string, int|string>
+     */
+    private function consumptionAgain(int $thing): array
+    {
+        $lot    = is_array($_POST['lot'] ?? null) ? 0 : absint($_POST['lot'] ?? 0);
+        $thing  = $thing > 0 ? $thing : ($lot > 0 ? (int) ($this->stock->ledger()->thingOf($lot) ?? 0) : 0);
+        $return = self::returnUrl((string) ($_POST['return'] ?? ''));
+
+        return array_filter(['thing' => $thing, 'lot' => $lot, 'place' => absint($_POST['place'] ?? 0), 'return' => $return === '' ? '' : rawurlencode($return)]);
     }
 
     /** The reasons offered for a consumption, once per page (the dialogs and the page share it). */
@@ -8316,12 +8336,14 @@ final class StockPage
             $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => self::requiredKind($controls['kind']), 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
 
+        // Earth r83: the bar's form is `novalidate` (Live-Check 88), so «required» does not hold «Art» — the confirm button stays off
+        // until it is chosen (the modeller's data-taxmod-needs).
         $rows[] = ['label' => __('Reason (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['form' => $form, 'list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
         $body   = self::actForm($rows) . self::consumptionReasonList()
             . '<p class="description">' . esc_html__('Books each ticked lot entirely out from the place where it lies: one transaction «Consumption», «Cancel booking» at the transactions takes it back.', 'taxmod-stock') . '</p>';
 
         return [$form . '-bookout' => [__('Book out …', 'taxmod-stock'), '<div class="alignleft actions">' . ListPage::dialogAction($form . '-bookout', __('Book out …', 'taxmod-stock'), __('Book out selected', 'taxmod-stock'),
-            $body, 'booking', 'postenausbuchen', __('Book out', 'taxmod-stock'), $form) . '</div>']];
+            $body, 'booking', 'postenausbuchen', __('Book out', 'taxmod-stock'), $form, needs: $this->stock->consumptionKindName(), needsTitle: __('Choose the kind first.', 'taxmod-stock')) . '</div>']];
     }
 
     /**

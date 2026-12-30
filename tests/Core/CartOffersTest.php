@@ -55,4 +55,18 @@ final class CartOffersTest extends TestCase
 
         self::assertSame(['LCSC'], array_column(CartOffers::find($left, 'A1', 1000), 'merchant'));
     }
+
+    #[Test]
+    public function a_resistor_of_the_same_value_is_kept_for_its_material_only(): void
+    {
+        $kept = CartOffers::remember([], 'TME', [['number' => 'CF1/4W-15K', 'quantity' => '100', 'price' => 0.0092, 'thing' => 48151, 'value' => true, 'open' => ['power']]], '30.12.2026', 1000, 'Gleicher Wert');
+
+        $mine = CartOffers::ofThing($kept, 48151, 1000);
+        self::assertCount(1, $mine);
+        self::assertTrue($mine[0]['value']);
+        self::assertSame(['power'], $mine[0]['open']);
+        self::assertSame([], CartOffers::ofThing($kept, 48139, 1000));
+        // Found by its number it is that number's offer, no proposal.
+        self::assertArrayNotHasKey('value', CartOffers::find($kept, 'CF1/4W-15K', 1000)[0]);
+    }
 }

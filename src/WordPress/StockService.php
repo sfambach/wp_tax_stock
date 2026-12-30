@@ -15925,21 +15925,79 @@ final class StockService
 
         $done = $this->addSource($thing, $firm, $number);
         $this->setAsked($demand, [$firm]);
+        // Stefan 30.12. («übernimmt er nicht die Mindestbestellmenge … müsste er 100 draus machen»): what the shop sells at least
+        // and in which steps comes with the shop's own answer for this number (Prüftor 28.12.: never from the form).
+        $shop = $euro !== null && is_numeric($euro) ? $this->shopOffer((string) $names[$firm], $number, $purchase) : null;
 
         // Stefan 28.12.: the chosen hit's price stays with its «Bezugsquelle», dated — the next estimate needs no question.
         if ($euro !== null && is_numeric($euro)) {
             // Koordinator 28.12.: stored as the cost price with tax, as a receipt stores it — a stored price never gets VAT again.
-            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim($number), 'price' => (float) $euro * $this->grossFactor($firm, $net), 'quantity' => 1.0, 'date' => current_time('Y-m-d')]]);
+            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim($number), 'price' => (float) $euro * $this->grossFactor($firm, $net),
+                'quantity' => max(1.0, (float) ($shop['min'] ?? 1)), 'date' => current_time('Y-m-d')]]);
         }
 
         if ($euro !== null && is_numeric($euro)) {
             $kept = get_transient(self::CART_OFFERS);
             set_transient(self::CART_OFFERS, \TaxmodStock\Core\CartOffers::remember(is_array($kept) ? $kept : [], (string) $names[$firm],
-                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url, 'net' => $this->quotesNet($firm, $net)]], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
+                [['number' => trim($number), 'maker' => $maker, 'price' => $euro, 'stock' => $stock, 'url' => $url, 'net' => $this->quotesNet($firm, $net)]
+                    + array_intersect_key($shop ?? [], array_flip(['min', 'mult', 'better']))], current_time('d.m.Y'), time(), 'Auswahl'), \TaxmodStock\Core\CartOffers::DAYS * DAY_IN_SECONDS);
             unset($this->demandOffers[$demand]);
         }
 
         return $done;
+    }
+
+    /**
+     * The shop's answer for exactly this number, as {@see \TaxmodStock\Core\ApiOffers::best()} reads it for the position's
+     * quantity — only that shop asked; null without a module or a hit. The modules keep their answers a while, so a hit just
+     * shown in 🔍 costs no new call.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function shopOffer(string $name, string $number, int $purchase): ?array
+    {
+        if ($name === '' || trim($number) === '' || ! has_filter(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS)) {
+            return null;
+        }
+
+        $quantity = max(1, (int) ceil((float) ($this->table('purchase')->first($purchase, $this->structure()->field('purchase_quantity')) ?? 1)));
+        $answer   = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], trim($number), $quantity, [$name]);
+        $list     = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
+        $rates    = [];
+
+        return \TaxmodStock\Core\ApiOffers::best($list, $name, trim($number), $quantity, static function (string $currency) use (&$rates): ?float {
+            if (! array_key_exists($currency, $rates)) {
+                $quote            = class_exists(\Taxmod\WordPress\Currency\EcbRates::class) ? (new \Taxmod\WordPress\Currency\EcbRates())->quoteOn($currency, wp_date('Y-m-d')) : null;
+                $rates[$currency] = $quote === null || ! is_numeric($quote) ? null : (float) $quote;
+            }
+
+            return $rates[$currency];
+        });
+    }
+
+    /**
+     * Stefan 30.12. «einfach die Artikelnummer einfügen könnte, ohne dann die große Suche zu starten»: a shop's number pasted for
+     * a position is assigned as {@see self::assignOffer()} does; only that shop is asked once for exactly that number, so its
+     * price comes along where it answers — without an answer the number is assigned all the same, the background prices it.
+     *
+     * @return array<string, mixed>
+     */
+    public function assignNumber(int $demand, int $purchase, int $firm, string $number): array
+    {
+        $name   = trim((string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? ''));
+        $number = trim($number);
+
+        if ($name === '') {
+            throw StockError::noMerchant();
+        }
+        if ($number === '') {
+            throw StockError::nothingToBook();
+        }
+
+        $row = $this->shopOffer($name, $number, $purchase);
+
+        return $this->assignOffer($demand, $purchase, $name, $row === null ? $number : $row['number'], $row['maker'] ?? '', $row === null ? null : (string) $row['price'],
+            $row['stock'] ?? null, '', isset($row['net']) && is_bool($row['net']) ? $row['net'] : null);
     }
 
     /**
@@ -16175,6 +16233,9 @@ final class StockService
 
             // Stefan 16.12.: what a source stored stands in its shop's column where the shop has not answered — no call.
             $offers = \TaxmodStock\Core\StoredSourcePrice::offers($offers, $stored[$thing] ?? []);
+            // Stefan 30.12.: a resistor of the same value stands in a shop's column only where the material's own numbers found nothing there.
+            $own    = array_map(static fn (array $o): string => mb_strtolower(trim((string) ($o['merchant'] ?? ''))), $offers);
+            $offers = [...$offers, ...array_values(array_filter($any ? \TaxmodStock\Core\CartOffers::ofThing($kept, $thing, time()) : [], static fn (array $o): bool => ! in_array(mb_strtolower(trim((string) ($o['merchant'] ?? ''))), $own, true)))];
             $out[]  = ['purchase' => $line, 'quantity' => (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1), 'offers' => $offers, 'thing' => $thing, 'label' => $label];
         }
 
@@ -16668,8 +16729,19 @@ final class StockService
 
             $quantity = max(1, (int) ceil($line['quantity']));
 
-            foreach ($terms[$i] ?? [] as $term) {
-                $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
+            // Stefan 30.12.: a resistor none of whose numbers the shop carries is asked once by its value; its cheapest part of
+            // the same value, tolerance, power and Bauform stands in the column as a proposal (ValueOffers), never as a source.
+            $value = \TaxmodStock\Core\ValueOffers::query($line['label']);
+            $steps = [...($terms[$i] ?? []), ...($value === null ? [] : [['query' => $value, 'value' => true]])];
+
+            foreach ($steps as $term) {
+                if (! empty($term['value']) && ($max > 0 && $out['asked'] >= $max || microtime(true) > $until)) {
+                    $out['left'] = count($lines) - $i;
+                    break 2;
+                }
+
+                // Stefan 30.12. «nur TME ausgewiesen, dann nur TME suchen»: the modules are told which shop is asked.
+                $answer = apply_filters(\TaxmodStock\WordPress\Admin\PurchasePage::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity, [$name]);
                 $said   = array_filter((array) ($answer['errors'] ?? []) + (array) ($answer['notes'] ?? []), static fn (string $who): bool => \TaxmodStock\Core\ApiOffers::sameShop($name, $who), ARRAY_FILTER_USE_KEY);
                 $list   = is_array($answer['list'] ?? null) ? array_values(array_filter($answer['list'], 'is_array')) : [];
 
@@ -16688,6 +16760,15 @@ final class StockService
                 if (! $out['api'] && $out['asked'] >= 5) {
                     // Five answers without a part or a word of this shop: it has no API here (a missing part alone says nothing).
                     return $out;
+                }
+
+                if (! empty($term['value'])) {
+                    if (($row = \TaxmodStock\Core\ValueOffers::best($list, $name, $line['label'], $this->formNameOf($line['thing']), $quantity, $rate)) !== null) {
+                        $rows[] = $row + ['thing' => $line['thing']];
+                        $out['found']++;
+                    }
+
+                    break;
                 }
 
                 if (($row = \TaxmodStock\Core\ApiOffers::best($list, $name, $term['query'], $quantity, $rate)) !== null) {

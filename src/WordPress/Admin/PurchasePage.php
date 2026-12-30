@@ -152,6 +152,8 @@ final class PurchasePage
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url')), $text('net') === '' ? null : $text('net') === '1'),
+                // Stefan 30.12. «einfach die Artikelnummer einfügen, ohne die große Suche»: the shop's number pasted, priced by one question to that shop.
+                'assigndirect' => $this->stock->assignNumber($order, $purchase, absint($_POST['firm'] ?? 0), $text('number')),
                 // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant».
                 'assignmany' => $this->stock->assignOffers($order, $purchase, array_values(array_intersect_key(
                     array_map(static fn (mixed $pick): array => array_map(static fn (mixed $v): string => sanitize_text_field(wp_unslash((string) $v)), is_array($pick) ? $pick : []), is_array($_POST['pick'] ?? null) ? $_POST['pick'] : []),
@@ -249,7 +251,7 @@ final class PurchasePage
                 'cartimport' => ['tab' => 'bestellen'],
                 'apicart'    => ['tab' => 'bestellen', 'order' => $order],
                 'sourcepicked' => ['tab' => 'bestellen'],
-                'askadd', 'askall', 'unask', 'assign', 'assignmany', 'suggestnumbers', 'takenumber', 'takenumbers', 'untakenumber' => ['tab' => 'bedarf', 'bedarf' => $order],
+                'askadd', 'askall', 'unask', 'assign', 'assigndirect', 'assignmany', 'suggestnumbers', 'takenumber', 'takenumbers', 'untakenumber' => ['tab' => 'bedarf', 'bedarf' => $order],
                 'unaskall', 'unaskorders' => ['tab' => 'bedarf'],
                 'cartsources' => ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'einlesen'],
                 'cartundo', 'cartundomany' => $tab === 'bedarf' && $order > 0 ? ['tab' => 'bedarf', 'bedarf' => $order] : ['tab' => 'einlesen'],
@@ -1408,6 +1410,12 @@ final class PurchasePage
         $notes   = [];
         $asked   = [];
         $seen    = [];
+        // Stefan 30.12. «habe als Shop nur TME ausgewiesen, dann sollte er auch nur TME suchen»: the demand's shops only, unless
+        // «all shops» is clicked; the modules are told (fourth argument) and what another shop still answers is left out.
+        $names   = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $all     = ! empty($_GET['all']);
+        $shops   = $all ? [] : array_values(array_filter(array_map(static fn (int $firm): string => trim((string) ($names[$firm] ?? '')), $this->stock->askedFirms($demand))));
+        $inShops = static fn (string $merchant): bool => $shops === [] || array_filter($shops, static fn (string $shop): bool => \TaxmodStock\Core\ApiOffers::sameShop($shop, $merchant)) !== [];
 
         foreach ($queries as $term) {
             // The name only when no number found anything: it finds the most and the least fitting.
@@ -1415,16 +1423,22 @@ final class PurchasePage
                 continue;
             }
 
-            $answer  = apply_filters(self::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity);
+            $own     = trim((string) ($term['firm'] ?? ''));
+
+            // A shop's own number of a shop not asked here is no question of this search.
+            if ($own !== '' && ! $inShops($own)) {
+                continue;
+            }
+
+            $answer  = apply_filters(self::OFFERS, ['list' => [], 'errors' => [], 'notes' => []], $term['query'], $quantity, $own !== '' ? [$own] : $shops);
             $asked[] = $term['query'] . ' (' . $term['why'] . ')';
             // Stefan 28.12. (AliExpress item 1005011922453021 brought EPROMs): a shop's own number is that shop's question — only
             // its exact hit counts, the others' answers to it (word searches) are left out, their notes and errors too.
-            $own     = trim((string) ($term['firm'] ?? ''));
-            $mine    = static fn (string $merchant): bool => $own === '' || \TaxmodStock\Core\ApiOffers::sameShop($own, $merchant);
+            $mine    = static fn (string $merchant): bool => $inShops($merchant) && ($own === '' || \TaxmodStock\Core\ApiOffers::sameShop($own, $merchant));
             $errors += array_filter((array) ($answer['errors'] ?? []), static fn (mixed $v, int|string $merchant): bool => $mine((string) $merchant), ARRAY_FILTER_USE_BOTH);
             $notes  += array_filter((array) ($answer['notes'] ?? []), static fn (mixed $v, int|string $merchant): bool => $mine((string) $merchant), ARRAY_FILTER_USE_BOTH);
             $list    = is_array($answer['list'] ?? null) ? array_filter($answer['list'], 'is_array') : [];
-            $list    = $own === '' ? $list : array_filter($list, static fn (array $o): bool => $mine((string) ($o['merchant'] ?? ''))
+            $list    = $own === '' ? array_filter($list, static fn (array $o): bool => $mine((string) ($o['merchant'] ?? ''))) : array_filter($list, static fn (array $o): bool => $mine((string) ($o['merchant'] ?? ''))
                 && \TaxmodStock\Core\SourcePack::key((string) ($o['number'] ?? '')) === \TaxmodStock\Core\SourcePack::key($term['query']));
 
             foreach ($list as $offer) {
@@ -1441,8 +1455,12 @@ final class PurchasePage
             . Screen::title(sprintf(/* translators: 1: position, 2: quantity */ __('Quotes for %1$s (%2$d pcs)', 'taxmod-stock'), $label, $quantity))
             . '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '"><input type="hidden" name="tab" value="angebote">'
             . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+            . ($all ? '<input type="hidden" name="all" value="1">' : '')
             . ListPage::field(InputKind::Line, 'q', $typed, ['size' => '40', 'placeholder' => __('Item no., manufacturer number or search term', 'taxmod-stock')]) . ' ' . ListPage::button(__('Search', 'taxmod-stock')) . '</form>'
-            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Searched with: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>');
+            . ($asked === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the terms searched */ __('Searched with: %s', 'taxmod-stock'), implode(' · ', $asked))) . '</p>')
+            . ($shops === [] ? '' : '<p class="description">' . esc_html(sprintf(/* translators: %s: the shops of the demand */ __('Searched at: %s', 'taxmod-stock'), implode(' · ', $shops))) . ' · '
+                . \Taxmod\WordPress\Admin\Link::to(self::url(['tab' => 'angebote', 'order' => $demand, 'purchase' => $purchase, 'all' => 1] + ($typed === '' ? [] : ['q' => $typed])), __('Search all shops', 'taxmod-stock')) . '</p>')
+            . $this->directNumberForm($demand, $purchase, $names);
 
         foreach ($errors as $merchant => $error) {
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html($merchant . ': ' . $error) . '</p></div>';
@@ -1486,16 +1504,19 @@ final class PurchasePage
         // Stefan 28.12. («Unpassendes gehört nicht nach oben»): a hit of exactly a number asked for stands first.
         $exact  = array_map(static fn (array $offer): bool => array_intersect([\TaxmodStock\Core\SourcePack::key((string) ($offer['number'] ?? '')), \TaxmodStock\Core\SourcePack::key((string) ($offer['maker_number'] ?? ''))],
             array_map(static fn (array $t): string => \TaxmodStock\Core\SourcePack::key($t['query']), $queries)) !== [], $ranked);
+        // Koordinator 30.12. (10 kΩ ±1 %: TME CF1/4W-10K ±5 %): a looser tolerance is marked only (Stefan 30.12. «5 % ist okay»);
+        // a lower power than the material names is marked and goes behind the fitting hits.
+        $worse  = array_map(fn (array $offer): array => $this->worseThan($label, (string) ($offer['description'] ?? '')), $ranked);
         $order  = array_keys($ranked);
-        usort($order, static fn (int $a, int $b): int => [$other[$a] !== null, ! $exact[$a], $a] <=> [$other[$b] !== null, ! $exact[$b], $b]);
+        usort($order, static fn (int $a, int $b): int => [$other[$a] !== null, $worse[$a]['weak'], ! $exact[$a], $a] <=> [$other[$b] !== null, $worse[$b]['weak'], ! $exact[$b], $b]);
         $picks  = 'taxmod-offer-picks-' . $purchase;
         wp_enqueue_script('taxmod-stock-one-per-shop', plugins_url('assets/one-per-shop.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
 
         foreach ($order as $i) {
             $offer = $ranked[$i];
             $text  = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
-            $wrong = $other[$i] === null ? '' : '<br><em class="taxmod-warning">' . esc_html(sprintf(/* translators: 1: the value the shop names, 2: the material's value */ __('Other value: %1$s instead of %2$s', 'taxmod-stock'),
-                \TaxmodStock\Core\PartValue::format($other[$i]), \TaxmodStock\Core\PartValue::format(\TaxmodStock\Core\PartValue::ofLabel($label) ?? $other[$i]))) . '</em>';
+            $wrong = ($worse[$i]['text'] === '' ? '' : '<br><em class="taxmod-warning">' . esc_html($worse[$i]['text']) . '</em>') . ($other[$i] === null ? '' : '<br><em class="taxmod-warning">' . esc_html(sprintf(/* translators: 1: the value the shop names, 2: the material's value */ __('Other value: %1$s instead of %2$s', 'taxmod-stock'),
+                \TaxmodStock\Core\PartValue::format($other[$i]), \TaxmodStock\Core\PartValue::format(\TaxmodStock\Core\PartValue::ofLabel($label) ?? $other[$i]))) . '</em>');
             // Koordinator 28.12.: whether the shop module says the price is net goes along, so the price is kept with tax.
             $net   = is_bool($offer['net'] ?? null) ? ($offer['net'] ? '1' : '0') : '';
             // Stefan 28.12. «mehrfach auswahl … nur eins pro lieferant»: ticked hits are assigned together, one per supplier.
@@ -2295,6 +2316,9 @@ final class PurchasePage
                 // Stefan 28.12. «100 Stück · 0,79 €» for 50 wanted: what is bought when the shop sells more than wanted.
                 . (! empty($cell['more']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: %s: pieces bought */ __('buys %s pcs', 'taxmod-stock'), ListPage::number((float) $cell['buy']))) . '</span>' : '')
                 . (isset($cell['better']) ? '<br><span class="description">' . esc_html(sprintf(/* translators: 1: pieces, 2: total */ __('from %1$s pcs: %2$s in all', 'taxmod-stock'), ListPage::number((float) $cell['better']['amount']), wp_strip_all_tags(ListPage::money($cell['better']['total'])))) . '</span>' : '')
+                // Stefan 30.12.: a resistor of the same value from another maker — a proposal; what could not be compared is named.
+                . (! empty($cell['value']) ? '<br><span class="description" title="' . esc_attr__('Not the material\'s own number: the shop\'s cheapest resistor of the same value, the same or a higher power and the same Bauform. Assign it in 🔍 to keep it.', 'taxmod-stock') . '">≈ '
+                    . esc_html(implode(' · ', [__('same value', 'taxmod-stock'), ...self::openWords((array) ($cell['open'] ?? []))])) . '</span>' : '')
                 // Stefan 16.12.: a stored price only estimates — named with its day, a new question to the shop renews it.
                 . (! empty($cell['stored']) ? '<br><span class="description" title="' . esc_attr__('Price stored at the source, not queried again. «Query all shops» fetches the current one.', 'taxmod-stock') . '">'
                     . esc_html((string) ($cell['note'] ?? '')) . '</span>' : '');
@@ -2307,6 +2331,84 @@ final class PurchasePage
         }
 
         return $cells;
+    }
+
+    /**
+     * Koordinator 30.12.: what a hit is worse in than the material — a looser tolerance, a lower power — as a warning (`text`, ''
+     * when neither or the material or the shop does not say); `weak`: the power is lower.
+     *
+     * @return array{text: string, weak: bool}
+     */
+    private function worseThan(string $label, string $text): array
+    {
+        $out  = [];
+        $want = \TaxmodStock\Core\ValueOffers::tolerance($label);
+        $have = \TaxmodStock\Core\ValueOffers::tolerance($text);
+
+        if ($want !== null && $have !== null && $have > $want + 1e-9) {
+            /* translators: 1: the shop's tolerance, 2: the material's */
+            $out[] = sprintf(__('Tolerance ±%1$s %% instead of ±%2$s %%', 'taxmod-stock'), ListPage::number($have), ListPage::number($want));
+        }
+
+        $want = \TaxmodStock\Core\ValueOffers::power($label);
+        $have = \TaxmodStock\Core\ValueOffers::power($text);
+
+        if ($want !== null && $have !== null && $have < $want - 1e-9) {
+            /* translators: 1: the shop's power, 2: the material's */
+            $out[] = sprintf(__('Power %1$s W instead of %2$s W', 'taxmod-stock'), ListPage::number($have), ListPage::number($want));
+        }
+
+        return ['text' => implode(' · ', $out), 'weak' => $want !== null && $have !== null && $have < $want - 1e-9];
+    }
+
+    /**
+     * Stefan 30.12. «einfach die Artikelnummer einfügen, ohne dann die große Suche zu starten»: the shop and its number, assigned
+     * at once — the shop is asked only for that number's price. The demand's shops first; without any, every known shop.
+     *
+     * @param array<int, string> $names firm id → name
+     */
+    private function directNumberForm(int $demand, int $purchase, array $names): string
+    {
+        $asked   = $this->stock->askedFirms($demand);
+        $choices = [];
+
+        foreach ($asked !== [] ? $asked : array_map('intval', array_keys($names)) as $firm) {
+            if (trim((string) ($names[$firm] ?? '')) !== '') {
+                $choices[(string) $firm] = trim((string) $names[$firm]);
+            }
+        }
+
+        if ($choices === []) {
+            return '';
+        }
+
+        $form = 'taxmod-direct-' . $purchase;
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" id="' . esc_attr($form) . '" class="taxmod-control-row">' . $this->hidden('assigndirect', 'bedarf')
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"><input type="hidden" name="purchase" value="' . esc_attr((string) $purchase) . '">'
+            . '<label>' . esc_html__('Item no. of the shop', 'taxmod-stock') . ' '
+            . (count($choices) === 1 ? '<input type="hidden" name="firm" value="' . esc_attr((string) array_key_first($choices)) . '"><strong>' . esc_html((string) reset($choices)) . '</strong>'
+                : SelectMarkup::of('firm', $choices, (string) array_key_first($choices), false, $form))
+            . ' ' . ListPage::field(InputKind::Line, 'number', '', ['form' => $form, 'size' => '20', 'placeholder' => __('Paste item no.', 'taxmod-stock')]) . '</label> '
+            . ListPage::iconButton('yes', __('Assign without searching: number to the material, price from this shop', 'taxmod-stock'), primary: true) . '</form>';
+    }
+
+    /**
+     * Koordinator 30.12.: what a proposal of the same value could not be compared in, as words.
+     *
+     * @param list<mixed> $open
+     * @return list<string>
+     */
+    private static function openWords(array $open): array
+    {
+        $words = [
+            \TaxmodStock\Core\ValueOffers::OPEN_TOLERANCE => __('tolerance open', 'taxmod-stock'),
+            \TaxmodStock\Core\ValueOffers::OPEN_POWER     => __('power open', 'taxmod-stock'),
+            \TaxmodStock\Core\ValueOffers::OPEN_FORM      => __('Bauform open', 'taxmod-stock'),
+            \TaxmodStock\Core\ValueOffers::LOOSER         => __('looser tolerance', 'taxmod-stock'),
+        ];
+
+        return array_values(array_filter(array_map(static fn (mixed $key): string => $words[(string) $key] ?? '', $open)));
     }
 
     private function columnActions(int $demand, int $firm, string $shop): string

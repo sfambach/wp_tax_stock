@@ -52,6 +52,8 @@ $pruefe(isset(wp_get_schedules()[NightOffers::QUARTER]) && wp_get_schedules()[Ni
 $acts = (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}taxmod_changelog");
 $run  = NightOffers::run(null, NightOffers::STEADY_BUDGET, NightOffers::PER_SHOP);
 $pruefe(isset($run['day'], $run['blind']), 'the steady run keeps the shops without an API of the day');
+// Stefan 30.12. (TME left out all day after five numbers it does not carry): the shops that answered today are kept too.
+$pruefe(isset($run['seen']) && is_array($run['seen']), 'the steady run keeps the shops that answered with an offer of their own today');
 $pruefe((int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}taxmod_changelog") === $acts, 'the steady run writes nothing to the model without an answer');
 
 update_option(NightOffers::OPTION, 0, false);

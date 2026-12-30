@@ -82,7 +82,7 @@ final class NightOffers
 
     /**
      * @param int $perShop at most this many searches per shop in this run, 0 for no limit
-     * @return array{at: int, demands: int, found: int, asked: int, next: int, day: string, blind: array<int, int>, proposed: int}
+     * @return array{at: int, demands: int, found: int, asked: int, next: int, day: string, blind: array<int, int>, seen: array<int, bool>, proposed: int}
      */
     public static function run(?StockService $stock = null, float $budget = self::BUDGET, int $perShop = 0): array
     {
@@ -96,6 +96,9 @@ final class NightOffers
         // A shop that answered five searches today without one offer of its own has no API here (Reichelt, a shop by cart file):
         // it is left out until tomorrow, so the quarter hours do not ask every module for it again and again.
         $blind  = ($last['day'] ?? '') === $out['day'] && is_array($last['blind'] ?? null) ? array_map('intval', $last['blind']) : [];
+        // Stefan 30.12. (TME left out all day after five numbers it does not carry): a shop that answered once today with an
+        // offer of its own has an API — numbers it does not carry never make it «blind».
+        $seen   = ($last['day'] ?? '') === $out['day'] && is_array($last['seen'] ?? null) ? array_map('boolval', $last['seen']) : [];
         $open   = array_values(array_filter(array_map('intval', $orders->ids()), static fn (int $order): bool => $buy->isDemand($order, $orders)));
         sort($open);
         // Where the last night stopped first, then from the start again.
@@ -129,7 +132,10 @@ final class NightOffers
                 $api           = $stock->askShopApi($demand, $firm, $until, $perShop === 0 ? 0 : $perShop - ($used[$firm] ?? 0));
                 $used[$firm]   = ($used[$firm] ?? 0) + $api['asked'];
 
-                if (! $api['api'] && $api['asked'] > 0) {
+                if ($api['api']) {
+                    $seen[$firm] = true;
+                    unset($blind[$firm]);
+                } elseif ($api['asked'] > 0 && ! isset($seen[$firm])) {
                     $blind[$firm] = ($blind[$firm] ?? 0) + $api['asked'];
                 }
                 $out['found'] += $api['found'];
@@ -152,6 +158,7 @@ final class NightOffers
         }
 
         $out['blind'] = $blind;
+        $out['seen']  = $seen;
         update_option(self::LAST, $out, false);
 
         return $out;

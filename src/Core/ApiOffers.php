@@ -30,6 +30,20 @@ final class ApiOffers
             && isset($offer['breaks'])
             && (SourcePack::key((string) ($offer['number'] ?? '')) === $key || SourcePack::key((string) ($offer['maker_number'] ?? '')) === $key)));
 
+        return self::pickBest($fit, $quantity, $rate);
+    }
+
+    /**
+     * Of offers already found fitting, the row of the one delivered in the quantity bought first, then the cheapest total.
+     * Stefan 30.12.: also for the resistors of the same value ({@see ValueOffers}); what an offer could not be compared in
+     * (`open`) goes along.
+     *
+     * @param list<array<string, mixed>> $fit
+     * @param \Closure(string): ?float  $rate
+     * @return array<string, mixed>|null
+     */
+    public static function pickBest(array $fit, int $quantity, \Closure $rate): ?array
+    {
         $ranked = array_values(array_filter(OfferComparison::rank($fit, max(1, $quantity), $rate), static fn (array $row): bool => $row['each_ref'] !== null));
 
         if ($ranked === []) {
@@ -47,7 +61,7 @@ final class ApiOffers
             'stock'    => isset($best['stock']) && is_numeric($best['stock']) ? (int) $best['stock'] : null,
             'min'      => max(1, (int) ($best['min'] ?? 1)),
             'mult'     => max(1, (int) ($best['mult'] ?? 1)),
-        ] + (is_bool($best['net'] ?? null) ? ['net' => $best['net']] : []) + self::better($best);
+        ] + (is_bool($best['net'] ?? null) ? ['net' => $best['net']] : []) + (is_array($best['open'] ?? null) ? ['open' => array_values($best['open'])] : []) + self::better($best);
     }
 
     /**

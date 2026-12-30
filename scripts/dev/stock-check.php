@@ -3042,6 +3042,83 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
         'Stefan 12.12.: «＋ Shop» with an API fills the shop\'s column at once (' . $apiShop . ' · ' . $apiNr . ')');
     $pruefe($apiNummern === ['__API-LIEFERBAR'], 'Stefan 12.12.: only the exact number counts, the part in stock before a cheaper one out of stock (' . implode(',', $apiNummern) . ')');
 
+    // Stefan 30.12. («warum sucht er das nicht im Hintergrund … günstigster 100-Stück-Preis bei Widerständen»; «nur TME
+    // ausgewiesen, dann nur TME suchen»): a resistor without a number the shop carries is asked once by its value, only at that
+    // shop (fourth argument); its cheapest part of the same value stands in the column as a proposal, never as a source and
+    // never preselected. A pasted shop number is assigned without the search, with the shop's minimum.
+    $wertDing   = (new StockService())->createThing('4,7 kΩ · 0207 · __Wert', $r['teile']);
+    $wertShops  = [];
+    $wertFake   = static function (mixed $o, string $q, int $menge = 1, array $shops = []) use ($apiShop, &$wertShops): array {
+        $o           = is_array($o) ? $o : ['list' => [], 'errors' => [], 'notes' => []];
+        $wertShops[] = $shops;
+
+        if ($q === '4K7') {
+            $o['list'] = [...(array) ($o['list'] ?? []),
+                ['merchant' => $apiShop, 'number' => '__WERT-THT', 'description' => 'Resistor: carbon film; 4.7kΩ; THT; 0.25W; ±5%; axial', 'stock' => 9000, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.009']]],
+                ['merchant' => $apiShop, 'number' => '__WERT-SMD', 'description' => 'Resistor: thick film; SMD; 0805; 4.7kΩ; ±1%', 'stock' => 9000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]],
+                ['merchant' => $apiShop, 'number' => '__WERT-47K', 'description' => 'Resistor: carbon film; 47kΩ; THT; axial', 'stock' => 9000, 'currency' => 'EUR', 'breaks' => [[1, '0.001']]],
+            ];
+        }
+
+        if ($q === '__WERT-DIREKT') {
+            $o['list'] = [...(array) ($o['list'] ?? []), ['merchant' => $apiShop, 'number' => '__WERT-DIREKT', 'stock' => 500, 'currency' => 'EUR', 'min' => 100, 'mult' => 100, 'breaks' => [[100, '0.02']]]];
+        }
+
+        return $o;
+    };
+    $wertBedarf = 0;
+    $wertZeile  = 0;
+
+    if ($wertDing > 0) {
+        (new StockService())->reorder([$wertDing => '50'], null, '__Wert Bedarf');
+        $wertDienst = new StockService();
+
+        foreach ($wertDienst->table('order')->ids() as $wertOrder) {
+            if ($wertDienst->purchasing()->isDemand((int) $wertOrder, $wertDienst->table('order'))) {
+                foreach ($wertDienst->table('order')->all((int) $wertOrder, $r['o_pos']) as $wertPos) {
+                    if ($wertDienst->table('purchase')->first((int) $wertPos, $r['k_mod']) === (string) $wertDing) {
+                        [$wertBedarf, $wertZeile] = [(int) $wertOrder, (int) $wertPos];
+                    }
+                }
+            }
+        }
+    }
+
+    if ($wertBedarf === 0 || $wertZeile === 0) {
+        $pruefe(false, 'Stefan 30.12.: fixture for the value search (material ' . $wertDing . ', demand ' . $wertBedarf . ')');
+    } else {
+        (new StockService())->setAsked($wertBedarf, [$apiFirma]);
+        $wertQuellen = count((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? []);
+        add_filter('taxmod_supplier_offers', $wertFake, 10, 4);
+        $wertLauf = (new StockService())->askShopApi($wertBedarf, $apiFirma);
+        remove_filter('taxmod_supplier_offers', $wertFake, 10);
+        $wertSpalte = [];
+
+        foreach ((new StockService())->demandCartOffers($wertBedarf) as $line) {
+            if ($line['purchase'] === $wertZeile) {
+                $wertSpalte = array_values(array_filter($line['offers'], static fn (array $o): bool => ($o['merchant'] ?? '') === $apiShop));
+            }
+        }
+
+        $pruefe(($wertLauf['found'] ?? 0) === 1 && array_column($wertSpalte, 'number') === ['__WERT-THT'] && ! empty($wertSpalte[0]['value']),
+            'Stefan 30.12.: a resistor without a number is found by its value — same value and Bauform only, marked as a proposal (' . json_encode(array_column($wertSpalte, 'number')) . ')');
+        $pruefe($wertShops !== [] && array_filter($wertShops, static fn (array $shops): bool => $shops !== [$apiShop]) === [],
+            'Stefan 30.12.: the background tells the modules which shop it asks (' . json_encode($wertShops) . ')');
+        $pruefe(count((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? []) === $wertQuellen, 'Koordinator 30.12.: a proposal of the same value is never written as a source');
+        $wertMatrix = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf));
+        $pruefe(! isset($wertMatrix['pick'][$wertZeile]) && ($wertMatrix['rows'][$wertZeile][$apiShop]['buy'] ?? 0) == 100,
+            'Koordinator 30.12.: the proposal is never preselected and prices what the shop sells (100 for 50 wanted)');
+
+        add_filter('taxmod_supplier_offers', $wertFake, 10, 4);
+        (new StockService())->assignNumber($wertBedarf, $wertZeile, $apiFirma, '__WERT-DIREKT');
+        remove_filter('taxmod_supplier_offers', $wertFake, 10);
+        $wertDirekt = array_values(array_filter((new StockService())->sourcesOfThings([$wertDing])[$wertDing] ?? [], static fn ($row): bool => (string) $row->number === '__WERT-DIREKT'));
+        $wertMatrix = \TaxmodStock\Core\OfferMatrix::build((new StockService())->demandCartOffers($wertBedarf));
+        $wertZelle  = $wertMatrix['rows'][$wertZeile][$apiShop] ?? [];
+        $pruefe($wertDirekt !== [] && ($wertZelle['number'] ?? '') === '__WERT-DIREKT' && empty($wertZelle['value']) && ($wertZelle['buy'] ?? 0) == 100,
+            'Stefan 30.12.: a pasted shop number is assigned without the search, priced with the shop\'s minimum (' . json_encode($wertZelle) . ')');
+    }
+
     // Stefan 28.12. (Karte «Alles in einer Stufe»): the demand shows what everything costs at one shop alone, with shipping and
     // the EU duty per kind of goods; a material with a number gets no proposal.
     $ganzVorher = get_option(StockService::SHOP_SHIPPING, null);

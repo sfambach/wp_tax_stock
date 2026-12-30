@@ -1202,6 +1202,51 @@ if ($eineFirma > 0) {
     (new StockService())->unsourcePosition($getippt, $nachT1);
 }
 
+// Stefan 30.12. (Bild «Vorschlag A/B»): the demand's stage bar counts positions only, each stage a link that shows its positions;
+// the head's «Status» is the stage the demand stands in; the tab «Änderungen» lists its acts in words with «Rückgängig».
+$_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf];
+$stufen = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET['stufe'] = 'bestellt';
+$gefiltert = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET   = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf, 'ansicht' => 'aenderungen'];
+$verlauf = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+$_GET   = [];
+$pruefe(str_contains($stufen, 'stufe=angebot') && str_contains($stufen, 'stufe=bestellung') && str_contains($stufen, 'Alle') && ! str_contains($stufen, 'Angebot angefragt'),
+    'Stefan 30.12.: the demand\'s stages are links over positions, «Alle» at the end, no shop count «Angebot angefragt»');
+$pruefe(preg_match('/Stand: <strong>Offen<\/strong>|Status: <strong>Offen<\/strong>/u', $stufen) === 1 && ! str_contains($stufen, 'Entwurf</strong>'), 'the head shows the stage the demand stands in, not the stored «Entwurf»');
+$pruefe(! str_contains($gefiltert, 'name="quantity[' . $nachT1 . ']"'), 'a stage without positions shows none of the open ones');
+$pruefe(str_contains($stufen, 'ansicht=aenderungen') && (TaxmodStock\WordPress\Plugin::changesOfRecords()
+        ? str_contains($verlauf, 'Position hinzugefügt') && str_contains($verlauf, 'name="action" value="taxmod_undo_act"') && str_contains($verlauf, 'name="act" value="')
+        : str_contains($verlauf, 'neueren Taxonomy Modeller')),
+    'the tab «Änderungen» lists what was added in words, each act with «Rückgängig» (the modeller\'s undo action)');
+// Prüftor 30.12. (#892): a real undo from the tab — a position removed, its act taken back the way the button does, the position is back.
+if (TaxmodStock\WordPress\Plugin::changesOfRecords()) {
+    (new StockService())->reorder([$r['t2'] => '1'], $bedarf, '');
+    $s       = new StockService();
+    $vorher  = array_map('intval', $s->table('order')->all($bedarf, $r['o_pos']));
+    $weg     = $vorher[count($vorher) - 1] ?? 0;
+    $s->removePositions($bedarf, [$weg]);
+    $akt     = (int) (Taxmod\WordPress\ModelDoor::actsOf([$bedarf], 1)[0]['act'] ?? 0);
+    $_GET    = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf, 'ansicht' => 'aenderungen'];
+    $knopf   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET    = [];
+    $pruefe($akt > 0 && str_contains($knopf, 'Position entfernt') && str_contains($knopf, 'name="act" value="' . $akt . '"'), 'the removal is the newest change, in words, with «Rückgängig» for its act');
+    $zurueck = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => $akt]], 'brief' => true]);
+    $s       = new StockService();
+    $_GET    = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf, 'ansicht' => 'aenderungen'];
+    $danach  = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET    = [];
+    $pruefe(! is_wp_error($zurueck) && in_array((string) $weg, $s->table('order')->all($bedarf, $r['o_pos']), true) && ! str_contains($danach, 'name="act" value="' . $akt . '"'),
+        'undone, the position is back in the demand and its row offers no second «Rückgängig»' . (is_wp_error($zurueck) ? ': ' . $zurueck->get_error_message() : ''));
+    $ich = get_current_user_id();
+    wp_set_current_user(0);
+    $_GET    = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'tab' => 'bedarf', 'bedarf' => (string) $bedarf, 'ansicht' => 'aenderungen'];
+    $fremd   = (new TaxmodStock\WordPress\Admin\PurchasePage())->render();
+    $_GET    = [];
+    wp_set_current_user($ich);
+    $pruefe(! str_contains($fremd, 'name="action" value="taxmod_undo_act"'), 'without the right to configure the tab offers no «Rückgängig»');
+}
+
 // F59 rest (coordinator 22.12.): «Angehakte einlagern …» with a ticked order item without a material books the others and names the
 // one left out; with only such items ticked it is refused, naming them — the real handler, its redirect caught.
 if ($kind !== 'composition') {

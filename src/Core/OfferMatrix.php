@@ -22,7 +22,7 @@ final class OfferMatrix
      * @param list<array{purchase: int, quantity: float, offers: list<array<string, mixed>>, kind?: string}> $lines `kind`: the material's group, one kind of goods for the duty
      * @param array<string, array{cost: ?float, free_from?: ?float, customs?: ?float, net?: bool}> $shipping shop → its shipping, free from a goods value, duty per kind of goods, «Nettopreise» ticked
      * @param float $vat the VAT put on a net price (0.19); an offer's own `net` wins over the shop's tick
-     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, buy: float, more: bool, min?: int, mult?: int, better?: array{amount: int, total: float}, stock: ?int, short: bool, stored?: bool, note?: string, url?: string}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
+     * @return array{shops: list<string>, rows: array<int, array<string, array{number: string, price: float, total: float, buy: float, more: bool, min?: int, mult?: int, better?: array{amount: int, total: float}, stock: ?int, short: bool, stored?: bool, note?: string, url?: string, value?: bool, open?: list<string>}>>, pick: array<int, string>, sums: array<string, array{total: float, count: int}>, whole: array<string, array{goods: float, count: int, shipping: float, customs: float, total: float}>, priced: int, best: ?string}
      */
     public static function build(array $lines, array $shipping = [], float $vat = 0.0): array
     {
@@ -60,7 +60,9 @@ final class OfferMatrix
                     // Stefan 16.12.: a price stored at the source, not the shop's answer — shown with its day.
                     + (StoredSourcePrice::isStored($offer) ? ['stored' => true, 'note' => trim((string) ($offer['description'] ?? ''))] : [])
                     // Stefan 18.12. «kein Link zu AliExpress»: the shop's page of the offer goes along into the column.
-                    + (preg_match('#^https?://#i', trim((string) ($offer['url'] ?? ''))) === 1 ? ['url' => trim((string) $offer['url'])] : []);
+                    + (preg_match('#^https?://#i', trim((string) ($offer['url'] ?? ''))) === 1 ? ['url' => trim((string) $offer['url'])] : [])
+                    // Stefan 30.12.: a resistor of the same value (ValueOffers) — a proposal, shown marked, with what is open.
+                    + (! empty($offer['value']) ? ['value' => true, 'open' => array_values(array_map('strval', (array) ($offer['open'] ?? [])))] : []);
 
                 if (! isset($cells[$shop]) || $cell['total'] < $cells[$shop]['total']) {
                     $cells[$shop] = $cell;
@@ -71,8 +73,10 @@ final class OfferMatrix
 
             $rows[$line['purchase']]  = $cells;
             $kinds[$line['purchase']] = trim((string) ($line['kind'] ?? '')) ?: 'p' . $line['purchase'];
-            $ready = array_filter($cells, static fn (array $c): bool => ! $c['short']);
-            $from  = $ready !== [] ? $ready : $cells;
+            // Koordinator 30.12.: a proposal of the same value is never preselected — choosing it stays his click.
+            $own   = array_filter($cells, static fn (array $c): bool => empty($c['value']));
+            $ready = array_filter($own, static fn (array $c): bool => ! $c['short']);
+            $from  = $ready !== [] ? $ready : $own;
 
             if ($from !== []) {
                 uasort($from, static fn (array $a, array $b): int => $a['total'] <=> $b['total']);
@@ -188,7 +192,7 @@ final class OfferMatrix
                 $other = array_diff($used, [$shop]);
 
                 foreach (array_keys($pick, $shop, true) as $line) {
-                    $alt = array_filter(array_intersect_key($rows[$line], array_flip($other)), static fn (array $c): bool => ! $c['short']);
+                    $alt = array_filter(array_intersect_key($rows[$line], array_flip($other)), static fn (array $c): bool => ! $c['short'] && empty($c['value']));
 
                     if ($alt === []) {
                         continue 2;

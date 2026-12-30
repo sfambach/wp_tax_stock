@@ -10377,9 +10377,9 @@ final class StockService
         }
 
         // Earth r85 (1.9.21): 999 booked out where 10 lay left −989 — every way in (dialog, page, abilities, Ersatzversand) comes
-        // through here, so here it is refused: at most what lies at the place, or in the whole lot where no place is known.
+        // through here, so here it is refused: at most what lies at the place — without one, at the lot's home, as booked below.
         if ($pieces <= 0) {
-            $rest = $place !== null ? $ledger->restAt($lot, $place) : $ledger->restOf($lot);
+            $rest = $ledger->restAt($lot, $place ?? $ledger->homeOf($lot));
 
             if ((float) Quantity::positive($quantity) > $rest + 1e-9) {
                 throw StockError::consumptionTooLarge($lot, DecimalText::stored($rest));

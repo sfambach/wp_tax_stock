@@ -870,7 +870,7 @@ final class StockPage
             }
 
             // Stefan 30.12.: the row's «Put away» asks for the label too ({@see self::storeRowButton()}).
-            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty(((array) ($_POST['print_row'] ?? []))[$rowPurchase])) {
+            if ($kind === 'positioneinlagern' && $rowPurchase > 0 && ! empty($_POST[self::STORE_PRINT])) {
                 (new self(new StockService()))->printReceivedLabels([$rowPurchase]);
             }
 
@@ -7279,6 +7279,7 @@ final class StockPage
         $formId = self::receiptFormId($order);
         $html   = $this->receiptBar($order, count($plan), $formId, $assign, $look['closing'] && $open > 0, ! $assign && $booked > 0, $back, without: $this->withoutMaterial($plan, $look))
             . $this->receiptFormStart($formId, $first, $assign)
+            . ($assign ? '' : $this->storeAsk($formId))
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
             . ($tab === null ? '' : '<input type="hidden" name="stage" value="' . esc_attr($tab->value) . '">')
@@ -7342,6 +7343,7 @@ final class StockPage
         $html   = ($only !== [] ? '' : ($look['booked_stage'] ? $this->receiptBar(0, count($all), $formId, false, false, $booked > 0, $back, true, $search, $pages)
                 : $this->receiptBar(0, count($all), $formId, false, $look['closing'] && $open > 0, $booked > 0, $back, false, $search, $pages, $this->withoutMaterial($all, $look))))
             . $this->receiptFormStart($formId, 'wareneingang', false)
+            . ($look['booked_stage'] ? '' : $this->storeAsk($formId))
             . '<input type="hidden" name="multi" value="1">'
             . (($return = self::returnUrl(rawurlencode($return))) === '' ? '' : '<input type="hidden" name="' . self::PURCHASE_RETURN . '" value="' . esc_attr(rawurlencode($return)) . '">')
             . ($back === '' ? '' : '<input type="hidden" name="back" value="' . esc_attr($back) . '">')
@@ -7613,26 +7615,45 @@ final class StockPage
     }
 
     /**
-     * Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): the row's «Put away» asks as «Put away ticked …» does —
-     * a dialog with the print tick ({@see self::printTick()}); without a print service it books straight away as before.
+     * Stefan 30.12. («beim Einlagern … nicht die Frage nach dem Druck»): the row's «Put away» asks as «Put away ticked …» does.
+     * Prüftor 30.12. (Earth r65, 8236 bytes a row): not a dialog per row — assets/store-ask.js opens the form's one question
+     * ({@see self::storeAsk()}, id «taxmod-stock-store-ask-<form id>») for the row's button; without the script, or without a print
+     * service, the button books straight away as before.
      */
     private function storeRowButton(int $purchase, bool $withoutMaterial, string $formId): string
     {
-        $word  = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
-        $needs = $withoutMaterial ? 'thing[' . $purchase . ']' : '';
-        // Prüftor 30.12.: each row its own field — a tick left in another row's dialog, or in the bulk one, never prints here.
-        $tick  = $this->printTick($formId, 'print_row[' . $purchase . ']');
-        $icon  = self::icon('ICON_STORE');
+        $word = $withoutMaterial ? __('Put away — choose a material first', 'taxmod-stock') : __('Put away', 'taxmod-stock');
+
+        // Inside the receipt form already: no `form=`, and nothing extra per row — store-ask.js finds the question by the form's id
+        // (bytes per row, inbound-check ceiling).
+        return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $withoutMaterial ? 'thing[' . $purchase . ']' : '');
+    }
+
+    /** The tick of the shared «Put away» question: read only for the row's booking, never for «Put away ticked …». */
+    private const STORE_PRINT = 'print_store';
+
+    private static function storeAskId(string $formId): string
+    {
+        return 'taxmod-stock-store-ask-' . $formId;
+    }
+
+    /**
+     * The one «Put away» question of a receipt form, with the print tick; its opener is hidden — the rows open it
+     * (assets/store-ask.js), which sets the confirm button to the row's booking and clears the tick. '' without a print service.
+     */
+    private function storeAsk(string $formId): string
+    {
+        $tick = $this->printTick($formId, self::STORE_PRINT);
 
         if ($tick === '') {
-            // Inside the receipt form already: no `form=` (bytes per row, inbound-check ceiling).
-            return $this->iconOrWordButton('ICON_STORE', $word, 'positioneinlagern-' . $purchase, true, needs: $needs);
+            return '';
         }
 
-        return ListPage::dialogAction('taxmod-stock-store-' . $purchase, $word, __('Put away', 'taxmod-stock'),
+        wp_enqueue_script('taxmod-stock-store-ask', plugins_url('assets/store-ask.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+
+        return '<span class="taxmod-stock-store-ask">' . ListPage::dialogAction(self::storeAskId($formId), __('Put away', 'taxmod-stock'), __('Put away', 'taxmod-stock'),
             '<p>' . esc_html__('The order item is booked in with material, quantity and storage place; without a storage place to the «Goods-in storage place», from there on by transfer.', 'taxmod-stock') . '</p>' . $tick,
-            'booking', 'positioneinlagern-' . $purchase, __('Put away', 'taxmod-stock'), $formId, $icon, tooltip: $word, primary: $icon !== '', needs: $needs,
-            needsTitle: $withoutMaterial ? __('Choose a material in the row first.', 'taxmod-stock') : '');
+            'booking', 'positioneinlagern', __('Put away', 'taxmod-stock'), $formId) . '</span>';
     }
 
     /**

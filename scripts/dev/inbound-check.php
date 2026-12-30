@@ -465,7 +465,7 @@ $pruefe(str_contains($html, 'Unterwegs') && ! str_contains($html, '>Bestellt</st
 $pruefe(str_contains($html, '00340434AA') && str_contains($html, 'unterwegs') && str_contains($html, 'Köln'), 'it shows the number, DHL\'s stage and its last event');
 // D-1400: on its way, the order's purchases stand in the one table of the material choice, loaded with the page.
 $html .= (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $r['o2'], InboundPage::BACK, true);
-$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#Artikelnummer: (<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116, his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
+$pruefe(str_contains($html, 'Variante: Right Angle, 62P') && preg_match('#taxmod-stock-two-way-tag">[^<]+</span><span>(<a [^>]+>)?1005003647067417#', $html) === 1, 'INF-116 (Stefan 30.12.: the number in the order item\'s «Lieferant» line), his word «um zu entscheiden ob etwas angekommen ist ist das wenig info»: a purchase shows its description and article number');
 $pruefe($asked === 0, 'drawing the page never asks DHL');
 $pruefe(str_contains($html, 'href="https://shop.test/order?id=8199"') && str_contains($html, 'href="https://shop.test/item/1005003647067417.html"'), 'D-1249: the order and the article number link to the platform, from the template of the firm its «Plattform» names');
 $pruefe(! str_contains($html, '{nr}'), 'a template is never shown as it stands');
@@ -1146,11 +1146,12 @@ if ($kind === 'aggregation') {
     $direkt = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
     PrintService::addService('__bau30');
     $gefragt30 = (string) (new \ReflectionMethod(StockPage::class, 'receiptPositions'))->invoke(new StockPage(), $f59o, InboundPage::BACK, false, [], 'arrived');
-    $pruefe(str_contains($direkt, 'value="positioneinlagern-' . $f59m . '"') && ! str_contains($direkt, 'print_row[' . $f59m . ']'),
-        'Stefan 30.12.: without a print service the row\'s «Put away» books straight away, no tick');
-    $pruefe(str_contains($gefragt30, 'name="print_row[' . $f59m . ']"') && str_contains($gefragt30, 'value="positioneinlagern-' . $f59m . '"')
-        && preg_match('/name="print_row\[' . $f59m . '\]"[^>]*checked/', $gefragt30) === 0,
-        'Stefan 30.12.: with a print service the row\'s «Put away» asks in a dialog with its own tick «Etikett drucken», off unless ticked');
+    $pruefe(str_contains($direkt, 'value="positioneinlagern-' . $f59m . '"') && ! str_contains($direkt, 'taxmod-stock-store-ask-') && ! str_contains($direkt, 'name="print_store"'),
+        'Stefan 30.12.: without a print service the row\'s «Put away» books straight away, no question');
+    // Prüftor 30.12. (Earth r65): one question per form, not a dialog per row — store-ask.js opens it for the row.
+    $pruefe(str_contains($gefragt30, 'value="positioneinlagern-' . $f59m . '"') && substr_count($gefragt30, 'id="taxmod-stock-store-ask-') === 1
+        && substr_count($gefragt30, 'name="print_store"') === 1 && preg_match('/name="print_store"[^>]*checked/', $gefragt30) === 0,
+        'Stefan 30.12.: with a print service the row\'s «Put away» opens the form\'s one question with the tick «Etikett drucken», off unless ticked');
 
     // The order item's own page: arrived, the overview's row with its acts; before it arrives only the jump to goods in.
     $vorher30 = wp_get_ability('taxmod/apply')->execute(['changes' => [
@@ -1181,7 +1182,7 @@ if ($kind === 'aggregation') {
     $_POST = $_REQUEST = ['action' => StockPage::ACTION, '_wpnonce' => wp_create_nonce(StockPage::ACTION), 'booking' => 'positioneinlagern-' . $f59m,
         'order' => '0', 'multi' => '1', 'stage' => 'arrived', 'order_of' => [$f59m => (string) $f59o, $f59k => (string) $f59o],
         'thing' => [$f59m => (string) $r['kabel']], 'model' => [$f59m => (string) $r['kabel']], 'quantity' => [$f59m => '1'],
-        'print_row' => [$f59k => '1'], 'purchase_return' => rawurlencode($hier30)];
+        'print_labels' => '1', 'purchase_return' => rawurlencode($hier30)];
     add_filter('wp_redirect', $weg, 1);
     $zurueck = '';
 
@@ -1196,7 +1197,7 @@ if ($kind === 'aggregation') {
     $_POST = $_REQUEST = [];
     delete_transient(StockPage::NOTICE . get_current_user_id());
     $pruefe($zurueck !== '' && str_contains($zurueck, 'kauf=' . $f59m) && str_contains($zurueck, 'page=' . (string) (wp_parse_url($hier30, PHP_URL_QUERY) ? (wp_parse_args((string) wp_parse_url($hier30, PHP_URL_QUERY))['page'] ?? '') : '')), 'Stefan 30.12.: a booking from the order item\'s page comes back there (' . ($zurueck === '' ? 'no redirect' : $zurueck) . ')');
-    $pruefe($gerendert30 === null, 'Prüftor 30.12.: a tick left in another row\'s dialog prints no label');
+    $pruefe($gerendert30 === null, 'Prüftor 30.12.: the row\'s booking prints only with its question\'s tick, never with the bulk one');
     update_option(PrintService::OPTION, $druckdienst, false);
     delete_option(StockService::RECEIPT_INBOUND);
 }

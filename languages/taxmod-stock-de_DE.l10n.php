@@ -1887,6 +1887,7 @@ return [
         'Only with one ticked order item; empty, each copy is named like its order item. Where the group composes the designation, it is composed from the fields.' => 'Nur bei einer angehakten Bestellposition; leer heißt jede Kopie wie ihre Bestellposition. Wo die Gruppe die Bezeichnung zusammensetzt, wird sie aus den Feldern gebildet.',
         'Copy similar material and assign to ticked' => 'Ähnliches Material kopieren und den angehakten zuordnen',
         'Copy and assign' => 'Kopieren und zuordnen',
+        'Duplicate and adapt' => 'Duplizieren und anpassen',
         'Choose a material first.' => 'Bitte zuerst ein Material wählen.',
         'Copied and assigned: the new material carries the data of the chosen one and the order item\'s source; change what differs in the dialog. Back: «Reset» in the row, then delete the copy.' => 'Kopiert und zugeordnet: Das neue Material trägt die Daten des gewählten und die Bezugsquelle der Bestellposition; was abweicht, im Dialog ändern. Zurück: «Zurücksetzen» in der Zeile, dann die Kopie löschen.',
         'Where used' => 'Wo verwendet',

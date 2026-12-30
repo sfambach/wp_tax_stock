@@ -2928,6 +2928,18 @@ $pruefe($e31Feld > 0 && $e31Suche('E31-ABC 123') === $e31['eins'], 'E31: a maker
 $pruefe($e31Suche('E31-DUP-7') === null, 'E31: a maker number two materials carry finds none — no silent choice');
 $pruefe($e31Suche('  e31-abc 123 ') === $e31['eins'], 'E31: spaces and case do not matter');
 
+// Stefan 30.12. «duplizieren und anpassen»: a copy made for an order item starts without the maker number of its original.
+$dupDienst = new StockService();
+(new ReflectionProperty(StockService::class, 'elementFields'))->setValue($dupDienst, ['part_number' => [$e31Feld]]);
+$dupVorher = $model(new StockService(), 'kaufD');
+$dup       = $dupDienst->copyForPurchases($e31['eins'], [(int) $r['kaufD'] => (int) $r['best2']], '__Kopie ohne Herstellernummer');
+$dupKopie  = (int) ($dup['copies'][(int) $r['kaufD']] ?? 0);
+$dupNach   = new StockService();
+$pruefe($dupKopie > 0 && $dupNach->tableOf($r['teile'])->all($dupKopie, $e31Feld) === [] && $dupNach->tableOf($r['teile'])->first($e31['eins'], $e31Feld) === 'E31-ABC 123',
+    'Stefan 30.12.: the copy for an order item carries no maker number, the original keeps its own');
+$dupZurueck = wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'undo_act', 'act' => (int) ($dup['answer']['act'] ?? 0)]]]);
+$pruefe(! is_wp_error($dupZurueck) && $model(new StockService(), 'kaufD') === $dupVorher, 'Stefan 30.12.: one undo_act takes that copy away and gives the order item its material back');
+
 // E38 (e2e 12.12.): the Storno of an «Ablängen» gives the strip back and takes the pieces out — only while they still lie there.
 $e38Antwort = (new StockService())->bookInventory([new InventoryRow(null, new NewThing($r['teile'], '__E38 Leiste'), '__E38 Leiste', '2', '0,10', 'Fach E38')], '2026-12-12', 'Inventur E38');
 $e38Ding    = (int) ($e38Antwort['refs']['d1'] ?? 0);

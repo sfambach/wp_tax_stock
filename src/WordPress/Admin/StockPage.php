@@ -165,7 +165,7 @@ final class StockPage
     /** e2e 10.12.: user transient — the purchases whose booking waited for «Preis stimmt», marked in their rows. */
     private const PRICE_REFUSED = 'taxmod_stock_price_refused_';
 
-    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
+    private const RECEIPT_KINDS = ['bestellungprivat', 'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'kopiezuweisen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen'];
     private const RETURNING = ['verbrauch', 'umbuchen', 'postenumbuchen', 'postenheim', 'sammelumbuchen', 'inventur', 'wareneingang', 'einlagern', 'ablegen'];
 
     private const TABS      = ['wareneingang', 'material', 'gruppenbestand', 'abfrage', 'bericht', 'suche', 'inventur', 'verbrauch', 'reservierungen', 'inventuroffen', 'lagerorte', 'lagerstruktur', 'platzarten', 'fertigung'];
@@ -889,7 +889,8 @@ final class StockPage
                 'reservierungensammelstorno' => ['reservierungen', []],
                 'reservieren', 'reservierungstorno' => sanitize_key((string) ($_POST['back'] ?? '')) === 'bestand' && $thing > 0
                     ? ['material', ['thing' => $thing, 'view' => 'bestand']] : ['reservierungen', []],
-                'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
+                // Stefan 30.12.: «Copy similar material» and «Duplicate and adapt» go back to the goods receipt, the copy's dialog open.
+                'positioneinlagern', 'eingangumbuchen', 'eingangsammelumbuchen', 'eingangetiketten', 'wareneingang', 'aufteilen', 'zuordnen', 'kopiezuweisen', 'nichteinlagern', 'einlagern', 'sammelnichteinlagern', 'wareneingangzurueck', 'angekommen', 'nichtangekommen', 'bilduebernehmen', 'seteinlagern', 'bestellungprivat' => ['wareneingang', ['order' => absint($_POST['order'] ?? 0)]],
                 'setaendern'   => ['wareneingang', ['order' => (int) ($reopened['order'] ?? 0), 'set' => (int) ($reopened['purchase'] ?? 0)]],
                 'platzart'     => ['platzarten', array_filter(['typ' => (int) (((array) ($result['refs'] ?? []))['art'] ?? 0)])],
                 'artkopieren'  => ['platzarten', array_filter(['typ' => $copy])],
@@ -10452,6 +10453,7 @@ final class StockPage
 
         if ($receipt) {
             self::enqueueStoreAsk();
+            self::duplicateScript();
         }
 
         // Stefan 01.12. «Kauf #39855 führt ins Leere»: a link to one row (a purchase, a lot) lands on it once the page has settled
@@ -10741,6 +10743,34 @@ final class StockPage
     }
 
     /**
+     * Stefan 30.12.2026 («hier wäre es jetzt schön, wenn man sagen könnte, duplizieren und anpassen»): in the tree dialog of a
+     * receipt row's material, «Duplicate and adapt» beside «Apply». It sends the row alone as «Copy similar material» with the
+     * marked material ({@see self::copyAndAssign()}): the copy is made, assigned and its dialog opens. Once per page, no bytes per row:
+     * the word goes onto a row's chooser when its tree opens. Queued with the page ({@see self::script()}): the rows of an order's
+     * details are loaded afterwards, where a queued script reaches no page.
+     */
+    private static function duplicateScript(): string
+    {
+        static $printed = false;
+
+        if ($printed) {
+            return '';
+        }
+
+        $printed = true;
+
+        return PageAssets::script('taxmod-stock-stockpage-script-8', '(function(){var word=' . wp_json_encode(__('Duplicate and adapt', 'taxmod-stock')) . ';'
+            . 'var cell=".taxmod-stock-receipt-material .taxmod-record-pick";'
+            . 'document.addEventListener("click",function(e){var b=e.target instanceof Element?e.target.closest(".taxmod-record-browse"):null;'
+            . 'var p=b?b.closest(cell):null;if(p&&!b.classList.contains("taxmod-record-browse-create")){p.setAttribute("data-browse-also",word);}else if(p){p.removeAttribute("data-browse-also");}},true);'
+            . 'document.addEventListener("taxmod-browse-also",function(e){var p=e.target instanceof Element?e.target.closest(cell):null;var id=e.detail&&e.detail.id;'
+            . 'var row=p?p.closest("tr"):null;var tick=row?row.querySelector(\'input[name="purchases[]"]\'):null;var f=tick?tick.form:null;if(!f||!id){return;}'
+            . 'Array.prototype.forEach.call(f.elements,function(t){if(t.name==="purchases[]"){t.checked=false;}});tick.checked=true;'
+            . 'var i=document.createElement("input");i.type="hidden";i.name="duplicate";i.value=String(id);f.appendChild(i);'
+            . 'var go=document.createElement("button");go.type="submit";go.name="booking";go.value="kopiezuweisen";go.hidden=true;f.appendChild(go);go.click();});})();');
+    }
+
+    /**
      * The copies made and assigned to the ticked rows; on one order's page the other rows' choices saved as with «Zuordnen».
      *
      * @param list<int> $ticked
@@ -10748,7 +10778,8 @@ final class StockPage
      */
     private function copyAndAssign(array $ticked, bool $multi): array
     {
-        $from = absint($_POST['copyfrom'] ?? 0);
+        // Stefan 30.12. «duplizieren und anpassen»: the second button of a row's tree dialog sends the marked material as `duplicate`.
+        $from = absint($_POST['duplicate'] ?? 0) ?: absint($_POST['copyfrom'] ?? 0);
 
         if ($ticked === [] || $from < 1) {
             throw StockError::nothingToBook();

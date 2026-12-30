@@ -7006,6 +7006,8 @@ final class StockService
         $copy      = new MaterialCopy($s);
         $changes   = [];
         $refs      = [];
+        // Stefan 30.12. «duplizieren und anpassen»: a maker number names one part — the copy is another one and starts without.
+        $makers    = array_values(array_filter($this->makerNumberFields([$thing], true)));
 
         foreach ($orderOf as $purchase => $order) {
             if (! in_array((int) $purchase, array_map('intval', $orders->all((int) $order, $s->field('order_lines'))), true)) {
@@ -7018,6 +7020,7 @@ final class StockService
             $refs[(int) $purchase] = $ref;
             $changes = [...$changes,
                 ...$copy->copy($thing, $lager, $this->table('lager'), $sources, $composed || $label === '' ? null : $label, $firm === null && $number === '' ? null : [new SourceRow(null, $firm, $number)], $ref),
+                ...array_map(static fn (int $field): array => ['op' => 'set_values', 'record' => '@' . $ref, 'values' => [(string) $field => ['values' => []]]], $makers),
                 ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $s->field('purchase_model') => '@' . $ref]],
             ];
         }

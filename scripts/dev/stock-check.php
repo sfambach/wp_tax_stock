@@ -641,7 +641,17 @@ $kopfRollen = get_option(\Taxmod\WordPress\Roles::OPTION, []);
 update_option(\Taxmod\WordPress\Roles::OPTION, array_replace_recursive(is_array($kopfRollen) ? $kopfRollen : [], ['fields' => ['images' => $r['bilder']]]));
 (new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
 (new StockService())->write([['op' => 'set_values', 'record' => (string) $r['lm'], 'values' => [(string) $r['bilder'] => ['values' => array_map(static fn (int $b): string => 'media:' . $b, $kopfBilder)]]]]);
+// This check is about the head's own strip; with WP Usefull Blocks the modeller draws its gallery instead (Stefan 31.12., checked
+// in the modeller's record-head-check), so its answer is set aside for this one render.
+global $wp_filter;
+$kopfGalerie = $wp_filter['wp_usefull_blocks_gallery_html'] ?? null;
+remove_all_filters('wp_usefull_blocks_gallery_html');
 $html     = (new StockPage())->render();
+
+if ($kopfGalerie !== null) {
+    $wp_filter['wp_usefull_blocks_gallery_html'] = $kopfGalerie;
+}
+
 $kopf     = preg_match('~<div class="taxmod-record-head">.*?<div class="taxmod-record-head-images">(.*?)</div></div>~s', $html, $kopfTeil) === 1 ? $kopfTeil[1] : '';
 $kopfGanz = $kopf !== '' && strpos($html, 'class="taxmod-record-head-text"') < strpos($html, 'class="taxmod-record-head-images"') && substr_count($kopf, '<a ') === 2;
 $kopfOrt  = 0;

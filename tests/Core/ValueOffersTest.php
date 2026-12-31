@@ -68,6 +68,20 @@ final class ValueOffersTest extends TestCase
         self::assertSame(1.0, ValueOffers::tolerance('10 kΩ · ±1 % · 0207'));
     }
 
+    /** Design-Nachtcheck 31.12.: the numbers go through the one quantity reader (KeyValue), no own conversion here. */
+    #[Test]
+    public function the_numbers_are_read_by_the_one_quantity_reader(): void
+    {
+        self::assertSame(0.5, ValueOffers::power('500mW'));
+        self::assertSame(0.25, ValueOffers::power('0,25 W'));
+        self::assertSame(0.5, ValueOffers::tolerance('± 0,5 %'));
+        self::assertNull(ValueOffers::power('ohne Angabe'));
+
+        $code = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Core/ValueOffers.php');
+        self::assertStringNotContainsString("str_replace(',', '.'", $code);
+        self::assertSame(2, substr_count($code, 'KeyValue::size('));
+    }
+
     #[Test]
     public function an_smd_part_is_no_0207_and_an_unknown_form_is_open(): void
     {

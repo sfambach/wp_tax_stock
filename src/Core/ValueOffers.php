@@ -120,8 +120,9 @@ final class ValueOffers
     /** The tolerance a text names in percent («±1 %», «1%»), null when none. */
     public static function tolerance(string $text): ?float
     {
+        // Found in the shop's free text here; the number read by the one quantity reader (Design-Nachtcheck 31.12.).
         return preg_match('/±\s*(\d+(?:[.,]\d+)?)\s*%/u', $text, $m) === 1 || preg_match('/(?<![\w.,])(\d+(?:[.,]\d+)?)\s*%/u', $text, $m) === 1
-            ? (float) str_replace(',', '.', $m[1]) : null;
+            ? KeyValue::size($m[1] . ' %') : null;
     }
 
     /** The power a text names in watt («0,6 W», «0.25W», «1/4W», «250 mW»), null when none. */
@@ -132,7 +133,8 @@ final class ValueOffers
         }
 
         if (preg_match('/(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(m?)W\b/u', $text, $m) === 1) {
-            return (float) str_replace(',', '.', $m[1]) * ($m[2] === 'm' ? 0.001 : 1.0);
+            // «250 mW»: number and prefix read by the one quantity reader, as a list reads «100 nF».
+            return KeyValue::size($m[1] . ' ' . $m[2] . 'W');
         }
 
         return null;

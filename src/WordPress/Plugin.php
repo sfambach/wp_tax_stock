@@ -226,6 +226,15 @@ final class Plugin
     /** D-1921: from this modeller on ModelDoor::controls takes `$required` and marks a choice the form demands (wp-taxonomy-modeler#1123). */
     public const REQUIRED_CHOICE_MODELLER = '1.9.38';
 
+    /** Stefan 31.12. (tablet): from this modeller on the frame draws start, settings, profile and logout itself (FullScreen::links, IN_FRAME_FILTER); the Prüftor sets the released version. */
+    public const FRAME_LINKS_MODELLER = '1.9.39';
+
+    /** Whether the modeller has {@see FRAME_LINKS_MODELLER}: the logistics menu carries the person's links instead of the bar above the page. */
+    public static function frameLinks(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::FRAME_LINKS_MODELLER, '>=');
+    }
+
     /** Whether the modeller has {@see CHANGES_MODELLER}: a record's change list with «Undo» in a module. */
     public static function changesOfRecords(): bool
     {
@@ -3091,10 +3100,18 @@ final class Plugin
             }
         });
 
+        // Stefan 31.12. (tablet): on the pages drawn in the logistics frame the menu carries the person's links (LogisticsShell::menu),
+        // so the modeller's bar above the page stays away. The frame's pages are the ones the modeller styles.
+        if (self::frameLinks()) {
+            add_filter('taxmod_fullscreen_links_in_frame', static fn (bool $inFrame): bool => $inFrame || in_array(sanitize_key((string) ($_GET['page'] ?? '')), self::MODELLER_STYLED, true));
+        }
+
         // G3 (Stefan 21.12.): the logistics frame's look as a stylesheet in the head, not an inline style tag in the page.
         add_action('admin_enqueue_scripts', static function (): void {
             if (str_starts_with(sanitize_key((string) ($_GET['page'] ?? '')), 'taxmod')) {
                 wp_enqueue_style('taxmod-stock-shell', plugins_url('assets/logistics-shell.css', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION);
+                // Stefan 31.12. (tablet): the menu folds away; in the head, so a folded menu is folded before the page shows.
+                wp_enqueue_script('taxmod-stock-shell-menu', plugins_url('assets/shell-menu.js', dirname(__DIR__, 2) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, false);
 
             }
         });

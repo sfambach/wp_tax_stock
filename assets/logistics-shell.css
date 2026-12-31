@@ -80,6 +80,20 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 .taxmod-shell-side .taxmod-chooser-tree{max-height:50vh}
 }
 
+/* Stefan 31.12. (tablet): the menu folds away (shell-menu.js marks <html>); folded, only the button stays and the page takes the width.
+   On a phone the column stands above the page, so folded it is one thin line with the button and the name. */
+.taxmod-shell-head{gap:8px}
+.wp-core-ui .taxmod-shell-head .taxmod-shell-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 6px;line-height:1}
+.taxmod-menu-closed .taxmod-shell-nav,.taxmod-menu-closed .taxmod-shell-side{display:none}
+.taxmod-menu-closed .taxmod-shell.has-side .taxmod-shell-column{min-height:0}
+@media (min-width:783px){
+.taxmod-menu-closed .taxmod-shell.taxmod-split{grid-template-columns:auto minmax(0,1fr)}
+.taxmod-menu-closed .taxmod-shell-name{display:none}
+}
+/* Stefan 31.12.: the person's links (start, settings, profile, switch, logout) under the menu, one under the other like the menu. */
+.taxmod-shell-links{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.taxmod-shell-links a{text-decoration:none}
+
 /* Full screen: the modeller hides the WordPress bars (D-1585 step 2); the shell only moves up into the room they leave. */
 .taxmod-shell.is-fullscreen .taxmod-shell-column{top:10px}
 .taxmod-shell.is-fullscreen.has-side .taxmod-shell-column{height:auto;min-height:calc(100vh - 20px)}

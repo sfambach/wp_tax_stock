@@ -3232,7 +3232,7 @@ if ($apiBedarf === 0 || $apiZeile === 0 || ! isset($apiNamen[$apiFirma])) {
     $korbDienst = new StockService();
     $korbEntwurf = (int) ($korbDienst->purchasing()->draftOf($apiShop, $korbDienst->table('order')) ?? 0);
     $korbZeilen  = [];
-    $korbFake    = static function (mixed $answer, string $merchant, array $rows) use ($apiShop, &$korbZeilen): mixed {
+    $korbFake    = static function (mixed $answer, string $merchant, array $rows) use ($apiShop, $apiNr, &$korbZeilen): mixed {
         if ($merchant !== $apiShop) {
             return $answer;
         }

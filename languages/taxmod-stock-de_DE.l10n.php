@@ -1684,6 +1684,7 @@ return [
         'To the stock view'                                                              => 'Zur Bestandsansicht',
         'To variant group …'                                                           => 'Zu Variantengruppe …',
         'To WordPress'                                                                   => 'Zu WordPress',
+        'Show or hide the menu'                                                          => 'Menü ein- oder ausklappen',
         'To «Archived»'                                                                => 'Zu «Archiviert»',
         'To «Finished»'                                                                => 'Zu «Beendet»',
         'too little'                                                                     => 'zu wenig',

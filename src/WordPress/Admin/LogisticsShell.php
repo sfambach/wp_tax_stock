@@ -6,6 +6,7 @@ use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\Navigation;
 use TaxmodStock\Core\ReturnPath;
 use TaxmodStock\Core\StockError;
+use TaxmodStock\WordPress\Plugin;
 use TaxmodStock\WordPress\StockService;
 
 /**
@@ -330,7 +331,8 @@ final class LogisticsShell
         }
 
         if ($active === null) {
-            return $side . $html;
+            // Stefan 31.12.: a framed page without a menu point still offers the person's links, which the bar above it left to the frame.
+            return self::linksWithoutMenu() . $side . $html;
         }
 
         // G3 (Stefan 21.12.): the frame's look is assets/logistics-shell.css, enqueued with the page (Plugin, admin_enqueue_scripts).
@@ -340,10 +342,41 @@ final class LogisticsShell
             // Kästchen drüber in der Größe der Überschrift», «Tax Logistik … diesen oberen Punkt im Menü Logistik einfach weglassen» —
             // the module's name in a box as high as the page head beside it, and no title inside the menu any more.
             ['class' => 'taxmod-shell-column', 'width' => '300px',
-                'html' => '<div class="taxmod-shell-head">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</div><nav class="taxmod-shell-nav" id="taxmod-shell-nav" data-taxmod-morph aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
+                'html' => '<div class="taxmod-shell-head">' . self::toggle() . '<span class="taxmod-shell-name">' . esc_html__('Tax Logistics', 'taxmod-stock') . '</span></div><nav class="taxmod-shell-nav" id="taxmod-shell-nav" data-taxmod-morph aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
                     . self::menu($navigation, $active) . '</nav>' . ($side === '' ? '' : '<div class="taxmod-shell-side" id="taxmod-shell-side" data-taxmod-morph>' . $side . '</div>')],
             ['class' => 'taxmod-shell-main', 'html' => self::backLink() . $html],
         ], 'taxmod-shell' . (self::isFullscreen() ? ' is-fullscreen' : '') . ($side === '' ? '' : ' has-side'));
+    }
+
+    /**
+     * Stefan 31.12. («die Idee mit dem Einklappmenü hatte ich auch schon»): the button in the head box that folds the menu away and
+     * back (assets/shell-menu.js); folded, the page takes the width. The choice stays per device; a phone starts folded.
+     */
+    private static function toggle(): string
+    {
+        $label = __('Show or hide the menu', 'taxmod-stock');
+
+        return \Taxmod\WordPress\Admin\ListPage::button('', '', false, '', '', '', [
+            'type' => 'button', 'class' => 'taxmod-shell-toggle', 'title' => $label, 'aria-label' => $label,
+            'aria-controls' => 'taxmod-shell-nav', 'aria-expanded' => 'true',
+        ], 'menu');
+    }
+
+    /** The person's links where the frame draws no menu; '' where the modeller still has its own bar or WordPress shows its bars. */
+    private static function linksWithoutMenu(): string
+    {
+        if (! Plugin::frameLinks() || ! self::isFullscreen()) {
+            return '';
+        }
+
+        return '<nav class="taxmod-fullscreen-bar taxmod-fullscreen-links" aria-label="' . esc_attr__('Logistics', 'taxmod-stock') . '">'
+            . \Taxmod\WordPress\Admin\FullScreen::links(self::thisAddress()) . '</nav>';
+    }
+
+    /** The whole address of this request, where a switch returns to. */
+    private static function thisAddress(): string
+    {
+        return esc_url_raw((is_ssl() ? 'https://' : 'http://') . sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))) . wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')));
     }
 
     /**
@@ -420,7 +453,7 @@ final class LogisticsShell
     private static function menu(Navigation $navigation, array $active): string
     {
         $full = self::isFullscreen();
-        $back = esc_url_raw((is_ssl() ? 'https://' : 'http://') . sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))) . wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')));
+        $back = self::thisAddress();
         $html = '<ul>';
 
         foreach ($navigation->areas() as $area) {
@@ -447,6 +480,13 @@ final class LogisticsShell
 
         // D-1585 step 2: the modeller's switch; a taxmod user has neither the switch nor a way to WordPress.
         $appOnly = current_user_can(\Taxmod\WordPress\Rights::APP_ONLY);
+
+        // Stefan 31.12. (tablet): in full screen the person's links (start, settings, profile, switch, logout) stand here under the
+        // menu instead of in a bar fixed over the page, which covered the tables.
+        if ($full && Plugin::frameLinks()) {
+            return $html . '</ul><div class="taxmod-shell-mode taxmod-shell-links taxmod-fullscreen-links">' . \Taxmod\WordPress\Admin\FullScreen::links($back) . '</div>'
+                . ($appOnly ? '' : '<p class="taxmod-shell-mode"><a href="' . esc_url(admin_url()) . '">' . esc_html__('To WordPress', 'taxmod-stock') . '</a></p>');
+        }
 
         return $html . '</ul>' . ($appOnly || ! class_exists(\Taxmod\WordPress\Admin\FullScreen::class) ? '' : '<div class="taxmod-shell-mode">' . \Taxmod\WordPress\Admin\FullScreen::switchForm($back) . '</div>')
             . ($full && ! $appOnly ? '<p class="taxmod-shell-mode"><a href="' . esc_url(admin_url()) . '">' . esc_html__('To WordPress', 'taxmod-stock') . '</a></p>' : '');

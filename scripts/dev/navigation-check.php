@@ -294,7 +294,18 @@ $kopfNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
 $pruefe(str_contains($kopfNav, 'module=__navcheck-h-sub') && str_contains($kopfNav, 'aria-current="page">Glied</a>'), 'a point in the nested group opens both groups and is marked');
 // D-1521, his word 2026-11-20 «die Box rechts, die verschwindet ein bisschen aus dem Bild raus»: the shell keeps WordPress's right margin.
 $pruefe((bool) preg_match('~\.taxmod-shell\{[^}]*margin:10px 20px 0 0~', $tief), 'D-1521: the shell keeps a right margin, a box on the right stays inside the screen');
-$pruefe(str_contains($tief, '<div class="taxmod-split-pane taxmod-shell-column"><div class="taxmod-shell-head">Tax Logistik</div><nav') && ! str_contains($tief, 'taxmod-shell-title">Logistik') && (bool) preg_match('~\.taxmod-shell-head,\.taxmod-shell-main>h2:first-child\{[^}]*min-height:var\(--taxmod-head-height~', $tief), 'D-1521: a box as high as the page head stands above the menu, so menu and content start on one line');
+$pruefe((bool) preg_match('~<div class="taxmod-split-pane taxmod-shell-column"><div class="taxmod-shell-head">.*?<span class="taxmod-shell-name">Tax Logistik</span></div><nav~s', $tief) && ! str_contains($tief, 'taxmod-shell-title">Logistik') && (bool) preg_match('~\.taxmod-shell-head,\.taxmod-shell-main>h2:first-child\{[^}]*min-height:var\(--taxmod-head-height~', $tief), 'D-1521: a box as high as the page head stands above the menu, so menu and content start on one line');
+// Stefan 31.12. (tablet): the head box carries the button that folds the menu away, a script button with its tooltip, not a form's submit.
+$pruefe(str_contains($tief, 'taxmod-shell-toggle') && str_contains($tief, 'type="button"') && str_contains($tief, 'aria-controls="taxmod-shell-nav"') && str_contains($tief, 'title="Menü ein- oder ausklappen"'), 'Stefan 31.12.: the head box carries the button that folds the menu away, with its tooltip');
+$pruefe((bool) preg_match('~\.taxmod-menu-closed \.taxmod-shell-nav,\.taxmod-menu-closed \.taxmod-shell-side\{display:none\}~', (string) file_get_contents(dirname(__DIR__, 2) . '/assets/logistics-shell.css')), 'Stefan 31.12.: folded, menu and the box under it give their width to the page');
+if (\TaxmodStock\WordPress\Plugin::frameLinks()) {
+    $wasFull = \Taxmod\WordPress\Admin\FullScreen::isOn();
+    \Taxmod\WordPress\Admin\FullScreen::set(true);
+    $vollNav = LogisticsShell::wrap(ModulePage::PAGE, '<p>x</p>');
+    $pruefe(str_contains($vollNav, 'taxmod-shell-links') && str_contains($vollNav, 'profile.php') && str_contains($vollNav, 'action=logout'),
+        'Stefan 31.12.: in full screen start, profile and logout stand under the menu');
+    \Taxmod\WordPress\Admin\FullScreen::set($wasFull);
+}
 $pruefe(str_contains($tief, '.taxmod-shell-main{overflow-x:auto;position:relative}'), 'Live-Check 16: what scrolls beside the menu is the frame of its absolute children, so none widens the page');
 $pruefe(str_contains($tief, '.taxmod-shell-main .wp-list-table.fixed:has(> thead .taxmod-column-width){table-layout:fixed}'), 'e2e 04.12.: a fixed table with column widths stays fixed beside the menu, so its last column stays in the card');
 $pruefe(str_contains($tief, 'input[type="number"][name^="quantity["]{width:6em'), 'e2e 12.12.: a quantity box in a list is as wide as a quantity (Bedarf at 1137 px)');

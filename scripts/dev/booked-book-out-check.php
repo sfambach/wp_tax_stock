@@ -101,9 +101,10 @@ $seite = (new InboundPage())->render();
 $_GET  = [];
 $pruefe(str_contains($seite, 'notice notice-error inline') && str_contains($seite, esc_html((string) ($gesagt['text'] ?? '-'))), 'Earth r80/r83: the page it goes back to shows the error on the page (inline, not only in the message field), its words included');
 $pruefe(get_transient(StockPage::NOTICE . get_current_user_id()) === false, 'Earth r80: shown once, the error is taken');
-$pflicht = (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, '<span><select name="vorgang[1]" class="taxmod-choice"><option value=""></option></select></span>');
-$pruefe(str_contains($pflicht, '<select required name="vorgang[1]"') && (new ReflectionMethod(StockPage::class, 'requiredKind'))->invoke(null, $pflicht) === $pflicht,
-    'Earth r80: «Art» of Ausbuchen is required, once');
+// D-1921: the modeller marks the kind required (ModelDoor::controls `$required`), the module no longer patches the markup.
+$pflicht = (new StockService())->consumptionControls()['kind'];
+$pruefe($pflicht === '' || (preg_match_all('/<select[^>]*\brequired\b/', $pflicht) === 1 && str_contains($pflicht, '<option value="" selected>')),
+    'Earth r80: «Art» of Ausbuchen is required, once, nothing chosen in advance (' . substr($pflicht, 0, 160) . ')');
 
 // Grundlast 30.12. (Earth, «Eingebucht»): each row's «Ausbuchen» dialog read its material's name and form alone, two statements a
 // row. Three more booked rows of three more materials may not cost two statements more each for that.

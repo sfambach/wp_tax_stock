@@ -223,6 +223,9 @@ final class Plugin
     /** Stefan 30.12. (Bedarf «Änderungen»): from this modeller on a module reads the acts of a record and its parts and embeds «Undo» (ModelDoor::actsOf, ChangesScreen::undoButton, wp-taxonomy-modeler#1099, D-1906). */
     public const CHANGES_MODELLER = '1.9.32';
 
+    /** D-1921: from this modeller on ModelDoor::controls takes `$required` and marks a choice the form demands (wp-taxonomy-modeler#1123). */
+    public const REQUIRED_CHOICE_MODELLER = '1.9.38';
+
     /** Whether the modeller has {@see CHANGES_MODELLER}: a record's change list with «Undo» in a module. */
     public static function changesOfRecords(): bool
     {

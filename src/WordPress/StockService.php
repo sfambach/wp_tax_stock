@@ -1938,7 +1938,7 @@ final class StockService
 
         return [
             'quantity' => $this->modelControls($s->node('line'), [$quantity], 'menge', $formId)[$quantity] ?? '',
-            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], self::CONSUMPTION_KIND, $formId, 0, [], [$kind => $s->value('kind_consumption')])[$kind] ?? ''),
+            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], self::CONSUMPTION_KIND, $formId, 0, [], [$kind => $s->value('kind_consumption')], [$kind])[$kind] ?? ''),
         ];
     }
 
@@ -17836,12 +17836,14 @@ final class StockService
      * @param list<int>          $relations
      * @param array<int, string> $values characters by relation id where there is no record yet
      * @param array<int, int>    $roots  relation id → the node its chooser is narrowed to
+     * @param list<int>          $required relations whose choice this form demands an answer for (D-1921)
      * @return array<int, string> relation id → markup, escaped
      */
-    private function modelControls(int $node, array $relations, string $prefix, string $formId = '', int $record = 0, array $values = [], array $roots = []): array
+    private function modelControls(int $node, array $relations, string $prefix, string $formId = '', int $record = 0, array $values = [], array $roots = [], array $required = []): array
     {
-        // D-1298: `$roots` narrows a chooser to a branch (modeller 0.2.63); an older modeller ignores the extra argument.
-        return method_exists(ModelDoor::shared(), 'controls') ? ModelDoor::shared()->controls($node, $relations, $prefix, $formId, $record, $values, $roots) : [];
+        // D-1298: `$roots` narrows a chooser to a branch (modeller 0.2.63). D-1921: `$required` — the choices this form demands an
+        // answer for get `required` from the modeller (1.9.38, MIN_MODELLER).
+        return method_exists(ModelDoor::shared(), 'controls') ? ModelDoor::shared()->controls($node, $relations, $prefix, $formId, $record, $values, $roots, $required) : [];
     }
 
     /**

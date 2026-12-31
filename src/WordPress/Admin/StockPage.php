@@ -5730,7 +5730,7 @@ final class StockPage
         ];
 
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => self::requiredKind($controls['kind']), 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
 
         $rows[] = ['label' => __('Reason (optional)', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'reason', '', ['list' => 'taxmod-stock-consumption-reasons', 'size' => 32])];
@@ -5744,15 +5744,6 @@ final class StockPage
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . wp_nonce_field(self::ACTION, '_wpnonce', true, false)
             . ListPage::dialogAction($switch, __('Book out', 'taxmod-stock'), $this->dialogTitle(__('Book out', 'taxmod-stock'), $thing, $lot), $body, 'booking', 'verbrauch', __('Book out', 'taxmod-stock'), '', self::icon('ICON_BOOK_OUT'))
             . '</form>';
-    }
-
-    /**
-     * Earth r80 (1.9.21): «Art» of Ausbuchen is required — without it the form is not sent. The modeller's chooser
-     * ({@see StockService::consumptionControls()}, ModelDoor::controls()) has no option for «required», so its `<select>` gets it here.
-     */
-    private static function requiredKind(string $control): string
-    {
-        return preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $control, 1) ?? $control;
     }
 
     /**
@@ -8335,7 +8326,7 @@ final class StockPage
         $rows     = [$this->purposeRow(0, $form, false, $form)];
 
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => self::requiredKind($controls['kind']), 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
 
         // Earth r83: the bar's form is `novalidate` (Live-Check 88), so «required» does not hold «Art» — the confirm button stays off
@@ -9572,7 +9563,7 @@ final class StockPage
         ];
         // D-1297, D-1298: the kind, from the modeller's chooser narrowed to the leaves under «Verbrauch»; required there.
         if ($controls['kind'] !== '') {
-            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => self::requiredKind($controls['kind']), 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
+            $rows[] = ['label' => __('Kind', 'taxmod-stock'), 'control' => $controls['kind'], 'hint' => __('Required: what the goods leave the stock for.', 'taxmod-stock')];
         }
         $rows = [...$rows,
             ['label' => __('Reason (optional)', 'taxmod-stock'), 'for' => 'taxmod-stock-consumption-reason', 'control' => ListPage::field(InputKind::Line, 'reason', '', ['id' => 'taxmod-stock-consumption-reason', 'list' => 'taxmod-stock-consumption-reasons', 'size' => 32])

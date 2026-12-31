@@ -189,7 +189,7 @@ final class Plugin
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
     // Stefan 20.12.: the chooser's «+» and the tree's «anlegen» open the page's «Neues Material» (data-browse-mask, modeller PR #876).
-    public const MIN_MODELLER = '1.9.38'; // ModelDoor::controls `$required` (a choice the form demands, D-1921, Modeller #1123). Before 1.9.38: HeadScan (scan field in the head, Modeller #1032, D-1876). Before 1.9.12: SettingsScreen::TAB_LINES_FILTER and a tab's `process` (Einstellungen › Prozesse, D-1861, Modeller #1022). Before 1.9.2: ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
+    public const MIN_MODELLER = '1.9.12'; // HeadScan (scan field in the head, Modeller #1032, D-1876). Before 1.9.12: SettingsScreen::TAB_LINES_FILTER and a tab's `process` (Einstellungen › Prozesse, D-1861, Modeller #1022). Before 1.9.2: ModelDoor::targetsOf (stale field roles in one query, Modeller #984). Before 1.9.0: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0; D-1805: ModelDoor::asScheduledReader since 0.2.442 (#903). Split::layout since 0.2.440 (#898); Screen::title and Screen::list sections since 0.2.438.
 
     /** D-1794: the modeller that opens a group's preset record for the stock (ModelDoor::presetRecordOf, modeller PR #852). */
     public const PRESET_MODELLER = '0.2.420';
@@ -222,6 +222,9 @@ final class Plugin
 
     /** Stefan 30.12. (Bedarf «Änderungen»): from this modeller on a module reads the acts of a record and its parts and embeds «Undo» (ModelDoor::actsOf, ChangesScreen::undoButton, wp-taxonomy-modeler#1099, D-1906). */
     public const CHANGES_MODELLER = '1.9.32';
+
+    /** D-1921: from this modeller on ModelDoor::controls takes `$required` and marks a choice the form demands (wp-taxonomy-modeler#1123). */
+    public const REQUIRED_CHOICE_MODELLER = '1.9.38';
 
     /** Whether the modeller has {@see CHANGES_MODELLER}: a record's change list with «Undo» in a module. */
     public static function changesOfRecords(): bool

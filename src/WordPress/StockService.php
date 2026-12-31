@@ -1938,8 +1938,23 @@ final class StockService
 
         return [
             'quantity' => $this->modelControls($s->node('line'), [$quantity], 'menge', $formId)[$quantity] ?? '',
-            'kind'     => $this->consumptionLeaves() === [] ? '' : ($this->modelControls($s->node('transaction'), [$kind], self::CONSUMPTION_KIND, $formId, 0, [], [$kind => $s->value('kind_consumption')], [$kind])[$kind] ?? ''),
+            'kind'     => $this->consumptionLeaves() === [] ? '' : $this->requiredKind($this->modelControls($s->node('transaction'), [$kind], self::CONSUMPTION_KIND, $formId, 0, [], [$kind => $s->value('kind_consumption')], [$kind])[$kind] ?? ''),
         ];
+    }
+
+    /**
+     * Earth r80 (1.9.21): «Art» of Ausbuchen is required — without it the form is not sent. From Modeller 1.9.38 on the modeller
+     * marks it (D-1921, `$required` above); an older one has no such option, so its `<select>` gets it here. Goes once
+     * MIN_MODELLER reaches REQUIRED_CHOICE_MODELLER.
+     */
+    private function requiredKind(string $control): string
+    {
+        // D-1422: gated by the modeller's version, not by its methods.
+        if ($control === '' || version_compare((string) \Taxmod\WordPress\Plugin::VERSION, \TaxmodStock\WordPress\Plugin::REQUIRED_CHOICE_MODELLER, '>=')) {
+            return $control;
+        }
+
+        return preg_replace('/<select(?![^>]*\brequired\b)/', '<select required', $control, 1) ?? $control;
     }
 
     /** Earth r83: the posted name of «Art» in {@see consumptionControls()} — '' on a modeller without kinds below «Verbrauch». */

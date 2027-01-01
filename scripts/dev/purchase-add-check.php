@@ -142,7 +142,8 @@ foreach (array_keys($stock->tree()) as $node) {
 // The seed has no group with a naming rule: one of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert»
 // as the rule's one part, under the first group of things.
 $madeRule = [];
-if ($composed === 0) {
+// Earth r105: also where the seed's group asks no manufacturer — the check must see the manufacturer reach the material.
+if ($composed === 0 || ($s->hasNode('manufacturer') && $stock->manufacturerField($composed) === 0)) {
     $under    = (int) (array_keys($stock->tree())[0] ?? 0);
     $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
     $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
@@ -276,6 +277,8 @@ if ($composed > 0 && $controls !== '') {
     if ($maker > 0 && isset($values[$maker])) {
         $held = $new > 0 ? (string) ($stock->tableOf((int) ($stock->things()->nodeOf($new) ?? 0))->first($new, $maker) ?? '') : '';
         $pruefe($held === $values[$maker], 'Earth r105: the manufacturer chosen in the mask is at the new material', (string) wp_json_encode(['maker' => $maker, 'chosen' => $values[$maker], 'held' => $held]));
+    } elseif ($madeRule !== [] && $s->hasNode('manufacturer')) {
+        $pruefe(false, 'Earth r105: the check\'s own group offers a manufacturer in the mask', (string) wp_json_encode(['group' => $composed, 'maker' => $maker, 'values' => $values]));
     } else {
         echo "  skip: the group has no manufacturer to choose in the mask ({$composed})\n";
     }

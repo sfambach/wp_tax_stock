@@ -83,6 +83,36 @@ final class PlausibilityTest extends TestCase
         self::assertSame(0, Plausibility::textPieces('Platine 5x7 cm'));
     }
 
+    /** Stefan 01.01.2027: SPAX «3,5 x 20 mm, 360 Stück» was read as 20 pieces — a size is never a count, «360 Stück» wins. */
+    public function testASizeIsNoCountAndANamedCountWins(): void
+    {
+        self::assertSame(360, Plausibility::textPieces('SPAX Universalschrauben 3,5 x 20 mm, 360 Stück - Senkkopfschrauben mit WIROX Beschichtung, Vollgewinde, Kreuzschlitz Z2, 4CUT Spitze - Holzschrauben 8000000287244'));
+        self::assertSame(0, Plausibility::textPieces('SPAX Universalschrauben 3,5 x 20 mm'));
+        self::assertSame(100, Plausibility::textPieces('Zylinderschraube M3 x 10 mm, 100 Stück'));
+        self::assertSame(10, Plausibility::textPieces('Schraube M3 x 10 Stück'));
+        self::assertSame(0, Plausibility::textPieces('Schraube M3 x 10'));
+        self::assertSame(100, Plausibility::textPieces('Kabelbinder 2x 50 Stück'));
+        self::assertSame(0, Plausibility::textPieces('Lochrasterplatine 10 x 20 cm'));
+        self::assertSame(0, Plausibility::textPieces('Folie 10x20cm'));
+        self::assertSame(0, Plausibility::textPieces('Rohr x 20 mm'));
+        self::assertSame(200, Plausibility::textPieces('Holzschraube 4x40mm 200 St.'));
+        self::assertSame(50, Plausibility::textPieces('Diode 1N4148 x50'));
+    }
+
+    public function testTheSpaxOrderItemIsQuietWhenBoughtAs360AndHintsTheRightCountWhenBoughtAsOne(): void
+    {
+        $text  = 'SPAX Universalschrauben 3,5 x 20 mm, 360 Stück - Holzschrauben';
+        $hints = Plausibility::hints([
+            1 => ['text' => $text, 'quantity' => 1.0, 'pack' => 1],
+            2 => ['text' => $text, 'quantity' => 360.0, 'pack' => 1],
+            3 => ['text' => $text, 'quantity' => 1.0, 'pack' => 360],
+        ], Plausibility::DEFAULT_RULES, self::TODAY);
+
+        self::assertSame([['kind' => Plausibility::PACK, 'pieces' => 360, 'value' => 1.0]], $hints[1] ?? null);
+        self::assertArrayNotHasKey(2, $hints);
+        self::assertArrayNotHasKey(3, $hints);
+    }
+
     public function testArrivalBeforeTheOrderOrInTheFutureIsHinted(): void
     {
         $hints = Plausibility::hints([

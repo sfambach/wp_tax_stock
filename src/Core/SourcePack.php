@@ -67,7 +67,7 @@ final class SourcePack
     {
         $text = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
 
-        if (preg_match_all('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
+        if (preg_match_all('/(?<![\p{L}\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
             foreach ($m as $hit) {
                 if (abs((int) $hit[1] * (int) $hit[2] - $bought) < 1e-7) {
                     return true;
@@ -95,8 +95,8 @@ final class SourcePack
         // «10x stk Buchsenleiste»: ten pieces, the «x» between number and word.
         $text = (string) preg_replace('/(?<![\d])(?<!\d[.,])(\d{1,5})\s*[x×]\s*(?=' . $piece . ')/u', '$1 ', $text);
 
-        // «5 x 10 Stück»: five packs of ten.
-        $text = (string) preg_replace_callback('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
+        // «5 x 10 Stück»: five packs of ten; «M3 x 10 Stück» is a size and ten pieces (01.01.2027).
+        $text = (string) preg_replace_callback('/(?<![\p{L}\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
             $counts[] = (int) $m[1] * (int) $m[2];
 
             return ' ';

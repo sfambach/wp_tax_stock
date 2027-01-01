@@ -96,6 +96,12 @@ final class SourcePackTest extends TestCase
             '50PCS/Lot XH2.54 Right Angle Pin Hea...'                               => 50,
             '10PCS/LOT SN74HC30N DIP14 HD74HC30P ...'                               => 10,
             '(5piece)100% New 74ACT00SCX 74ACT00 ...'                               => 5,
+            // 01.01.2027: a size before the count is no pack of packs; the named count wins.
+            'SPAX Universalschrauben 3,5 x 20 mm, 360 Stück - Holzschrauben'        => 360,
+            'Schraube M3 x 10 Stück'                                                => 10,
+            'Zylinderschraube M3 x 10 mm, 100 Stück'                                => 100,
+            'Lochrasterplatine 10 x 20 cm'                                          => null,
+            'Kabelbinder 2x 50 Stück'                                               => 100,
         ] as $text => $count) {
             self::assertSame($count, SourcePack::countInText((string) $text), (string) $text);
         }

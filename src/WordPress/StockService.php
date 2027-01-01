@@ -5165,8 +5165,9 @@ final class StockService
      *
      * @param list<array{thing: int, firm: int, number: string, price: float, quantity: float, date: string}> $prices
      * @return int how many sources got a price
+     * @param array<int, list<SourceRow>>|null $sources the sources by material, read already (Earth r125: a material just made); null reads them
      */
-    public function rememberSourcePrices(array $prices): int
+    public function rememberSourcePrices(array $prices, ?array $sources = null): int
     {
         $s = $this->structure();
 
@@ -5176,7 +5177,7 @@ final class StockService
 
         $things  = array_values(array_unique(array_map(static fn (array $p): int => $p['thing'], $prices)));
         $stored  = $this->storedPrices($things);
-        $sources = $this->sourcesOfThings($things);
+        $sources ??= $this->sourcesOfThings($things);
         $changes = [];
         $done    = [];
 
@@ -11523,16 +11524,17 @@ final class StockService
 
         // Stefan 01.01.2027 («möglichst vollständige Informationen auch bei uns»): the shop's first price break stays at the new
         // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
-        $unpriced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer, $text('number') !== '' ? $text('number') : $number);
+        $priced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $unpriced];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $priced];
     }
 
     /**
      * @param ?array<string, mixed> $offer
      * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
      */
-    private function rememberOfferPrice(int $thing, int $firm, ?array $offer, string $number): string
+    /** @return string why the price was not written; '' when it was */
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
     {
         if ($offer === null) {
             return '';
@@ -11552,7 +11554,7 @@ final class StockService
             return __('the shop named no price', 'taxmod-stock');
         }
 
-        // The site keeps euros: another currency at the ECB's rate of today, as the cart's prices (pricesInSiteCurrency).
+        // The site keeps euros: another currency at the ECB's rate, as the cart's prices (pricesInSiteCurrency).
         $euro = $this->pricesInSiteCurrency([['price' => (float) $each]], $currency)[0]['price'] ?? null;
 
         if (! is_numeric($euro) || (float) $euro <= 0.0) {
@@ -11560,16 +11562,28 @@ final class StockService
             return sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency);
         }
 
+        // Earth r125: the source just made, read by its material — the very row the act wrote, with its own number; the referrer
+        // lookup of rememberSourcePrices did not see it yet.
+        $this->forgetTables('lager', 'source');
+        $row = array_values(array_filter($this->sourcesOf($this->lagerRecordOf($thing)), static fn (SourceRow $r): bool => $r->part !== null && $r->firm === $firm))[0] ?? null;
+
+        if ($row === null) {
+            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
+        }
+
         try {
-            $this->forgetTables('lager', 'source');
-            $written = $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => $number, 'price' => (float) $euro,
-                'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]]);
+            $written = $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => $row->number, 'price' => (float) $euro,
+                'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]], [$thing => [$row]]);
         } catch (StockError $refused) {
             // The material and its source stand; the page names why the price is missing.
             return $refused->detail !== '' ? $refused->detail : $refused->reason;
         }
 
-        return $written > 0 ? '' : __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
+        if ($written < 1) {
+            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
+        }
+
+        return '';
     }
 
     /**

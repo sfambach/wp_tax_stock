@@ -1158,8 +1158,12 @@ final class StockPage
         // read — the service scoped to them reads their lots, lines and Vorgänge along the references, not the whole book.
         $parentOf = $waits ? [] : $this->stock->variantParents();
         $scope    = $waits ? null : $this->searchScope($list->search, $all, $things, $parentOf);
-        $stock    = $scope === null ? $this->stock : $this->stock->scopedToThings($scope);
-        $ids      = $scope ?? array_keys($all);
+        // Earth 01.01. (Runde 7, Stefan «über 5 sek» for Keramikkondensatoren 1206, 9 rows): with a group chosen and no narrowing
+        // search, only the group's materials are read — their lots, lines and names — not all 2 770 and the whole book.
+        $inGroup  = $waits || $scope !== null || $branch || $group <= 0 ? null
+            : array_values(array_filter(array_keys($all), static fn (int $id): bool => $things->nodeOf($id) === $group));
+        $stock    = $scope === null ? ($inGroup === null ? $this->stock : $this->stock->scopedToThings($inGroup)) : $this->stock->scopedToThings($scope);
+        $ids      = $scope ?? $inGroup ?? array_keys($all);
 
         $packs = $waits ? [] : $this->stock->packsOf($ids);
         // Ladezeit (17.11.2026): a list waiting for a search draws no row, so it reads no book — before, every opening of
@@ -1247,7 +1251,8 @@ final class StockPage
         // D-1479: a parent stands as a row of its own with the sum of its variants' stock.
         $rows     = $this->withParentRows($rows, $parentOf, $technical, $groups, $things);
 
-        if ($waits) {
+        // The group chooser names every group, also where only one group's materials were read.
+        if ($waits || $inGroup !== null) {
             foreach ($things->nodes() as $node) {
                 $groups[$node] ??= $this->stock->path($node);
             }

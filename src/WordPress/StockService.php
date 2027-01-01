@@ -11550,6 +11550,11 @@ final class StockService
             return __('the shop is no firm of the register', 'taxmod-stock');
         }
 
+        // Earth r126: without a price field at «Bezugsquelle» (role source_price) there is nowhere to write it — said so.
+        if (! $this->structure()->hasNode('source') || ! $this->structure()->hasField('source_price')) {
+            return __('the source of supply has no price field', 'taxmod-stock');
+        }
+
         if (! is_numeric($each) || (float) $each <= 0.0) {
             return __('the shop named no price', 'taxmod-stock');
         }

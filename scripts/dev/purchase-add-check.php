@@ -142,12 +142,15 @@ foreach (array_keys($stock->tree()) as $node) {
 // The seed has no group with a naming rule: one of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert»
 // as the rule's one part, under the first group of things.
 $madeRule = [];
-if ($composed === 0) {
+// Earth r105: also where the seed's group asks no manufacturer — the check must see the manufacturer reach the material.
+if ($composed === 0 || ($s->hasNode('manufacturer') && $stock->manufacturerField($composed) === 0)) {
     $under    = (int) (array_keys($stock->tree())[0] ?? 0);
     $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
     $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
         ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
         ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
+        // Earth r105: and a manufacturer, a record field — the mask must bring it into the material, and a word there is a message.
+        ...($s->hasNode('manufacturer') ? [['op' => 'add_field', 'ref' => 'hst', 'node' => '@g', 'name' => '__pa Hersteller', 'target' => $s->node('manufacturer'), 'kind' => 'aggregation', 'multiplicity' => '0..1']] : []),
         ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert']],
     ]] + $stated) : null;
     $stock    = new \TaxmodStock\WordPress\StockService();
@@ -159,33 +162,53 @@ $pruefe($composed > 0 && $controls !== '', 'Earth r103: a group with a naming ru
     (string) wp_json_encode(is_wp_error($madeRule) ? $madeRule->get_error_message() : $madeRule));
 
 if ($composed > 0 && $controls !== '') {
-    // What the modeller draws for the parts, filled: a text gets a word, a choice its first value.
-    $values = [];
-    preg_match_all('/<(input|select)\b[^>]*name="__probe\[(\d+)\][^"]*"[^>]*>(.*?)(?:<\/select>|(?=<))/s', $controls, $found, PREG_SET_ORDER);
+    $seed      = array_values(array_filter(array_keys($stock->tree()), static fn ($n): bool => ! $stock->labelComposedAt((int) $n)))[0] ?? 0;
+    $seedThing = $seed > 0 ? $stock->createThing('__pa seed', (int) $seed) : 0;
+    $answer    = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
+    $demand    = (int) (array_values(array_filter((array) ($answer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+    $key       = 'add-' . $demand;
 
-    foreach ($found as [, $tag, $relation, $inner]) {
-        if (isset($values[$relation])) {
+    // Earth r105: the names come from what the page draws and the maker answers — not from the reader's own key. #922 posted
+    // «newfields_add-N» itself and stayed green while the real fields came as «newfields_addN» and were never read.
+    wp_set_current_user($purchase);
+    $mask   = (new StockPage($stock))->newThingMask($key);
+    $drawn  = preg_match('/<span class="taxmod-stock-maker" data-parts="1"[^>]*data-prefix="([^"]*)"/', $mask, $m) === 1 ? html_entity_decode($m[1]) : '';
+    $prefix = StockPage::fieldPrefix($drawn);
+    $pruefe($prefix !== '' && $prefix === $drawn && $prefix === StockPage::maskFields($key),
+        'Earth r105: the mask, the maker and the reader use one field prefix (' . $drawn . ' → ' . $prefix . ')', $drawn);
+
+    $controls = $stock->namePartControls($composed, $prefix) . $stock->manufacturerControl($composed, $prefix);
+
+    // What the modeller draws, filled with values of its type: a choice or a record its first offer, a plain text a word; a field
+    // whose type the check cannot fill stays empty (Earth r105: a word in «Bauform», a record field, was a white page).
+    $values = [];
+    $q      = preg_quote($prefix, '/');
+    preg_match_all('/<(input|select)\b([^>]*)name="' . $q . '\[(\d+)\]([^"]*)"([^>]*)>(.*?)(?:<\/select>|(?=<))/s', $controls, $found, PREG_SET_ORDER);
+
+    foreach ($found as [, $tag, $before, $relation, $rest, $after, $inner]) {
+        $attributes = $before . ' ' . $after;
+        $type       = preg_match('/\btype="([^"]+)"/', $attributes, $t) === 1 ? strtolower($t[1]) : 'text';
+        $value      = preg_match('/\bvalue="([^"]*)"/', $attributes, $v) === 1 ? html_entity_decode($v[1]) : '';
+
+        if (isset($values[$relation]) || $rest !== '') {
             continue;
         }
 
         if ($tag === 'select') {
-            preg_match('/<option[^>]*value="([^"]+)"/', $inner, $first);
-            $values[$relation] = $first[1] ?? '';
-        } else {
+            preg_match_all('/<option[^>]*value="([^"]+)"/', $inner, $offers);
+            $values[$relation] = (string) (array_values(array_filter($offers[1], static fn (string $o): bool => ctype_digit($o)))[0] ?? $offers[1][0] ?? '');
+        } elseif (($type === 'radio' || $type === 'checkbox') && ctype_digit($value)) {
+            $values[$relation] = $value;
+        } elseif ($type === 'text' && ! str_contains($attributes, 'inputmode')) {
             $values[$relation] = '__pa ' . $relation;
         }
     }
 
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
-    $seed   = array_values(array_filter(array_keys($stock->tree()), static fn ($n): bool => ! $stock->labelComposedAt((int) $n)))[0] ?? 0;
-    $seedThing = $seed > 0 ? $stock->createThing('__pa seed', (int) $seed) : 0;
-    $answer = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
-    $demand = (int) (array_values(array_filter((array) ($answer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
-    $key    = 'add-' . $demand;
+    $maker  = $stock->manufacturerField($composed);
 
     // Refused without any part: no nameless material.
     $before = count((new \TaxmodStock\WordPress\StockService())->table('order')->all($demand, $s->field('order_lines')));
-    wp_set_current_user($purchase);
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
         'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored'];
     delete_transient($notice);
@@ -204,8 +227,30 @@ if ($composed > 0 && $controls !== '') {
     $pruefe($demand > 0 && is_array($said) && ($said['type'] ?? '') === 'error' && $after === $before,
         'Earth r103: a group with a naming rule and no name part filled is refused — no material «#…»', (string) wp_json_encode(['demand' => $demand, 'said' => $said, 'went' => $went, 'before' => $before, 'after' => $after]));
 
+    // A word in a field that holds records is a message, not a white page (CD-10, D-1254).
+    $record = array_key_first(array_filter($values, 'ctype_digit'));
+
+    if ($record !== null) {
+        $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
+            'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', $prefix => [$record => 'kein Satz']];
+        delete_transient($notice);
+        $fatal = '';
+
+        try {
+            (new PurchasePage())->handle();
+        } catch (PurchaseAddRedirect $redirect) {
+        } catch (\Throwable $e) {
+            $fatal = get_class($e) . ': ' . $e->getMessage();
+        }
+
+        $said = get_transient($notice);
+        $pruefe($fatal === '' && is_array($said) && ($said['type'] ?? '') === 'error', 'Earth r105: a word in a record field of the mask is a message, not a white page',
+            (string) wp_json_encode(['fatal' => $fatal, 'said' => $said, 'relation' => $record]));
+    }
+
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
-        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', 'newfields_' . $key => $values];
+        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', $prefix => $values];
+    delete_transient($notice);
 
     try {
         (new PurchasePage())->handle();
@@ -223,8 +268,21 @@ if ($composed > 0 && $controls !== '') {
     }
 
     $label = $new > 0 ? (string) ($stock->recordLabels([$new])[$new] ?? '') : '';
-    $pruefe($new > 0 && trim($label) !== '' && ! str_starts_with($label, '#') && ! str_contains($label, 'ignored'),
-        'Earth r103: with its name parts the material in a group with a naming rule is named by them (' . $label . ')', (string) wp_json_encode(['group' => $composed, 'values' => $values, 'new' => $new]));
+    $words = array_filter($values, static fn (string $v): bool => str_starts_with($v, '__pa '));
+    $pruefe($new > 0 && trim($label) !== '' && ! str_starts_with($label, '#') && ! str_contains($label, 'ignored')
+        && array_filter($words, static fn (string $w): bool => ! str_contains($label, $w)) === [],
+        'Earth r103/r105: with its name parts the material in a group with a naming rule is named by them (' . $label . ')',
+        (string) wp_json_encode(['group' => $composed, 'values' => $values, 'new' => $new, 'said' => get_transient($notice)]));
+
+    if ($maker > 0 && isset($values[$maker])) {
+        $held = $new > 0 ? (string) ($stock->tableOf((int) ($stock->things()->nodeOf($new) ?? 0))->first($new, $maker) ?? '') : '';
+        $pruefe($held === $values[$maker], 'Earth r105: the manufacturer chosen in the mask is at the new material', (string) wp_json_encode(['maker' => $maker, 'chosen' => $values[$maker], 'held' => $held]));
+    } elseif ($madeRule !== [] && $s->hasNode('manufacturer')) {
+        $pruefe(false, 'Earth r105: the check\'s own group offers a manufacturer in the mask', (string) wp_json_encode(['group' => $composed, 'maker' => $maker, 'values' => $values]));
+    } else {
+        echo "  skip: the group has no manufacturer to choose in the mask ({$composed}, field {$maker}, manufacturer node " . ($s->hasNode('manufacturer') ? $s->node('manufacturer') : '-') . '): '
+            . substr((string) preg_replace('/\s+/', ' ', $stock->manufacturerControl($composed, $prefix)), 0, 600) . "\n";
+    }
 }
 
 wp_set_current_user(0);

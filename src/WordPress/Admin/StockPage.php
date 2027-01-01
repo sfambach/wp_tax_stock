@@ -2482,7 +2482,7 @@ final class StockPage
                     . ($kit['content'] === []
                         ? '<span class="taxmod-warning">' . esc_html__('Content missing: enter the «Set-Inhalt» in the material\'s data.', 'taxmod-stock') . '</span>'
                         : esc_html(sprintf(/* translators: %d: parts */ _n('%d kind of part, see «Kit content» under Stock', '%d kinds of parts, see «Kit content» under Stock', count($kit['content']), 'taxmod-stock'), count($kit['content'])))) . '</p>')
-                . (isset($this->stock->retiredThings()[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
+                . (isset($this->stock->retiredAmong([$thing])[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
                 . $this->discontinuedNote($thing)
                 . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
         ];
@@ -6635,7 +6635,7 @@ final class StockPage
         $icon    = ListPage::ICON_DELETE;
 
         // F42 step 2: a material laid still comes back here (D-1611).
-        if (isset($this->stock->retiredThings()[$thing])) {
+        if (isset($this->stock->retiredAmong([$thing])[$thing])) {
             return $this->retireForm($thing, 'materialaktivieren', __('Reactivate', 'taxmod-stock'), __('Reactivate material', 'taxmod-stock'),
                 '<p>' . esc_html__('Show this material again in lists, search and choosers?', 'taxmod-stock') . '</p>', 'undo');
         }
@@ -6847,7 +6847,7 @@ final class StockPage
             $first     = $preferred === [] ? [] : array_map(static fn (array $hit): array => $hit + ['preferred' => true], $this->stock->thingHits($preferred));
             $hits      = [...$first, ...array_values(array_filter($hits, static fn (array $hit): bool => ! in_array($hit['id'], $preferred, true)))];
             // F42 step 2: a retired material is no hit — not even scanned or preferred.
-            $retired   = $this->stock->retiredThings();
+            $retired   = $this->stock->retiredAmong(array_map(static fn (array $hit): int => (int) $hit['id'], $hits));
             $hits      = array_values(array_filter($hits, static fn (array $hit): bool => ! isset($retired[(int) $hit['id']])));
 
             // D-1500: a hit with stock says its quantity in the material's own unit — shown only; bookings take the unit of the material.
@@ -6997,9 +6997,10 @@ final class StockPage
         Acts::ajaxNonce(self::THING_BRANCH);
 
         try {
-            $retired = $this->stock->retiredThings();
+            $things  = $this->stock->branchThings(absint($_GET['node'] ?? 0));
+            $retired = $this->stock->retiredAmong(array_map(static fn (array $hit): int => (int) $hit['id'], $things));
             // F42 step 2: a group opened in the tree dialog leaves its retired materials out.
-            $things  = array_values(array_filter($this->stock->branchThings(absint($_GET['node'] ?? 0)), static fn (array $hit): bool => ! isset($retired[(int) $hit['id']])));
+            $things  = array_values(array_filter($things, static fn (array $hit): bool => ! isset($retired[(int) $hit['id']])));
             // Live-Check 02.12.: the tree dialog shows «node» beside the material — the group's name, as the search gives it, not its id.
             $tree   = $this->stock->pickerTree();
             $things = array_map(static fn (array $hit): array => ['node' => (string) ($tree[$hit['node']]['name'] ?? '')] + $hit, $things);

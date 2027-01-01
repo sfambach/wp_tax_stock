@@ -6801,6 +6801,30 @@ final class StockService
 
     private ?array $retired = null;
 
+    /**
+     * Earth 01.01. (Runde 6): which of these materials are laid still — the field «Stillgelegt» of just these, not {@see retiredThings()}
+     * over every material (things() read the stock and lot tables and the names of all 2 770 materials for 30 hits).
+     *
+     * @param list<int> $things
+     * @return array<int, true> material → laid still
+     */
+    public function retiredAmong(array $things): array
+    {
+        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+
+        if ($this->retired !== null) {
+            return array_intersect_key($this->retired, array_flip($things));
+        }
+
+        if ($things === [] || ! $this->structure()->hasField('retired')) {
+            return [];
+        }
+
+        $words = $this->fieldWords($things, ['retired'])['retired'] ?? [];
+
+        return array_fill_keys(array_keys(array_filter($words, static fn (string $word): bool => $word === '1')), true);
+    }
+
     /** F42 step 2: whether a material can be laid still — the model has the field and nothing of it is in stock. */
     public function thingRetireRefused(int $thing): string
     {

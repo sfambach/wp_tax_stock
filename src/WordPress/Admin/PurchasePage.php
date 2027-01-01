@@ -472,6 +472,15 @@ final class PurchasePage
         $into   = $p->passedInto($orders, $purchases)[$demand] ?? [];
         $ended  = $lines === [] && $into !== [];
         $from   = in_array($from = sanitize_key((string) ($_GET['tab'] ?? '')), ['beendet', 'archiviert'], true) && $ended ? $from : 'bedarf';
+        // Stefan 01.01.2027 «würde den Bedarf gerne umbenennen, geht aber nicht»: the demand's name (and description) editable in its
+        // head, as an order's head is (Stefan 09.12.); «Speichern» in the bar saves it with the quantities.
+        $save    = self::quantitiesForm($demand);
+        $this->drawnForm = true;
+        $named   = array_flip(array_filter([$s->field('label'), $s->hasField('description') ? $s->field('description') : 0]));
+        $names   = $view === 'aenderungen' ? [] : array_intersect_key($this->stock->orderHeadControls($demand, $save), $named);
+        $rename  = ($names === [] ? '' : ListPage::form(array_values(array_map(static fn (array $f): array => ['label' => $f['name'], 'control' => $f['control']], $names))))
+            . '<form method="post" id="' . esc_attr($save) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . $this->hidden('quantities', 'bedarf')
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>';
         $passed = $into === [] ? '' : '<p>' . esc_html__('Gone into:', 'taxmod-stock') . ' ' . implode(', ', array_map(fn (int $o): string => \Taxmod\WordPress\Admin\Link::to($this->orderLink($o, $orders), (string) $orders->first($o, $s->field('label')) ?: '#' . $o), $into)) . '</p>';
 
         return [
@@ -485,13 +494,13 @@ final class PurchasePage
             'head'      => ['record' => $demand, 'facts' => [[__('Positions', 'taxmod-stock'), esc_html((string) count($lines))],
                 ...($s->hasField('order_status') ? [[__('Status', 'taxmod-stock'), esc_html(self::stageLabels()[$stages['overall']]), (int) $s->field('order_status')]] : [])],
                 'pictures' => $this->linePictures($lines, $purchases)],
-            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
+            'summary'   => $rename . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodStock\WordPress\Plugin::leaves() . '>' . $this->hidden('move', 'bedarf')
                 . '<input type="hidden" name="order" value="' . esc_attr((string) $demand) . '"></form>',
             'status'    => $this->demandSteps($demand, $from, $stages, $filter),
             'views'     => \Taxmod\WordPress\Admin\StatusBar::views([['positionen', __('Positions', 'taxmod-stock'), count($lines) + count($sourced)], ['aenderungen', __('Changes', 'taxmod-stock')]], $view,
                 static fn (string $tab): string => self::url(['tab' => $from, 'bedarf' => $demand, 'ansicht' => $tab === 'aenderungen' ? $tab : ''])),
             // D-1743 (Stefan 10.12. «Spalte hinzufügen, Shop wählen, Spalte bietet BOM-Download»): «＋ Shop» adds a column.
-            'bar'       => $view === 'aenderungen' ? '' : \Taxmod\WordPress\Admin\Bar::buttons([[...($lines === [] ? [] : [$this->saveQuantities($demand)]), ...($ended ? [$this->button('again', $demand, 0, __('Copy as new demand', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
+            'bar'       => $view === 'aenderungen' ? '' : \Taxmod\WordPress\Admin\Bar::buttons([[$this->saveQuantities($demand), ...($ended ? [$this->button('again', $demand, 0, __('Copy as new demand', 'taxmod-stock'), 'beendet', false)] : []), $this->addDialog($demand, 'bedarf'),
                 ...($lines === [] ? [] : [$this->addShop($demand)]),
                 ...($lines === [] || $this->stock->askedFirms($demand) === [] ? [] : [$this->button('askall', $demand, 0, __('Query all shops', 'taxmod-stock'), 'bedarf', false)]),
                 ...(array_filter($matrix['numbers'] ?? [], static fn (?array $p): bool => $p === null) === [] || ! \TaxmodStock\WordPress\Ai\Assistant::usable() ? [] : [$this->button('suggestnumbers', $demand, 0, __('Propose numbers', 'taxmod-stock'), 'bedarf', false)]),

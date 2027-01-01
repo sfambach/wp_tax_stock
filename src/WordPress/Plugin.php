@@ -242,7 +242,7 @@ final class Plugin
     }
 
     /** D-XXXX: from this modeller on `OrderReported` carries the purchases a message names (`lines`, wp-taxonomy-modeler#1137); the Prüftor sets the released version. */
-    public const REPORTED_LINES_MODELLER = '1.9.42';
+    public const REPORTED_LINES_MODELLER = '1.9.43';
 
     /** Whether the modeller has {@see REPORTED_LINES_MODELLER}: an order report may name only some purchases. */
     public static function hasReportedLines(): bool

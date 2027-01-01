@@ -10596,6 +10596,17 @@ final class StockPage
             // Earth r103 (F37): a group that composes the designation asks its name parts; the designation row hides and empties.
             . 'if(m.dataset.nameField){var l=d.querySelector("[name=\""+m.dataset.nameField+"\"]"),lr=l&&(l.closest(".taxmod-form-row")||l.parentNode);var c=!!(j.data&&j.data.composed);if(l){if(c){l.value="";}lr.hidden=c;}}});}'
             . 'function makers(){document.querySelectorAll(".taxmod-stock-maker").forEach(maker);}window.taxmodStockMakers=makers;'
+            // Stefan 01.01.2027 («47 nF 1206 … nicht in den Positionsdialog übernommen»): in a group with a naming rule the hidden
+            // designation carries what the parts say — the chooser shows «+ 47 nF · 1206» after «Übernehmen». The server forms the name
+            // itself and never writes the typed one there (F37).
+            . 'function preview(m){if(!m.dataset.parts||!m.dataset.nameField){return;}var d=m.closest(".taxmod-dialog-panel")||document,l=d.querySelector("[name=\""+m.dataset.nameField+"\"]");'
+            . 'if(!l||!(l.closest(".taxmod-form-row")||l.parentNode).hidden){return;}var out=[];m.querySelectorAll(":scope > label").forEach(function(p){var w=[];'
+            . 'p.querySelectorAll("select,input").forEach(function(e){if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){w.push(o.text.trim());}}'
+            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var t=(e.closest("label")||e.parentNode).textContent.trim();if(t){w.push(t);}}}'
+            . 'else if(e.type!=="hidden"&&e.value.trim()!==""){w.push(e.value.trim());}});if(w.length){out.push(w.join(" "));}});l.value=out.join(" · ");}'
+            . 'document.addEventListener("input",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
+            . 'document.addEventListener("change",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}},true);'
+            . 'document.addEventListener("taxmod-record-picked",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
             . 'document.addEventListener("change",function(e){if(!e.target.closest||!e.target.closest(".taxmod-stock-maker")){makers();}});makers();'
             . '})();');
     }

@@ -220,7 +220,8 @@ foreach (array_keys($stock->tree()) as $node) {
 // as the rule's one part, under the first group of things.
 $madeRule = [];
 // Earth r105: also where the seed's group asks no manufacturer — the check must see the manufacturer reach the material.
-if ($composed === 0 || ($s->hasNode('manufacturer') && $stock->manufacturerField($composed) === 0)) {
+// Stefan 01.01.2027 (47 nF · 1206 not made): always a group of the check's own, with a unit value among its parts as «Kapazität».
+if (true) {
     $under    = (int) (array_keys($stock->tree())[0] ?? 0);
     $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
     $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
@@ -228,7 +229,8 @@ if ($composed === 0 || ($s->hasNode('manufacturer') && $stock->manufacturerField
         ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
         // Earth r105: and a manufacturer, a record field — the mask must bring it into the material, and a word there is a message.
         ...($s->hasNode('manufacturer') ? [['op' => 'add_field', 'ref' => 'hst', 'node' => '@g', 'name' => '__pa Hersteller', 'target' => $s->node('manufacturer'), 'kind' => 'aggregation', 'multiplicity' => '0..1']] : []),
-        ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert']],
+        ['op' => 'add_field', 'ref' => 'kap', 'node' => '@g', 'name' => '__pa Kapazität', 'target' => 4232, 'kind' => 'composition', 'multiplicity' => '0..1'],
+        ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert', '@kap']],
     ]] + $stated) : null;
     $stock    = new \TaxmodStock\WordPress\StockService();
     $composed = (int) (is_array($madeRule) ? ($madeRule['refs']['g'] ?? 0) : 0);
@@ -284,6 +286,30 @@ if ($composed > 0 && $controls !== '') {
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
     $maker  = $stock->manufacturerField($composed);
 
+    // Stefan 01.01.2027: a part drawn one level deeper (a unit value: «47» and its unit) is posted as the page posts it — every
+    // control of the parts filled by its type, the names as drawn, read back like PHP reads a form.
+    $pairs = [];
+
+    foreach ($found as [, $tag, $before, $relation, $rest, $after, $inner]) {
+        $attributes = $before . ' ' . $after;
+        $type       = preg_match('/\btype="([^"]+)"/', $attributes, $t) === 1 ? strtolower($t[1]) : 'text';
+        $field      = $prefix . '[' . $relation . ']' . html_entity_decode($rest);
+
+        if ($rest === '' || $type === 'hidden' || isset($pairs[$field])) {
+            continue;
+        }
+
+        if ($tag === 'select') {
+            preg_match_all('/<option[^>]*value="([^"]+)"/', $inner, $offers);
+            $pairs[$field] = (string) ($offers[1][0] ?? '');
+        } elseif ($type === 'text' || $type === 'number') {
+            $pairs[$field] = '47';
+        }
+    }
+
+    parse_str(http_build_query(array_filter($pairs, static fn (string $v): bool => $v !== '')), $deep);
+    $posted = array_replace_recursive($values, (array) ($deep[$prefix] ?? []));
+
     // Refused without any part: no nameless material.
     $before = count((new \TaxmodStock\WordPress\StockService())->table('order')->all($demand, $s->field('order_lines')));
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
@@ -326,7 +352,7 @@ if ($composed > 0 && $controls !== '') {
     }
 
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
-        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', $prefix => $values];
+        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', $prefix => $posted];
     delete_transient($notice);
 
     try {
@@ -349,7 +375,14 @@ if ($composed > 0 && $controls !== '') {
     $pruefe($new > 0 && trim($label) !== '' && ! str_starts_with($label, '#') && ! str_contains($label, 'ignored')
         && array_filter($words, static fn (string $w): bool => ! str_contains($label, $w)) === [],
         'Earth r103/r105: with its name parts the material in a group with a naming rule is named by them (' . $label . ')',
-        (string) wp_json_encode(['group' => $composed, 'values' => $values, 'new' => $new, 'said' => get_transient($notice)]));
+        (string) wp_json_encode(['group' => $composed, 'values' => $posted, 'new' => $new, 'said' => get_transient($notice)]));
+    $pruefe($pairs === [] || str_contains($label, '47'), 'Stefan 01.01.2027: a unit value among the name parts («47 nF») reaches the material and its name (' . $label . ')',
+        (string) wp_json_encode(['pairs' => $pairs, 'said' => get_transient($notice)]));
+    $pruefe($madeRule === [] || $pairs !== [], 'the check\'s own group draws its unit value part one level deeper', (string) substr($controls, 0, 800));
+    // The mask shows what the parts say after «Übernehmen»: its script fills the hidden designation (the chooser's «+ …»).
+    $pruefe(str_contains(StockPage::makerScript() . (string) ($GLOBALS['wp_scripts']->registered['taxmod-stock-maker']->extra['after'][1] ?? ''), 'preview(')
+        || str_contains((string) wp_json_encode($GLOBALS['wp_scripts']->registered['taxmod-stock-maker'] ?? null), 'preview('),
+        'Stefan 01.01.2027: the maker script writes the parts into the hidden designation, so the chooser shows the new material');
 
     if ($maker > 0 && isset($values[$maker])) {
         $held = $new > 0 ? (string) ($stock->tableOf((int) ($stock->things()->nodeOf($new) ?? 0))->first($new, $maker) ?? '') : '';

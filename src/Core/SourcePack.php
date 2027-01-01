@@ -62,10 +62,27 @@ final class SourcePack
         return $count === null ? $this : new self($count * max(1, $unit), '', 0, true);
     }
 
+    /**
+     * The text with umlauts as one character: shops (Amazon 01.01.2027) send «Stu\u{0308}ck» — «u» plus a combining diaeresis —
+     * which no «Stück» matches. Without the intl extension the German umlauts are composed by hand.
+     */
+    public static function composed(string $text): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $done = \Normalizer::normalize($text, \Normalizer::FORM_C);
+
+            if (is_string($done)) {
+                return $done;
+            }
+        }
+
+        return str_replace(["a\u{0308}", "o\u{0308}", "u\u{0308}", "A\u{0308}", "O\u{0308}", "U\u{0308}"], ['ä', 'ö', 'ü', 'Ä', 'Ö', 'Ü'], $text);
+    }
+
     /** Whether the text names packs × content («1 × 10 Stück») whose product is what the purchase holds. */
     private static function namesPiecesOf(string $text, float $bought): bool
     {
-        $text = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+        $text = mb_strtolower(str_replace("\u{00A0}", ' ', self::composed($text)));
 
         if (preg_match_all('/(?<![\p{L}\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
             foreach ($m as $hit) {
@@ -83,7 +100,7 @@ final class SourcePack
     /** The one count of pieces the text names, more than one; null where it names none or several different ones. */
     public static function countInText(string $text): ?int
     {
-        $text   = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+        $text   = mb_strtolower(str_replace("\u{00A0}", ' ', self::composed($text)));
         $piece  = self::PIECE;
         $counts = [];
 

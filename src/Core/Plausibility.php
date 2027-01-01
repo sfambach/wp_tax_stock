@@ -100,10 +100,11 @@ final class Plausibility
      * The pieces a text names for one order item — «100 Stück», «x100», «100pcs», «100 St.»; 0 when it names none or several.
      * A count named with a piece word wins and is read as the goods receipt reads it ({@see SourcePack::countInText()}, «2x 50
      * Stück» = 100). Only without one does a bare «x100» count — never as part of a size: «3,5 x 20 mm», «10 x 20 cm» and
-     * «M3 x 10» name no pieces (Stefan 01.01.2027, SPAX «3,5 x 20 mm, 360 Stück» read as 20).
+     * «M3 x 10» name no pieces (Stefan 01.01.2027, SPAX «3,5 x 20 mm, 360 Stu\u{0308}ck» from Amazon read as 20).
      */
     public static function textPieces(string $text): int
     {
+        $text  = SourcePack::composed($text);
         $named = SourcePack::countInText($text);
 
         if ($named !== null) {

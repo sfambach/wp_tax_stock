@@ -99,6 +99,7 @@ final class SourcePackTest extends TestCase
             // 01.01.2027: a size before the count is no pack of packs; the named count wins.
             'SPAX Universalschrauben 3,5 x 20 mm, 360 Stück - Holzschrauben'        => 360,
             'Schraube M3 x 10 Stück'                                                => 10,
+            "SPAX 3,5 x 20 mm, 360 Stu\u{0308}ck (Amazon, combining diaeresis)"      => 360,
             'Zylinderschraube M3 x 10 mm, 100 Stück'                                => 100,
             'Lochrasterplatine 10 x 20 cm'                                          => null,
             'Kabelbinder 2x 50 Stück'                                               => 100,

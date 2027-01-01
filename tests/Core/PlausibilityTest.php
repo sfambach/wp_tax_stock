@@ -88,6 +88,8 @@ final class PlausibilityTest extends TestCase
     {
         self::assertSame(360, Plausibility::textPieces('SPAX Universalschrauben 3,5 x 20 mm, 360 Stück - Senkkopfschrauben mit WIROX Beschichtung, Vollgewinde, Kreuzschlitz Z2, 4CUT Spitze - Holzschrauben 8000000287244'));
         self::assertSame(0, Plausibility::textPieces('SPAX Universalschrauben 3,5 x 20 mm'));
+        // The live text from Amazon: «ü» as «u» + combining diaeresis.
+        self::assertSame(360, Plausibility::textPieces("SPAX Universalschrauben 3,5 x 20 mm, 360 Stu\u{0308}ck - Senkkopfschrauben mit WIROX Beschichtung, Vollgewinde, Kreuzschlitz Z2, 4CUT Spitze - Holzschrauben 8000000287244"));
         self::assertSame(100, Plausibility::textPieces('Zylinderschraube M3 x 10 mm, 100 Stück'));
         self::assertSame(10, Plausibility::textPieces('Schraube M3 x 10 Stück'));
         self::assertSame(0, Plausibility::textPieces('Schraube M3 x 10'));

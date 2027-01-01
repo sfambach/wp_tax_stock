@@ -6451,7 +6451,7 @@ final class StockPage
             . 'function byWord(els,t){var best=null;opts(els).forEach(function(o){var w=o.t.trim();if(w&&word(t,w)&&(!best||w.length>best.t.trim().length)){best=o;}});return best?pick(els,best.v):false;}'
             . 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest(".taxmod-stock-shop-fill");if(!b){return;}e.preventDefault();'
             . 'var d=b.closest(".taxmod-dialog-panel")||b.closest("form")||document,note=b.parentNode.querySelector(".taxmod-stock-shop-fill-note");'
-            . 'var g=d.querySelector("input[name=\""+b.dataset.group+"\"]:checked")||d.querySelector("select[name=\""+b.dataset.group+"\"]"),p=d.querySelector("[name=\""+b.dataset.part+"\"]"),s=d.querySelector("[name=\""+b.dataset.shop+"\"]");'
+            . 'var g=d.querySelector("input[name=\""+b.dataset.group+"\"]:checked")||d.querySelector("select[name=\""+b.dataset.group+"\"]"),p=d.querySelector("[name=\""+b.dataset.part+"\"]"),s=d.querySelector("[name=\""+b.dataset.shop+"\"]:checked")||d.querySelector("select[name=\""+b.dataset.shop+"\"]");'
             . 'if(!g||!g.value){note.textContent=need;return;}note.textContent=busy;'
             . 'fetch(u+"&number="+encodeURIComponent(p?p.value:"")+"&shop="+encodeURIComponent(s?s.value:"")+"&group="+encodeURIComponent(g.value),{credentials:"same-origin"}).then(function(x){return x.json();}).then(function(j){'
             . 'var a=j&&j.data||{};note.textContent=a.note||"";if(!a.found){return;}var t=((a.description||"")+" "+(a.maker_number||"")+" "+(a.maker||"")).toLowerCase(),used={};'
@@ -6516,7 +6516,7 @@ final class StockPage
             // Stage 2.0 items 75/77, as in «Neues Material» of the lists: the shops fill designation, maker number and source.
             // Stefan 01.01.2027 («nur den Shop auswählen … und dann gibst du die Artikelnummer dazu»): the shop first, then its number.
             ...($part === '' ? [] : [['label' => __('Shop', 'taxmod-stock'), 'control' => $this->supplierSelect($part . 'shop'),
-                'hint' => __('Optional: only this shop is asked for the number; it becomes the source of supply.', 'taxmod-stock')]]),
+                'hint' => __('Optional: only this shop is asked for the number; it becomes the source of supply. Empty: any shop.', 'taxmod-stock')]]),
             ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40])
                 // Stefan 01.01.2027 («einfüllen einfach, und der Benutzer kann es nochmal anpassen»): the shop's data into the mask.
                 . ' <button type="button" class="button taxmod-stock-shop-fill" data-part="' . esc_attr($part) . '" data-shop="' . esc_attr($part . 'shop') . '" data-group="' . esc_attr($group) . '" data-name="' . esc_attr($name) . '">'
@@ -10599,13 +10599,13 @@ final class StockPage
         return absint($_POST['newpartshop'] ?? 0);
     }
 
-    /** The shops of the register to choose in the mask — the standard shops first, then the others. */
+    /**
+     * Stefan 01.01.2027 («Shop Selector ist nicht mit Suche, ist nicht diese Baumansicht»): the shop is chosen in the one record
+     * chooser of the register's firms (field, tree, search — D-1182, D-1684), as on the purchase pages; empty is «any shop».
+     */
     private function supplierSelect(string $name): string
     {
-        $firms = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
-        $first = array_intersect_key($firms, array_flip($this->stock->standardShops()));
-
-        return \Taxmod\WordPress\Draw\SelectMarkup::of($name, array_map('strval', $first + $firms), null, true, nothingWord: __('any shop', 'taxmod-stock'));
+        return FirmChoice::field($name, $this->stock->firmTree(), null);
     }
 
     public static function postedNewPart(): string

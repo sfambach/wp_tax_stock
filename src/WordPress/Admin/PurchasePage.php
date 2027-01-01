@@ -1303,7 +1303,8 @@ final class PurchasePage
                 // D-1743: in a demand the shops are the columns; the position's number and sources live in its material.
                 $rows .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
                     . '<br><span class="description">' . esc_html($thing > 0 ? \Taxmod\WordPress\Admin\ObjectNumber::text('M', $thing) : '#' . $line) . '</span>' . ($bezug[$line] ?? '')
-                    . ($tab === 'bedarf' && $thing > 0 ? $this->numberHint($order, $thing, $matrix) : ''),
+                    . ($tab === 'bedarf' && $thing > 0 ? $this->numberHint($order, $thing, $matrix) : '')
+                    . $this->boardLine($thing, (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1)),
                     ListPage::field(InputKind::Number, 'quantity[' . $line . ']', (string) ($purchases->first($line, $s->field('purchase_quantity')) ?? '1'), ['min' => '0', 'step' => 'any', 'size' => '5', 'form' => $quantities, 'label' => __('Quantity', 'taxmod-stock')]),
                     ...$this->shopCells($order, $line, $matrix),
                     '<span class="taxmod-stock-row-actions taxmod-row-actions">' . $acts . '</span>',
@@ -1313,7 +1314,8 @@ final class PurchasePage
             }
 
             $rows  .= '<tr><th scope="row" class="check-column">' . $tick . '</th><td>' . implode('</td><td>', [...$picture($thing), ($thing > 0 ? \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($thing, 'einkauf'), (string) $purchases->first($line, $s->field('label'))) : esc_html((string) $purchases->first($line, $s->field('label'))))
-                . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? ''),
+                . ' <span class="description">#' . esc_html((string) $line) . '</span>' . ($bezug[$line] ?? '')
+                . $this->boardLine($thing, (float) ($purchases->first($line, $s->field('purchase_quantity')) ?? 1)),
                 ($link === null ? esc_html($number === '' ? '—' : $number) : \Taxmod\WordPress\Admin\Link::to($link, $number))
                 . ($at->stale === '' ? '' : '<br><del class="description" title="' . esc_attr(sprintf(/* translators: %1$s: number of another firm, %2$s: supplier */ __('%1$s is another company\'s number, not valid at %2$s', 'taxmod-stock'), $at->stale, $merchant)) . '">' . esc_html($at->stale) . '</del>')
                 . ($tab === 'bedarf' && $thing > 0 ? $this->sourceLinks($sources[$thing] ?? [], $linkAt) : '')
@@ -2266,6 +2268,30 @@ final class PurchasePage
         $purchases = $this->stock->table('purchase');
 
         return array_values(array_unique(array_filter(array_map(static fn (int $line): int => (int) ($purchases->first($line, $s->field('purchase_model')) ?? 0), $positions))));
+    }
+
+    /**
+     * Stefan 01.01.2027 («Platine bei JLCPCB bestellen», Karte «Gerber + Werte an der Position»): under a bare board's line what
+     * the modules give for ordering its revision — the Gerber zip (Fertigung), the values in the fab's words (JLCPCB). Filter
+     * `taxmod_board_order_line` (list of escaped HTML pieces, revision, quantity); an element with `data-taxmod-copy` copies its value.
+     */
+    private function boardLine(int $thing, float $quantity): string
+    {
+        $revision = $thing > 0 ? $this->stock->boardRevision($thing) : 0;
+
+        if ($revision <= 0) {
+            return '';
+        }
+
+        $parts = array_values(array_filter(array_map('strval', (array) apply_filters('taxmod_board_order_line', [], $revision, $quantity))));
+
+        if ($parts === []) {
+            return '';
+        }
+
+        wp_enqueue_script('taxmod-stock-copy-value', plugins_url('assets/copy-value.js', dirname(__DIR__, 3) . '/wp_tax_stock.php'), [], (string) TAXMOD_STOCK_VERSION, true);
+
+        return '<br><span class="taxmod-board-line">' . implode(' · ', $parts) . '</span>';
     }
 
     /**

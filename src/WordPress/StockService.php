@@ -16838,6 +16838,28 @@ final class StockService
         return $this->bareBoards = array_fill_keys(array_map('intval', $this->table('bare_board')->ids()), true);
     }
 
+    /** @var array<int, int>|null bare board → its revision */
+    private ?array $boardRevisions = null;
+
+    /** Stefan 01.01.2027: the revision a bare board material is made for, 0 for none. */
+    public function boardRevision(int $thing): int
+    {
+        if ($this->boardRevisions === null) {
+            $this->boardRevisions = [];
+            $s = $this->structure();
+
+            if ($this->bareBoards() !== [] && $s->hasField('bare_board_revision')) {
+                $boards = $this->table('bare_board');
+
+                foreach ($boards->ids() as $board) {
+                    $this->boardRevisions[(int) $board] = (int) ($boards->first($board, $s->field('bare_board_revision')) ?? 0);
+                }
+            }
+        }
+
+        return $this->boardRevisions[$thing] ?? 0;
+    }
+
     /**
      * Stefan 01.01.2027: the shops a demand of these materials starts with — bare boards only: the board makers; none: the
      * standard shops; both: both.

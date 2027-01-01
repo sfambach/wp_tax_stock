@@ -6391,7 +6391,14 @@ final class StockPage
 
         Acts::ajaxNonce(self::MAKER);
         $prefix = (string) preg_replace('/[^A-Za-z0-9_]/', '', (string) ($_GET['prefix'] ?? ''));
-        wp_send_json_success(['html' => $prefix === '' ? '' : $this->stock->manufacturerControl(absint($_GET['group'] ?? 0), $prefix)]);
+        $group  = absint($_GET['group'] ?? 0);
+
+        // Earth r103 (F37): the name parts of a group with a naming rule, and whether it composes the designation.
+        if (! empty($_GET['parts'])) {
+            wp_send_json_success(['html' => $prefix === '' ? '' : $this->stock->namePartControls($group, $prefix), 'composed' => $group > 0 && $this->stock->labelComposedAt($group)]);
+        }
+
+        wp_send_json_success(['html' => $prefix === '' ? '' : $this->stock->manufacturerControl($group, $prefix)]);
     }
 
     /** D-1072 in the count: group and name asked in the row's dialog; the material is made when the count is booked. */
@@ -6405,13 +6412,16 @@ final class StockPage
      * in the page's form and the material is made with its booking. Stefan 20.12. «dann brauchen wir aber nur einen Button»: it has
      * no opener of its own — the material chooser's «+» and the tree's «anlegen» open it (`mask`, {@see self::recordPicker()}).
      */
-    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = '', string $part = ''): string
+    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = '', bool $nameParts = false, string $part = ''): string
     {
         $chooser = $this->stock->groupChooser($group, $groupValue, '', '', true);
         $body    = self::actForm([
             ['label' => __('Group', 'taxmod-stock'), 'control' => $chooser],
             // e2e 20261204-072647-s3: the hint is escaped text, the similar list is markup — it goes with the control.
             ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $name, $nameValue, ['size' => 40]) . SimilarHint::element('material', $name), 'hint' => $hint],
+            // Earth r103 (F37): where the group composes the designation, its name parts are asked and the designation row hides.
+            ...($nameParts ? [['label' => __('Name parts', 'taxmod-stock'), 'control' => '<span class="taxmod-stock-maker" data-parts="1" data-name-field="' . esc_attr($name) . '" data-group-field="' . esc_attr($group) . '" data-prefix="' . esc_attr($fields) . '"></span>',
+                'hint' => __('The group composes the designation from these fields.', 'taxmod-stock')]] : []),
             ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
             // Stage 2.0 items 75/77, as in «Neues Material» of the lists: the shops fill designation, maker number and source.
             ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40]),
@@ -10384,7 +10394,29 @@ final class StockPage
         $switch = 'taxmod-stock-new-' . $key;
         $picker = $this->recordPicker($name, null, '', create: true, mask: ['mask' => $switch, 'mask-name' => 'newname']);
 
-        return '<span class="' . self::NEEDS_MATERIAL . '" data-new-group="newgroup">' . $picker . '</span>' . $this->modellerAssets(false);
+        return '<span class="' . self::NEEDS_MATERIAL . '" data-new-group="newgroup">' . $picker . '</span>' . $this->modellerAssets(false) . self::maskGroupScript();
+    }
+
+    /**
+     * Earth r103: «anlegen» in the tree after choosing a group opens the mask with that group chosen — the group marked on the
+     * tree's left is taken into the mask's group chooser (`newgroup`) when the mask opens with none. Once per page.
+     */
+    private static function maskGroupScript(): string
+    {
+        static $printed = false;
+
+        if ($printed) {
+            return '';
+        }
+
+        $printed = true;
+
+        return PageAssets::script('taxmod-stock-mask-group', '(function(){var last="";'
+            . 'document.addEventListener("click",function(e){var b=e.target instanceof Element?e.target.closest(".taxmod-browse-create"):null;if(!b){return;}'
+            . 'var d=b.parentElement;while(d&&!d.querySelector(".taxmod-browse-node")){d=d.parentElement;}var n=d?d.querySelector(".taxmod-browse-node.is-active"):null;last=n?String(n.getAttribute("data-node")||""):"";},true);'
+            . 'document.addEventListener("change",function(e){var t=e.target;if(!last||!t||!t.checked||!t.id||t.id.indexOf("taxmod-stock-new-")!==0){return;}'
+            . 'var f=t.form||t.closest("form")||document;if(f.querySelector(\'input[name="newgroup"]:checked\')){last="";return;}'
+            . 'var r=f.querySelector(\'input[name="newgroup"][value="\'+last+\'"]\');last="";if(r){r.checked=true;r.dispatchEvent(new Event("change",{bubbles:true}));}});})();');
     }
 
     /**
@@ -10394,7 +10426,7 @@ final class StockPage
     public function newThingMask(string $key): string
     {
         return current_user_can(StockRights::ofKind('materialanlegen'))
-            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', 'newfields_' . $key, __('Created with «Add».', 'taxmod-stock'), part: 'newpart') : '';
+            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', 'newfields_' . $key, __('Created with «Add».', 'taxmod-stock'), nameParts: true, part: 'newpart') . self::makerScript() : '';
     }
 
     /**
@@ -10410,13 +10442,33 @@ final class StockPage
             return $thing;
         }
 
-        $label = sanitize_text_field(wp_unslash((string) ($_POST['newname'] ?? '')));
+        $label = self::typedLine((string) ($_POST['newname'] ?? ''));
         $part  = self::postedNewPart();
-        // D-1255: the manufacturer asked in the mask goes into the new material.
-        $maker = $this->stock->manufacturerTyped((array) wp_unslash($_POST['newfields_' . $key] ?? []), $group);
+        // D-1255: the manufacturer asked in the mask goes into the new material; Earth r103 (F37): the name parts as well.
+        $typed = (array) wp_unslash($_POST['newfields_' . $key] ?? []);
+        $parts = $this->stock->namePartsTyped($typed, $group);
 
-        return $part === '' ? $this->stock->createThing($label, $group, $maker)
-            : (int) $this->stock->createThingFromPart($label, $group, $part, $maker)['thing'];
+        // A group with a naming rule and no part filled would make a material without a name («#97978», Earth r103).
+        if ($parts === [] && $this->stock->namePartFields($group) !== []) {
+            throw StockError::thingWithoutName();
+        }
+
+        $values = $this->stock->manufacturerTyped($typed, $group) + $parts;
+
+        return $part === '' ? $this->stock->createThing($label, $group, $values)
+            : (int) $this->stock->createThingFromPart($label, $group, $part, $values)['thing'];
+    }
+
+    /**
+     * Earth r103: a designation as typed — one line, invalid UTF-8 and tags out, but «->», «<->» or «↔» kept (sanitize_text_field
+     * cut «<-> 5V» as a tag). The modeller escapes every word it shows.
+     */
+    private static function typedLine(string $posted): string
+    {
+        $line = wp_check_invalid_utf8(wp_unslash($posted));
+        $line = (string) preg_replace('/<\/?[a-z][^>]*>/i', '', $line);
+
+        return trim((string) preg_replace('/[\p{Cc}\s]+/u', ' ', $line));
     }
 
     /**
@@ -10425,7 +10477,7 @@ final class StockPage
      */
     public static function postedNewPart(): string
     {
-        $raw = trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? ''))));
+        $raw = trim(self::typedLine((string) ($_POST['newpart'] ?? '')));
 
         return preg_match('~^https?://~i', $raw) === 1 ? esc_url_raw($raw) : $raw;
     }
@@ -10487,6 +10539,36 @@ final class StockPage
             . ' data-no-place="' . esc_attr__('Lies free nowhere in stock', 'taxmod-stock') . '"></span>'
             . ($lots ? '' : $this->referenceViews())
             . self::unitScript($address(self::THING_UNIT));
+    }
+
+
+    /**
+     * D-1256: the manufacturer row of «Neues Material» asks for the chosen group's own field; a group without one hides the row.
+     * Earth r103: its own script, once per page — the Einkauf mask draws it without the rest of {@see self::script()}.
+     */
+    public static function makerScript(): string
+    {
+        static $printed = false;
+
+        if ($printed) {
+            return '';
+        }
+
+        $printed = true;
+
+        return PageAssets::script('taxmod-stock-maker', '(function(){'
+            // D-1256: the manufacturer row asks for the chosen group's own field; a group without one hides the row.
+            . 'var mk=' . wp_json_encode(add_query_arg(['action' => self::MAKER, '_ajax_nonce' => wp_create_nonce(self::MAKER)], admin_url('admin-post.php'))) . ';'
+            . 'function maker(m){var d=m.closest(".taxmod-dialog-panel")||document,n=m.dataset.groupField,'
+            . 'f=d.querySelector("input[name=\\""+n+"\\"]:checked")||d.querySelector("select[name=\\""+n+"\\"]"),g=f?String(f.value):"",r=m.closest(".taxmod-form-row")||m;'
+            . 'if(m.dataset.group===g){return;}m.dataset.group=g;if(!g||g==="0"){m.innerHTML="";r.hidden=true;if(m.dataset.nameField){var l0=d.querySelector("[name=\""+m.dataset.nameField+"\"]");if(l0){(l0.closest(".taxmod-form-row")||l0.parentNode).hidden=false;}}return;}'
+            . 'fetch(mk+"&group="+encodeURIComponent(g)+"&prefix="+encodeURIComponent(m.dataset.prefix)+(m.dataset.parts?"&parts=1":""),{credentials:"same-origin"}).then(function(x){return x.json();})'
+            . '.then(function(j){if(m.dataset.group!==g){return;}m.innerHTML=(j.data&&j.data.html)||"";r.hidden=m.innerHTML==="";'
+            // Earth r103 (F37): a group that composes the designation asks its name parts; the designation row hides and empties.
+            . 'if(m.dataset.nameField){var l=d.querySelector("[name=\""+m.dataset.nameField+"\"]"),lr=l&&(l.closest(".taxmod-form-row")||l.parentNode);var c=!!(j.data&&j.data.composed);if(l){if(c){l.value="";}lr.hidden=c;}}});}'
+            . 'function makers(){document.querySelectorAll(".taxmod-stock-maker").forEach(maker);}window.taxmodStockMakers=makers;'
+            . 'document.addEventListener("change",function(e){if(!e.target.closest||!e.target.closest(".taxmod-stock-maker")){makers();}});makers();'
+            . '})();');
     }
 
     /**
@@ -10554,22 +10636,14 @@ final class StockPage
         return $this->modellerAssets($receipt)
             . PageAssets::style('taxmod-stock-stockpage-style-5', 'tr[id^="taxmod-stock-"]:target>*{background:#fcf0c3}')
             . PageAssets::script('taxmod-stock-stockpage-script-6', 'addEventListener("load",function(){var h=location.hash&&document.getElementById(location.hash.slice(1));if(h){h.scrollIntoView({block:"center"});}});')
+            . self::makerScript()
             . PageAssets::script('taxmod-stock-stockpage-script-7', '(function(){'
             . 'var url=' . wp_json_encode($search) . ',pos=' . wp_json_encode($positions) . ',post=' . wp_json_encode(admin_url('admin-post.php')) . ';'
-            // D-1256: the manufacturer row asks for the chosen group's own field; a group without one hides the row.
-            . 'var mk=' . wp_json_encode(add_query_arg(['action' => self::MAKER, '_ajax_nonce' => wp_create_nonce(self::MAKER)], admin_url('admin-post.php'))) . ';'
-            . 'function maker(m){var d=m.closest(".taxmod-dialog-panel")||document,n=m.dataset.groupField,'
-            . 'f=d.querySelector("input[name=\\""+n+"\\"]:checked")||d.querySelector("select[name=\\""+n+"\\"]"),g=f?String(f.value):"",r=m.closest(".taxmod-form-row")||m;'
-            . 'if(m.dataset.group===g){return;}m.dataset.group=g;if(!g||g==="0"){m.innerHTML="";r.hidden=true;return;}'
-            . 'fetch(mk+"&group="+encodeURIComponent(g)+"&prefix="+encodeURIComponent(m.dataset.prefix),{credentials:"same-origin"}).then(function(x){return x.json();})'
-            . '.then(function(j){if(m.dataset.group!==g){return;}m.innerHTML=(j.data&&j.data.html)||"";r.hidden=m.innerHTML==="";});}'
-            . 'function makers(){document.querySelectorAll(".taxmod-stock-maker").forEach(maker);}'
-            . 'document.addEventListener("change",function(e){if(!e.target.closest||!e.target.closest(".taxmod-stock-maker")){makers();}});makers();'
             // D-1203: a message in the field beside the heading; a page without it keeps the browser's own.
             . 'function say(t,ok){if(window.taxmodMessage){window.taxmodMessage(t,ok?"ok":"bad");}else{window.alert(t);}}'
             // D-1408: the modeller swaps what an act changed (taxmod:replaced); an element kept across the swap is bound once.
             . 'var done=new WeakSet();function once(el){if(done.has(el)){return false;}done.add(el);return true;}'
-            . 'function bind(root){if(root!==document){makers();}'
+            . 'function bind(root){if(root!==document&&window.taxmodStockMakers){window.taxmodStockMakers();}'
             . 'root.querySelectorAll(".taxmod-stock-filter").forEach(function(f){if(!once(f)){return;}var s=document.getElementById(f.dataset.for);if(!s){return;}var o=Array.prototype.slice.call(s.options);'
             . 'f.addEventListener("input",function(){var q=f.value.toLowerCase(),first=null;o.forEach(function(x){var fix=x.value===""||x.value==="new"||x.value==="keep"||x.value==="search";x.hidden=q!==""&&!fix&&x.text.toLowerCase().indexOf(q)<0;if(!fix&&!x.hidden&&!first){first=x;}});if(q!==""&&first){s.value=first.value;}});});'
             . 'root.querySelectorAll(".taxmod-stock-thing-search").forEach(function(f){if(!once(f)){return;}var t=document.getElementById(f.dataset.for),l=document.getElementById(f.getAttribute("list")),w;'

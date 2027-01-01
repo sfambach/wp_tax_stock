@@ -86,6 +86,16 @@ $pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($
     'Einkauf: the mask asks group, designation and part number or shop link');
 $pruefe(strpos($buyer, 'id="taxmod-stock-new-add-4711"') > strpos($buyer, 'name="op" value="add"') && strpos($buyer, 'id="taxmod-stock-new-add-4711"') < strpos($buyer, '</form>'),
     'Einkauf: the mask stands in the same form, beside the dialog (not nested in it)');
+// Earth r103 (F37): the mask asks the name parts of a group with a naming rule (loaded for the chosen group), its own maker
+// script comes along (Einkauf draws no StockPage::script()), and «anlegen» after a group takes that group into the mask.
+$pruefe(str_contains($buyer, 'data-parts="1"') && str_contains($buyer, 'data-name-field="newname"') && str_contains($buyer, 'Namensteile'),
+    'Earth r103: the mask has the row «Namensteile» for the chosen group');
+$pruefe(str_contains($buyer, 'window.taxmodStockMakers=makers') && str_contains($buyer, '"&parts=1"') && str_contains($buyer, 'lr.hidden=c'),
+    'Earth r103: the maker script is on the page, asks the name parts and hides the designation where the group composes it');
+$pruefe(str_contains($buyer, '.taxmod-browse-node.is-active') && str_contains($buyer, 'input[name="newgroup"][value="'),
+    'Earth r103: the group marked in the tree is taken into the mask');
+$typed = (new ReflectionMethod(StockPage::class, 'typedLine'))->invoke(null, "Spannungsregler 230V <-> 5V ↔ 3,3V\n<b>x</b>");
+$pruefe($typed === 'Spannungsregler 230V <-> 5V ↔ 3,3V x', 'Earth r103: the typed designation keeps «<->» and «↔», drops tags and line breaks', $typed);
 $pruefe(str_contains($buyer, 'data-new-group="newgroup"'), 'Einkauf: the required chooser counts the mask\'s group as a choice');
 $pruefe(! str_contains($read, 'taxmod-stock-new-add-4711"') || ! str_contains($read, 'name="newgroup"'), 'reading: no mask');
 
@@ -170,6 +180,108 @@ if ($new > 0 && $s->hasField('thing_aliases')) {
 if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
     $rows = $stock->sourcesOf($stock->lagerRecordOf($new));
     $pruefe(count($rows) === 1 && $rows[0]->number === 'IRM-20-5', 'the shop and its number are the new material\'s first source of supply');
+}
+
+// Earth r103: in a group with a naming rule the material is named by its parts — never «#97978». The real handler, rolled back.
+wp_set_current_user(1);
+$stock    = new \TaxmodStock\WordPress\StockService();
+$s        = $stock->structure();
+$composed = 0;
+$controls = '';
+
+foreach (array_keys($stock->tree()) as $node) {
+    if ($stock->namePartFields((int) $node) !== [] && ($controls = $stock->namePartControls((int) $node, '__probe')) !== '') {
+        $composed = (int) $node;
+        break;
+    }
+}
+
+// The seed has no group with a naming rule: one of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert»
+// as the rule's one part, under the first group of things.
+$madeRule = [];
+if ($composed === 0) {
+    $under    = (int) (array_keys($stock->tree())[0] ?? 0);
+    $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
+    $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
+        ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
+        ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert']],
+    ]] + $stated) : null;
+    $stock    = new \TaxmodStock\WordPress\StockService();
+    $composed = (int) (is_array($madeRule) ? ($madeRule['refs']['g'] ?? 0) : 0);
+    $controls = $composed > 0 ? $stock->namePartControls($composed, '__probe') : '';
+}
+
+$pruefe($composed > 0 && $controls !== '', 'Earth r103: a group with a naming rule and its name parts to test with (' . $composed . ')',
+    (string) wp_json_encode(is_wp_error($madeRule) ? $madeRule->get_error_message() : $madeRule));
+
+if ($composed > 0 && $controls !== '') {
+    // What the modeller draws for the parts, filled: a text gets a word, a choice its first value.
+    $values = [];
+    preg_match_all('/<(input|select)\b[^>]*name="__probe\[(\d+)\][^"]*"[^>]*>(.*?)(?:<\/select>|(?=<))/s', $controls, $found, PREG_SET_ORDER);
+
+    foreach ($found as [, $tag, $relation, $inner]) {
+        if (isset($values[$relation])) {
+            continue;
+        }
+
+        if ($tag === 'select') {
+            preg_match('/<option[^>]*value="([^"]+)"/', $inner, $first);
+            $values[$relation] = $first[1] ?? '';
+        } else {
+            $values[$relation] = '__pa ' . $relation;
+        }
+    }
+
+    $values = array_filter($values, static fn (string $v): bool => $v !== '');
+    $seed   = array_values(array_filter(array_keys($stock->tree()), static fn ($n): bool => ! $stock->labelComposedAt((int) $n)))[0] ?? 0;
+    $seedThing = $seed > 0 ? $stock->createThing('__pa seed', (int) $seed) : 0;
+    $answer = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
+    $demand = (int) (array_values(array_filter((array) ($answer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+    $key    = 'add-' . $demand;
+
+    // Refused without any part: no nameless material.
+    $before = count((new \TaxmodStock\WordPress\StockService())->table('order')->all($demand, $s->field('order_lines')));
+    wp_set_current_user($purchase);
+    $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
+        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored'];
+    delete_transient($notice);
+
+    $went = '';
+
+    try {
+        (new PurchasePage())->handle();
+    } catch (PurchaseAddRedirect $redirect) {
+        $went = $redirect->getMessage();
+    }
+
+    $stock = new \TaxmodStock\WordPress\StockService();
+    $said  = get_transient($notice);
+    $after = count($stock->table('order')->all($demand, $s->field('order_lines')));
+    $pruefe($demand > 0 && is_array($said) && ($said['type'] ?? '') === 'error' && $after === $before,
+        'Earth r103: a group with a naming rule and no name part filled is refused — no material «#…»', (string) wp_json_encode(['demand' => $demand, 'said' => $said, 'went' => $went, 'before' => $before, 'after' => $after]));
+
+    $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
+        'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', 'newfields_' . $key => $values];
+
+    try {
+        (new PurchasePage())->handle();
+    } catch (PurchaseAddRedirect $redirect) {
+    }
+
+    $_POST = $_REQUEST = [];
+    $stock = new \TaxmodStock\WordPress\StockService();
+    $lines = $stock->table('order')->all($demand, $s->field('order_lines'));
+    $new   = 0;
+
+    foreach ($lines as $line) {
+        $thing = (int) ($stock->table('purchase')->first((int) $line, $s->field('purchase_model')) ?? 0);
+        $new   = $thing !== $seedThing && $thing > 0 ? $thing : $new;
+    }
+
+    $label = $new > 0 ? (string) ($stock->recordLabels([$new])[$new] ?? '') : '';
+    $pruefe($new > 0 && trim($label) !== '' && ! str_starts_with($label, '#') && ! str_contains($label, 'ignored'),
+        'Earth r103: with its name parts the material in a group with a naming rule is named by them (' . $label . ')', (string) wp_json_encode(['group' => $composed, 'values' => $values, 'new' => $new]));
 }
 
 wp_set_current_user(0);

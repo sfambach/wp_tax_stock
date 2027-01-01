@@ -250,6 +250,15 @@ final class Plugin
         return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::REPORTED_LINES_MODELLER, '>=');
     }
 
+    /** From this modeller on `EcbRates::quoteWithDayOn()` names the day of the rate used (wp-taxonomy-modeler#1142); the Prüftor sets the released version. */
+    public const RATE_DAY_MODELLER = '1.9.44';
+
+    /** Whether the modeller has {@see RATE_DAY_MODELLER}. */
+    public static function hasRateDay(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::RATE_DAY_MODELLER, '>=');
+    }
+
     /** Whether the modeller has {@see TAKEN_MODELLER}: the way back of taken-over numbers from the changelog. */
     public static function takenFromLog(): bool
     {

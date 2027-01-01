@@ -705,6 +705,33 @@ if ($st10->hasValue('status_delivered') && $st10->hasValue('status_shipped')) {
     echo "  skip Status «zugestellt»/«versendet» nicht im Modell\n";
 }
 
+// D-XXXX (Amazon 2026-12-31): a delivery message naming some purchases marks only those arrived; the order is «zugestellt»
+// once none is left open. Without lines the report stays as it was (the checks above and 19.12. below).
+$karte10 = get_option(StockService::OPTION);
+if (! $st10->hasValue('status_delivered') || ! $st10->hasValue('status_shipped')) {
+    $neu = wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_node', 'ref' => 'vers', 'name' => '__versendet', 'parent' => (string) $r['stat']],
+        ['op' => 'create_node', 'ref' => 'zug', 'name' => '__zugestellt10', 'parent' => (string) $r['stat']],
+    ]]);
+    update_option(StockService::OPTION, array_replace_recursive($karte10, ['values' => ['status_shipped' => (int) ($neu['refs']['vers'] ?? 0), 'status_delivered' => (int) ($neu['refs']['zug'] ?? 0)]]));
+    $st10 = (new StockService())->structure();
+}
+if ($st10->hasValue('status_delivered') && $st10->hasValue('status_shipped')) {
+    $status10 = static fn (): int => (int) (new StockService())->table('order')->first($r['o10'], $r['o_stat']);
+    $tag      = static fn (string $kauf): string => substr((string) (new StockService())->table('purchase')->first($r[$kauf], $r['k_ank']), 0, 10);
+    $vorher10 = (new StockService())->table('order')->first($r['o10'], $r['o_stat']);
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) $st10->value('status_shipped')]]]]);
+    \TaxmodStock\WordPress\Plugin::orderEvent($r['o10'], 'delivered', [(int) $r['kaufP1']], '2026-12-31');
+    $pruefe($tag('kaufP1') === '2026-12-31' && $tag('kaufP2') === '' && $status10() === $st10->value('status_shipped') && $tabsOf() === ['shipped', 'arrived'],
+        'D-XXXX: «zugestellt» for one purchase gives only it the day; the order stays «versendet», partly arrived');
+    \TaxmodStock\WordPress\Plugin::orderEvent($r['o10'], 'delivered', [(int) $r['kaufP2']], '2027-01-07');
+    $pruefe($tag('kaufP1') === '2026-12-31' && $tag('kaufP2') === '2027-01-07' && $status10() === $st10->value('status_delivered'),
+        'D-XXXX: the second purchase reported too — now the order is «zugestellt»');
+    (new InboundService())->markPurchasesNotArrived($r['o10'], [(int) $r['kaufP1'], (int) $r['kaufP2']]);
+    wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) ($vorher10 ?? ''), (string) $r['o_ein'] => '']]]]);
+}
+update_option(StockService::OPTION, $karte10);
+
 $inbound = new InboundService();
 $inbound->markArrived([$r['o1'], $r['o4']], '2026-10-28');
 $t = (new StockService())->table('order');

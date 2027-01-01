@@ -241,6 +241,15 @@ final class Plugin
         return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::CHANGES_MODELLER, '>=');
     }
 
+    /** D-XXXX: from this modeller on `OrderReported` carries the purchases a message names (`lines`, wp-taxonomy-modeler#1137); the Prüftor sets the released version. */
+    public const REPORTED_LINES_MODELLER = '1.9.42';
+
+    /** Whether the modeller has {@see REPORTED_LINES_MODELLER}: an order report may name only some purchases. */
+    public static function hasReportedLines(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::REPORTED_LINES_MODELLER, '>=');
+    }
+
     /** Whether the modeller has {@see TAKEN_MODELLER}: the way back of taken-over numbers from the changelog. */
     public static function takenFromLog(): bool
     {
@@ -554,7 +563,7 @@ final class Plugin
         // D-1499: the inbox's report as a core event where the modeller sends one; the action only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\OrderReported::class)) {
             add_action('taxmod_listen', static function (\Taxmod\Core\Event\ListenerProvider $listeners): void {
-                $listeners->listen(\Taxmod\Core\Event\OrderReported::class, static fn (\Taxmod\Core\Event\OrderReported $report) => self::orderEvent($report->orderRecordId, $report->kind, property_exists($report, 'lines') ? $report->lines : [], $report->date));
+                $listeners->listen(\Taxmod\Core\Event\OrderReported::class, static fn (\Taxmod\Core\Event\OrderReported $report) => self::orderEvent($report->orderRecordId, $report->kind, self::hasReportedLines() ? $report->lines : [], $report->date));
             });
         } else {
             add_action(self::ORDER_EVENT, [self::class, 'orderEvent'], 10, 2);

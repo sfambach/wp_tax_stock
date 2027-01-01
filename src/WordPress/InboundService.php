@@ -921,7 +921,6 @@ final class InboundService
         $s         = $stock->structure();
         $purchases = $stock->table('purchase');
         $orders    = $stock->table('order');
-        $labels    = $stock->labels('purchase');
         $orderOf   = $this->orderOfPurchase();
         $materialOf = [];
 
@@ -954,7 +953,8 @@ final class InboundService
             $order    = $orderOf[$id] ?? 0;
             $pack     = $stock->receiptPack($id, $order, $material > 0 ? $material : null);
             $facts[$id] = [
-                'text'     => (string) ($labels[$id] ?? ''),
+                // 01.01.2027: name and description, as the goods receipt reads the pack ({@see StockService::sourcePack()}).
+                'text'     => $stock->purchaseText($id),
                 'form'     => $material > 0 && $s->hasField('thing_form') ? (string) ($forms[$material][$s->field('thing_form')] ?? '') : '',
                 'values'   => $material > 0 ? ($values[$material] ?? []) : [],
                 'quantity' => (float) ($purchases->first($id, $s->field('purchase_quantity')) ?? 0),

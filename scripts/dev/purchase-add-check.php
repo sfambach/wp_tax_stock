@@ -206,36 +206,26 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 wp_set_current_user(1);
 $stock    = new \TaxmodStock\WordPress\StockService();
 $s        = $stock->structure();
-$composed = 0;
-$controls = '';
 
-foreach (array_keys($stock->tree()) as $node) {
-    if ($stock->namePartFields((int) $node) !== [] && ($controls = $stock->namePartControls((int) $node, '__probe')) !== '') {
-        $composed = (int) $node;
-        break;
-    }
-}
-
-// The seed has no group with a naming rule: one of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert»
-// as the rule's one part, under the first group of things.
-$madeRule = [];
+// A group with a naming rule of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert» and a unit value.
 // Earth r105: also where the seed's group asks no manufacturer — the check must see the manufacturer reach the material.
-// Stefan 01.01.2027 (47 nF · 1206 not made): always a group of the check's own, with a unit value among its parts as «Kapazität».
-if (true) {
-    $under    = (int) (array_keys($stock->tree())[0] ?? 0);
-    $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
-    $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
-        ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
-        ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
-        // Earth r105: and a manufacturer, a record field — the mask must bring it into the material, and a word there is a message.
-        ...($s->hasNode('manufacturer') ? [['op' => 'add_field', 'ref' => 'hst', 'node' => '@g', 'name' => '__pa Hersteller', 'target' => $s->node('manufacturer'), 'kind' => 'aggregation', 'multiplicity' => '0..1']] : []),
-        ['op' => 'add_field', 'ref' => 'kap', 'node' => '@g', 'name' => '__pa Kapazität', 'target' => 4232, 'kind' => 'composition', 'multiplicity' => '0..1'],
-        ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert', '@kap']],
-    ]] + $stated) : null;
-    $stock    = new \TaxmodStock\WordPress\StockService();
-    $composed = (int) (is_array($madeRule) ? ($madeRule['refs']['g'] ?? 0) : 0);
-    $controls = $composed > 0 ? $stock->namePartControls($composed, '__probe') : '';
-}
+// Stefan 01.01.2027 (47 nF · 1206 not made): always a group of the check's own, with a unit value among its parts as «Kapazität»
+// — under the first material root (Earth r113: tree()[0] is 402, locked for new groups).
+$unitValue = class_exists(\Taxmod\WordPress\Persistence\UnitScaffold::class) ? (int) \Taxmod\WordPress\Persistence\UnitScaffold::unitValueId() : 0;
+// The CI seed names no material root: there the first group of things.
+$under    = (int) ($stock->materialRoots()[0] ?? array_keys($stock->tree())[0] ?? 0);
+$stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
+$madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
+    ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
+    ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
+    // Earth r105: and a manufacturer, a record field — the mask must bring it into the material, and a word there is a message.
+    ...($s->hasNode('manufacturer') ? [['op' => 'add_field', 'ref' => 'hst', 'node' => '@g', 'name' => '__pa Hersteller', 'target' => $s->node('manufacturer'), 'kind' => 'aggregation', 'multiplicity' => '0..1']] : []),
+    ['op' => 'add_field', 'ref' => 'kap', 'node' => '@g', 'name' => '__pa Kapazität', 'target' => $unitValue > 0 ? $unitValue : 4232, 'kind' => 'composition', 'multiplicity' => '0..1'],
+    ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert', '@kap']],
+]] + $stated) : null;
+$stock    = new \TaxmodStock\WordPress\StockService();
+$composed = (int) (is_array($madeRule) ? ($madeRule['refs']['g'] ?? 0) : 0);
+$controls = $composed > 0 ? $stock->namePartControls($composed, '__probe') : '';
 
 $pruefe($composed > 0 && $controls !== '', 'Earth r103: a group with a naming rule and its name parts to test with (' . $composed . ')',
     (string) wp_json_encode(is_wp_error($madeRule) ? $madeRule->get_error_message() : $madeRule));
@@ -285,6 +275,19 @@ if ($composed > 0 && $controls !== '') {
 
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
     $maker  = $stock->manufacturerField($composed);
+
+    // Earth r118: the manufacturer chooser is a remote search (no options drawn) — the check takes a manufacturer of the register
+    // as the search would offer it, and posts it under the drawn field name like the page.
+    if ($maker > 0 && ! isset($values[(string) $maker]) && $s->hasNode('manufacturer') && str_contains($controls, $prefix . '[' . $maker . ']')) {
+        foreach (array_keys((array) (new ReflectionMethod($stock, 'modelTree'))->invoke($stock, $s->node('manufacturer'))) as $makerNode) {
+            $firstMaker = $stock->tableOf((int) $makerNode)->ids()[0] ?? 0;
+
+            if ($firstMaker > 0) {
+                $values[(string) $maker] = (string) $firstMaker;
+                break;
+            }
+        }
+    }
 
     // Stefan 01.01.2027: a part drawn one level deeper (a unit value: «47» and its unit) is posted as the page posts it — every
     // control of the parts filled by its type, the names as drawn, read back like PHP reads a form.
@@ -383,6 +386,66 @@ if ($composed > 0 && $controls !== '') {
     $pruefe(str_contains(StockPage::makerScript() . (string) ($GLOBALS['wp_scripts']->registered['taxmod-stock-maker']->extra['after'][1] ?? ''), 'preview(')
         || str_contains((string) wp_json_encode($GLOBALS['wp_scripts']->registered['taxmod-stock-maker'] ?? null), 'preview('),
         'Stefan 01.01.2027: the maker script writes the parts into the hidden designation, so the chooser shows the new material');
+
+    // Earth r113: in a real browser, the page's own maker script over the drawn parts — «47n» typed in the unit value's number
+    // field is read as 47 and the prefix «n», and the hidden designation says «47 n…», not «47 n - nano».
+    $code  = implode("\n", (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-maker']->extra['after'] ?? []));
+    $parts = $stock->namePartControls($composed, $prefix);
+    $nano  = preg_match('/<option[^>]*value="(\d+)"[^>]*>\s*n\s*[-–]/u', $parts, $n) === 1 ? $n[1] : '';
+
+    if ($code !== '' && $pairs !== [] && $nano !== '' && trim((string) shell_exec('command -v node')) !== '') {
+        $dir = sys_get_temp_dir() . '/taxmod-pa-' . getmypid();
+        @mkdir($dir);
+        file_put_contents($dir . '/parts.html', $parts);
+        file_put_contents($dir . '/page.html', '<!doctype html><html><head><meta charset="utf-8"></head><body><div class="taxmod-dialog-panel"><form>'
+            . '<label><input type="radio" name="newgroup" value="' . $composed . '" checked></label><div class="taxmod-form-row" hidden><input name="newname" value=""></div>'
+            . '<span class="taxmod-stock-maker" data-parts="1" data-name-field="newname" data-group-field="newgroup" data-prefix="' . esc_attr($prefix) . '">' . $parts . '</span>'
+            . '</form></div><script>' . $code . '</script></body></html>');
+        file_put_contents($dir . '/run.js', <<<'JS'
+const { chromium } = require('playwright');
+const fs = require('fs');
+const dir = process.argv[2];
+(async () => {
+  const out = { errors: [] };
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.on('pageerror', e => out.errors.push(String(e)));
+    await page.route('**/*', route => {
+      const url = route.request().url();
+      if (url.includes('admin-post.php')) {
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: { html: fs.readFileSync(dir + '/parts.html', 'utf8'), composed: true } }) });
+      }
+      return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(dir + '/page.html', 'utf8') });
+    });
+    await page.goto('http://taxmod.test/');
+    await page.waitForTimeout(300);
+    const amount = page.locator('.taxmod-stock-maker label input[pattern]').first();
+    await amount.fill('47n');
+    await amount.dispatchEvent('change');
+    out.amount = await amount.inputValue();
+    out.prefixes = await page.evaluate(() => [...document.querySelectorAll('.taxmod-stock-maker select')].map(s => s.value));
+    out.name = await page.evaluate(() => document.querySelector('[name="newname"]').value);
+    out.valid = await amount.evaluate(e => e.checkValidity());
+  } catch (e) {
+    out.error = String(e);
+  }
+  await browser.close();
+  console.log(JSON.stringify(out));
+})();
+JS);
+        $raw    = (string) shell_exec('cd ' . escapeshellarg($dir) . ' && node run.js ' . escapeshellarg($dir) . ' 2>&1');
+        $ran    = json_decode($raw, true);
+        array_map('unlink', glob($dir . '/*') ?: []);
+        @rmdir($dir);
+        $pruefe(is_array($ran) && ! isset($ran['error']) && ($ran['errors'] ?? []) === [] && ($ran['amount'] ?? '') === '47' && ! empty($ran['valid'])
+            && in_array($nano, (array) ($ran['prefixes'] ?? []), true),
+            'Earth r113: «47n» in the unit value is read as 47 and the prefix «n» — the field stays valid', substr($raw, 0, 600));
+        $pruefe(is_array($ran) && str_contains((string) ($ran['name'] ?? ''), '47 n') && ! str_contains((string) ($ran['name'] ?? ''), ' - '),
+            'Earth r113: the hidden designation reads «47 n…» by the symbols, not the choice texts («n - nano»)', substr($raw, 0, 600));
+    } else {
+        echo '  skip: no browser run of the unit value (script ' . strlen($code) . ' bytes, parts ' . count($pairs) . ', nano option ' . ($nano === '' ? 'none' : $nano) . ")\n";
+    }
 
     if ($maker > 0 && isset($values[$maker])) {
         $held = $new > 0 ? (string) ($stock->tableOf((int) ($stock->things()->nodeOf($new) ?? 0))->first($new, $maker) ?? '') : '';

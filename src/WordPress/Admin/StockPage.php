@@ -10599,14 +10599,44 @@ final class StockPage
             // Stefan 01.01.2027 («47 nF 1206 … nicht in den Positionsdialog übernommen»): in a group with a naming rule the hidden
             // designation carries what the parts say — the chooser shows «+ 47 nF · 1206» after «Übernehmen». The server forms the name
             // itself and never writes the typed one there (F37).
+            // Earth r113: a unit value's choices read «n - nano», «F - Farad» — the symbol is the part before the dash; the value
+            // reads «47 nF» (number, space, prefix and unit together).
+            . 'function sym(t){return String(t||"").split(/\\s[-–]\\s/)[0].trim();}'
             . 'function preview(m){if(!m.dataset.parts||!m.dataset.nameField){return;}var d=m.closest(".taxmod-dialog-panel")||document,l=d.querySelector("[name=\""+m.dataset.nameField+"\"]");'
-            . 'if(!l||!(l.closest(".taxmod-form-row")||l.parentNode).hidden){return;}var out=[];m.querySelectorAll(":scope > label").forEach(function(p){var w=[];'
-            . 'p.querySelectorAll("select,input").forEach(function(e){if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){w.push(o.text.trim());}}'
-            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var t=(e.closest("label")||e.parentNode).textContent.trim();if(t){w.push(t);}}}'
-            . 'else if(e.type!=="hidden"&&e.value.trim()!==""){w.push(e.value.trim());}});if(w.length){out.push(w.join(" "));}});l.value=out.join(" · ");}'
+            . 'if(!l||!(l.closest(".taxmod-form-row")||l.parentNode).hidden){return;}var out=[];m.querySelectorAll(":scope > label").forEach(function(p){var w=[],n="",u=[],unitValue=!!p.querySelector("input[pattern]")&&!!p.querySelector("select,.taxmod-unit-fixed");'
+            // Earth r121: a tree dialog's own controls are no words — its switch (labelled «—Bauform» while open) and its filter.
+            . 'p.querySelectorAll("select,input").forEach(function(e){if(e.classList.contains("taxmod-dialog-switch")||e.classList.contains("taxmod-tree-filter")||e.type==="search"){return;}if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){(unitValue?u:w).push(unitValue?sym(o.text):o.text.trim());}}'
+            // Earth r114: a choice in a tree dialog — its own name (the dialog's current choice, else the radio's own label), never
+            // the part's label around the whole tree.
+            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var cur=e.closest(".taxmod-chooser"),c=cur&&cur.querySelector(".taxmod-chooser-current"),'
+            . 'own=[].slice.call(e.labels||[]).filter(function(x){return x!==p&&!x.contains(p)&&!x.querySelector(".taxmod-dialog")&&x.querySelectorAll("input[type=radio],input[type=checkbox]").length<2;})[0],'
+            . 't=own&&own.textContent.trim()!==""?own.textContent.trim():(c?c.textContent.trim():"");if(t&&w.indexOf(t)<0){w.push(t);}}}'
+            . 'else if(e.closest(".taxmod-dialog")&&p.contains(e.closest(".taxmod-dialog"))){}'
+            . 'else if(e.type!=="hidden"&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
+            // D-1909: a unit offered alone is not chosen but shown fixed («F» beside the prefix choice).
+            . 'if(unitValue){p.querySelectorAll(".taxmod-unit-fixed").forEach(function(f){var t=f.textContent.trim();if(t){u.push(t);}});}'
+            . 'if(unitValue&&n!==""){w.unshift(n+(u.length?" "+u.join(""):""));}if(w.length){out.push(w.join(" "));}});l.value=out.join(" · ");}'
+            // Earth r113: «47n», «47 nF» or «47nF» typed in a unit value's number field is read as number, prefix and unit — the
+            // field's pattern takes numbers only, and the browser then blocked «Hinzufügen» without a word.
+            . 'function amount(e){var p=e.closest("label"),v=e.value.trim(),m=/^(-?[0-9]+(?:[.,][0-9]+)?)\\s*(\\S.*)?$/.exec(v);if(!p||!m||!m[2]||e.checkValidity()&&!/[^0-9.,\\-]/.test(v)){return;}'
+            . 'var rest=m[2].replace(/\\s+/g,""),sels=[].slice.call(p.querySelectorAll("select")),best=null;'
+            . 'function opts(s){return [].slice.call(s.options).filter(function(o){return o.value!=="";}).map(function(o){return {s:s,v:o.value,y:sym(o.text)};});}'
+            . 'var all=[];sels.forEach(function(s){all.push(opts(s));});'
+            . 'p.querySelectorAll(".taxmod-unit-fixed").forEach(function(f){var t=f.textContent.trim();if(t){all.push([{s:null,v:"",y:t}]);}});'
+            . 'all.forEach(function(us,i){us.forEach(function(un){if(un.y===""||rest.slice(-un.y.length)!==un.y){return;}var pre=rest.slice(0,rest.length-un.y.length),hit=null;'
+            . 'if(pre!==""){all.forEach(function(ps,j){if(j!==i){ps.forEach(function(po){if(po.y===pre){hit=po;}});}});if(!hit){return;}}'
+            . 'if(!best||un.y.length>best.u.y.length){best={u:un,p:hit};}});});'
+            . 'if(!best){all.forEach(function(ps){ps.forEach(function(po){if(po.y===rest&&!best){best={u:null,p:po};}});});}'
+            . 'if(!best){return;}e.value=m[1];[best.u,best.p].forEach(function(o){if(o&&o.s){o.s.value=o.v;o.s.dispatchEvent(new Event("change",{bubbles:true}));}});'
+            // «47n» names no unit: where the other choice offers one unit only, it is that one.
+            . 'sels.forEach(function(s,i){var o=all[i];if(s.value===""&&o.length===1){s.value=o[0].v;s.dispatchEvent(new Event("change",{bubbles:true}));}});'
+            . 'e.dispatchEvent(new Event("input",{bubbles:true}));}'
+            . 'document.addEventListener("change",function(e){var t=e.target;if(t&&t.tagName==="INPUT"&&t.hasAttribute("pattern")&&t.closest(".taxmod-stock-maker[data-parts]")){amount(t);}},true);'
             . 'document.addEventListener("input",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
             . 'document.addEventListener("change",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}},true);'
             . 'document.addEventListener("taxmod-record-picked",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
+            // Earth r121: once a part's dialog closes, the preview is formed again from what is chosen.
+            . 'document.addEventListener("change",function(e){var t=e.target,m=t&&t.classList&&t.classList.contains("taxmod-dialog-switch")&&t.closest(".taxmod-stock-maker");if(m&&!t.checked){setTimeout(function(){preview(m);},0);}});'
             . 'document.addEventListener("change",function(e){if(!e.target.closest||!e.target.closest(".taxmod-stock-maker")){makers();}});makers();'
             . '})();');
     }

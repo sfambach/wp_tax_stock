@@ -145,7 +145,7 @@ $firmId = (int) (array_key_first($firms) ?? 0);
 add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm, $firmId): array {
     if ($term === 'IRM-20-5') {
         // Stefan 01.01.2027 («nur den Shop auswählen»): another shop answers first — the chosen shop's offer must win.
-        $answer['list'][] = $firmId < 1 ? null : ['merchant' => '__pa Other shop', 'number' => 'OT-IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa other', 'price' => '9.99', 'currency' => 'EUR', 'breaks' => [[1, '9.99']]];
+        $answer['list'][] = $firmId < 1 ? null : ['merchant' => '__pa Mouser', 'datasheet' => 'https://example.org/__pa-irm-20-5.pdf', 'number' => 'OT-IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa other', 'price' => '9.99', 'currency' => 'EUR', 'breaks' => [[1, '9.99']]];
         $answer['list']   = array_values(array_filter($answer['list']));
         $answer['list'][] = ['merchant' => $firm, 'number' => 'IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa Converter AC/DC 20 W 5 V', 'price' => '8.93', 'currency' => 'EUR', 'breaks' => [[1, '8.93']]];
     }
@@ -221,6 +221,8 @@ $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode,
 if ($firmId > 0) {
     $offer = $stock->partOffer('IRM-20-5', $firmId);
     $pruefe(($offer['merchant'] ?? '') === $firm && ($offer['number'] ?? '') === 'IRM-20-5', 'with a shop chosen only its offer counts', (string) wp_json_encode($offer));
+    $pruefe(($offer['datasheet'] ?? '') === 'https://example.org/__pa-irm-20-5.pdf',
+        'Stefan 01.01.2027: the datasheet another shop has for the same maker number comes along', (string) wp_json_encode($offer));
 }
 
 $catalogue = $stock->unitCatalogue();

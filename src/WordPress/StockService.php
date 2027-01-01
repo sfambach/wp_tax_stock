@@ -11317,12 +11317,55 @@ final class StockService
         }
 
         $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
-        $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+        $all    = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+        $list   = $all;
         $chosen = $supplier > 0 ? (string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$supplier] ?? '') : '';
         $list   = $chosen === '' ? $list : array_values(array_filter($list, static fn (array $o): bool => \TaxmodStock\Core\ApiOffers::sameShop($chosen, (string) ($o['merchant'] ?? ''))));
         $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
+        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
 
-        return array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
+        // Stefan 01.01.2027 («das Datenblatt von Mouser holen … anstatt von den anderen»): where the chosen offer has no datasheet
+        // or picture, another shop's offer of the same maker number gives it — Mouser first.
+        if ($offer === null) {
+            return null;
+        }
+
+        foreach (self::offerExtras($all, (string) ($offer['maker_number'] ?? '')) as $key => $value) {
+            $offer[$key] = trim((string) ($offer[$key] ?? '')) !== '' ? $offer[$key] : $value;
+        }
+
+        return $offer;
+    }
+
+    /**
+     * Datasheet and picture of the offers with this maker number — Mouser's first, then any other shop's.
+     *
+     * @param list<array<string, mixed>> $offers
+     * @return array<string, string>
+     */
+    private static function offerExtras(array $offers, string $makerNumber): array
+    {
+        $makerNumber = trim($makerNumber);
+
+        if ($makerNumber === '') {
+            return [];
+        }
+
+        $same = array_values(array_filter($offers, static fn (array $o): bool => strcasecmp(trim((string) ($o['maker_number'] ?? '')), $makerNumber) === 0));
+        usort($same, static fn (array $a, array $b): int => (int) (stripos((string) ($b['merchant'] ?? ''), 'mouser') === 0) <=> (int) (stripos((string) ($a['merchant'] ?? ''), 'mouser') === 0));
+        $out = [];
+
+        foreach ($same as $offer) {
+            foreach (['datasheet', 'image'] as $key) {
+                $value = trim((string) ($offer[$key] ?? ''));
+
+                if (! isset($out[$key]) && $value !== '') {
+                    $out[$key] = $value;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

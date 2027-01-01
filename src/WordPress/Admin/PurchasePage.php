@@ -280,7 +280,11 @@ final class PurchasePage
                 'move'    => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
                 // Stefan 11.12.: one merge for demands and drafts; back to the list it was ticked in, at the oldest.
                 'merge'   => $tab === 'bedarf' ? ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])] : ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
-                'add'     => $tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order],
+                // Stefan 01.01.2027 («material gibts aber nicht … suchfeld und dann material aus daten erstellen»): a material made
+                // from a part number in the demand opens the quotes of its new position, searched by that number in the usual shops.
+                'add'     => $tab !== 'bestellen' && $this->typedPart() !== '' && absint($_POST['thing'] ?? 0) === 0
+                    ? $this->quotesOfNew($order, $this->typedPart()) ?? ['tab' => 'bedarf', 'bedarf' => $order]
+                    : ($tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order]),
                 'complain' => ['kauf' => (string) $purchase],
                 default   => $back,
             };
@@ -957,6 +961,33 @@ final class PurchasePage
             . '</form>';
     }
 
+
+    /** The part number or shop link typed in the add dialog's «Neues Material» (empty: none). */
+    private function typedPart(): string
+    {
+        return has_filter(self::OFFERS) ? trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? '')))) : '';
+    }
+
+    /**
+     * The quotes page of the position just added to `$demand` (its newest line), searched by `$part` in the shops the page would
+     * tick — the shops' hits with «Zuordnen» (Art.-Nr., price). Null when the position is not found.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function quotesOfNew(int $demand, string $part): ?array
+    {
+        $fresh = new StockService();
+        $s     = $fresh->structure();
+        $lines = $fresh->table('order')->all($demand, $s->field('order_lines'));
+        $line  = (int) ($lines === [] ? 0 : max(array_map('intval', $lines)));
+
+        if ($line < 1) {
+            return null;
+        }
+
+        return ['tab' => 'angebote', 'order' => $demand, 'purchase' => $line, 'q' => \TaxmodStock\Core\PartNumber::of($part) ?: $part, 'suchen' => 1,
+            'shops' => array_values(array_unique([...$fresh->askedFirms($demand), ...$fresh->standardShops()]))];
+    }
 
     /** The buttons of an order in its tab — in its row and on its own page alike. */
     private function rowButtons(string $tab, int $order, bool $inRow = true): string

@@ -729,7 +729,6 @@ return [
         'the shop is no firm of the register'                                           => 'der Shop ist keine Firma im Register',
         'the shop named no price'                                                       => 'der Shop nennt keinen Preis',
         'no exchange rate for %s'                                                       => 'kein Umrechnungskurs für %s',
-        'The shop\'s price was converted at the rate of %s.'                           => 'Preis des Shops umgerechnet zum Kurs vom %s.',
         'no source of supply of the material carries the shop and its number'           => 'keine Bezugsquelle des Materials trägt Shop und Nummer',
         'Offer taken: the source of supply was there already, its price is kept for this position.' => 'Angebot übernommen: Die Bezugsquelle war schon da, ihr Preis ist für diese Position gemerkt.',
         'The group composes the designation from these fields.'                        => 'Die Gruppe bildet die Bezeichnung aus diesen Feldern.',

@@ -11526,20 +11526,18 @@ final class StockService
         // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
         $priced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $priced['unpriced'], 'rate_day' => $priced['rate_day']];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $priced];
     }
 
     /**
      * @param ?array<string, mixed> $offer
      * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
      */
-    /** @return array{unpriced: string, rate_day: string} why the price was not written ('' when it was), the ECB day of an older rate used */
-    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): array
+    /** @return string why the price was not written; '' when it was */
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
     {
-        $none = static fn (string $why): array => ['unpriced' => $why, 'rate_day' => ''];
-
         if ($offer === null) {
-            return $none('');
+            return '';
         }
 
         // Prüftor r124: every way of leaving the price out is named — it was silent. Without breaks, the offer's own price.
@@ -11549,11 +11547,11 @@ final class StockService
         $currency = strtoupper(trim((string) ($offer['currency'] ?? '')));
 
         if ($firm < 1) {
-            return $none(__('the shop is no firm of the register', 'taxmod-stock'));
+            return __('the shop is no firm of the register', 'taxmod-stock');
         }
 
         if (! is_numeric($each) || (float) $each <= 0.0) {
-            return $none(__('the shop named no price', 'taxmod-stock'));
+            return __('the shop named no price', 'taxmod-stock');
         }
 
         // The site keeps euros: another currency at the ECB's rate, as the cart's prices (pricesInSiteCurrency).
@@ -11561,7 +11559,7 @@ final class StockService
 
         if (! is_numeric($euro) || (float) $euro <= 0.0) {
             /* translators: %s: currency code */
-            return $none(sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency));
+            return sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency);
         }
 
         // Earth r125: the source just made, read by its material — the very row the act wrote, with its own number; the referrer
@@ -11570,7 +11568,7 @@ final class StockService
         $row = array_values(array_filter($this->sourcesOf($this->lagerRecordOf($thing)), static fn (SourceRow $r): bool => $r->part !== null && $r->firm === $firm))[0] ?? null;
 
         if ($row === null) {
-            return $none(__('no source of supply of the material carries the shop and its number', 'taxmod-stock'));
+            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
         }
 
         try {
@@ -11578,29 +11576,14 @@ final class StockService
                 'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]], [$thing => [$row]]);
         } catch (StockError $refused) {
             // The material and its source stand; the page names why the price is missing.
-            return $none($refused->detail !== '' ? $refused->detail : $refused->reason);
+            return $refused->detail !== '' ? $refused->detail : $refused->reason;
         }
 
         if ($written < 1) {
-            return $none(__('no source of supply of the material carries the shop and its number', 'taxmod-stock'));
+            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
         }
 
-        $day = $currency === '' || $currency === 'EUR' ? '' : $this->rateDay($currency);
-
-        return ['unpriced' => '', 'rate_day' => $day !== '' && $day !== wp_date('Y-m-d') ? $day : ''];
-    }
-
-    /** Prüftor r125: the ECB day of the rate quoteOn() used for `$currency` today — '' where none is kept. */
-    private function rateDay(string $currency): string
-    {
-        global $wpdb;
-
-        if (! class_exists(\Taxmod\WordPress\Currency\RateSchema::class)) {
-            return '';
-        }
-
-        return (string) ($wpdb->get_var($wpdb->prepare('SELECT MAX(day) FROM ' . \Taxmod\WordPress\Currency\RateSchema::table() . ' WHERE currency = %s AND day <= %s',
-            strtoupper($currency), wp_date('Y-m-d'))) ?? '');
+        return '';
     }
 
     /**

@@ -120,6 +120,8 @@ return [
         'Later payments' => 'Nachzahlungen',
         'PayPal %s' => 'PayPal %s',
         'The rows are kept for this form only — the model refused them as «Unterpositionen»: %s' => 'Die Zeilen bleiben nur in diesem Formular – das Modell hat sie als «Unterpositionen» abgelehnt: %s',
+        '%1$s (Picture: %2$s)' => '%1$s (Bild: %2$s)',
+        'Picture: %s' => 'Bild: %s',
         'The page was open too long or the form is no longer valid. Reload it and try again.' => 'Die Seite war zu lange offen oder das Formular ist nicht mehr gültig. Bitte neu laden und erneut versuchen.',
         'Nothing booked: another booking is still being written. Wait a moment, then book again.' => 'Nichts gebucht: eine andere Buchung wird noch geschrieben. Kurz warten, dann erneut buchen.',
         'Saving … asking the shop can take a few seconds.' => 'Speichere … die Shop-Abfrage kann einige Sekunden dauern.',

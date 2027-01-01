@@ -6187,6 +6187,9 @@ final class StockPage
         };
         // Prüftor 01.01.2027 (CD-10): a refused shop price is said too.
         $this->partNote = trim($this->partNote . (($made['unpriced'] ?? '') !== '' ? ' ' . sprintf(__('The shop\'s price was not written: %s', 'taxmod-stock'), $made['unpriced']) : ''));
+        // Prüftor r125: a rate not of today is named with its day.
+        $this->partNote = trim($this->partNote . (($made['rate_day'] ?? '') !== '' ? ' ' . sprintf(/* translators: %s: date */ __('The shop\'s price was converted at the rate of %s.', 'taxmod-stock'),
+            wp_date(get_option('date_format') ?: 'd.m.Y', (int) strtotime((string) $made['rate_day'] . ' 12:00'))) : ''));
 
         return $made['thing'];
     }

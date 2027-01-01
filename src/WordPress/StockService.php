@@ -11526,18 +11526,18 @@ final class StockService
         // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
         $priced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $priced];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $priced['unpriced'], 'rate_day' => $priced['rate_day']];
     }
 
     /**
      * @param ?array<string, mixed> $offer
-     * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
+     * @return array{unpriced: string, rate_day: string} why the price was not written ('' when it was, CD-10: said, not swallowed);
+     *                                                 the day of the rate used where it is not today
      */
-    /** @return string why the price was not written; '' when it was */
-    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): array
     {
         if ($offer === null) {
-            return '';
+            return ['unpriced' => '', 'rate_day' => ''];
         }
 
         // Prüftor r124: every way of leaving the price out is named — it was silent. Without breaks, the offer's own price.
@@ -11547,16 +11547,16 @@ final class StockService
         $currency = strtoupper(trim((string) ($offer['currency'] ?? '')));
 
         if ($firm < 1) {
-            return __('the shop is no firm of the register', 'taxmod-stock');
+            return ['unpriced' => __('the shop is no firm of the register', 'taxmod-stock'), 'rate_day' => ''];
         }
 
         // Earth r126: without a price field at «Bezugsquelle» (role source_price) there is nowhere to write it — said so.
         if (! $this->structure()->hasNode('source') || ! $this->structure()->hasField('source_price')) {
-            return __('the source of supply has no price field', 'taxmod-stock');
+            return ['unpriced' => __('the source of supply has no price field', 'taxmod-stock'), 'rate_day' => ''];
         }
 
         if (! is_numeric($each) || (float) $each <= 0.0) {
-            return __('the shop named no price', 'taxmod-stock');
+            return ['unpriced' => __('the shop named no price', 'taxmod-stock'), 'rate_day' => ''];
         }
 
         // The site keeps euros: another currency at the ECB's rate, as the cart's prices (pricesInSiteCurrency).
@@ -11564,7 +11564,7 @@ final class StockService
 
         if (! is_numeric($euro) || (float) $euro <= 0.0) {
             /* translators: %s: currency code */
-            return sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency);
+            return ['unpriced' => sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency), 'rate_day' => ''];
         }
 
         // Earth r125: the source just made, read by its material — the very row the act wrote, with its own number; the referrer
@@ -11573,7 +11573,7 @@ final class StockService
         $row = array_values(array_filter($this->sourcesOf($this->lagerRecordOf($thing)), static fn (SourceRow $r): bool => $r->part !== null && $r->firm === $firm))[0] ?? null;
 
         if ($row === null) {
-            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
+            return ['unpriced' => __('no source of supply of the material carries the shop and its number', 'taxmod-stock'), 'rate_day' => ''];
         }
 
         try {
@@ -11581,14 +11581,17 @@ final class StockService
                 'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]], [$thing => [$row]]);
         } catch (StockError $refused) {
             // The material and its source stand; the page names why the price is missing.
-            return $refused->detail !== '' ? $refused->detail : $refused->reason;
+            return ['unpriced' => $refused->detail !== '' ? $refused->detail : $refused->reason, 'rate_day' => ''];
         }
 
         if ($written < 1) {
-            return __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
+            return ['unpriced' => __('no source of supply of the material carries the shop and its number', 'taxmod-stock'), 'rate_day' => ''];
         }
 
-        return '';
+        // Prüftor r125: a converted price names the day of its rate when that is not today — the day as the modeller's rates give it.
+        $day = $currency !== '' && $currency !== 'EUR' && Plugin::hasRateDay() ? (string) ((new \Taxmod\WordPress\Currency\EcbRates())->quoteWithDayOn($currency, wp_date('Y-m-d'))['day'] ?? '') : '';
+
+        return ['unpriced' => '', 'rate_day' => $day !== wp_date('Y-m-d') ? $day : ''];
     }
 
     /**

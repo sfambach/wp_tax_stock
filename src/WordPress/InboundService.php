@@ -510,6 +510,36 @@ final class InboundService
     }
 
     /**
+     * D-XXXX: the import reported some purchases of an order delivered — the same as «Angekommen …» for them (D-1411),
+     * then the status moves on: «zugestellt» once every open purchase is here, else «versendet».
+     *
+     * @param list<int> $purchases
+     */
+    public function reportedArrived(int $id, array $purchases, string $day): void
+    {
+        $order = $this->ordersOf([$id])[$id] ?? null;
+
+        if ($order === null) {
+            return;
+        }
+
+        $purchases = array_values(array_intersect($purchases, array_keys($order->purchases)));
+
+        if ($purchases === []) {
+            return;
+        }
+
+        $changes = $this->changes()->purchasesArrived($order, $purchases, $day);
+        $this->orders = null;
+
+        if ($changes !== []) {
+            $this->stock->write($changes);
+        }
+
+        $this->stock->orderEvent($id, \TaxmodStock\Core\OrderStatusEvent::afterPurchases($order, $purchases));
+    }
+
+    /**
      * D-1411: «Nicht angekommen …» for the ticked purchases of one order.
      *
      * @param list<int> $purchases

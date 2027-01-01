@@ -554,7 +554,7 @@ final class Plugin
         // D-1499: the inbox's report as a core event where the modeller sends one; the action only for an older modeller.
         if (class_exists(\Taxmod\Core\Event\OrderReported::class)) {
             add_action('taxmod_listen', static function (\Taxmod\Core\Event\ListenerProvider $listeners): void {
-                $listeners->listen(\Taxmod\Core\Event\OrderReported::class, static fn (\Taxmod\Core\Event\OrderReported $report) => self::orderEvent($report->orderRecordId, $report->kind));
+                $listeners->listen(\Taxmod\Core\Event\OrderReported::class, static fn (\Taxmod\Core\Event\OrderReported $report) => self::orderEvent($report->orderRecordId, $report->kind, property_exists($report, 'lines') ? $report->lines : [], $report->date));
             });
         } else {
             add_action(self::ORDER_EVENT, [self::class, 'orderEvent'], 10, 2);
@@ -2129,9 +2129,19 @@ final class Plugin
      * D-1038: sets the order status the inbox's event names. No capability check: the event is not a request but the
      * modeller's own import, which may run from cron after its checks; it writes nothing but the forward status.
      */
-    public static function orderEvent(mixed $order, mixed $event): void
+    public static function orderEvent(mixed $order, mixed $event, mixed $lines = [], mixed $date = ''): void
     {
         try {
+            // D-XXXX: a delivery of some purchases only — those get their «Angekommen am», the status follows.
+            $purchases = is_array($lines) ? array_values(array_filter(array_map('absint', $lines))) : [];
+
+            if (sanitize_key((string) $event) === 'delivered' && $purchases !== []) {
+                $day = preg_match('/^\d{4}-\d{2}-\d{2}/', (string) $date) === 1 ? substr((string) $date, 0, 10) : current_time('Y-m-d');
+                (new InboundService(self::writing()))->reportedArrived(absint($order), $purchases, $day);
+
+                return;
+            }
+
             $arrives = sanitize_key((string) $event) === 'delivered' ? (new InboundService(self::writing()))->arrivesNow(absint($order), current_time('Y-m-d')) : [];
             self::writing()->orderEvent(absint($order), sanitize_key((string) $event), $arrives);
         } catch (StockError $refused) {

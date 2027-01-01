@@ -19,6 +19,24 @@ final class OrderStatusEvent
     {
     }
 
+    /**
+     * D-XXXX: a delivery message that names only some purchases (a parcel of a part, or this order's items in another
+     * order's parcel). The order counts as delivered once no open purchase is left outside the named ones and those
+     * already here; until then it is shipped.
+     *
+     * @param list<int> $named the purchases the message names
+     */
+    public static function afterPurchases(InboundOrder $order, array $named): string
+    {
+        foreach ($order->purchases as $purchase => $status) {
+            if (($status === PurchaseStatus::Ordered || $status === PurchaseStatus::Shipped) && ! in_array($purchase, $named, true)) {
+                return self::SHIPPED;
+            }
+        }
+
+        return self::DELIVERED;
+    }
+
     /** @return list<array<string, mixed>> the change for the order, none when the event does not move it forward */
     public function changes(int $order, ?int $current, string $event): array
     {

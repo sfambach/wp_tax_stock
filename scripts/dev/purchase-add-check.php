@@ -276,6 +276,19 @@ if ($composed > 0 && $controls !== '') {
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
     $maker  = $stock->manufacturerField($composed);
 
+    // Earth r118: the manufacturer chooser is a remote search (no options drawn) — the check takes a manufacturer of the register
+    // as the search would offer it, and posts it under the drawn field name like the page.
+    if ($maker > 0 && ! isset($values[(string) $maker]) && $s->hasNode('manufacturer') && str_contains($controls, $prefix . '[' . $maker . ']')) {
+        foreach (array_keys((array) (new ReflectionMethod($stock, 'modelTree'))->invoke($stock, $s->node('manufacturer'))) as $makerNode) {
+            $firstMaker = $stock->tableOf((int) $makerNode)->ids()[0] ?? 0;
+
+            if ($firstMaker > 0) {
+                $values[(string) $maker] = (string) $firstMaker;
+                break;
+            }
+        }
+    }
+
     // Stefan 01.01.2027: a part drawn one level deeper (a unit value: «47» and its unit) is posted as the page posts it — every
     // control of the parts filled by its type, the names as drawn, read back like PHP reads a form.
     $pairs = [];

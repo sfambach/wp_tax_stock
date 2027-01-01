@@ -420,6 +420,7 @@ final class Plugin
             add_action('admin_post_' . StockPage::GROUP_PROPERTIES, static fn () => Acts::run(static fn () => (new StockPage())->saveGroupProperties()));
             add_action('admin_post_' . StockPage::GROUP_PRESET, static fn () => Acts::run(static fn () => (new StockPage())->makeGroupPreset()));
             add_action('admin_post_' . StockPage::MAKER, static fn () => Acts::json(static fn () => (new StockPage())->maker()));
+            add_action('admin_post_' . StockPage::SHOP_FILL, static fn () => Acts::json(static fn () => (new StockPage())->shopFill()));
             add_action('admin_post_' . StockPage::THING_SEARCH, static fn () => Acts::json(static fn () => (new StockPage())->thingSearch()));
             add_action('admin_post_' . StockPage::THING_UNIT, static fn () => Acts::json(static fn () => (new StockPage())->thingUnit()));
             add_action('admin_post_' . StockPage::LABEL_RULE, static fn () => Acts::json(static fn () => (new StockPage())->labelRule()));

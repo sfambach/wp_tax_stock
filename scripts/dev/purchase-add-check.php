@@ -141,9 +141,13 @@ $stock = new \TaxmodStock\WordPress\StockService();
 $group = isset($stock->tree()[$group]) ? $group : (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
 $firms = array_replace([], ...array_values($stock->firms()));
 $firm  = (string) (reset($firms) ?: 'Probe shop');
-add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
+$firmId = (int) (array_key_first($firms) ?? 0);
+add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm, $firmId): array {
     if ($term === 'IRM-20-5') {
-        $answer['list'][] = ['merchant' => $firm, 'number' => 'IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa Converter AC/DC 20 W 5 V', 'price' => '8.93', 'currency' => 'EUR'];
+        // Stefan 01.01.2027 («nur den Shop auswählen»): another shop answers first — the chosen shop's offer must win.
+        $answer['list'][] = $firmId < 1 ? null : ['merchant' => '__pa Other shop', 'number' => 'OT-IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa other', 'price' => '9.99', 'currency' => 'EUR', 'breaks' => [[1, '9.99']]];
+        $answer['list']   = array_values(array_filter($answer['list']));
+        $answer['list'][] = ['merchant' => $firm, 'number' => 'IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa Converter AC/DC 20 W 5 V', 'price' => '8.93', 'currency' => 'EUR', 'breaks' => [[1, '8.93']]];
     }
 
     return $answer;
@@ -155,7 +159,7 @@ $pruefe($group > 0 && $demand > 0, 'the test group and demand stand (group ' . $
 
 wp_set_current_user($purchase);
 $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
-    'thing' => '', 'quantity' => '10', 'newgroup' => (string) $group, 'newname' => '', 'newpart' => ' IRM-20-5 '];
+    'thing' => '', 'quantity' => '10', 'newgroup' => (string) $group, 'newname' => '', 'newpart' => ' IRM-20-5 ', 'newpartshop' => (string) $firmId];
 $went = '';
 
 try {
@@ -200,6 +204,41 @@ if ($new > 0 && $hasAliases) {
 if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
     $rows = $stock->sourcesOf($stock->lagerRecordOf($new));
     $pruefe(count($rows) === 1 && $rows[0]->number === 'IRM-20-5', 'the shop and its number are the new material\'s first source of supply');
+
+    if ($firmId > 0) {
+        $pruefe(count($rows) === 1 && $rows[0]->firm === $firmId, 'Stefan 01.01.2027: the shop chosen in the mask is the source\'s firm', (string) wp_json_encode($rows));
+        $prices = $stock->storedPrices([$new])[$new] ?? [];
+        $pruefe($prices !== [] && abs((float) $prices[0]['price'] - 8.93) < 0.001, 'Stefan 01.01.2027: the chosen shop\'s first price stays at the new source', (string) wp_json_encode($prices));
+    }
+}
+
+// Stefan 01.01.2027 («Shop auswählen … Artikelnummer … einfüllen, und der Benutzer kann es nochmal anpassen»): the mask's shop
+// select and button, the chosen shop's offer, and the values read from a shop's text by the unit catalogue.
+$pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
+$fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
+$pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));
+
+if ($firmId > 0) {
+    $offer = $stock->partOffer('IRM-20-5', $firmId);
+    $pruefe(($offer['merchant'] ?? '') === $firm && ($offer['number'] ?? '') === 'IRM-20-5', 'with a shop chosen only its offer counts', (string) wp_json_encode($offer));
+}
+
+$catalogue = $stock->unitCatalogue();
+$symbolOf  = static fn (array $list, string $symbol): int => (int) (array_keys(array_filter($list, static fn (array $x): bool => trim((string) $x['symbol']) === $symbol))[0] ?? 0);
+$farad     = 0;
+
+foreach ($catalogue['quantities'] as $quantity) {
+    $farad = $farad ?: $symbolOf($quantity['units'], 'F');
+}
+
+$nano = $symbolOf($catalogue['prefixes'], 'n');
+
+if ($farad > 0 && $nano > 0) {
+    $textRead = $stock->valuesInText('Capacitor: ceramic; MLCC; 47nF; 50V; X7R; ±10%; 1206');
+    $pruefe(($textRead[0]['amount'] ?? '') === '47' && ($textRead[0]['prefix'] ?? 0) === $nano && ($textRead[0]['unit'] ?? 0) === $farad,
+        'a shop text «47nF» is read as 47, nano, farad of the unit catalogue', (string) wp_json_encode($textRead));
+} else {
+    echo "  skip: the unit catalogue has no farad or nano (F {$farad}, n {$nano})\n";
 }
 
 // Earth r103: in a group with a naming rule the material is named by its parts — never «#97978». The real handler, rolled back.

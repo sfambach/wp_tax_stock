@@ -1122,7 +1122,7 @@ final class StockService
 
     private function firmName(int $firm): string
     {
-        return (string) (array_replace([], ...array_values($this->firms()))[$firm] ?? '');
+        return $firm > 0 ? (string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? '') : '';
     }
 
     /**
@@ -8475,6 +8475,32 @@ final class StockService
         return 0;
     }
 
+    /** Stefan 01.01.2027: the manufacturer of the register with this name (case and spaces aside); 0 where none is. */
+    public function manufacturerNamed(string $name): int
+    {
+        $s    = $this->structure();
+        $want = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
+
+        if ($want === '' || ! $s->hasNode('manufacturer')) {
+            return 0;
+        }
+
+        // CD-7: one read per node of the register — tableOf() keeps each node's records in memory, first() reads that array.
+        foreach (array_keys($this->modelTree($s->node('manufacturer'))) as $node) {
+            $table = $this->tableOf((int) $node);
+
+            foreach ($table->ids() as $id) {
+                $named = $s->hasField('firm_name') ? ($table->first($id, $s->field('firm_name')) ?? $table->first($id, $s->field('label'))) : $table->first($id, $s->field('label'));
+
+                if (mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($named ?? '')))) === $want) {
+                    return (int) $id;
+                }
+            }
+        }
+
+        return 0;
+    }
+
     /**
      * D-1255, his word 2026-11-09 «evtl herstelleer gleich in wareneingang mit angeben … gleich ins material übernehmen»: the
      * group's manufacturer control, drawn by the modeller (choice with «Neu hier …»); '' where the group has no such field.
@@ -11278,15 +11304,133 @@ final class StockService
     }
 
     /**
+     * The shops' offer for a part number — the one whose number or maker number is it, else the first; with `$supplier` only that
+     * shop's (Stefan 01.01.2027 «nur den Shop auswählen … und dann gibst du die Artikelnummer dazu»). Null where none answers.
+     *
+     * @return ?array<string, mixed>
+     */
+    public function partOffer(string $number, int $supplier = 0): ?array
+    {
+        $number = \TaxmodStock\Core\PartNumber::of($number);
+
+        if ($number === '') {
+            return null;
+        }
+
+        $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
+        $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+
+        return \TaxmodStock\Core\ApiOffers::partOffer($list, $number, $this->firmName($supplier), $this->datasheetShops());
+    }
+
+    /** Stefan 01.01.2027 («das Datenblatt von Mouser holen»): the shop asked first for a datasheet or picture, a setting. */
+    public const DATASHEET_SHOP = 'taxmod_stock_datasheet_shop';
+
+    /**
+     * The firm names asked first for a missing datasheet or picture: the firm the setting names; not set yet, the firm the shop
+     * assignment gives Mouser (Stefan's word), where the register has it. Set to none (0), no shop is preferred.
+     *
+     * @return list<string>
+     */
+    public function datasheetShops(): array
+    {
+        $kept = get_option(self::DATASHEET_SHOP, null);
+
+        if ($kept === null || $kept === false) {
+            $firms    = array_replace([], ...array_values($this->firms() ?: [[]]));
+            $assigned = array_change_key_case(array_map('strval', (array) apply_filters('taxmod_stock_shop_firms', \TaxmodStock\Core\ApiOffers::SHOP_FIRMS)), CASE_LOWER);
+            $kept     = \TaxmodStock\Core\ApiOffers::firmOf($firms, self::DATASHEET_SHOP_DEFAULT, $assigned) ?? 0;
+        }
+
+        $name = $this->firmName((int) $kept);
+
+        return $name === '' ? [] : [$name];
+    }
+
+    /** The default of {@see self::DATASHEET_SHOP} by Stefan's word 01.01.2027, resolved through the shop assignment. */
+    private const DATASHEET_SHOP_DEFAULT = 'mouser';
+
+    /** A firm's name in the register, '' for none. */
+    public function firmNamed(int $firm): string
+    {
+        return $this->firmName($firm);
+    }
+
+    /** The firm the setting {@see self::DATASHEET_SHOP} holds (0: none), for the settings page. */
+    public function datasheetShop(): int
+    {
+        $kept = get_option(self::DATASHEET_SHOP, null);
+
+        if ($kept !== null && $kept !== false) {
+            return (int) $kept;
+        }
+
+        $names = $this->datasheetShops();
+        $found = $names === [] ? false : array_search($names[0], array_replace([], ...array_values($this->firms() ?: [[]])), true);
+
+        return $found === false ? 0 : (int) $found;
+    }
+
+    /**
+     * The inner fields of a unit value — number, unit, prefix — as the modeller names them ({@see ModelDoor::unitValueFields()});
+     * zeros where it names none. The mask finds a unit value's controls by them.
+     *
+     * @return array{amount: int, unit: int, prefix: int}
+     */
+    public function unitValueInner(): array
+    {
+        $door = ModelDoor::shared();
+        [$number, $unit, $prefix] = method_exists($door, 'unitValueFields') ? $this->modelAsk(fn (): array => $door->unitValueFields()) + [0, 0, 0] : [0, 0, 0];
+
+        return ['amount' => (int) $number, 'unit' => (int) $unit, 'prefix' => (int) $prefix];
+    }
+
+    /**
+     * Stefan 01.01.2027 («die Daten … wie beim Kondensator … Toleranzen, Volt … einfüllen, und der Benutzer kann es nochmal
+     * anpassen»): the values a shop's text names — «47nF», «50V», «±10%» — as amount, prefix and unit of the unit catalogue.
+     * Only proposals for the mask; nothing is written.
+     *
+     * @return list<array{amount: string, prefix: int, unit: int, text: string}>
+     */
+    public function valuesInText(string $text): array
+    {
+        $catalogue = $this->unitCatalogue();
+        $units     = [];
+        $prefixes  = [];
+
+        foreach ($catalogue['quantities'] as $quantity) {
+            foreach ($quantity['units'] as $id => $unit) {
+                $symbol = trim((string) $unit['symbol']);
+                $units[$symbol] ??= ['id' => (int) $id, 'prefix' => ! empty($unit['prefix'])];
+            }
+        }
+
+        foreach ($catalogue['prefixes'] as $id => $prefix) {
+            $symbol = trim((string) $prefix['symbol']);
+
+            if ($symbol !== '') {
+                $prefixes[$symbol] ??= (int) $id;
+            }
+        }
+
+        unset($units['']);
+
+        return \TaxmodStock\Core\TextValues::of($text, array_map(static fn (array $u): int => $u['id'], $units),
+            $prefixes + (isset($prefixes['µ']) ? ['u' => $prefixes['µ'], 'μ' => $prefixes['µ']] : []),
+            array_keys(array_filter($units, static fn (array $u): bool => $u['prefix'])));
+    }
+
+    /**
      * Stage 2.0 items 75/77 (provisional): «Neues Material aus Teilenummer oder Link» — the shops are asked for the number
      * (`taxmod_supplier_offers`), the matching offer gives the designation where none was typed, the maker number goes to
      * «Alternative Bezeichnungen» and the shop with its number and price becomes the first source of supply. Without an
      * answer the material is made as typed and the number stands as its source number alone.
      *
      * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer)
+     * @param int                $supplier Stefan 01.01.2027: the supplier chosen in the mask — only its offer counts, it is the source
      * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string, aliased?: bool, unplaced?: string} `aliased`: the maker number was asked for «Alternative Bezeichnungen»; `unplaced`: the maker number the group has no field for
      */
-    public function createThingFromPart(string $name, int $group, string $typed, array $values = []): array
+    public function createThingFromPart(string $name, int $group, string $typed, array $values = [], int $supplier = 0): array
     {
         $number = \TaxmodStock\Core\PartNumber::of($typed);
 
@@ -11294,13 +11438,17 @@ final class StockService
             return ['thing' => $this->createThing($name, $group, $values), 'offer' => null, 'number' => ''];
         }
 
-        $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
-        $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+        $chosen = $this->firmName($supplier);
+        $offer  = $this->partOffer($number, $supplier);
         $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
-        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
         $text   = static fn (string $key): string => $offer === null ? '' : trim((string) ($offer[$key] ?? ''));
         $typedName = trim($name) !== '' && ! $same($name) && trim($name) !== trim($typed);
         $name   = $typedName ? $name : ($text('description') !== '' ? $text('description') : trim($text('maker') . ' ' . $text('maker_number')));
+        // Stefan 01.01.2027 («wenn ich … den Lieferanten TME angebe, dass die Daten schon daraus vorbelegt werden»): the shop's
+        // manufacturer goes in where none was chosen — only one of the register, never a new one (D-1257: searched by the target).
+        $makerField = $this->manufacturerField($group);
+        $makerId    = $makerField > 0 && ! isset($values[$makerField]) ? $this->manufacturerNamed($text('maker')) : 0;
+        $values     = $makerId > 0 ? $values + [$makerField => ['values' => [(string) $makerId]]] : $values;
         $thing  = $this->createThing($name !== '' ? $name : $number, $group, $values);
         $s      = $this->structure();
         $alias  = $text('maker_number') !== '' ? $text('maker_number') : $number;
@@ -11316,7 +11464,7 @@ final class StockService
             $firms = array_replace([], ...array_values($this->firms()));
             /** @var array<string, string> $assigned filter `taxmod_stock_shop_firms`: shop name (lower case) → firm name in the register */
             $assigned = (array) apply_filters('taxmod_stock_shop_firms', \TaxmodStock\Core\ApiOffers::SHOP_FIRMS);
-            $firm     = \TaxmodStock\Core\ApiOffers::firmOf($firms, $text('merchant'), array_change_key_case(array_map('strval', $assigned), CASE_LOWER)) ?? false;
+            $firm     = $chosen !== '' ? $supplier : (\TaxmodStock\Core\ApiOffers::firmOf($firms, $text('merchant'), array_change_key_case(array_map('strval', $assigned), CASE_LOWER)) ?? false);
             $line  = [(string) $s->field('source_number') => $offer !== null && $text('number') !== '' ? $text('number') : $number];
 
             if ($firm !== false && $s->hasField('source_firm')) {
@@ -11350,7 +11498,38 @@ final class StockService
                 'aliased' => $aliased, 'unplaced' => $unplaced];
         }
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced];
+        // Stefan 01.01.2027 («möglichst vollständige Informationen auch bei uns»): the shop's first price break stays at the new
+        // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
+        $unpriced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
+
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $unpriced];
+    }
+
+    /**
+     * @param ?array<string, mixed> $offer
+     * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
+     */
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
+    {
+        $break    = array_values((array) (array_values((array) ($offer['breaks'] ?? []))[0] ?? []));
+        $each     = $break[1] ?? null;
+
+        // The site keeps euros (see pricesInSiteCurrency); another currency stays unwritten.
+        if ($offer === null || $firm < 1 || ! is_numeric($each) || (float) $each <= 0.0 || trim((string) ($offer['number'] ?? '')) === ''
+            || strtoupper(trim((string) ($offer['currency'] ?? 'EUR'))) !== 'EUR') {
+            return '';
+        }
+
+        try {
+            $this->forgetTables('lager', 'source');
+            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim((string) $offer['number']), 'price' => (float) $each,
+                'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]]);
+        } catch (StockError $refused) {
+            // The material and its source stand; the page names why the price is missing.
+            return $refused->detail !== '' ? $refused->detail : $refused->reason;
+        }
+
+        return '';
     }
 
     /**

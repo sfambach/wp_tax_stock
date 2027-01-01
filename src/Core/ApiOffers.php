@@ -150,4 +150,48 @@ final class ApiOffers
     {
         return isset($row['stock']) && is_numeric($row['stock']) && (int) $row['stock'] < (int) $row['buy'];
     }
+
+    /**
+     * Stefan 01.01.2027: the offer for a typed part number — with `$shop` only that shop's; the one whose number or maker number
+     * is it, else the first. A datasheet or picture it lacks comes from another offer of the same maker number, the `$preferred`
+     * shops' first, in their order («das Datenblatt von Mouser holen … anstatt von den anderen»; which shops is a setting).
+     *
+     * @param list<array<string, mixed>> $offers
+     * @param list<string>               $preferred firm names, best first
+     * @return ?array<string, mixed>
+     */
+    public static function partOffer(array $offers, string $number, string $shop = '', array $preferred = []): ?array
+    {
+        $list   = $shop === '' ? $offers : array_values(array_filter($offers, static fn (array $o): bool => self::sameShop($shop, (string) ($o['merchant'] ?? ''))));
+        $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
+        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
+        $maker  = trim((string) ($offer['maker_number'] ?? ''));
+
+        if ($offer === null || $maker === '') {
+            return $offer;
+        }
+
+        $others = array_values(array_filter($offers, static fn (array $o): bool => strcasecmp(trim((string) ($o['maker_number'] ?? '')), $maker) === 0));
+        $rank   = static function (array $o) use ($preferred): int {
+            foreach (array_values($preferred) as $i => $firm) {
+                if (self::sameShop((string) $firm, (string) ($o['merchant'] ?? ''))) {
+                    return $i;
+                }
+            }
+
+            return PHP_INT_MAX;
+        };
+        usort($others, static fn (array $a, array $b): int => $rank($a) <=> $rank($b));
+
+        foreach (['datasheet', 'image'] as $key) {
+            foreach (trim((string) ($offer[$key] ?? '')) === '' ? $others : [] as $other) {
+                if (trim((string) ($other[$key] ?? '')) !== '') {
+                    $offer[$key] = trim((string) $other[$key]);
+                    break;
+                }
+            }
+        }
+
+        return $offer;
+    }
 }

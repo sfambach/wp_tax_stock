@@ -102,4 +102,36 @@ final class ApiOffersTest extends TestCase
         self::assertSame(['amount' => 1000, 'total' => 0.6], $row['better'] ?? null);
         self::assertArrayNotHasKey('better', ApiOffers::best([['merchant' => 'TME', 'number' => 'X', 'stock' => 9, 'currency' => 'EUR', 'breaks' => [[1, '0.10'], [10, '0.09']]]], 'TME', 'X', 5, self::euro()) ?? []);
     }
+
+    public function test_part_offer_takes_only_the_chosen_shop_and_the_datasheet_of_mouser(): void
+    {
+        $offers = [
+            ['merchant' => 'Farnell', 'number' => 'F-1', 'maker_number' => 'CL31B473KBHNNNE', 'datasheet' => 'https://farnell.example/ds.pdf'],
+            ['merchant' => 'TME', 'number' => 'CL31B473KBHNNNE', 'maker_number' => 'CL31B473KBHNNNE', 'datasheet' => ''],
+            ['merchant' => 'Mouser', 'number' => '187-CL31B473KBHNNNE', 'maker_number' => 'CL31B473KBHNNNE', 'datasheet' => 'https://mouser.example/ds.pdf', 'image' => 'https://mouser.example/p.jpg'],
+        ];
+
+        $offer = ApiOffers::partOffer($offers, 'CL31B473KBHNNNE', 'TME Transfer Multisort Elektronik', ['Mouser Electronics']);
+
+        self::assertSame('TME', $offer['merchant']);
+        self::assertSame('https://mouser.example/ds.pdf', $offer['datasheet']);
+        self::assertSame('https://mouser.example/p.jpg', $offer['image']);
+    }
+
+    public function test_without_a_preferred_shop_the_first_other_offer_gives_the_datasheet(): void
+    {
+        $offers = [['merchant' => 'TME', 'number' => 'X1', 'maker_number' => 'X1'], ['merchant' => 'Farnell', 'number' => 'F', 'maker_number' => 'X1', 'datasheet' => 'https://f/ds.pdf'],
+            ['merchant' => 'Mouser', 'number' => 'M', 'maker_number' => 'X1', 'datasheet' => 'https://m/ds.pdf']];
+
+        self::assertSame('https://f/ds.pdf', ApiOffers::partOffer($offers, 'X1', 'TME')['datasheet']);
+    }
+
+    public function test_part_offer_keeps_its_own_datasheet_and_finds_nothing_for_another_shop(): void
+    {
+        $offers = [['merchant' => 'Mouser', 'number' => 'M-1', 'maker_number' => 'X1', 'datasheet' => 'https://m/ds.pdf'],
+            ['merchant' => 'Farnell', 'number' => 'X1', 'maker_number' => 'X1', 'datasheet' => 'https://f/ds.pdf']];
+
+        self::assertSame('https://f/ds.pdf', ApiOffers::partOffer($offers, 'X1', 'Farnell')['datasheet']);
+        self::assertNull(ApiOffers::partOffer($offers, 'X1', 'DigiKey'));
+    }
 }

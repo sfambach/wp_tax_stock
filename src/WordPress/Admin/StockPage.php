@@ -86,6 +86,8 @@ final class StockPage
 
     /** D-1256: the manufacturer control of the group chosen in a «Neues Material» dialog. */
     public const MAKER      = 'taxmod_stock_maker';
+    /** Stefan 01.01.2027: ajax — what the chosen shop says about a number, for the mask «Neues Material». */
+    public const SHOP_FILL  = 'taxmod_stock_shop_fill';
 
     /** INF-116: the choice of material saved from an order not yet arrived, answered without a reload. */
     public const ASSIGN     = 'taxmod_stock_assign';
@@ -6170,9 +6172,9 @@ final class StockPage
      *
      * @param array<int, mixed> $values raw values for the new material (manufacturer, name parts)
      */
-    private function materialFromPart(string $name, int $group, string $part, array $values = []): int
+    private function materialFromPart(string $name, int $group, string $part, array $values = [], int $shop = 0): int
     {
-        $made = $this->stock->createThingFromPart($name, $group, $part, $values);
+        $made = $this->stock->createThingFromPart($name, $group, $part, $values, $shop);
 
         $this->partNote = match (true) {
             // Prüftor 01.01.: only what was really asked for — no alternative designation where the group has no such field.
@@ -6183,6 +6185,8 @@ final class StockPage
             ($made['unplaced'] ?? '') !== '' => sprintf(__('The group has no field «Alternative designations»: the maker number %s is not kept at the material.', 'taxmod-stock'), $made['unplaced']),
             default => '',
         };
+        // Prüftor 01.01.2027 (CD-10): a refused shop price is said too.
+        $this->partNote = trim($this->partNote . (($made['unpriced'] ?? '') !== '' ? ' ' . sprintf(__('The shop\'s price was not written: %s', 'taxmod-stock'), $made['unpriced']) : ''));
 
         return $made['thing'];
     }
@@ -6389,6 +6393,64 @@ final class StockPage
             : '';
     }
 
+    /**
+     * ajax (Stefan 01.01.2027): what the chosen shop says about a number — designation, maker, maker number and the values its
+     * text names ({@see StockService::valuesInText()}). The mask fills its fields with it; nothing is written.
+     */
+    public function shopFill(): void
+    {
+        if (! current_user_can(StockRights::ofKind('materialanlegen'))) {
+            wp_send_json_error(['note' => ''], 403);
+        }
+
+        Acts::ajaxNonce(self::SHOP_FILL);
+        $number = self::typedLine((string) ($_GET['number'] ?? ''));
+        $offer  = $number === '' ? null : $this->stock->partOffer($number, absint($_GET['shop'] ?? 0));
+
+        if ($offer === null) {
+            wp_send_json_success(['found' => false, 'note' => $number === '' ? __('Type the part number first.', 'taxmod-stock') : __('No shop answered for this number.', 'taxmod-stock')]);
+        }
+
+        $text = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
+        wp_send_json_success(['found' => true, 'description' => $text('description'), 'maker' => $text('maker'), 'maker_number' => $text('maker_number'),
+            'merchant' => $text('merchant'), 'values' => $this->stock->valuesInText($text('description') . ' ' . $text('maker_number')), 'inner' => $this->stock->unitValueInner(),
+            'note' => __('Taken from the shop — please check and adjust.', 'taxmod-stock')]);
+    }
+
+    /**
+     * Stefan 01.01.2027: «Aus Shop übernehmen» — the mask asks {@see self::shopFill()} and fills what fits: the designation where
+     * it is asked, each unit value of the name parts with the first value of its units, each choice whose word the shop's text
+     * names, the manufacturer by name. Every field stays editable.
+     */
+    private static function shopFillScript(): string
+    {
+        return PageAssets::script('taxmod-stock-shop-fill', '(function(){var u=' . wp_json_encode(add_query_arg(['action' => self::SHOP_FILL, '_ajax_nonce' => wp_create_nonce(self::SHOP_FILL)], admin_url('admin-post.php'))) . ';'
+            . 'var need=' . wp_json_encode(__('Choose the group first.', 'taxmod-stock')) . ',busy=' . wp_json_encode(__('Asking the shop …', 'taxmod-stock')) . ';'
+            . 'function ev(e){e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));}'
+            . 'function pick(els,v){var done=false;els.forEach(function(e){if(done){return;}if(e.tagName==="SELECT"){if([].some.call(e.options,function(o){return o.value===String(v);})){e.value=String(v);ev(e);done=true;}}'
+            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.value===String(v)){e.checked=true;ev(e);done=true;}}});return done;}'
+            . 'function opts(els){var o=[];els.forEach(function(e){if(e.tagName==="SELECT"){[].forEach.call(e.options,function(x){if(x.value!==""){o.push({v:x.value,t:x.text});}});}'
+            . 'else if(e.type==="radio"||e.type==="checkbox"){o.push({v:e.value,t:((e.closest("label")||e.parentNode).textContent||"")});}});return o;}'
+            . 'function word(t,w){w=w.trim().toLowerCase();if(w.length<2){return false;}var i=t.indexOf(w);while(i>=0){var a=i===0?" ":t.charAt(i-1),b=t.charAt(i+w.length)||" ";if(!/[\p{L}\p{N}]/u.test(a)&&!/[\p{L}\p{N}]/u.test(b)){return true;}i=t.indexOf(w,i+1);}return false;}'
+            . 'function byWord(els,t){var best=null;opts(els).forEach(function(o){var w=o.t.trim();if(w&&word(t,w)&&(!best||w.length>best.t.trim().length)){best=o;}});return best?pick(els,best.v):false;}'
+            . 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest(".taxmod-stock-shop-fill");if(!b){return;}e.preventDefault();'
+            . 'var d=b.closest(".taxmod-dialog-panel")||b.closest("form")||document,note=b.parentNode.querySelector(".taxmod-stock-shop-fill-note");'
+            . 'var g=d.querySelector("input[name=\""+b.dataset.group+"\"]:checked")||d.querySelector("select[name=\""+b.dataset.group+"\"]"),p=d.querySelector("[name=\""+b.dataset.part+"\"]"),s=d.querySelector("[name=\""+b.dataset.shop+"\"]");'
+            . 'if(!g||!g.value){note.textContent=need;return;}note.textContent=busy;'
+            . 'fetch(u+"&number="+encodeURIComponent(p?p.value:"")+"&shop="+encodeURIComponent(s?s.value:"")+"&group="+encodeURIComponent(g.value),{credentials:"same-origin"}).then(function(x){return x.json();}).then(function(j){'
+            . 'var a=j&&j.data||{};note.textContent=a.note||"";if(!a.found){return;}var t=((a.description||"")+" "+(a.maker_number||"")).toLowerCase(),used={};'
+            . 'var n=d.querySelector("[name=\""+b.dataset.name+"\"]");if(n&&!(n.closest(".taxmod-form-row")||n.parentNode).hidden&&n.value.trim()===""&&a.description){n.value=a.description;ev(n);}'
+            . 'd.querySelectorAll(".taxmod-stock-maker").forEach(function(m){if(!m.dataset.parts){var sel=[].slice.call(m.querySelectorAll("select,input[type=radio]"));'
+            . 'if(a.maker){var hit=opts(sel).filter(function(o){return o.t.trim().toLowerCase()===a.maker.toLowerCase();})[0];if(hit){pick(sel,hit.v);}}return;}'
+            . 'var iv=a.inner||{},at=function(l,f){return f?[].slice.call(l.querySelectorAll("[name$=\"["+f+"]\"],[name$=\"["+f+"][]\"],[name$=\"["+f+"][values][]\"]")):[];};'
+            . 'm.querySelectorAll(":scope > label").forEach(function(l){var amount=at(l,iv.amount).filter(function(e){return e.tagName==="INPUT";})[0];'
+            . 'if(amount){var unitEls=at(l,iv.unit),ids=opts(unitEls).map(function(o){return String(o.v);});'
+            . 'var v=(a.values||[]).filter(function(x,i){return !used[i]&&(ids.length===0||ids.indexOf(String(x.unit))>=0);})[0];if(!v){return;}used[(a.values||[]).indexOf(v)]=true;'
+            . 'amount.value=v.amount;ev(amount);pick(unitEls,v.unit);var pre=at(l,iv.prefix);if(v.prefix){pick(pre,v.prefix);}return;}'
+            . 'byWord([].slice.call(l.querySelectorAll("select,input[type=radio],input[type=checkbox]")),t);});});'
+            . '}).catch(function(){note.textContent="";});});})();');
+    }
+
     /** ajax: the manufacturer control of one group (D-1256), or nothing. */
     public function maker(): void
     {
@@ -6431,7 +6493,13 @@ final class StockPage
                 'hint' => __('The group composes the designation from these fields.', 'taxmod-stock')]] : []),
             ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
             // Stage 2.0 items 75/77, as in «Neues Material» of the lists: the shops fill designation, maker number and source.
-            ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40]),
+            // Stefan 01.01.2027 («nur den Shop auswählen … und dann gibst du die Artikelnummer dazu»): the shop first, then its number.
+            ...($part === '' ? [] : [['label' => __('Shop', 'taxmod-stock'), 'control' => $this->supplierSelect($part . 'shop'),
+                'hint' => __('Optional: only this shop is asked for the number; it becomes the source of supply.', 'taxmod-stock')]]),
+            ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40])
+                // Stefan 01.01.2027 («einfüllen einfach, und der Benutzer kann es nochmal anpassen»): the shop's data into the mask.
+                . ' <button type="button" class="button taxmod-stock-shop-fill" data-part="' . esc_attr($part) . '" data-shop="' . esc_attr($part . 'shop') . '" data-group="' . esc_attr($group) . '" data-name="' . esc_attr($name) . '">'
+                . esc_html__('Take from shop', 'taxmod-stock') . '</button> <span class="taxmod-stock-shop-fill-note" role="status"></span>' . self::shopFillScript(),
                 'hint' => __('Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.', 'taxmod-stock')]]),
         ]);
 
@@ -10479,7 +10547,7 @@ final class StockPage
         $values = $this->stock->manufacturerTyped($typed, $group) + $parts;
 
         // Earth r110 (CD-10): what the shop could not give is said, not swallowed — {@see self::partNote()}.
-        return $part === '' ? $this->stock->createThing($label, $group, $values) : $this->materialFromPart($label, $group, $part, $values);
+        return $part === '' ? $this->stock->createThing($label, $group, $values) : $this->materialFromPart($label, $group, $part, $values, self::postedNewShop());
     }
 
     /** What {@see self::postedNewThing()} could not write from the part number (alias, number, source of supply); '' when all stood. */
@@ -10504,6 +10572,21 @@ final class StockPage
      * The part number or shop link typed in the mask of {@see self::newThingMask()} — one reading for the material made from it
      * and for the quotes opened after it (a link stays a link, a bare number a number, as {@see self::postedPart()}).
      */
+    /** Stefan 01.01.2027: the shop chosen in the mask beside the part number; 0 for «any shop». */
+    public static function postedNewShop(): int
+    {
+        return absint($_POST['newpartshop'] ?? 0);
+    }
+
+    /** The shops of the register to choose in the mask — the standard shops first, then the others. */
+    private function supplierSelect(string $name): string
+    {
+        $firms = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
+        $first = array_intersect_key($firms, array_flip($this->stock->standardShops()));
+
+        return \Taxmod\WordPress\Draw\SelectMarkup::of($name, array_map('strval', $first + $firms), null, true, nothingWord: __('any shop', 'taxmod-stock'));
+    }
+
     public static function postedNewPart(): string
     {
         $raw = trim(self::typedLine((string) ($_POST['newpart'] ?? '')));

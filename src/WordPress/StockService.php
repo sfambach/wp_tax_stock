@@ -8502,6 +8502,42 @@ final class StockService
         return $field === 0 || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), [$field => true]);
     }
 
+    /**
+     * F37 (Stefan 18.12. «Namensregel gewinnt»), Earth r103: in a group that composes the «Bezeichnung» a new material is named by
+     * the parts of the rule — relation → field name; empty where the group composes none.
+     *
+     * @return array<int, string>
+     */
+    public function namePartFields(int $group): array
+    {
+        return $group > 0 && $this->labelComposedAt($group) ? $this->namePartsOf($group, [])['parts'] : [];
+    }
+
+    /** Earth r103: the modeller's controls of the name parts of `$group`, each with its field name, posted under `$prefix`. */
+    public function namePartControls(int $group, string $prefix): string
+    {
+        $parts    = $this->namePartFields($group);
+        $controls = $parts === [] ? [] : $this->modelControls($group, array_keys($parts), $prefix);
+        $html     = '';
+
+        foreach ($parts as $relation => $name) {
+            $html .= isset($controls[$relation]) ? '<label class="taxmod-block">' . esc_html($name) . '<br>' . $controls[$relation] . '</label>' : '';
+        }
+
+        return $html;
+    }
+
+    /**
+     * @param array<int|string, mixed> $submitted `$_POST[$prefix]`; `mixed`: as posted
+     * @return array<int, string> the name parts as raw values for a new material in `$group`
+     */
+    public function namePartsTyped(array $submitted, int $group): array
+    {
+        $parts = $this->namePartFields($group);
+
+        return $parts === [] || $submitted === [] ? [] : array_intersect_key($this->modelTyped($group, $submitted), $parts);
+    }
+
     /** N25: Fertigung's answer to «which bare boards does this order line name» — `['title' => line]`. */
     public const BOARDS_NAMED = 'taxmod_mf_boards_named';
 

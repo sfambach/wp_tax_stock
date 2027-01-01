@@ -710,6 +710,8 @@ return [
         'Create sub-places'                                                              => 'Unterplätze anlegen',
         'Created with «Book stocktaking».'                                             => 'Angelegt wird mit «Inventur buchen».',
         'Created with «Add».'                                                          => 'Angelegt wird mit «Hinzufügen».',
+        'Name parts'                                                                   => 'Namensteile',
+        'The group composes the designation from these fields.'                        => 'Die Gruppe bildet die Bezeichnung aus diesen Feldern.',
         'Created with «Put away set».'                                                => 'Angelegt wird mit «Set einlagern».',
         'Cut here'                                                                       => 'Hier schneiden',
         'Cut rest below 2 pins'                                                          => 'Schnittrest unter 2 Pins',

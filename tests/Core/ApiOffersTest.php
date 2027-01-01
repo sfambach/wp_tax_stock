@@ -134,4 +134,12 @@ final class ApiOffersTest extends TestCase
         self::assertSame('https://f/ds.pdf', ApiOffers::partOffer($offers, 'X1', 'Farnell')['datasheet']);
         self::assertNull(ApiOffers::partOffer($offers, 'X1', 'DigiKey'));
     }
+
+    public function test_the_shops_own_number_wins_over_a_maker_number_of_the_same_shop(): void
+    {
+        $offers = [['merchant' => 'Mouser', 'number' => '709-IRM20-5', 'maker_number' => 'IRM-20-5'], ['merchant' => 'Mouser', 'number' => 'IRM-20-5', 'maker_number' => 'IRM-20-5']];
+
+        self::assertSame('IRM-20-5', ApiOffers::partOffer($offers, 'IRM-20-5', 'Mouser Electronics')['number']);
+        self::assertSame('709-IRM20-5', ApiOffers::partOffer($offers, '709-IRM20-5', 'Mouser Electronics')['number']);
+    }
 }

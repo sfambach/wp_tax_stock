@@ -183,7 +183,11 @@ $pruefe($line > 0 && in_array((string) $line, $stock->table('order')->all($deman
 // refusal swallowed: a refusal would stand as a warning.
 $groupFields = (array) (new ReflectionMethod($stock, 'modelFields'))->invoke($stock, $group);
 $hasAliases  = $s->hasField('thing_aliases') && isset($groupFields[$s->field('thing_aliases')]);
-$pruefe(! is_array($saidPart) || (! str_contains((string) ($saidPart['text'] ?? ''), 'not written') && ! str_contains((string) ($saidPart['text'] ?? ''), 'nicht geschrieben')),
+// Prüftor r124: a price left out is named in its own sentence — without a firm (the CI seed) that is expected, not a refusal.
+$refusedText = is_array($saidPart) ? (string) preg_replace('/(The shop\'s price was not written|Der Preis des Shops wurde nicht geschrieben):[^.]*/u', '', (string) ($saidPart['text'] ?? '')) : '';
+$pruefe($firmId > 0 || ! is_array($saidPart) || str_contains((string) ($saidPart['text'] ?? ''), 'keine Firma') || str_contains((string) ($saidPart['text'] ?? ''), 'no firm'),
+    'Prüftor r124: without a firm the notice says why the price is missing', (string) wp_json_encode($saidPart));
+$pruefe(! str_contains($refusedText, 'not written') && ! str_contains($refusedText, 'nicht geschrieben'),
     'Earth r110: nothing of the part number was refused (' . ($hasAliases ? 'group with' : 'group without') . ' «Alternative Bezeichnungen»)', (string) wp_json_encode($saidPart));
 
 // Prüftor 01.01.: the notice names what really went missing — in words, no reason code; without the field, where the maker number went.
@@ -217,6 +221,9 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 $pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
 $fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
 $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));
+// Prüftor r124: a text part (Typ) has no key of the field catalogue yet — it stays empty and the note names it; no guess by name.
+$pruefe(str_contains($fillCode, 'taxmod-record-hit') && str_contains($fillCode, 'a.missing') && ! str_contains($fillCode, 'a.texts'),
+    'Prüftor r124: the fill script picks the manufacturer and names what stays empty', substr($fillCode, 0, 300));
 
 if ($firmId > 0) {
     $offer = $stock->partOffer('IRM-20-5', $firmId);
@@ -316,6 +323,21 @@ if ($composed > 0 && $controls !== '') {
 
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
     $maker  = $stock->manufacturerField($composed);
+
+    // Prüftor r124: the shop's «MEAN WELL» is the register's «Mean Well» — the fill answer names the record and the group's field.
+    if ($maker > 0 && $s->hasNode('manufacturer')) {
+        foreach (array_keys((array) (new ReflectionMethod($stock, 'modelTree'))->invoke($stock, $s->node('manufacturer'))) as $makerNode) {
+            $probeMaker = $stock->tableOf((int) $makerNode)->ids()[0] ?? 0;
+            $probeWord  = $probeMaker > 0 ? trim((string) ($stock->tableOf((int) $makerNode)->first($probeMaker, $s->field('label')) ?? '')) : '';
+
+            if ($probeWord !== '') {
+                $picked = $stock->manufacturerPick(mb_strtoupper($probeWord), $composed);
+                $pruefe(($picked['id'] ?? 0) === $probeMaker && ($picked['field'] ?? 0) === $maker,
+                    'Prüftor r124: a manufacturer in capitals is found in the register, for the group\'s field', (string) wp_json_encode([$probeWord, $picked]));
+                break;
+            }
+        }
+    }
 
     // Earth r118: the manufacturer chooser is a remote search (no options drawn) — the check takes a manufacturer of the register
     // as the search would offer it, and posts it under the drawn field name like the page.

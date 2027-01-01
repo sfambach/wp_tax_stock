@@ -164,7 +164,9 @@ final class ApiOffers
     {
         $list   = $shop === '' ? $offers : array_values(array_filter($offers, static fn (array $o): bool => self::sameShop($shop, (string) ($o['merchant'] ?? ''))));
         $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
-        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '') || $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
+        // Prüftor r124: the shop's own order number first, then the maker number, then the shop's first answer.
+        $offer  = array_values(array_filter($list, static fn (array $o): bool => $same($o['number'] ?? '')))[0]
+            ?? array_values(array_filter($list, static fn (array $o): bool => $same($o['maker_number'] ?? '')))[0] ?? ($list[0] ?? null);
         $maker  = trim((string) ($offer['maker_number'] ?? ''));
 
         if ($offer === null || $maker === '') {

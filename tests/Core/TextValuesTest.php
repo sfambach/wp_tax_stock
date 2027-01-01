@@ -44,4 +44,5 @@ final class TextValuesTest extends TestCase
         self::assertSame([], TextValues::of('10m%', self::UNITS, self::PREFIXES, self::TAKES));
         self::assertSame([], TextValues::of('47nF', [], self::PREFIXES, self::TAKES));
     }
+
 }

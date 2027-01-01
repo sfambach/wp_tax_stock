@@ -10601,18 +10601,16 @@ final class StockPage
             // itself and never writes the typed one there (F37).
             // Earth r113: a unit value's choices read «n - nano», «F - Farad» — the symbol is the part before the dash; the value
             // reads «47 nF» (number, space, prefix and unit together).
-            . 'function word(c){var k=c.cloneNode(true);[].slice.call(k.querySelectorAll("*")).forEach(function(x){if(/^\\s*—/.test(x.textContent)&&x.parentNode){x.parentNode.removeChild(x);}});'
-            . 'return k.textContent.replace(/^\\s*—\\S*\\s*/,"").replace(/\\s+/g," ").trim();}'
             . 'function sym(t){return String(t||"").split(/\\s[-–]\\s/)[0].trim();}'
             . 'function preview(m){if(!m.dataset.parts||!m.dataset.nameField){return;}var d=m.closest(".taxmod-dialog-panel")||document,l=d.querySelector("[name=\""+m.dataset.nameField+"\"]");'
             . 'if(!l||!(l.closest(".taxmod-form-row")||l.parentNode).hidden){return;}var out=[];m.querySelectorAll(":scope > label").forEach(function(p){var w=[],n="",u=[],unitValue=!!p.querySelector("input[pattern]")&&!!p.querySelector("select,.taxmod-unit-fixed");'
-            . 'p.querySelectorAll("select,input").forEach(function(e){if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){(unitValue?u:w).push(unitValue?sym(o.text):o.text.trim());}}'
+            // Earth r121: a tree dialog's own controls are no words — its switch (labelled «—Bauform» while open) and its filter.
+            . 'p.querySelectorAll("select,input").forEach(function(e){if(e.classList.contains("taxmod-dialog-switch")||e.classList.contains("taxmod-tree-filter")||e.type==="search"){return;}if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){(unitValue?u:w).push(unitValue?sym(o.text):o.text.trim());}}'
             // Earth r114: a choice in a tree dialog — its own name (the dialog's current choice, else the radio's own label), never
             // the part's label around the whole tree.
             . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var cur=e.closest(".taxmod-chooser"),c=cur&&cur.querySelector(".taxmod-chooser-current"),'
-            // Earth r118: the current choice carries the chooser's placeholder («—Bauform 1206»); only the chosen word counts.
             . 'own=[].slice.call(e.labels||[]).filter(function(x){return x!==p&&!x.contains(p)&&!x.querySelector(".taxmod-dialog")&&x.querySelectorAll("input[type=radio],input[type=checkbox]").length<2;})[0],'
-            . 't=own&&own.textContent.trim()!==""?own.textContent.trim():(c?word(c):"");if(t&&w.indexOf(t)<0){w.push(t);}}}'
+            . 't=own&&own.textContent.trim()!==""?own.textContent.trim():(c?c.textContent.trim():"");if(t&&w.indexOf(t)<0){w.push(t);}}}'
             . 'else if(e.closest(".taxmod-dialog")&&p.contains(e.closest(".taxmod-dialog"))){}'
             . 'else if(e.type!=="hidden"&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
             // D-1909: a unit offered alone is not chosen but shown fixed («F» beside the prefix choice).
@@ -10637,6 +10635,8 @@ final class StockPage
             . 'document.addEventListener("input",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
             . 'document.addEventListener("change",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}},true);'
             . 'document.addEventListener("taxmod-record-picked",function(e){var m=e.target.closest&&e.target.closest(".taxmod-stock-maker");if(m){preview(m);}});'
+            // Earth r121: once a part's dialog closes, the preview is formed again from what is chosen.
+            . 'document.addEventListener("change",function(e){var t=e.target,m=t&&t.classList&&t.classList.contains("taxmod-dialog-switch")&&t.closest(".taxmod-stock-maker");if(m&&!t.checked){setTimeout(function(){preview(m);},0);}});'
             . 'document.addEventListener("change",function(e){if(!e.target.closest||!e.target.closest(".taxmod-stock-maker")){makers();}});makers();'
             . '})();');
     }

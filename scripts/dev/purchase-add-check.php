@@ -221,10 +221,9 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 $pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
 $fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
 $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));
-$pruefe(str_contains($fillCode, 'taxmod-record-hit') && str_contains($fillCode, 'a.missing') && str_contains($fillCode, 'a.texts'),
-    'Prüftor r124: the fill script picks the manufacturer, fills the type and names what stays empty', substr($fillCode, 0, 300));
-$typeTexts = $group > 0 ? $stock->namePartTexts($group, 'IRM-20-5') : [];
-$pruefe(! in_array('', $typeTexts, true), 'Prüftor r124: name part texts from a maker number are never empty', (string) wp_json_encode($typeTexts));
+// Prüftor r124: a text part (Typ) has no key of the field catalogue yet — it stays empty and the note names it; no guess by name.
+$pruefe(str_contains($fillCode, 'taxmod-record-hit') && str_contains($fillCode, 'a.missing') && ! str_contains($fillCode, 'a.texts'),
+    'Prüftor r124: the fill script picks the manufacturer and names what stays empty', substr($fillCode, 0, 300));
 
 if ($firmId > 0) {
     $offer = $stock->partOffer('IRM-20-5', $firmId);

@@ -8489,29 +8489,6 @@ final class StockService
         return $id < 1 ? null : ['id' => $id, 'word' => $word !== '' ? $word : $name, 'field' => $this->manufacturerField($group)];
     }
 
-    /**
-     * Prüftor r124 («Typ aus der Herstellernummer»): the text name parts of `$group` a shop's maker number fills — a part named
-     * type or part number, never a choice or a reference.
-     *
-     * @return array<int, string> relation → value
-     */
-    public function namePartTexts(int $group, string $makerNumber): array
-    {
-        $makerNumber = trim($makerNumber);
-        $fields      = $group > 0 && $makerNumber !== '' ? $this->modelFields($group) : [];
-        $texts       = [];
-
-        foreach ($fields === [] ? [] : $this->namePartFields($group) as $relation => $name) {
-            $field = $fields[$relation] ?? null;
-
-            if ($field !== null && (int) $field['target'] === 0 && \TaxmodStock\Core\TextValues::takesMakerNumber($name)) {
-                $texts[(int) $relation] = $makerNumber;
-            }
-        }
-
-        return $texts;
-    }
-
     public function manufacturerNamed(string $name): int
     {
         return $this->manufacturerMatch($name)[0];

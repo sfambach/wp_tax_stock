@@ -6415,7 +6415,7 @@ final class StockPage
         wp_send_json_success(['found' => true, 'description' => $text('description'), 'maker' => $text('maker'), 'maker_number' => $text('maker_number'),
             'merchant' => $text('merchant'), 'values' => $this->stock->valuesInText($text('description') . ' ' . $text('maker_number')), 'inner' => $this->stock->unitValueInner(),
             // Prüftor r124: the manufacturer chooser is a server search — the page gets the register's record, matched without case.
-            'maker_pick' => $this->stock->manufacturerPick($text('maker'), absint($_GET['group'] ?? 0)), 'texts' => $this->stock->namePartTexts(absint($_GET['group'] ?? 0), $text('maker_number')),
+            'maker_pick' => $this->stock->manufacturerPick($text('maker'), absint($_GET['group'] ?? 0)),
             'note' => __('Taken from the shop — please check and adjust.', 'taxmod-stock'),
             /* translators: %s: the name parts left empty */
             'missing' => __('Taken from the shop, but still empty: %s — please fill in.', 'taxmod-stock')]);
@@ -6451,13 +6451,12 @@ final class StockPage
             . 'fetch(u+"&number="+encodeURIComponent(p?p.value:"")+"&shop="+encodeURIComponent(s?s.value:"")+"&group="+encodeURIComponent(g.value),{credentials:"same-origin"}).then(function(x){return x.json();}).then(function(j){'
             . 'var a=j&&j.data||{};note.textContent=a.note||"";if(!a.found){return;}var t=((a.description||"")+" "+(a.maker_number||"")+" "+(a.maker||"")).toLowerCase(),used={};'
             . 'var n=d.querySelector("[name=\""+b.dataset.name+"\"]");if(n&&!(n.closest(".taxmod-form-row")||n.parentNode).hidden&&n.value.trim()===""&&a.description){n.value=a.description;ev(n);}'
-            . 'var iv=a.inner||{},mp=a.maker_pick||null,tx=a.texts||{},miss=[],at=function(l,f){return f?[].slice.call(l.querySelectorAll("[name$=\"["+f+"]\"],[name$=\"["+f+"][]\"],[name$=\"["+f+"][values][]\"]")):[];};'
+            . 'var iv=a.inner||{},mp=a.maker_pick||null,miss=[],at=function(l,f){return f?[].slice.call(l.querySelectorAll("[name$=\"["+f+"]\"],[name$=\"["+f+"][]\"],[name$=\"["+f+"][values][]\"]")):[];};'
             . 'd.querySelectorAll(".taxmod-stock-maker").forEach(function(m){if(!m.dataset.parts){var sel=[].slice.call(m.querySelectorAll("select,input[type=radio]")),rp=m.querySelector(".taxmod-record-pick");'
             . 'if(rp&&mp){if(![].some.call(rp.querySelectorAll("input[type=radio]"),function(e){return e.checked&&e.value!=="";})){take(rp,mp.id,mp.word);}return;}'
             . 'if(a.maker){var hit=opts(sel).filter(function(o){return o.t.trim().toLowerCase()===a.maker.toLowerCase();})[0];if(hit){pick(sel,hit.v);}}return;}'
             . 'm.querySelectorAll(":scope > label").forEach(function(l){var rq=l.querySelector(".taxmod-record-pick");'
             . 'if(rq){if(mp&&!full(l,iv)&&(!mp.field||at(l,mp.field).length>0)){take(rq,mp.id,mp.word);}if(!full(l,iv)){miss.push(head(l));}return;}'
-            . 'Object.keys(tx).forEach(function(f){at(l,f).filter(function(e){return e.tagName==="INPUT"&&e.type!=="hidden"&&e.value.trim()==="";}).forEach(function(e){e.value=tx[f];ev(e);});});'
             . 'var amount=at(l,iv.amount).filter(function(e){return e.tagName==="INPUT";})[0];'
             . 'if(amount){var unitEls=at(l,iv.unit),ids=opts(unitEls).map(function(o){return String(o.v);});'
             . 'var v=(a.values||[]).filter(function(x,i){return !used[i]&&(ids.length===0||ids.indexOf(String(x.unit))>=0);})[0];if(!v){return;}used[(a.values||[]).indexOf(v)]=true;'

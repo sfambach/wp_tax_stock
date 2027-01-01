@@ -45,14 +45,4 @@ final class TextValuesTest extends TestCase
         self::assertSame([], TextValues::of('47nF', [], self::PREFIXES, self::TAKES));
     }
 
-    public function test_a_type_part_takes_the_maker_number_and_no_other(): void
-    {
-        foreach (['Typ', 'typ', 'Type', '__pa Typ', 'Herstellernummer', 'Part number'] as $name) {
-            self::assertTrue(TextValues::takesMakerNumber($name), $name);
-        }
-
-        foreach (['Hersteller', 'Typenschild', 'Bauform', 'Wert', 'Logiktyp'] as $name) {
-            self::assertFalse(TextValues::takesMakerNumber($name), $name);
-        }
-    }
 }

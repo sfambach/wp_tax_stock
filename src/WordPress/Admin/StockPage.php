@@ -6185,6 +6185,8 @@ final class StockPage
             ($made['unplaced'] ?? '') !== '' => sprintf(__('The group has no field «Alternative designations»: the maker number %s is not kept at the material.', 'taxmod-stock'), $made['unplaced']),
             default => '',
         };
+        // Prüftor 01.01.2027 (CD-10): a refused shop price is said too.
+        $this->partNote = trim($this->partNote . (($made['unpriced'] ?? '') !== '' ? ' ' . sprintf(__('The shop\'s price was not written: %s', 'taxmod-stock'), $made['unpriced']) : ''));
 
         return $made['thing'];
     }

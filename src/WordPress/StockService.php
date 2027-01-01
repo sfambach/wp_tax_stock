@@ -1122,7 +1122,7 @@ final class StockService
 
     private function firmName(int $firm): string
     {
-        return (string) (array_replace([], ...array_values($this->firms()))[$firm] ?? '');
+        return $firm > 0 ? (string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$firm] ?? '') : '';
     }
 
     /**
@@ -8485,6 +8485,7 @@ final class StockService
             return 0;
         }
 
+        // CD-7: one read per node of the register — tableOf() keeps each node's records in memory, first() reads that array.
         foreach (array_keys($this->modelTree($s->node('manufacturer'))) as $node) {
             $table = $this->tableOf((int) $node);
 
@@ -11318,9 +11319,56 @@ final class StockService
 
         $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
         $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
-        $chosen = $supplier > 0 ? (string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$supplier] ?? '') : '';
 
-        return \TaxmodStock\Core\ApiOffers::partOffer($list, $number, $chosen);
+        return \TaxmodStock\Core\ApiOffers::partOffer($list, $number, $this->firmName($supplier), $this->datasheetShops());
+    }
+
+    /** Stefan 01.01.2027 («das Datenblatt von Mouser holen»): the shop asked first for a datasheet or picture, a setting. */
+    public const DATASHEET_SHOP = 'taxmod_stock_datasheet_shop';
+
+    /**
+     * The firm names asked first for a missing datasheet or picture: the firm the setting names; not set yet, the firm the shop
+     * assignment gives Mouser (Stefan's word), where the register has it. Set to none (0), no shop is preferred.
+     *
+     * @return list<string>
+     */
+    public function datasheetShops(): array
+    {
+        $kept = get_option(self::DATASHEET_SHOP, null);
+
+        if ($kept === null || $kept === false) {
+            $firms    = array_replace([], ...array_values($this->firms() ?: [[]]));
+            $assigned = array_change_key_case(array_map('strval', (array) apply_filters('taxmod_stock_shop_firms', \TaxmodStock\Core\ApiOffers::SHOP_FIRMS)), CASE_LOWER);
+            $kept     = \TaxmodStock\Core\ApiOffers::firmOf($firms, self::DATASHEET_SHOP_DEFAULT, $assigned) ?? 0;
+        }
+
+        $name = $this->firmName((int) $kept);
+
+        return $name === '' ? [] : [$name];
+    }
+
+    /** The default of {@see self::DATASHEET_SHOP} by Stefan's word 01.01.2027, resolved through the shop assignment. */
+    private const DATASHEET_SHOP_DEFAULT = 'mouser';
+
+    /** A firm's name in the register, '' for none. */
+    public function firmNamed(int $firm): string
+    {
+        return $this->firmName($firm);
+    }
+
+    /** The firm the setting {@see self::DATASHEET_SHOP} holds (0: none), for the settings page. */
+    public function datasheetShop(): int
+    {
+        $kept = get_option(self::DATASHEET_SHOP, null);
+
+        if ($kept !== null && $kept !== false) {
+            return (int) $kept;
+        }
+
+        $names = $this->datasheetShops();
+        $found = $names === [] ? false : array_search($names[0], array_replace([], ...array_values($this->firms() ?: [[]])), true);
+
+        return $found === false ? 0 : (int) $found;
     }
 
     /**
@@ -11390,7 +11438,7 @@ final class StockService
             return ['thing' => $this->createThing($name, $group, $values), 'offer' => null, 'number' => ''];
         }
 
-        $chosen = $supplier > 0 ? (string) (array_replace([], ...array_values($this->firms() ?: [[]]))[$supplier] ?? '') : '';
+        $chosen = $this->firmName($supplier);
         $offer  = $this->partOffer($number, $supplier);
         $same   = static fn (mixed $a): bool => strcasecmp(trim((string) $a), $number) === 0;
         $text   = static fn (string $key): string => $offer === null ? '' : trim((string) ($offer[$key] ?? ''));
@@ -11452,13 +11500,16 @@ final class StockService
 
         // Stefan 01.01.2027 («möglichst vollständige Informationen auch bei uns»): the shop's first price break stays at the new
         // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
-        $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
+        $unpriced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $unpriced];
     }
 
-    /** @param ?array<string, mixed> $offer */
-    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): void
+    /**
+     * @param ?array<string, mixed> $offer
+     * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
+     */
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
     {
         $break    = array_values((array) (array_values((array) ($offer['breaks'] ?? []))[0] ?? []));
         $each     = $break[1] ?? null;
@@ -11466,16 +11517,19 @@ final class StockService
         // The site keeps euros (see pricesInSiteCurrency); another currency stays unwritten.
         if ($offer === null || $firm < 1 || ! is_numeric($each) || (float) $each <= 0.0 || trim((string) ($offer['number'] ?? '')) === ''
             || strtoupper(trim((string) ($offer['currency'] ?? 'EUR'))) !== 'EUR') {
-            return;
+            return '';
         }
 
         try {
             $this->forgetTables('lager', 'source');
             $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim((string) $offer['number']), 'price' => (float) $each,
                 'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]]);
-        } catch (StockError) {
-            // The price is a help only; the material and its source stand.
+        } catch (StockError $refused) {
+            // The material and its source stand; the page names why the price is missing.
+            return $refused->detail !== '' ? $refused->detail : $refused->reason;
         }
+
+        return '';
     }
 
     /**

@@ -111,11 +111,19 @@ final class ApiOffersTest extends TestCase
             ['merchant' => 'Mouser', 'number' => '187-CL31B473KBHNNNE', 'maker_number' => 'CL31B473KBHNNNE', 'datasheet' => 'https://mouser.example/ds.pdf', 'image' => 'https://mouser.example/p.jpg'],
         ];
 
-        $offer = ApiOffers::partOffer($offers, 'CL31B473KBHNNNE', 'TME Transfer Multisort Elektronik');
+        $offer = ApiOffers::partOffer($offers, 'CL31B473KBHNNNE', 'TME Transfer Multisort Elektronik', ['Mouser Electronics']);
 
         self::assertSame('TME', $offer['merchant']);
         self::assertSame('https://mouser.example/ds.pdf', $offer['datasheet']);
         self::assertSame('https://mouser.example/p.jpg', $offer['image']);
+    }
+
+    public function test_without_a_preferred_shop_the_first_other_offer_gives_the_datasheet(): void
+    {
+        $offers = [['merchant' => 'TME', 'number' => 'X1', 'maker_number' => 'X1'], ['merchant' => 'Farnell', 'number' => 'F', 'maker_number' => 'X1', 'datasheet' => 'https://f/ds.pdf'],
+            ['merchant' => 'Mouser', 'number' => 'M', 'maker_number' => 'X1', 'datasheet' => 'https://m/ds.pdf']];
+
+        self::assertSame('https://f/ds.pdf', ApiOffers::partOffer($offers, 'X1', 'TME')['datasheet']);
     }
 
     public function test_part_offer_keeps_its_own_datasheet_and_finds_nothing_for_another_shop(): void

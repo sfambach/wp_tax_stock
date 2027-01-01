@@ -259,6 +259,10 @@ final class SettingsPage
                 // D-1440: where «Einlagern» puts a purchase without a place.
                 ['label' => __('Goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
                     'hint' => __('«Put away» puts an order item without a storage place here; from there it goes to its place by transfer. Empty: «Put away» needs a storage place in the row.', 'taxmod-stock')],
+                // Stefan 01.01.2027 («das Datenblatt von Mouser holen … anstatt von den anderen»): a setting, no shop name in code.
+                ['label' => __('Datasheet shop', 'taxmod-stock'), 'control' => \Taxmod\WordPress\Draw\SelectMarkup::of('taxmod_stock_datasheet_shop',
+                    array_map('strval', array_replace([], ...array_values($stock->firms() ?: [[]]))), (string) $stock->datasheetShop(), true, nothingWord: __('none', 'taxmod-stock')),
+                    'hint' => __('«New material» from a part number takes datasheet and picture from this shop\'s offer of the same maker number where the chosen shop has none.', 'taxmod-stock')],
             ]));
     }
 
@@ -448,6 +452,8 @@ final class SettingsPage
         if (! empty($post['taxmod_stock_tests_sent'])) {
             update_option(StockService::TESTS, ['place' => TestSettings::fromArray(['place' => self::knownPlace(absint($post['taxmod_stock_test_place'] ?? 0))])->place], false);
             update_option(StockService::RECEIPT_INBOUND, self::knownPlace(absint($post['taxmod_stock_receipt_inbound'] ?? 0)), false);
+            $shop = absint($post['taxmod_stock_datasheet_shop'] ?? 0);
+            update_option(StockService::DATASHEET_SHOP, (new StockService())->firmNamed($shop) !== '' ? $shop : 0, false);
             $since = sanitize_text_field((string) ($post['taxmod_stock_inbound_since'] ?? ''));
 
             if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $since) === 1) {

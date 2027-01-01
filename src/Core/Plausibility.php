@@ -96,19 +96,42 @@ final class Plausibility
         return array_map(static fn (array $hit): float => (float) \Taxmod\Core\Renderer\DecimalText::typed($hit[1]) * self::PREFIXES[$hit[2]], $m);
     }
 
-    /** The pieces a text names for one order item — «100 Stück», «x100», «100pcs», «100 St.»; 0 when it names none or several. */
+    /**
+     * The pieces a text names for one order item — «100 Stück», «x100», «100pcs», «100 St.»; 0 when it names none or several.
+     * A count named with a piece word wins and is read as the goods receipt reads it ({@see SourcePack::countInText()}, «2x 50
+     * Stück» = 100). Only without one does a bare «x100» count — never as part of a size: «3,5 x 20 mm», «10 x 20 cm» and
+     * «M3 x 10» name no pieces (Stefan 01.01.2027, SPAX «3,5 x 20 mm, 360 Stu\u{0308}ck» from Amazon read as 20).
+     */
     public static function textPieces(string $text): int
     {
-        $count = preg_match_all('/(?:(?<![\p{L}\p{N}])[x×]\s?(\d{1,6})(?!\s?[x×\d.,])|(?<![\p{L}\p{N}.,])(\d{1,6})\s?(?:Stück|Stk\.?|St\.|pcs|pc|pieces|Pcs|PCS)(?![\p{L}]))/u', $text, $m, PREG_SET_ORDER);
+        $text  = SourcePack::composed($text);
+        $named = SourcePack::countInText($text);
 
-        if ($count === false || $count === 0) {
+        if ($named !== null) {
+            return $named;
+        }
+
+        if (preg_match('/(?<![\p{L}\p{N}])\d{1,6}\s?(?:Stück|Stk\.?|St\.|pcs|pc|pieces|Pcs|PCS)(?![\p{L}])/u', $text) === 1) {
             return 0;
         }
 
-        $numbers = array_values(array_unique(array_map(static fn (array $hit): int => (int) (($hit[2] ?? '') !== '' ? $hit[2] : $hit[1]), $m)));
+        preg_match_all('/(?<![\p{L}\p{N}])[x×]\s?(\d{1,6})(?!\s?[x×\d.,])(?!\s?' . self::SIZE_UNIT . ')/u', $text, $m, PREG_OFFSET_CAPTURE);
+        $numbers = [];
+
+        foreach ($m[0] as $i => [, $at]) {
+            // «3,5 x 20», «10 x 20», «M3 x 10»: a plain number or thread before the «x» makes it a size; «1N4148 x50» is a count.
+            if (preg_match('/(?<![\p{L}\p{N}.,])M?\d+(?:[.,]\d+)?\s?$/u', substr($text, 0, $at)) !== 1) {
+                $numbers[] = (int) $m[1][$i][0];
+            }
+        }
+
+        $numbers = array_values(array_unique($numbers));
 
         return count($numbers) === 1 ? $numbers[0] : 0;
     }
+
+    /** Units of a size or an amount: a number followed by one is a measure, never a count of pieces. */
+    private const SIZE_UNIT = '(?:mm|cm|dm|km|µm|μm|nm|m|in|inch|zoll|mil|ft|["″\'′]|g|kg|mg|ml|l|V|mV|kV|A|mA|W|kW|Ω|ohm|Hz|kHz|MHz|F|µF|uF|nF|pF|MB|GB|KB)(?![\p{L}\p{N}])';
 
     /**
      * @param array<string, mixed> $fact

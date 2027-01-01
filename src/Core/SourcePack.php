@@ -62,12 +62,29 @@ final class SourcePack
         return $count === null ? $this : new self($count * max(1, $unit), '', 0, true);
     }
 
+    /**
+     * The text with umlauts as one character: shops (Amazon 01.01.2027) send «Stu\u{0308}ck» — «u» plus a combining diaeresis —
+     * which no «Stück» matches. Without the intl extension the German umlauts are composed by hand.
+     */
+    public static function composed(string $text): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $done = \Normalizer::normalize($text, \Normalizer::FORM_C);
+
+            if (is_string($done)) {
+                return $done;
+            }
+        }
+
+        return str_replace(["a\u{0308}", "o\u{0308}", "u\u{0308}", "A\u{0308}", "O\u{0308}", "U\u{0308}"], ['ä', 'ö', 'ü', 'Ä', 'Ö', 'Ü'], $text);
+    }
+
     /** Whether the text names packs × content («1 × 10 Stück») whose product is what the purchase holds. */
     private static function namesPiecesOf(string $text, float $bought): bool
     {
-        $text = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+        $text = mb_strtolower(str_replace("\u{00A0}", ' ', self::composed($text)));
 
-        if (preg_match_all('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
+        if (preg_match_all('/(?<![\p{L}\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . self::PIECE . '/u', $text, $m, PREG_SET_ORDER) > 0) {
             foreach ($m as $hit) {
                 if (abs((int) $hit[1] * (int) $hit[2] - $bought) < 1e-7) {
                     return true;
@@ -83,7 +100,7 @@ final class SourcePack
     /** The one count of pieces the text names, more than one; null where it names none or several different ones. */
     public static function countInText(string $text): ?int
     {
-        $text   = mb_strtolower(str_replace("\u{00A0}", ' ', $text));
+        $text   = mb_strtolower(str_replace("\u{00A0}", ' ', self::composed($text)));
         $piece  = self::PIECE;
         $counts = [];
 
@@ -95,8 +112,8 @@ final class SourcePack
         // «10x stk Buchsenleiste»: ten pieces, the «x» between number and word.
         $text = (string) preg_replace('/(?<![\d])(?<!\d[.,])(\d{1,5})\s*[x×]\s*(?=' . $piece . ')/u', '$1 ', $text);
 
-        // «5 x 10 Stück»: five packs of ten.
-        $text = (string) preg_replace_callback('/(?<![\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
+        // «5 x 10 Stück»: five packs of ten; «M3 x 10 Stück» is a size and ten pieces (01.01.2027).
+        $text = (string) preg_replace_callback('/(?<![\p{L}\d])(?<!\d[.,])(\d{1,4})\s*[x×*]\s*(\d{1,5})\s*' . $piece . '/u', static function (array $m) use (&$counts): string {
             $counts[] = (int) $m[1] * (int) $m[2];
 
             return ' ';

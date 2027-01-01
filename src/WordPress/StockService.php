@@ -1112,7 +1112,7 @@ final class StockService
     }
 
     /** Stefan 10.12.: the words a purchase was bought under — its name and description — where a pack content may stand. */
-    private function purchaseText(int $purchase): string
+    public function purchaseText(int $purchase): string
     {
         $s     = $this->structure();
         $table = $this->table('purchase');

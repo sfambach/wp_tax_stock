@@ -10640,8 +10640,9 @@ final class StockPage
 
         try {
             (new StockService())->prepareFromPart($part, $new !== '' ? self::postedNewShop() : 0);
-        } catch (\Throwable) {
-            // The save asks again and names what fails.
+        } catch (StockError | \RuntimeException) {
+            // Prüftor 01.01.2027 (CD-10): only a refusal of the shops or the picture — the save asks again and names it; a bug is
+            // not swallowed here.
         }
     }
 

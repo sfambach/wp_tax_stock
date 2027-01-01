@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use TaxmodStock\Core\InboundOrder;
 use TaxmodStock\Core\InboundStage;
 use TaxmodStock\Core\OrderStatusEvent;
+use TaxmodStock\Core\PurchaseStatus;
 use TaxmodStock\Core\Purchasing;
 use TaxmodStock\Core\Structure;
 use TaxmodStock\Core\Table;
@@ -28,6 +29,20 @@ final class OrderStatusEventTest extends TestCase
         self::assertSame([['op' => 'set_values', 'record' => '7', 'values' => [(string) $s->field('order_status') => (string) self::SHIPPED]]], $changes);
         self::assertSame([], $event->changes(7, self::SHIPPED, OrderStatusEvent::SHIPPED), 'the same message twice writes nothing');
         self::assertNotSame([], $event->changes(7, 0, OrderStatusEvent::SHIPPED), 'an order without status counts as ordered');
+    }
+
+    #[Test]
+    public function a_delivery_of_some_purchases_delivers_the_order_only_when_none_is_left_open(): void
+    {
+        $order = new InboundOrder(7, self::SHIPPED, '2026-12-29', null, [], purchases: [
+            71 => PurchaseStatus::Shipped,
+            72 => PurchaseStatus::Shipped,
+            73 => PurchaseStatus::Arrived,
+            74 => PurchaseStatus::NotStocked,
+        ]);
+
+        self::assertSame(OrderStatusEvent::SHIPPED, OrderStatusEvent::afterPurchases($order, [72]), '71 is still on its way');
+        self::assertSame(OrderStatusEvent::DELIVERED, OrderStatusEvent::afterPurchases($order, [71, 72]), '73 is here, 74 never comes');
     }
 
     #[Test]

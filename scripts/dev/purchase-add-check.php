@@ -211,8 +211,13 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 
     if ($firmId > 0) {
         $pruefe(count($rows) === 1 && $rows[0]->firm === $firmId, 'Stefan 01.01.2027: the shop chosen in the mask is the source\'s firm', (string) wp_json_encode($rows));
-        $prices = $stock->storedPrices([$new])[$new] ?? [];
-        $pruefe($prices !== [] && abs((float) $prices[0]['price'] - 8.93) < 0.001, 'Stefan 01.01.2027: the chosen shop\'s first price stays at the new source', (string) wp_json_encode($prices));
+        if ($s->hasField('source_price')) {
+            $prices = $stock->storedPrices([$new])[$new] ?? [];
+            $pruefe($prices !== [] && abs((float) $prices[0]['price'] - 8.93) < 0.001, 'Stefan 01.01.2027: the chosen shop\'s first price stays at the new source', (string) wp_json_encode($prices));
+        } else {
+            // Earth r126: the live «Bezugsquelle» has no price field — the notice says so instead of a price.
+            $pruefe(str_contains($partText, 'kein Preisfeld') || str_contains($partText, 'no price field'), 'Earth r126: without a price field at the source the notice names it', $partText);
+        }
     }
 }
 

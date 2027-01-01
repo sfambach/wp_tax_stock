@@ -728,6 +728,7 @@ return [
         'Taken from the shop, but still empty: %s — please fill in.'                   => 'Aus dem Shop übernommen, noch leer: %s – bitte ausfüllen.',
         'the shop is no firm of the register'                                           => 'der Shop ist keine Firma im Register',
         'the shop named no price'                                                       => 'der Shop nennt keinen Preis',
+        'the source of supply has no price field'                                       => 'die Bezugsquelle hat kein Preisfeld',
         'no exchange rate for %s'                                                       => 'kein Umrechnungskurs für %s',
         'The shop\'s price was converted at the rate of %s.'                           => 'Preis des Shops umgerechnet zum Kurs vom %s.',
         'no source of supply of the material carries the shop and its number'           => 'keine Bezugsquelle des Materials trägt Shop und Nummer',

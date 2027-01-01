@@ -120,6 +120,11 @@ final class PurchasePage
             Acts::deny(__('No permission.', 'taxmod-stock'));
         }
 
+        // Earth r134: a stale page sent by the dialog's script gets its refusal as JSON, said in the open dialog.
+        if (($_POST[self::JSON] ?? '') === '1' && wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::ACTION) === false) {
+            wp_send_json_error(['note' => esc_html__('The page was open too long or the form is no longer valid. Reload it and try again.', 'taxmod-stock')], 403);
+        }
+
         Acts::nonce(self::ACTION);
 
         // Stefan 09.12.: a button of the bar sends its own act («act») with a form whose «op» is its save.
@@ -357,7 +362,8 @@ final class PurchasePage
         $made = $made > 0 ? ' ' . sprintf(/* translators: %s: material link */ __('The material %s was made already — choose it in the field instead of making it again.', 'taxmod-stock'),
             \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($made, 'daten'), '#' . $made)) : '';
 
-        wp_send_json_error(['note' => esc_html($why) . $made]);
+        // An error status gives the form's one-time mark back (OnceMark::atEnd), so the same dialog may send again.
+        wp_send_json_error(['note' => esc_html($why) . $made], 409);
     }
 
     /**
@@ -367,6 +373,7 @@ final class PurchasePage
      */
     private static function addScript(): string
     {
+        // Earth r134: `f.action` is the form's hidden field «action», not its address — read the attribute.
         return PageAssets::script('taxmod-stock-add-position', '(function(){var busy=' . wp_json_encode(__('Saving … asking the shop can take a few seconds.', 'taxmod-stock'))
             . ',lost=' . wp_json_encode(__('The server gave no answer. Reload the demand and check whether the material or the position stands before trying again.', 'taxmod-stock')) . ';'
             . 'document.addEventListener("submit",function(e){var f=e.target;if(!f.classList||!f.classList.contains("taxmod-stock-add-form")||!window.fetch||!window.FormData){return;}'
@@ -375,7 +382,7 @@ final class PurchasePage
             . 'var btn=[].slice.call(f.querySelectorAll("button[type=submit],input[type=submit]"));btn.forEach(function(b){b.disabled=true;});'
             . 'function say(h,err){if(!p){return;}p.hidden=false;p.className="taxmod-stock-add-note"+(err?" taxmod-error":"");p.setAttribute("role",err?"alert":"status");if(err){p.innerHTML=h;}else{p.textContent=h;}}'
             . 'function done(){delete f.dataset.sending;btn.forEach(function(b){b.disabled=false;});}say(busy,false);'
-            . 'fetch(f.action,{method:"POST",body:d,credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){'
+            . 'fetch(f.getAttribute("action"),{method:"POST",body:d,credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){'
             . 'if(j&&j.success&&j.data&&j.data.url){window.location.assign(j.data.url);return;}done();say((j&&j.data&&j.data.note)||lost,true);})'
             . '.catch(function(){done();say(lost,true);});},true);})();');
     }

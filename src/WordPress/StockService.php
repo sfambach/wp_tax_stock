@@ -11187,7 +11187,10 @@ final class StockService
     /**
      * D-1143: a new material in a group of the things' tree, by its name — for the finished board a build order brings in.
      */
-    public function createThing(string $name, int $group): int
+    /**
+     * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer, {@see self::manufacturerTyped()})
+     */
+    public function createThing(string $name, int $group, array $values = []): int
     {
         if ($group < 1) {
             throw StockError::thingWithoutGroup();
@@ -11209,7 +11212,8 @@ final class StockService
         // without either was found nowhere. It gets its Lager record in the same write, empty but for the material.
         $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],
-            ...($composed ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]]]),
+            ...($composed && $values === [] ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => ($composed ? [] : [(string) $this->structure()->field('label') => trim($name)])
+                + array_combine(array_map('strval', array_keys($values)), array_values($values))]]),
             ...(new LagerChanges($this->structure()))->save('@d', null, LagerInput::none(), 'dlager'),
         ]);
 
@@ -11244,14 +11248,15 @@ final class StockService
      * «Alternative Bezeichnungen» and the shop with its number and price becomes the first source of supply. Without an
      * answer the material is made as typed and the number stands as its source number alone.
      *
+     * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer)
      * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string}
      */
-    public function createThingFromPart(string $name, int $group, string $typed): array
+    public function createThingFromPart(string $name, int $group, string $typed, array $values = []): array
     {
         $number = \TaxmodStock\Core\PartNumber::of($typed);
 
         if ($number === '') {
-            return ['thing' => $this->createThing($name, $group), 'offer' => null, 'number' => ''];
+            return ['thing' => $this->createThing($name, $group, $values), 'offer' => null, 'number' => ''];
         }
 
         $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
@@ -11261,7 +11266,7 @@ final class StockService
         $text   = static fn (string $key): string => $offer === null ? '' : trim((string) ($offer[$key] ?? ''));
         $typedName = trim($name) !== '' && ! $same($name) && trim($name) !== trim($typed);
         $name   = $typedName ? $name : ($text('description') !== '' ? $text('description') : trim($text('maker') . ' ' . $text('maker_number')));
-        $thing  = $this->createThing($name !== '' ? $name : $number, $group);
+        $thing  = $this->createThing($name !== '' ? $name : $number, $group, $values);
         $s      = $this->structure();
         $alias  = $text('maker_number') !== '' ? $text('maker_number') : $number;
 

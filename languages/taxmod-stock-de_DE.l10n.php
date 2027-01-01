@@ -709,6 +709,7 @@ return [
         'Create short codes'                                                             => 'Kurzzeichen erzeugen',
         'Create sub-places'                                                              => 'Unterplätze anlegen',
         'Created with «Book stocktaking».'                                             => 'Angelegt wird mit «Inventur buchen».',
+        'Created with «Add».'                                                          => 'Angelegt wird mit «Hinzufügen».',
         'Created with «Put away set».'                                                => 'Angelegt wird mit «Set einlagern».',
         'Cut here'                                                                       => 'Hier schneiden',
         'Cut rest below 2 pins'                                                          => 'Schnittrest unter 2 Pins',

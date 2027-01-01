@@ -6405,7 +6405,7 @@ final class StockPage
      * in the page's form and the material is made with its booking. Stefan 20.12. «dann brauchen wir aber nur einen Button»: it has
      * no opener of its own — the material chooser's «+» and the tree's «anlegen» open it (`mask`, {@see self::recordPicker()}).
      */
-    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = ''): string
+    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = '', string $part = ''): string
     {
         $chooser = $this->stock->groupChooser($group, $groupValue, '', '', true);
         $body    = self::actForm([
@@ -6413,6 +6413,9 @@ final class StockPage
             // e2e 20261204-072647-s3: the hint is escaped text, the similar list is markup — it goes with the control.
             ['label' => __('Designation', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $name, $nameValue, ['size' => 40]) . SimilarHint::element('material', $name), 'hint' => $hint],
             ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
+            // Stage 2.0 items 75/77, as in «Neues Material» of the lists: the shops fill designation, maker number and source.
+            ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40]),
+                'hint' => __('Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.', 'taxmod-stock')]]),
         ]);
 
         return \Taxmod\Core\Renderer\DialogMarkup::of(
@@ -10370,6 +10373,52 @@ final class StockPage
         return ($required ? '<span class="' . self::NEEDS_MATERIAL . '">' . $picker . '</span>' : $picker) . $this->modellerAssets(false);
     }
 
+    /**
+     * Stefan 01.01.2027 («anlegen von mat geht nicht», Einkauf › Position hinzufügen): a required material chooser whose «+» and tree
+     * «anlegen» open the page's «Neues Material» (group, designation, part number or shop link) as in the receipt, the set and the
+     * count — the modeller's own create in the tree refuses every group that composes its designation. The material is made when
+     * the form is sent ({@see self::postedNewThing()}); the form's button is on once a material or a group is chosen.
+     */
+    public function materialPickerWithMask(string $name, string $key): string
+    {
+        $switch = 'taxmod-stock-new-' . $key;
+        $picker = $this->recordPicker($name, null, '', create: true, mask: ['mask' => $switch, 'mask-name' => 'newname']);
+
+        return '<span class="' . self::NEEDS_MATERIAL . '" data-new-group="newgroup">' . $picker . '</span>' . $this->modellerAssets(false);
+    }
+
+    /**
+     * The «Neues Material» of {@see self::materialPickerWithMask()} — drawn in the same form, but beside the dialog that holds the
+     * chooser, not inside it (one dialog over the other, never nested).
+     */
+    public function newThingMask(string $key): string
+    {
+        return current_user_can(StockRights::ofKind('materialanlegen'))
+            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', 'newfields_' . $key, __('Created with «Add».', 'taxmod-stock'), part: 'newpart') : '';
+    }
+
+    /**
+     * The material a form with {@see self::materialPickerWithMask()} sends: the chosen one, else the one made from the mask's group,
+     * designation and part number (Stage 2.0 items 75/77: the shops fill what they know). 0 when neither is given.
+     */
+    public function postedNewThing(string $name, string $key): int
+    {
+        $thing = absint($_POST[$name] ?? 0);
+        $group = absint($_POST['newgroup'] ?? 0);
+
+        if ($thing > 0 || $group < 1 || ! current_user_can(StockRights::ofKind('materialanlegen'))) {
+            return $thing;
+        }
+
+        $label = sanitize_text_field(wp_unslash((string) ($_POST['newname'] ?? '')));
+        $part  = trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? ''))));
+        // D-1255: the manufacturer asked in the mask goes into the new material.
+        $maker = $this->stock->manufacturerTyped((array) wp_unslash($_POST['newfields_' . $key] ?? []), $group);
+
+        return $part === '' ? $this->stock->createThing($label, $group, $maker)
+            : (int) $this->stock->createThingFromPart($label, $group, preg_match('~^https?://~i', $part) === 1 ? esc_url_raw($part) : $part, $maker)['thing'];
+    }
+
     /** The wrapper of a required material chooser: its form cannot be sent without a material. */
     private const NEEDS_MATERIAL = 'taxmod-stock-needs-material';
 
@@ -10449,7 +10498,10 @@ final class StockPage
             . 'fetch(url+"&thing="+encodeURIComponent(t.value),{credentials:"same-origin"}).then(function(a){return a.json();}).then(function(a){if(a&&a.success){u.textContent=a.data.unit||"";}}).catch(function(){});}'
             // A required chooser ({@see self::materialPicker()}): the submit buttons of its form stay off until a material is chosen.
             . 'function need(){document.querySelectorAll(' . wp_json_encode('.' . self::NEEDS_MATERIAL) . ').forEach(function(w){var f=w.closest("form");'
-            . 'var r=w.querySelector(\'input[type="radio"]:checked\');if(f){f.querySelectorAll(\'button[type="submit"]\').forEach(function(b){b.disabled=!(r&&r.value);});}});}'
+            . 'var r=w.querySelector(\'input[type="radio"]:checked\');var n=w.getAttribute("data-new-group");'
+            // Stefan 01.01.2027: with «Neues Material» filled (its group chosen) the form may go as well — the material is made then.
+            . 'var g=f&&n?[].some.call(f.querySelectorAll(\'[name="\'+n+\'"]\'),function(e){return (e.type==="radio"||e.type==="checkbox")?e.checked&&e.value!=="":e.value!==""&&e.value!=="0";}):false;'
+            . 'var ok=(r&&r.value)||g;if(f){f.querySelectorAll(\'button[type="submit"]\').forEach(function(b){b.disabled=!ok;});}});}'
             . 'document.addEventListener("change",function(r){put(r);need();});document.addEventListener("taxmod-record-picked",function(r){put(r);need();});'
             . 'document.addEventListener("click",function(){setTimeout(need,0);});'
             . 'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",need);}else{need();}})();');

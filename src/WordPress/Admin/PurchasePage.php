@@ -151,7 +151,8 @@ final class PurchasePage
             $result = match ($op) {
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
-                'add'       => $this->stock->addToDemand([absint($_POST['thing'] ?? 0) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
+                // Stefan 01.01.2027 «anlegen von mat geht nicht»: or the material made from the dialog's «Neues Material».
+                'add'       => $this->stock->addToDemand([(new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url')), $text('net') === '' ? null : $text('net') === '1', ! empty($_POST['confirmed'])),
                 // Stefan 30.12. «einfach die Artikelnummer einfügen, ohne die große Suche»: the shop's number pasted, priced by one question to that shop.
                 'assigndirect' => $this->stock->assignNumber($order, $purchase, absint($_POST['firm'] ?? 0), $text('number'), ! empty($_POST['confirmed'])),
@@ -949,9 +950,10 @@ final class PurchasePage
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('add', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ListPage::dialogAction('taxmod-stock-add-' . $order, __('Add position', 'taxmod-stock'), __('Add position', 'taxmod-stock'),
-                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPicker('thing', true)
+                '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPickerWithMask('thing', 'add-' . $order)
                 . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Quantity', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>',
                 'op', 'add', __('Add', 'taxmod-stock'))
+            . (new StockPage($this->stock))->newThingMask('add-' . $order)
             . '</form>';
     }
 

@@ -6390,7 +6390,7 @@ final class StockPage
         }
 
         Acts::ajaxNonce(self::MAKER);
-        $prefix = (string) preg_replace('/[^A-Za-z0-9_]/', '', (string) ($_GET['prefix'] ?? ''));
+        $prefix = self::fieldPrefix((string) ($_GET['prefix'] ?? ''));
         $group  = absint($_GET['group'] ?? 0);
 
         // Earth r103 (F37): the name parts of a group with a naming rule, and whether it composes the designation.
@@ -10426,7 +10426,23 @@ final class StockPage
     public function newThingMask(string $key): string
     {
         return current_user_can(StockRights::ofKind('materialanlegen'))
-            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', 'newfields_' . $key, __('Created with «Add».', 'taxmod-stock'), nameParts: true, part: 'newpart') . self::makerScript() : '';
+            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', self::maskFields($key), __('Created with «Add».', 'taxmod-stock'), nameParts: true, part: 'newpart') . self::makerScript() : '';
+    }
+
+    /**
+     * Earth r105: the one name the mask's modeller fields post under — drawn, asked for by {@see self::maker()} and read by
+     * {@see self::postedNewThing()} alike. Only letters, digits and «_»: the maker's answer drops anything else («add-68480» came back
+     * as «add68480», and the mask read nothing).
+     */
+    public static function maskFields(string $key): string
+    {
+        return self::fieldPrefix('newfields_' . $key);
+    }
+
+    /** What a modeller field prefix may hold (the maker's answer keeps only this). */
+    public static function fieldPrefix(string $raw): string
+    {
+        return (string) preg_replace('/[^A-Za-z0-9_]/', '', $raw);
     }
 
     /**
@@ -10445,7 +10461,7 @@ final class StockPage
         $label = self::typedLine((string) ($_POST['newname'] ?? ''));
         $part  = self::postedNewPart();
         // D-1255: the manufacturer asked in the mask goes into the new material; Earth r103 (F37): the name parts as well.
-        $typed = (array) wp_unslash($_POST['newfields_' . $key] ?? []);
+        $typed = (array) wp_unslash($_POST[self::maskFields($key)] ?? []);
         $parts = $this->stock->namePartsTyped($typed, $group);
 
         // A group with a naming rule and no part filled would make a material without a name («#97978», Earth r103).

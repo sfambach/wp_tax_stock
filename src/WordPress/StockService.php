@@ -17907,7 +17907,12 @@ final class StockService
      */
     private function modelTyped(int $node, array $submitted): array
     {
-        return method_exists(ModelDoor::shared(), 'typed') ? ModelDoor::shared()->typed($node, $submitted) : [];
+        // Earth r105: a value the modeller cannot read (a word in a record field) is a message, never a white page (CD-10, D-1254).
+        try {
+            return method_exists(ModelDoor::shared(), 'typed') ? ModelDoor::shared()->typed($node, $submitted) : [];
+        } catch (\Taxmod\Core\Exception\DomainError $e) {
+            throw StockError::modelRefused($e->getMessage());
+        }
     }
 
     /**

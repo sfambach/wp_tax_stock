@@ -10605,8 +10605,13 @@ final class StockPage
             . 'function preview(m){if(!m.dataset.parts||!m.dataset.nameField){return;}var d=m.closest(".taxmod-dialog-panel")||document,l=d.querySelector("[name=\""+m.dataset.nameField+"\"]");'
             . 'if(!l||!(l.closest(".taxmod-form-row")||l.parentNode).hidden){return;}var out=[];m.querySelectorAll(":scope > label").forEach(function(p){var w=[],n="",u=[],unitValue=!!p.querySelector("input[pattern]")&&!!p.querySelector("select");'
             . 'p.querySelectorAll("select,input").forEach(function(e){if(e.tagName==="SELECT"){var o=e.options[e.selectedIndex];if(o&&o.value!==""){(unitValue?u:w).push(unitValue?sym(o.text):o.text.trim());}}'
-            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var t=(e.closest("label")||e.parentNode).textContent.trim();if(t){w.push(t);}}}'
-            . 'else if(e.type!=="hidden"&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
+            // Earth r114: a choice in a tree dialog — its own name (the dialog's current choice, else the radio's own label), never
+            // the part's label around the whole tree.
+            . 'else if(e.type==="radio"||e.type==="checkbox"){if(e.checked&&e.value!==""){var cur=e.closest(".taxmod-chooser"),c=cur&&cur.querySelector(".taxmod-chooser-current"),'
+            . 'own=[].slice.call(e.labels||[]).filter(function(x){return x!==p&&!x.contains(p)&&!x.querySelector(".taxmod-dialog");})[0],'
+            . 't=own&&own.textContent.trim()!==""?own.textContent.trim():(c?c.textContent.trim():"");if(t&&w.indexOf(t)<0){w.push(t);}}}'
+            . 'else if(e.closest(".taxmod-dialog")&&p.contains(e.closest(".taxmod-dialog"))){}'
+            . 'else if(e.type!=="hidden"&&!e.classList.contains("taxmod-record-quick")&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
             . 'if(unitValue&&n!==""){w.unshift(n+(u.length?" "+u.join(""):""));}if(w.length){out.push(w.join(" "));}});l.value=out.join(" · ");}'
             // Earth r113: «47n», «47 nF» or «47nF» typed in a unit value's number field is read as number, prefix and unit — the
             // field's pattern takes numbers only, and the browser then blocked «Hinzufügen» without a word.

@@ -10411,12 +10411,23 @@ final class StockPage
         }
 
         $label = sanitize_text_field(wp_unslash((string) ($_POST['newname'] ?? '')));
-        $part  = trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? ''))));
+        $part  = self::postedNewPart();
         // D-1255: the manufacturer asked in the mask goes into the new material.
         $maker = $this->stock->manufacturerTyped((array) wp_unslash($_POST['newfields_' . $key] ?? []), $group);
 
         return $part === '' ? $this->stock->createThing($label, $group, $maker)
-            : (int) $this->stock->createThingFromPart($label, $group, preg_match('~^https?://~i', $part) === 1 ? esc_url_raw($part) : $part, $maker)['thing'];
+            : (int) $this->stock->createThingFromPart($label, $group, $part, $maker)['thing'];
+    }
+
+    /**
+     * The part number or shop link typed in the mask of {@see self::newThingMask()} — one reading for the material made from it
+     * and for the quotes opened after it (a link stays a link, a bare number a number, as {@see self::postedPart()}).
+     */
+    public static function postedNewPart(): string
+    {
+        $raw = trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? ''))));
+
+        return preg_match('~^https?://~i', $raw) === 1 ? esc_url_raw($raw) : $raw;
     }
 
     /** The wrapper of a required material chooser: its form cannot be sent without a material. */

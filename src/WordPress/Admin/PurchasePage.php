@@ -152,7 +152,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 // Stefan 01.01.2027 «anlegen von mat geht nicht»: or the material made from the dialog's «Neues Material».
-                'add'       => $this->stock->addToDemand([(new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook() => $text('quantity')], $order, ''),
+                'add'       => $this->added($order, (new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook(), $text('quantity')),
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url')), $text('net') === '' ? null : $text('net') === '1', ! empty($_POST['confirmed'])),
                 // Stefan 30.12. «einfach die Artikelnummer einfügen, ohne die große Suche»: the shop's number pasted, priced by one question to that shop.
                 'assigndirect' => $this->stock->assignNumber($order, $purchase, absint($_POST['firm'] ?? 0), $text('number'), ! empty($_POST['confirmed'])),
@@ -282,8 +282,8 @@ final class PurchasePage
                 'merge'   => $tab === 'bedarf' ? ['tab' => 'bedarf', 'bedarf' => min([PHP_INT_MAX, ...$this->selectedOrders()])] : ['tab' => 'bestellen', 'order' => min([PHP_INT_MAX, ...$this->selectedOrders()])],
                 // Stefan 01.01.2027 («material gibts aber nicht … suchfeld und dann material aus daten erstellen»): a material made
                 // from a part number in the demand opens the quotes of its new position, searched by that number in the usual shops.
-                'add'     => $tab !== 'bestellen' && $this->typedPart() !== '' && absint($_POST['thing'] ?? 0) === 0
-                    ? $this->quotesOfNew($order, $this->typedPart()) ?? ['tab' => 'bedarf', 'bedarf' => $order]
+                'add'     => $tab !== 'bestellen' && $this->addedLine > 0 && absint($_POST['thing'] ?? 0) === 0 && has_filter(self::OFFERS) && StockPage::postedNewPart() !== ''
+                    ? $this->quotesOf($order, $this->addedLine, StockPage::postedNewPart())
                     : ($tab === 'bestellen' ? ['tab' => 'bestellen', 'order' => $order] : ['tab' => 'bedarf', 'bedarf' => $order]),
                 'complain' => ['kauf' => (string) $purchase],
                 default   => $back,
@@ -962,31 +962,49 @@ final class PurchasePage
     }
 
 
-    /** The part number or shop link typed in the add dialog's «Neues Material» (empty: none). */
-    private function typedPart(): string
+    /** The position «add» wrote (0: none found) — the quotes after a material made from a part number open on it. */
+    private int $addedLine = 0;
+
+    /**
+     * «Position hinzufügen»: `$thing` with its quantity into `$demand`, the written position kept in {@see self::$addedLine} — the
+     * one record the write made, else (parts of a composition carry no ref) the demand's line of this material.
+     *
+     * @return array<string, mixed>
+     */
+    private function added(int $demand, int $thing, string $quantity): array
     {
-        return has_filter(self::OFFERS) ? trim(sanitize_text_field(wp_unslash((string) ($_POST['newpart'] ?? '')))) : '';
+        $answer = $this->stock->addToDemand([$thing => $quantity], $demand, '');
+        $made   = array_values(array_filter((array) ($answer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => preg_match('/^k\d+$/', (string) $ref) === 1, ARRAY_FILTER_USE_BOTH));
+
+        if (count($made) === 1) {
+            $this->addedLine = (int) $made[0];
+
+            return $answer;
+        }
+
+        $fresh = new StockService();
+        $s     = $fresh->structure();
+        $lines = $fresh->table('purchase');
+
+        foreach ($fresh->table('order')->all($demand, $s->field('order_lines')) as $line) {
+            if ((int) ($lines->first((int) $line, $s->field('purchase_model')) ?? 0) === $thing) {
+                $this->addedLine = (int) $line;
+            }
+        }
+
+        return $answer;
     }
 
     /**
-     * The quotes page of the position just added to `$demand` (its newest line), searched by `$part` in the shops the page would
-     * tick — the shops' hits with «Zuordnen» (Art.-Nr., price). Null when the position is not found.
+     * Stefan 01.01.2027: the quotes page of `$line` in `$demand`, searched by `$part` in the shops the page would tick — the shops'
+     * hits with «Zuordnen» (Art.-Nr., price).
      *
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
-    private function quotesOfNew(int $demand, string $part): ?array
+    private function quotesOf(int $demand, int $line, string $part): array
     {
-        $fresh = new StockService();
-        $s     = $fresh->structure();
-        $lines = $fresh->table('order')->all($demand, $s->field('order_lines'));
-        $line  = (int) ($lines === [] ? 0 : max(array_map('intval', $lines)));
-
-        if ($line < 1) {
-            return null;
-        }
-
         return ['tab' => 'angebote', 'order' => $demand, 'purchase' => $line, 'q' => \TaxmodStock\Core\PartNumber::of($part) ?: $part, 'suchen' => 1,
-            'shops' => array_values(array_unique([...$fresh->askedFirms($demand), ...$fresh->standardShops()]))];
+            'shops' => array_values(array_unique([...$this->stock->askedFirms($demand), ...$this->stock->standardShops()]))];
     }
 
     /** The buttons of an order in its tab — in its row and on its own page alike. */

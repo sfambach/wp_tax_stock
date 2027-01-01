@@ -8,7 +8,7 @@
  *
  *     php scripts/dev/purchase-add-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller ab 0.2.410 active (WP_ROOT, TAXMOD_ROOT override the paths). Writes nothing (no-write bracket).
+ * Needs the Taxonomy Modeller ab 0.2.410 active (WP_ROOT, TAXMOD_ROOT override the paths). Writes only inside the no-write bracket (rolled back).
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
@@ -28,8 +28,8 @@ use TaxmodStock\WordPress\Admin\StockPage;
 use TaxmodStock\WordPress\Admin\StockRights;
 
 $bad = 0;
-$pruefe = static function (bool $ok, string $what) use (&$bad): void {
-    echo ($ok ? '  OK   ' : '  FAIL ') . $what . "\n";
+$pruefe = static function (bool $ok, string $what, string $detail = '') use (&$bad): void {
+    echo ($ok ? '  OK   ' : '  FAIL ') . $what . ($ok || $detail === '' ? '' : ' — ' . $detail) . "\n";
     $bad += $ok ? 0 : 1;
 };
 
@@ -86,10 +86,6 @@ $pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($
     'Einkauf: the mask asks group, designation and part number or shop link');
 $pruefe(strpos($buyer, 'id="taxmod-stock-new-add-4711"') > strpos($buyer, 'name="op" value="add"') && strpos($buyer, 'id="taxmod-stock-new-add-4711"') < strpos($buyer, '</form>'),
     'Einkauf: the mask stands in the same form, beside the dialog (not nested in it)');
-$purchaseSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/Admin/PurchasePage.php');
-$quotes = (new ReflectionMethod(PurchasePage::class, 'quotesOfNew'))->invoke(new PurchasePage(), 987654321, 'IRM-20-5');
-$pruefe(str_contains($purchaseSource, '$this->quotesOfNew($order, $this->typedPart())') && $quotes === null,
-    'Einkauf: a material made from a part number opens the quotes of its new position (no position: back to the demand)');
 $pruefe(str_contains($buyer, 'data-new-group="newgroup"'), 'Einkauf: the required chooser counts the mask\'s group as a choice');
 $pruefe(! str_contains($read, 'taxmod-stock-new-add-4711"') || ! str_contains($read, 'name="newgroup"'), 'reading: no mask');
 
@@ -118,6 +114,61 @@ $pruefe($went !== '' && is_array($said) && ($said['type'] ?? '') === 'error',
     'the server refuses «add» without a material: an error notice, back to the demand (' . ($went === '' ? 'no redirect' : 'redirect') . ')');
 $pruefe(str_contains($went, 'bedarf=4711'), 'the refusal comes back to the demand it was pressed on');
 $_POST = $_REQUEST = [];
+
+// Stefan 01.01.2027 («material gibts aber nicht … suchfeld und dann material aus daten erstellen», Prüftor PR-9): the real handler
+// — «add» with the mask's group and a part number; a fake shop answers. The material gets the maker number and its source, the
+// position is added and the page opens that position's quotes, searched by the number. Rolled back by the no-write bracket.
+wp_set_current_user(1);
+$stock = new \TaxmodStock\WordPress\StockService();
+$s     = $stock->structure();
+$under = (int) ($stock->materialRoots()[0] ?? 0);
+$made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__pa group', 'parent' => $under]]]) : [];
+$group = (int) ($made['refs']['g'] ?? 0);
+$stock = new \TaxmodStock\WordPress\StockService();
+$firms = array_replace([], ...array_values($stock->firms()));
+$firm  = (string) (reset($firms) ?: 'Probe shop');
+add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
+    if ($term === 'IRM-20-5') {
+        $answer['list'][] = ['merchant' => $firm, 'number' => 'IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa Converter AC/DC 20 W 5 V', 'price' => '8.93', 'currency' => 'EUR'];
+    }
+
+    return $answer;
+}, 10, 2);
+$seedThing = $group > 0 ? $stock->createThing('__pa seed', $group) : 0;
+$demandAnswer = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
+$demand = (int) (array_values(array_filter((array) ($demandAnswer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+$pruefe($group > 0 && $demand > 0, 'the test group and demand stand (group ' . $group . ', demand ' . $demand . ')');
+
+wp_set_current_user($purchase);
+$_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
+    'thing' => '', 'quantity' => '10', 'newgroup' => (string) $group, 'newname' => '', 'newpart' => ' IRM-20-5 '];
+$went = '';
+
+try {
+    (new PurchasePage())->handle();
+} catch (PurchaseAddRedirect $redirect) {
+    $went = $redirect->getMessage();
+}
+
+$_POST = $_REQUEST = [];
+parse_str((string) parse_url($went, PHP_URL_QUERY), $query);
+$stock = new \TaxmodStock\WordPress\StockService();
+$line  = (int) ($query['purchase'] ?? 0);
+$new   = (int) ($stock->table('purchase')->first($line, $s->field('purchase_model')) ?? 0);
+$pruefe(($query['tab'] ?? '') === 'angebote' && (int) ($query['order'] ?? 0) === $demand && ($query['q'] ?? '') === 'IRM-20-5' && ! empty($query['suchen']),
+    'after «add» from a part number the quotes open, searched by the number (' . $went . ')');
+$pruefe($line > 0 && in_array((string) $line, $stock->table('order')->all($demand, $s->field('order_lines')), true) && $new > 0 && $new !== $seedThing,
+    'purchase= is the new position of the demand, its material the one just made');
+
+if ($new > 0 && $s->hasField('thing_aliases')) {
+    $aliases = $stock->fieldWords([$new], ['thing_aliases'])['thing_aliases'] ?? [];
+    $pruefe(in_array('IRM-20-5', $aliases, true), 'the new material carries the maker number', (string) wp_json_encode($aliases));
+}
+
+if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
+    $rows = $stock->sourcesOf($stock->lagerRecordOf($new));
+    $pruefe(count($rows) === 1 && $rows[0]->number === 'IRM-20-5', 'the shop and its number are the new material\'s first source of supply');
+}
 
 wp_set_current_user(0);
 echo $bad === 0 ? "purchase-add-check: green\n" : "purchase-add-check: {$bad} red\n";

@@ -260,7 +260,9 @@ final class PurchasePage
             }
 
             $back = match ($op) {
-                'reorder', 'again' => ['tab' => 'bedarf'],
+                // Stefan 01.01.2027 «dass ich dann in den Bedarf lande»: «Nachbestellen» ends in the demand it filled.
+                'reorder' => (int) ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'bedarf'],
+                'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
                 'apiorder' => ($result['applied'] ?? []) !== [] ? ['tab' => 'bestellt'] : ['tab' => 'bestellen', 'order' => $order],
                 'orderedorders' => ['tab' => 'bestellt'],

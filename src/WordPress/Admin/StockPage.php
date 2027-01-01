@@ -2493,8 +2493,10 @@ final class StockPage
         $edit = current_user_can(\Taxmod\WordPress\Rights::WRITE_DATA) ? ListPage::button(__('Edit', 'taxmod-stock'), $this->thingUrl($thing, 'bearbeiten'), icon: 'edit') : '';
         // D-1329 (his wish 2026-11-13): the list's search in the bar, to go on to the next material without going back.
         // D-1668 (3): no highlighted main button, so «Nachbestellen» is drawn like the others.
+        // Stefan 01.01.2027 «für den Bedarf hätte ich eine neue Tab erwartet»: «Nachbestellen» opens apart and ends in the demand,
+        // the material stays in its tab (replaces D-1377's way back into this tab).
         $bar = Bar::buttons([
-            [$edit, ListPage::button(__('Reorder', 'taxmod-stock'), add_query_arg('return', rawurlencode(self::here()), PurchasePage::reorderUrl($thing)), icon: 'plus-alt2'), $this->countDialog($thing),
+            [$edit, ListPage::button(__('Reorder', 'taxmod-stock'), PurchasePage::reorderUrl($thing), attributes: ['target' => '_blank', 'rel' => 'noopener'], icon: 'plus-alt2'), $this->countDialog($thing),
                 $this->copyDialog($thing), ...$this->variantDialogs($thing), $this->moveDialog($thing, $node), $this->materialLabel($thing, $label), $this->deleteThingDialog($thing)],
             [ListPage::searchBox('taxmod-stock-thing-search', '', __('Find next material …', 'taxmod-stock'), ['page' => self::PAGE, 'tab' => 'material'], __('Search', 'taxmod-stock'))],
         ]);

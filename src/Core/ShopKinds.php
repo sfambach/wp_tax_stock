@@ -44,29 +44,4 @@ final class ShopKinds
 
         return isset($boards[$thing]) ? $maker : (! $maker || in_array($firm, $standard, true));
     }
-
-    /**
-     * The firms named like a known board maker, in the register's order.
-     *
-     * @param array<int, string> $firms firm → name
-     * @param list<string>       $names lower case
-     * @return list<int>
-     */
-    public static function boardMakersByName(array $firms, array $names): array
-    {
-        $out = [];
-
-        foreach ($firms as $firm => $name) {
-            $name = mb_strtolower(trim((string) $name));
-
-            foreach ($names as $known) {
-                if ($name === $known || str_starts_with($name, $known . ' ') || str_starts_with($name, $known . '.')) {
-                    $out[] = (int) $firm;
-                    break;
-                }
-            }
-        }
-
-        return $out;
-    }
 }

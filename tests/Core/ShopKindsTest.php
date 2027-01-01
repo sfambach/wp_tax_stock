@@ -35,12 +35,4 @@ final class ShopKindsTest extends TestCase
         self::assertFalse(ShopKinds::asks(9, 60, self::BOARDS, self::STANDARD, self::MAKERS));
         self::assertTrue(ShopKinds::asks(9, 60, self::BOARDS, [9], self::MAKERS), 'a board maker that is a standard shop too is asked for parts');
     }
-
-    #[Test]
-    public function known_board_makers_are_found_by_name(): void
-    {
-        $firms = [3 => 'Mouser', 4 => 'JLCPCB', 5 => 'PCBWay', 6 => 'Aisler B.V.', 7 => 'JLC-Fremd', 8 => 'OSH Park'];
-
-        self::assertSame([4, 5, 6, 8], ShopKinds::boardMakersByName($firms, ['jlcpcb', 'pcbway', 'aisler', 'osh park']));
-    }
 }

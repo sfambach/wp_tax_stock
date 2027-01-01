@@ -158,8 +158,6 @@ final class StockService
     public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
     /** Stefan 01.01.2027 («bei Platinen … eher die Platinenhersteller»): the firms a demand of bare boards is asked at instead. */
     public const BOARD_SHOPS = 'taxmod_stock_board_shops';
-    /** The board makers a site starts with until {@see BOARD_SHOPS} is saved once: firms of the register with one of these names. */
-    public const BOARD_SHOP_NAMES = ['jlcpcb', 'pcbway', 'aisler', 'osh park', 'oshpark', 'eurocircuits', 'multi-cb', 'multi cb', 'nextpcb', 'allpcb', 'elecrow', 'seeed fusion', 'jlc'];
     /** N14 (2.0): the shipping of each default shop as he enters it — firm → cost, free from a goods value (Settings › Purchasing). */
     public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
     /** N5 (2.0): the days within which every place with stock is counted once (rolling stocktaking). */
@@ -16805,21 +16803,16 @@ final class StockService
     }
 
     /**
-     * Stefan 01.01.2027: the board makers — firms of the register still there, in the order chosen. Until the setting is saved
-     * once, the firms named like a known board maker ({@see BOARD_SHOP_NAMES}).
+     * Stefan 01.01.2027: the board makers — firms of the register still there, in the order chosen; none until chosen.
      *
      * @return list<int>
      */
     public function boardShops(): array
     {
+        $kept  = get_option(self::BOARD_SHOPS, []);
         $firms = array_replace([], ...array_values($this->firms() ?: [[]]));
-        $kept  = get_option(self::BOARD_SHOPS, null);
 
-        if (! is_array($kept)) {
-            return \TaxmodStock\Core\ShopKinds::boardMakersByName($firms, self::BOARD_SHOP_NAMES);
-        }
-
-        return array_values(array_unique(array_filter(array_map('intval', $kept), static fn (int $firm): bool => isset($firms[$firm]))));
+        return is_array($kept) ? array_values(array_unique(array_filter(array_map('intval', $kept), static fn (int $firm): bool => isset($firms[$firm])))) : [];
     }
 
     /** @var array<int, true>|null */

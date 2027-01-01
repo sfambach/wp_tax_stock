@@ -11305,7 +11305,9 @@ final class StockService
         $s      = $this->structure();
         $alias  = $text('maker_number') !== '' ? $text('maker_number') : $number;
 
-        $changes = $s->hasField('thing_aliases') && $alias !== '' ? [$this->aliasChange($thing, $alias)] : [];
+        // Earth r110: a group of its own may lack «Alternative Bezeichnungen» — the modeller then refused the whole act, number
+        // and source of supply included. The alias is written only where the group has the field.
+        $changes = $s->hasField('thing_aliases') && $alias !== '' && isset($this->modelFields($group)[$s->field('thing_aliases')]) ? [$this->aliasChange($thing, $alias)] : [];
 
         if ($s->hasNode('source') && $s->hasField('lager_sources')) {
             $firms = array_replace([], ...array_values($this->firms()));

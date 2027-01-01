@@ -260,8 +260,7 @@ final class SettingsPage
                 ['label' => __('Goods-in storage place', 'taxmod-stock'), 'control' => $stock->placeChooser('taxmod_stock_receipt_inbound', $stock->receiptInbound()),
                     'hint' => __('«Put away» puts an order item without a storage place here; from there it goes to its place by transfer. Empty: «Put away» needs a storage place in the row.', 'taxmod-stock')],
                 // Stefan 01.01.2027 («das Datenblatt von Mouser holen … anstatt von den anderen»): a setting, no shop name in code.
-                ['label' => __('Datasheet shop', 'taxmod-stock'), 'control' => \Taxmod\WordPress\Draw\SelectMarkup::of('taxmod_stock_datasheet_shop',
-                    array_map('strval', array_replace([], ...array_values($stock->firms() ?: [[]]))), (string) $stock->datasheetShop(), true, nothingWord: __('none', 'taxmod-stock')),
+                ['label' => __('Datasheet shop', 'taxmod-stock'), 'control' => FirmChoice::field('taxmod_stock_datasheet_shop', $stock->firmTree(), $stock->datasheetShop() ?: null),
                     'hint' => __('«New material» from a part number takes datasheet and picture from this shop\'s offer of the same maker number where the chosen shop has none.', 'taxmod-stock')],
             ]));
     }

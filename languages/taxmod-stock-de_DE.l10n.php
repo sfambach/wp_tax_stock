@@ -718,6 +718,7 @@ return [
         'Created with «Add».'                                                          => 'Angelegt wird mit «Hinzufügen».',
         'Name parts'                                                                   => 'Namensteile',
         'Optional: only this shop is asked for the number; it becomes the source of supply.' => 'Optional: Nur dieser Shop wird nach der Nummer gefragt; er wird die Bezugsquelle.',
+        'Optional: only this shop is asked for the number; it becomes the source of supply. Empty: any shop.' => 'Optional: Nur dieser Shop wird nach der Nummer gefragt; er wird die Bezugsquelle. Leer: jeder Shop.',
         'any shop'                                                                     => 'jeder Shop',
         'Take from shop'                                                               => 'Aus Shop übernehmen',
         'Datasheet shop'                                                               => 'Datenblatt-Shop',

@@ -11312,13 +11312,38 @@ final class StockService
             return 0;
         }
 
+        // Loaded already before the booking's lock ({@see self::prepareFromPart()}): taken once.
+        $kept = get_transient(self::PICTURE_KEPT . md5($url));
+
+        if (is_int($kept) && $kept > 0 && get_post($kept) !== null) {
+            delete_transient(self::PICTURE_KEPT . md5($url));
+
+            return $kept;
+        }
+
         require_once ABSPATH . 'wp-admin/includes/media.php';
         require_once ABSPATH . 'wp-admin/includes/file.php';
         require_once ABSPATH . 'wp-admin/includes/image.php';
 
-        $id = media_sideload_image(esc_url_raw($url), 0, $title, 'id');
+        // Stefan 01.01.2027 («rödelt er Ewigkeiten»): WordPress waits up to 300 s for a download — the save then outlived the
+        // server's limit and the material stood without its position. Short, and without the picture when the shop is slow.
+        $file = download_url(esc_url_raw($url), self::PICTURE_SECONDS);
 
-        return is_int($id) ? $id : 0;
+        if (is_wp_error($file)) {
+            return 0;
+        }
+
+        $name = (string) wp_basename((string) wp_parse_url($url, PHP_URL_PATH));
+        $name = preg_match('/\.(jpe?g|png|gif|webp)$/i', $name) === 1 ? $name : sanitize_file_name($title) . '.jpg';
+        $id   = media_handle_sideload(['name' => $name, 'tmp_name' => $file], 0, $title);
+
+        if (is_wp_error($id)) {
+            wp_delete_file($file);
+
+            return 0;
+        }
+
+        return (int) $id;
     }
 
     /** A shop's address as given: http(s) and well formed; the fetch itself stays WordPress's safe request. */
@@ -11341,11 +11366,57 @@ final class StockService
             return null;
         }
 
+        // Stefan 01.01.2027 («rödelt er Ewigkeiten»): «Aus Shop übernehmen» and the save asked every shop twice — the answer of the
+        // last minutes is kept, so the save asks no shop again.
+        $key  = self::OFFER_KEPT . md5($number . '|' . $supplier);
+        $kept = get_transient($key);
+
+        if (is_array($kept)) {
+            return $kept;
+        }
+
         $answer = apply_filters('taxmod_supplier_offers', ['list' => [], 'errors' => [], 'notes' => []], $number, 1);
         $list   = array_values(array_filter(is_array($answer['list'] ?? null) ? $answer['list'] : [], 'is_array'));
+        $offer  = \TaxmodStock\Core\ApiOffers::partOffer($list, $number, $this->firmName($supplier), $this->datasheetShops());
 
-        return \TaxmodStock\Core\ApiOffers::partOffer($list, $number, $this->firmName($supplier), $this->datasheetShops());
+        if ($offer !== null) {
+            set_transient($key, $offer, self::OFFER_KEPT_SECONDS);
+        }
+
+        return $offer;
     }
+
+    /**
+     * Stefan 01.01.2027 («langes Erstellen blockiert andere»): what is slow in making a material from a part number — asking the
+     * shops, loading the picture — is done before the booking's lock is taken; the save inside the lock then takes both from here.
+     * Writes no record; nothing here is a booking.
+     */
+    public function prepareFromPart(string $typed, int $supplier = 0): void
+    {
+        $offer = \TaxmodStock\Core\PartNumber::of($typed) === '' ? null : $this->partOffer($typed, $supplier);
+        $url   = $offer === null ? '' : trim((string) ($offer['image'] ?? ''));
+
+        if ($url === '' || ! $this->structure()->hasField('images') || get_transient(self::PICTURE_KEPT . md5($url)) !== false) {
+            return;
+        }
+
+        $picture = $this->sideloadPicture($url, trim((string) ($offer['description'] ?? '')) ?: \TaxmodStock\Core\PartNumber::of($typed));
+
+        if ($picture > 0) {
+            set_transient(self::PICTURE_KEPT . md5($url), $picture, self::OFFER_KEPT_SECONDS);
+        }
+    }
+
+    /** {@see self::prepareFromPart()}: a shop's picture loaded before the lock, by its address. */
+    private const PICTURE_KEPT = 'taxmod_stock_offer_picture_';
+
+    /** {@see self::partOffer()}: a shop's answer kept per number and shop, for this long. */
+    private const OFFER_KEPT = 'taxmod_stock_offer_';
+
+    private const OFFER_KEPT_SECONDS = 900;
+
+    /** The longest a shop's picture may take to load while a material is made — slower, the material stands without it. */
+    private const PICTURE_SECONDS = 8;
 
     /** Stefan 01.01.2027 («das Datenblatt von Mouser holen»): the shop asked first for a datasheet or picture, a setting. */
     public const DATASHEET_SHOP = 'taxmod_stock_datasheet_shop';

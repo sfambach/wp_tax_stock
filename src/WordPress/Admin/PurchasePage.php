@@ -147,6 +147,10 @@ final class PurchasePage
             $this->readCartFile(absint($_POST['firm'] ?? 0));
         }
 
+        // Stefan 01.01.2027 («schließt er den Dialog, auch wenn es einen Fehler hat»): «Position hinzufügen» sent by the dialog's
+        // script gets its answer as JSON — a refusal is said in the open dialog, the typed values stay.
+        $json = $op === 'add' && ($_POST[self::JSON] ?? '') === '1';
+
         try {
             $result = match ($op) {
                 'reorder'   => $this->stock->reorder($this->quantities(), $text('name') !== '' ? null : (absint($_POST['demand'] ?? 0) ?: null), $text('name')),
@@ -299,6 +303,10 @@ final class PurchasePage
                 default   => $back,
             };
         } catch (StockError $e) {
+            if ($json) {
+                $this->dialogRefused(Messages::of($e), isset($mask) ? $mask->madeThing() : 0);
+            }
+
             Notice::remember('error', Messages::of($e));
 
             if ($op === 'cartimport' || $op === 'cartsources') {
@@ -330,8 +338,46 @@ final class PurchasePage
             }
         }
 
+        if ($json) {
+            wp_send_json_success(['url' => self::url($back)]);
+        }
+
         wp_safe_redirect(self::url($back));
         exit;
+    }
+
+    /** The field the dialog's script sends with «Position hinzufügen» to be answered as JSON ({@see self::addScript()}). */
+    private const JSON = 'taxmod_json';
+
+    /**
+     * The refusal of «Position hinzufügen» for the open dialog; a material already made is named, so it is chosen, not made twice.
+     */
+    private function dialogRefused(string $why, int $made): never
+    {
+        $made = $made > 0 ? ' ' . sprintf(/* translators: %s: material link */ __('The material %s was made already — choose it in the field instead of making it again.', 'taxmod-stock'),
+            \Taxmod\WordPress\Admin\Link::to(StockPage::thingUrl($made, 'daten'), '#' . $made)) : '';
+
+        wp_send_json_error(['note' => esc_html($why) . $made]);
+    }
+
+    /**
+     * Stefan 01.01.2027 («schließt er den Dialog, auch wenn es einen Fehler hat … rödelt er Ewigkeiten»): the dialog «Position
+     * hinzufügen» sends itself and stays open while the server works; a refusal, or no answer, is said inside the dialog and the
+     * typed values stay. Without the script the form is sent as before.
+     */
+    private static function addScript(): string
+    {
+        return PageAssets::script('taxmod-stock-add-position', '(function(){var busy=' . wp_json_encode(__('Saving … asking the shop can take a few seconds.', 'taxmod-stock'))
+            . ',lost=' . wp_json_encode(__('The server gave no answer. Reload the demand and check whether the material or the position stands before trying again.', 'taxmod-stock')) . ';'
+            . 'document.addEventListener("submit",function(e){var f=e.target;if(!f.classList||!f.classList.contains("taxmod-stock-add-form")||!window.fetch||!window.FormData){return;}'
+            . 'e.preventDefault();var p=f.querySelector(".taxmod-stock-add-note");if(f.dataset.sending){return;}f.dataset.sending="1";'
+            . 'var d=new FormData(f);if(e.submitter&&e.submitter.name){d.set(e.submitter.name,e.submitter.value);}d.set(' . wp_json_encode(self::JSON) . ',"1");'
+            . 'var btn=[].slice.call(f.querySelectorAll("button[type=submit],input[type=submit]"));btn.forEach(function(b){b.disabled=true;});'
+            . 'function say(h,err){if(!p){return;}p.hidden=false;p.className="taxmod-stock-add-note"+(err?" taxmod-error":"");p.setAttribute("role",err?"alert":"status");if(err){p.innerHTML=h;}else{p.textContent=h;}}'
+            . 'function done(){delete f.dataset.sending;btn.forEach(function(b){b.disabled=false;});}say(busy,false);'
+            . 'fetch(f.action,{method:"POST",body:d,credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){'
+            . 'if(j&&j.success&&j.data&&j.data.url){window.location.assign(j.data.url);return;}done();say((j&&j.data&&j.data.note)||lost,true);})'
+            . '.catch(function(){done();say(lost,true);});},true);})();');
     }
 
     /**
@@ -963,11 +1009,12 @@ final class PurchasePage
      */
     private function addDialog(int $order, string $tab): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">' . $this->hidden('add', $tab)
+        return self::addScript() . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline taxmod-stock-add-form">' . $this->hidden('add', $tab)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order) . '">'
             . ListPage::dialogAction('taxmod-stock-add-' . $order, __('Add position', 'taxmod-stock'), __('Add position', 'taxmod-stock'),
                 '<span class="taxmod-block">' . esc_html__('Material', 'taxmod-stock') . '</span>' . (new StockPage($this->stock))->materialPickerWithMask('thing', 'add-' . $order)
-                . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Quantity', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>',
+                . '<label class="taxmod-block taxmod-space-above-half">' . esc_html__('Quantity', 'taxmod-stock') . '<br>' . ListPage::quantity('quantity', '') . '</label>'
+                . '<p class="taxmod-stock-add-note" hidden></p>',
                 'op', 'add', __('Add', 'taxmod-stock'))
             . (new StockPage($this->stock))->newThingMask('add-' . $order)
             . '</form>';

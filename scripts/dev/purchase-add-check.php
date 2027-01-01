@@ -224,6 +224,9 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 // Stefan 01.01.2027 («Shop auswählen … Artikelnummer … einfüllen, und der Benutzer kann es nochmal anpassen»): the mask's shop
 // select and button, the chosen shop's offer, and the values read from a shop's text by the unit catalogue.
 $pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
+// Stefan 01.01.2027 20:01 («Shop Selector ist nicht mit Suche, ist nicht diese Baumansicht»): the shared record chooser, no own select.
+$pruefe(! str_contains($buyer, '<select name="newpartshop"') && preg_match('/taxmod-record-pick[^>]*>(?:(?!taxmod-record-pick).)*name="newpartshop"/s', $buyer) === 1,
+    'Stefan 01.01.2027: the shop is chosen in the shared record chooser (search and tree), not a plain select');
 $fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
 $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));
 // Prüftor r124: a text part (Typ) has no key of the field catalogue yet — it stays empty and the note names it; no guess by name.

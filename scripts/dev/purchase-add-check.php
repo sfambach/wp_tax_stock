@@ -148,6 +148,8 @@ if ($composed === 0) {
     $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
         ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
         ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
+        // Earth r105: and a manufacturer, a record field — the mask must bring it into the material, and a word there is a message.
+        ...($s->hasNode('manufacturer') ? [['op' => 'add_field', 'ref' => 'hst', 'node' => '@g', 'name' => '__pa Hersteller', 'target' => $s->node('manufacturer'), 'kind' => 'aggregation', 'multiplicity' => '0..1']] : []),
         ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert']],
     ]] + $stated) : null;
     $stock    = new \TaxmodStock\WordPress\StockService();
@@ -225,7 +227,7 @@ if ($composed > 0 && $controls !== '') {
         'Earth r103: a group with a naming rule and no name part filled is refused — no material «#…»', (string) wp_json_encode(['demand' => $demand, 'said' => $said, 'went' => $went, 'before' => $before, 'after' => $after]));
 
     // A word in a field that holds records is a message, not a white page (CD-10, D-1254).
-    $record = array_key_first(array_diff_key(array_filter($values, 'ctype_digit'), [$maker => true]));
+    $record = array_key_first(array_filter($values, 'ctype_digit'));
 
     if ($record !== null) {
         $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,

@@ -11307,7 +11307,10 @@ final class StockService
 
         // Earth r110: a group of its own may lack «Alternative Bezeichnungen» — the modeller then refused the whole act, number
         // and source of supply included. The alias is written only where the group has the field.
-        $changes = $s->hasField('thing_aliases') && $alias !== '' && isset($this->modelFields($group)[$s->field('thing_aliases')]) ? [$this->aliasChange($thing, $alias)] : [];
+        $aliased = $s->hasField('thing_aliases') && $alias !== '' && isset($this->modelFields($group)[$s->field('thing_aliases')]);
+        $changes = $aliased ? [$this->aliasChange($thing, $alias)] : [];
+        // Prüftor 01.01.: without the field the maker number stands nowhere — the page says so.
+        $unplaced = ! $aliased && $alias !== '' ? $alias : '';
 
         if ($s->hasNode('source') && $s->hasField('lager_sources')) {
             $firms = array_replace([], ...array_values($this->firms()));
@@ -11342,10 +11345,12 @@ final class StockService
                 $this->modelWrite($changes);
             }
         } catch (StockError $refused) {
-            return ['thing' => $thing, 'offer' => null, 'number' => $number, 'refused' => $refused->getMessage()];
+            // The modeller's own words, without the reason code («model_refused: …»).
+            return ['thing' => $thing, 'offer' => null, 'number' => $number, 'refused' => $refused->detail !== '' ? $refused->detail : $refused->reason,
+                'aliased' => $aliased, 'unplaced' => $unplaced];
         }
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => ''];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced];
     }
 
     /**

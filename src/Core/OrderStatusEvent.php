@@ -20,7 +20,7 @@ final class OrderStatusEvent
     }
 
     /**
-     * D-XXXX: a delivery message that names only some purchases (a parcel of a part, or this order's items in another
+     * D-1927: a delivery message that names only some purchases (a parcel of a part, or this order's items in another
      * order's parcel). The order counts as delivered once no open purchase is left outside the named ones and those
      * already here; until then it is shipped.
      *

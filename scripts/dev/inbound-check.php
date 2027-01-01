@@ -705,7 +705,7 @@ if ($st10->hasValue('status_delivered') && $st10->hasValue('status_shipped')) {
     echo "  skip Status «zugestellt»/«versendet» nicht im Modell\n";
 }
 
-// D-XXXX (Amazon 2026-12-31): a delivery message naming some purchases marks only those arrived; the order is «zugestellt»
+// D-1927 (Amazon 2026-12-31): a delivery message naming some purchases marks only those arrived; the order is «zugestellt»
 // once none is left open. Without lines the report stays as it was (the checks above and 19.12. below).
 $karte10 = get_option(StockService::OPTION);
 if (! $st10->hasValue('status_delivered') || ! $st10->hasValue('status_shipped')) {
@@ -723,10 +723,10 @@ if ($st10->hasValue('status_delivered') && $st10->hasValue('status_shipped')) {
     wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) $st10->value('status_shipped')]]]]);
     \TaxmodStock\WordPress\Plugin::orderEvent($r['o10'], 'delivered', [(int) $r['kaufP1']], '2026-12-31');
     $pruefe($tag('kaufP1') === '2026-12-31' && $tag('kaufP2') === '' && $status10() === $st10->value('status_shipped') && $tabsOf() === ['shipped', 'arrived'],
-        'D-XXXX: «zugestellt» for one purchase gives only it the day; the order stays «versendet», partly arrived');
+        'D-1927: «zugestellt» for one purchase gives only it the day; the order stays «versendet», partly arrived');
     \TaxmodStock\WordPress\Plugin::orderEvent($r['o10'], 'delivered', [(int) $r['kaufP2']], '2027-01-07');
     $pruefe($tag('kaufP1') === '2026-12-31' && $tag('kaufP2') === '2027-01-07' && $status10() === $st10->value('status_delivered'),
-        'D-XXXX: the second purchase reported too — now the order is «zugestellt»');
+        'D-1927: the second purchase reported too — now the order is «zugestellt»');
     (new InboundService())->markPurchasesNotArrived($r['o10'], [(int) $r['kaufP1'], (int) $r['kaufP2']]);
     wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'set_values', 'record' => (string) $r['o10'], 'values' => [(string) $r['o_stat'] => (string) ($vorher10 ?? ''), (string) $r['o_ein'] => '']]]]);
 }

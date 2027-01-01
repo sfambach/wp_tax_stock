@@ -510,7 +510,7 @@ final class InboundService
     }
 
     /**
-     * D-XXXX: the import reported some purchases of an order delivered — the same as «Angekommen …» for them (D-1411),
+     * D-1927: the import reported some purchases of an order delivered — the same as «Angekommen …» for them (D-1411),
      * then the status moves on: «zugestellt» once every open purchase is here, else «versendet».
      *
      * @param list<int> $purchases

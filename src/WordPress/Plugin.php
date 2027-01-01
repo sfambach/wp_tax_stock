@@ -241,7 +241,7 @@ final class Plugin
         return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::CHANGES_MODELLER, '>=');
     }
 
-    /** D-XXXX: from this modeller on `OrderReported` carries the purchases a message names (`lines`, wp-taxonomy-modeler#1137); the Prüftor sets the released version. */
+    /** D-1927: from this modeller on `OrderReported` carries the purchases a message names (`lines`, wp-taxonomy-modeler#1137); the Prüftor sets the released version. */
     public const REPORTED_LINES_MODELLER = '1.9.43';
 
     /** Whether the modeller has {@see REPORTED_LINES_MODELLER}: an order report may name only some purchases. */
@@ -2141,7 +2141,7 @@ final class Plugin
     public static function orderEvent(mixed $order, mixed $event, mixed $lines = [], mixed $date = ''): void
     {
         try {
-            // D-XXXX: a delivery of some purchases only — those get their «Angekommen am», the status follows.
+            // D-1927: a delivery of some purchases only — those get their «Angekommen am», the status follows.
             $purchases = is_array($lines) ? array_values(array_filter(array_map('absint', $lines))) : [];
 
             if (sanitize_key((string) $event) === 'delivered' && $purchases !== []) {

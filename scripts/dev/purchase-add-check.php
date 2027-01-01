@@ -190,15 +190,19 @@ if ($composed > 0 && $controls !== '') {
         'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored'];
     delete_transient($notice);
 
+    $went = '';
+
     try {
         (new PurchasePage())->handle();
     } catch (PurchaseAddRedirect $redirect) {
+        $went = $redirect->getMessage();
     }
 
     $stock = new \TaxmodStock\WordPress\StockService();
     $said  = get_transient($notice);
-    $pruefe($demand > 0 && is_array($said) && ($said['type'] ?? '') === 'error' && count($stock->table('order')->all($demand, $s->field('order_lines'))) === $before,
-        'Earth r103: a group with a naming rule and no name part filled is refused — no material «#…»');
+    $after = count($stock->table('order')->all($demand, $s->field('order_lines')));
+    $pruefe($demand > 0 && is_array($said) && ($said['type'] ?? '') === 'error' && $after === $before,
+        'Earth r103: a group with a naming rule and no name part filled is refused — no material «#…»', (string) wp_json_encode(['demand' => $demand, 'said' => $said, 'went' => $went, 'before' => $before, 'after' => $after]));
 
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
         'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored', 'newfields_' . $key => $values];

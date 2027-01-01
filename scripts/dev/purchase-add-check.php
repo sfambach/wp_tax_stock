@@ -212,7 +212,8 @@ $s        = $stock->structure();
 // Stefan 01.01.2027 (47 nF · 1206 not made): always a group of the check's own, with a unit value among its parts as «Kapazität»
 // — under the first material root (Earth r113: tree()[0] is 402, locked for new groups).
 $unitValue = class_exists(\Taxmod\WordPress\Persistence\UnitScaffold::class) ? (int) \Taxmod\WordPress\Persistence\UnitScaffold::unitValueId() : 0;
-$under    = (int) ($stock->materialRoots()[0] ?? 0);
+// The CI seed names no material root: there the first group of things.
+$under    = (int) ($stock->materialRoots()[0] ?? array_keys($stock->tree())[0] ?? 0);
 $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
 $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
     ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],

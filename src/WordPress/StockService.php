@@ -11186,8 +11186,10 @@ final class StockService
 
     /**
      * D-1143: a new material in a group of the things' tree, by its name — for the finished board a build order brings in.
+     *
+     * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer, {@see self::manufacturerTyped()})
      */
-    public function createThing(string $name, int $group): int
+    public function createThing(string $name, int $group, array $values = []): int
     {
         if ($group < 1) {
             throw StockError::thingWithoutGroup();
@@ -11209,7 +11211,8 @@ final class StockService
         // without either was found nowhere. It gets its Lager record in the same write, empty but for the material.
         $answer = $this->modelWrite([
             ['op' => 'create_record', 'ref' => 'd', 'node' => (string) $group],
-            ...($composed ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => [(string) $this->structure()->field('label') => trim($name)]]]),
+            ...($composed && $values === [] ? [] : [['op' => 'set_values', 'record' => '@d', 'values' => ($composed ? [] : [(string) $this->structure()->field('label') => trim($name)])
+                + array_combine(array_map('strval', array_keys($values)), array_values($values))]]),
             ...(new LagerChanges($this->structure()))->save('@d', null, LagerInput::none(), 'dlager'),
         ]);
 

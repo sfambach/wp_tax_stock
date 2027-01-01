@@ -3,8 +3,8 @@
  * Einkauf «Position hinzufügen» (Stefan 18.12.2026 «kann hinzufügen auswählen obwohl das material nicht gefunden wird … Material
  * anlegen geht auch nicht»): the dialog's material chooser offers the modeller's «+» (F26b) only to a person who may create a
  * material, its «Hinzufügen» is locked until a material is chosen, and the server refuses a position without material.
- * Stefan 01.01.2027 «anlegen von mat geht nicht»: «+» and the tree's «anlegen» open «Neues Material» (group, designation, part
- * number); the material is made with «Hinzufügen».
+ * Stefan 01.01.2027 «anlegen von mat geht nicht»: «+» and the tree's «anlegen» open «Neues Material» (group, designation,
+ * manufacturer); the material is made with «Hinzufügen».
  *
  *     php scripts/dev/purchase-add-check.php [path/to/wordpress]
  *
@@ -82,8 +82,8 @@ $pruefe(str_contains($buyer . $read, '.taxmod-stock-needs-material') && str_cont
 // designation — the «+» and the tree's «anlegen» open the page's «Neues Material» instead (mask, as in receipt, set and count).
 $pruefe(str_contains($picker($buyer), 'data-browse-mask="taxmod-stock-new-add-4711"') && str_contains($picker($buyer), 'data-browse-mask-name="newname"'),
     'Einkauf: the chooser\'s «+» opens the mask «Neues Material» (data-browse-mask)');
-$pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($buyer, 'name="newgroup"') && str_contains($buyer, 'name="newname"') && str_contains($buyer, 'name="newpart"'),
-    'Einkauf: the mask asks group, designation and part number or shop link');
+$pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($buyer, 'name="newgroup"') && str_contains($buyer, 'name="newname"'),
+    'Einkauf: the mask asks group and designation');
 $pruefe(strpos($buyer, 'id="taxmod-stock-new-add-4711"') > strpos($buyer, 'name="op" value="add"') && strpos($buyer, 'id="taxmod-stock-new-add-4711"') < strpos($buyer, '</form>'),
     'Einkauf: the mask stands in the same form, beside the dialog (not nested in it)');
 $pruefe(str_contains($buyer, 'data-new-group="newgroup"'), 'Einkauf: the required chooser counts the mask\'s group as a choice');

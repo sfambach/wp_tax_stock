@@ -10611,7 +10611,7 @@ final class StockPage
             . 'own=[].slice.call(e.labels||[]).filter(function(x){return x!==p&&!x.contains(p)&&!x.querySelector(".taxmod-dialog");})[0],'
             . 't=own&&own.textContent.trim()!==""?own.textContent.trim():(c?c.textContent.trim():"");if(t&&w.indexOf(t)<0){w.push(t);}}}'
             . 'else if(e.closest(".taxmod-dialog")&&p.contains(e.closest(".taxmod-dialog"))){}'
-            . 'else if(e.type!=="hidden"&&!e.classList.contains("taxmod-record-quick")&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
+            . 'else if(e.type!=="hidden"&&e.value.trim()!==""){if(unitValue&&e.hasAttribute("pattern")){n=e.value.trim();}else{w.push(e.value.trim());}}});'
             // D-1909: a unit offered alone is not chosen but shown fixed («F» beside the prefix choice).
             . 'if(unitValue){p.querySelectorAll(".taxmod-unit-fixed").forEach(function(f){var t=f.textContent.trim();if(t){u.push(t);}});}'
             . 'if(unitValue&&n!==""){w.unshift(n+(u.length?" "+u.join(""):""));}if(w.length){out.push(w.join(" "));}});l.value=out.join(" · ");}'

@@ -16186,7 +16186,12 @@ final class StockService
             $rows[$thing] = ['label' => $labels[$thing] ?? '', 'quantity' => $quantity] + ($reference > 0 ? ['reference' => $reference] : []);
         }
 
-        return $this->modelWrite($this->purchasing()->reorder($rows, $demand, $newName, $this->table('order'), $this->table('purchase')));
+        $result = $this->modelWrite($this->purchasing()->reorder($rows, $demand, $newName, $this->table('order'), $this->table('purchase')));
+        // Stefan 01.01.2027 «dass ich dann in den Bedarf lande»: the demand the things went into — the chosen one, or the new one
+        // (Purchasing::reorder names it `b<n>`).
+        $made = array_filter((array) ($result['refs'] ?? []), static fn (int|string $id, int|string $ref): bool => preg_match('/^b\d+$/', (string) $ref) === 1, ARRAY_FILTER_USE_BOTH);
+
+        return $result + ['demand' => $demand ?? (int) (reset($made) ?: 0)];
     }
 
     /**

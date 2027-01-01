@@ -149,7 +149,7 @@ final class PurchasePage
 
         try {
             $result = match ($op) {
-                'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
+                'reorder'   => $this->stock->reorder($this->quantities(), $text('name') !== '' ? null : (absint($_POST['demand'] ?? 0) ?: null), $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 // Stefan 01.01.2027 «anlegen von mat geht nicht»: or the material made from the dialog's «Neues Material».
                 'add'       => $this->added($order, ($mask = new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook(), $text('quantity')),
@@ -260,7 +260,9 @@ final class PurchasePage
             }
 
             $back = match ($op) {
-                'reorder', 'again' => ['tab' => 'bedarf'],
+                // Stefan 01.01.2027 «dass ich dann in den Bedarf lande»: «Nachbestellen» ends in the demand it filled.
+                'reorder' => (int) ($result['demand'] ?? 0) > 0 ? ['tab' => 'bedarf', 'bedarf' => (int) $result['demand']] : ['tab' => 'bedarf'],
+                'again' => ['tab' => 'bedarf'],
                 'ordered' => ['tab' => 'bestellt'],
                 'apiorder' => ($result['applied'] ?? []) !== [] ? ['tab' => 'bestellt'] : ['tab' => 'bestellen', 'order' => $order],
                 'orderedorders' => ['tab' => 'bestellt'],
@@ -887,7 +889,9 @@ final class PurchasePage
         $html .= \Taxmod\WordPress\Admin\Table::plain([[__('Material', 'taxmod-stock')], [__('Available', 'taxmod-stock'), GridMarkup::NUMBER], [__('Minimum stock', 'taxmod-stock'), GridMarkup::NUMBER],
             [__('In transit / wanted', 'taxmod-stock'), GridMarkup::NUMBER], [__('Quantity', 'taxmod-stock')]], $rows);
 
-        return $html . '<p><label>' . esc_html__('Into demand', 'taxmod-stock') . ' ' . SelectMarkup::of('demand', $choices, $demands === [] ? null : (string) end($demands), nothingWord: __('— New demand —', 'taxmod-stock')) . '</label> '
+        // Stefan 01.01.2027 «gebe ich einen neuen Namen an, aber … in den schon vorhandenen Bedarf»: the last open demand stood
+        // preselected and won over the typed name. Now «Neuer Bedarf» stands first, and a typed name always makes a new one.
+        return $html . '<p><label>' . esc_html__('Into demand', 'taxmod-stock') . ' ' . SelectMarkup::of('demand', $choices, null, nothingWord: __('— New demand —', 'taxmod-stock')) . '</label> '
             . '<label>' . esc_html__('Name of the new demand', 'taxmod-stock') . ' ' . ListPage::field(InputKind::Line, 'name', '', ['size' => 40, 'placeholder' => __('e.g. project or «refill stock»', 'taxmod-stock')]) . '</label></p></form>';
     }
 

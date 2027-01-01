@@ -120,6 +120,8 @@ return [
         'Later payments' => 'Nachzahlungen',
         'PayPal %s' => 'PayPal %s',
         'The rows are kept for this form only — the model refused them as «Unterpositionen»: %s' => 'Die Zeilen bleiben nur in diesem Formular – das Modell hat sie als «Unterpositionen» abgelehnt: %s',
+        '%1$s (Picture: %2$s)' => '%1$s (Bild: %2$s)',
+        'Picture: %s' => 'Bild: %s',
         'Nothing booked: another booking is still being written. Wait a moment, then book again.' => 'Nichts gebucht: eine andere Buchung wird noch geschrieben. Kurz warten, dann erneut buchen.',
         'Saving … asking the shop can take a few seconds.' => 'Speichere … die Shop-Abfrage kann einige Sekunden dauern.',
         'The server gave no answer. Reload the demand and check whether the material or the position stands before trying again.' => 'Der Server hat nicht geantwortet. Bedarf neu laden und prüfen, ob Material oder Position schon angelegt sind, bevor du es erneut versuchst.',

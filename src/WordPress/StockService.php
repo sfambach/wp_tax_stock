@@ -11306,7 +11306,11 @@ final class StockService
     }
 
     /** Plan 2.0 item 75: a shop's picture fetched into the media library; 0 when there is none or it cannot be fetched. */
-    private function sideloadPicture(string $url, string $title): int
+    /**
+     * @param array{shop?: string, page?: string} $from where the picture comes from: the shop and its product page (Stefan 03.12.
+     *                                            «Fremdbilder bekommen Händler als Quelle»; 01.01.2027: a shop picture stood as his own photo)
+     */
+    private function sideloadPicture(string $url, string $title, array $from = []): int
     {
         if (! self::webAddress($url)) {
             return 0;
@@ -11335,12 +11339,31 @@ final class StockService
 
         $name = (string) wp_basename((string) wp_parse_url($url, PHP_URL_PATH));
         $name = preg_match('/\.(jpe?g|png|gif|webp)$/i', $name) === 1 ? $name : sanitize_file_name($title) . '.jpg';
-        $id   = media_handle_sideload(['name' => $name, 'tmp_name' => $file], 0, $title);
+        $shop = trim((string) ($from['shop'] ?? ''));
+        $page = self::webAddress((string) ($from['page'] ?? '')) ? esc_url_raw((string) $from['page']) : '';
+        // The source, never the own author and licence: «<title> (Bild: <Händler>)», the product page in the description and as
+        // the credit of Usefull Blocks.
+        $post = $shop === '' ? [] : [
+            /* translators: 1: title, 2: shop */
+            'post_excerpt' => sprintf(__('%1$s (Picture: %2$s)', 'taxmod-stock'), $title, $shop),
+            /* translators: %s: shop, linked to its product page where known */
+            'post_content' => sprintf(__('Picture: %s', 'taxmod-stock'), $page !== '' ? '<a href="' . esc_url($page) . '">' . esc_html($shop) . '</a>' : esc_html($shop)),
+        ];
+        $id   = media_handle_sideload(['name' => $name, 'tmp_name' => $file], 0, $title, $post);
 
         if (is_wp_error($id)) {
             wp_delete_file($file);
 
             return 0;
+        }
+
+        if ($shop !== '') {
+            update_post_meta((int) $id, '_wp_attachment_image_alt', $title);
+            update_post_meta((int) $id, '_ub_credit_author', $shop);
+
+            if ($page !== '') {
+                update_post_meta((int) $id, '_ub_credit_url', $page);
+            }
         }
 
         return (int) $id;
@@ -11400,11 +11423,22 @@ final class StockService
             return;
         }
 
-        $picture = $this->sideloadPicture($url, trim((string) ($offer['description'] ?? '')) ?: \TaxmodStock\Core\PartNumber::of($typed));
+        $picture = $this->sideloadPicture($url, trim((string) ($offer['description'] ?? '')) ?: \TaxmodStock\Core\PartNumber::of($typed), self::pictureSource($offer));
 
         if ($picture > 0) {
             set_transient(self::PICTURE_KEPT . md5($url), $picture, self::OFFER_KEPT_SECONDS);
         }
+    }
+
+    /**
+     * The shop and product page a picture of `$offer` comes from.
+     *
+     * @param array<string, mixed> $offer
+     * @return array{shop: string, page: string}
+     */
+    private static function pictureSource(array $offer): array
+    {
+        return ['shop' => trim((string) ($offer['merchant'] ?? '')), 'page' => trim((string) ($offer['url'] ?? ''))];
     }
 
     /** {@see self::prepareFromPart()}: a shop's picture loaded before the lock, by its address. */
@@ -11571,7 +11605,7 @@ final class StockService
 
         // Plan 2.0 item 75 (provisional): the shop's picture becomes the material's first picture, its datasheet address the
         // field «Datenblatt» where the model has it.
-        $picture = $s->hasField('images') ? $this->sideloadPicture($text('image'), $name !== '' ? $name : $number) : 0;
+        $picture = $s->hasField('images') ? $this->sideloadPicture($text('image'), $name !== '' ? $name : $number, $offer === null ? [] : self::pictureSource($offer)) : 0;
 
         if ($picture > 0) {
             $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('images') => ['values' => ['media:' . $picture]]]];

@@ -10568,8 +10568,18 @@ final class StockPage
         $values = $this->stock->manufacturerTyped($typed, $group) + $parts;
 
         // Earth r110 (CD-10): what the shop could not give is said, not swallowed — {@see self::partNote()}.
-        return $part === '' ? $this->stock->createThing($label, $group, $values) : $this->materialFromPart($label, $group, $part, $values, self::postedNewShop());
+        $this->madeThing = $part === '' ? $this->stock->createThing($label, $group, $values) : $this->materialFromPart($label, $group, $part, $values, self::postedNewShop());
+
+        return $this->madeThing;
     }
+
+    /** The material {@see self::postedNewThing()} made (0: none) — a later step that fails names it, so it is not made twice. */
+    public function madeThing(): int
+    {
+        return $this->madeThing;
+    }
+
+    private int $madeThing = 0;
 
     /** What {@see self::postedNewThing()} could not write from the part number (alias, number, source of supply); '' when all stood. */
     public function partNote(): string
@@ -10606,6 +10616,33 @@ final class StockPage
     private function supplierSelect(string $name): string
     {
         return FirmChoice::field($name, $this->stock->firmTree(), null);
+    }
+
+    /**
+     * Stefan 01.01.2027 («langes Erstellen blockiert andere»): before a booking's lock, the shops are asked and the picture is
+     * loaded for a material the form makes from a part number ({@see StockService::prepareFromPart()}) — only for a sent form of
+     * `$action` by someone who may make materials. Anything that fails here is left to the save, which says it.
+     */
+    public static function prepareNewThing(string $action): void
+    {
+        $nonce = sanitize_text_field(wp_unslash((string) ($_REQUEST['_wpnonce'] ?? '')));
+
+        if (wp_verify_nonce($nonce, $action) === false || ! current_user_can(StockRights::ofKind('materialanlegen'))) {
+            return;
+        }
+
+        $new  = absint($_POST['newgroup'] ?? 0) > 0 && absint($_POST['thing'] ?? 0) === 0 ? self::postedNewPart() : '';
+        $part = $new !== '' ? $new : (sanitize_key((string) ($_POST['booking'] ?? '')) === 'materialanlegen' ? self::postedPart() : '');
+
+        if ($part === '') {
+            return;
+        }
+
+        try {
+            (new StockService())->prepareFromPart($part, $new !== '' ? self::postedNewShop() : 0);
+        } catch (\Throwable) {
+            // The save asks again and names what fails.
+        }
     }
 
     public static function postedNewPart(): string

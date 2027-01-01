@@ -432,7 +432,11 @@ final class Plugin
         // Last, when every module has hung its page under the Taxmod menu, and before admin_head takes the entries out.
         add_action('admin_menu', [ModulePage::class, 'capture'], PHP_INT_MAX);
         if (self::handlesAdminActions()) {
-            add_action('admin_post_' . StockPage::ACTION, static fn () => Acts::run(static fn () => self::serially(static fn () => (new StockPage())->handle())));
+            add_action('admin_post_' . StockPage::ACTION, static fn () => Acts::run(static function (): void {
+                // Stefan 01.01.2027 («langes Erstellen blockiert andere»): shops and picture before the lock, never inside it.
+                StockPage::prepareNewThing(StockPage::ACTION);
+                self::serially(static fn () => (new StockPage())->handle());
+            }));
             add_action('admin_post_' . StockPage::POSITIONS, static fn () => Acts::json(static fn () => (new StockPage())->positions()));
             add_action('admin_post_' . StockPage::ASSIGN, static fn () => Acts::json(static fn () => self::serially(static fn () => (new StockPage())->assign(), true)));
             add_action('admin_post_' . StockPage::GROUP_PROPERTIES, static fn () => Acts::run(static fn () => (new StockPage())->saveGroupProperties()));
@@ -448,7 +452,11 @@ final class Plugin
             add_action('admin_post_' . StockPage::LOT_SEARCH, static fn () => Acts::json(static fn () => (new StockPage())->lotSearch()));
             add_action('admin_post_' . StockPage::LOT_BRANCH, static fn () => Acts::json(static fn () => (new StockPage())->lotBranch()));
             add_action('admin_post_' . InboundPage::ACTION, static fn () => Acts::run(static fn () => self::serially(static fn () => (new InboundPage())->handle())));
-            add_action('admin_post_' . PurchasePage::ACTION, static fn () => Acts::run(static fn () => self::serially(static fn () => (new PurchasePage())->handle())));
+            add_action('admin_post_' . PurchasePage::ACTION, static fn () => Acts::run(static function (): void {
+                // Stefan 01.01.2027 («langes Erstellen blockiert andere»): shops and picture before the lock, never inside it.
+                StockPage::prepareNewThing(PurchasePage::ACTION);
+                self::serially(static fn () => (new PurchasePage())->handle());
+            }));
             add_action('admin_post_' . ContactsPage::ACTION, static fn () => Acts::run(static fn () => (new ContactsPage())->handle()));
             // D-1474: Stammdaten › Auswahllisten.
             add_action('admin_post_' . ChoiceListsPage::ACTION, static fn () => Acts::run(static fn () => (new ChoiceListsPage())->handle()));
@@ -2292,8 +2300,13 @@ final class Plugin
     {
         $running = get_transient(self::RUNNING);
 
-        if (! is_array($running) || ! str_contains($e->getMessage(), 'still being written')) {
+        if (! str_contains($e->getMessage(), 'still being written')) {
             return $e->getMessage();
+        }
+
+        // Stefan 01.01.2027: past the note's two minutes the modeller's English words stood — said in the page's language.
+        if (! is_array($running)) {
+            return __('Nothing booked: another booking is still being written. Wait a moment, then book again.', 'taxmod-stock');
         }
 
         return sprintf(

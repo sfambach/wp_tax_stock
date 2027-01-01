@@ -60,6 +60,19 @@ final class PurchasingTest extends TestCase
     }
 
     #[Test]
+    public function a_new_demand_names_its_materials_to_the_shop_lookup(): void
+    {
+        $raw            = self::structure()->toArray();
+        $raw['fields'] += ['order_asked' => 7771];
+        $seen           = null;
+        $shops          = static function (array $things) use (&$seen): array { $seen = $things; return [401]; };
+        $demand         = (new Purchasing(Structure::fromArray($raw), '2027-01-01', null, $shops))->reorder([3912 => ['label' => 'Leiterplatte', 'quantity' => '5']], null, 'Platinen', $this->orders(), $this->purchases());
+
+        self::assertSame([3912], $seen, 'Stefan 01.01.2027: bare boards start with the board makers — the lookup is told the materials');
+        self::assertSame(['values' => ['401']], $demand[1]['values']['7771']);
+    }
+
+    #[Test]
     public function reorder_of_a_thing_already_in_the_demand_raises_its_quantity(): void
     {
         $s       = self::structure();

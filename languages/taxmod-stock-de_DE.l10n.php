@@ -122,6 +122,7 @@ return [
         'The rows are kept for this form only — the model refused them as «Unterpositionen»: %s' => 'Die Zeilen bleiben nur in diesem Formular – das Modell hat sie als «Unterpositionen» abgelehnt: %s',
         '%1$s (Picture: %2$s)' => '%1$s (Bild: %2$s)',
         'Picture: %s' => 'Bild: %s',
+        'The page was open too long or the form is no longer valid. Reload it and try again.' => 'Die Seite war zu lange offen oder das Formular ist nicht mehr gültig. Bitte neu laden und erneut versuchen.',
         'Nothing booked: another booking is still being written. Wait a moment, then book again.' => 'Nichts gebucht: eine andere Buchung wird noch geschrieben. Kurz warten, dann erneut buchen.',
         'Saving … asking the shop can take a few seconds.' => 'Speichere … die Shop-Abfrage kann einige Sekunden dauern.',
         'The server gave no answer. Reload the demand and check whether the material or the position stands before trying again.' => 'Der Server hat nicht geantwortet. Bedarf neu laden und prüfen, ob Material oder Position schon angelegt sind, bevor du es erneut versuchst.',
@@ -1996,5 +1997,7 @@ return [
         'power open' => 'Leistung offen',
         'Bauform open' => 'Bauform offen',
         'Assign without searching: number to the material, price from this shop' => 'Ohne Suche zuordnen: Nummer ans Material, Preis von diesem Shop',
+        'Board makers' => 'Platinenhersteller',
+        'A new demand of bare boards has these as columns instead of the default shops; a board maker is not searched for parts, a default shop not for bare boards.' => 'Ein neuer Bedarf mit Leerplatinen hat diese statt der Standard-Shops als Spalten; Platinenhersteller werden nicht nach Bauteilen gefragt, Standard-Shops nicht nach Leerplatinen.',
     ],
 ];

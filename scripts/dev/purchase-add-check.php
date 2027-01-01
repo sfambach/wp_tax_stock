@@ -225,7 +225,10 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 // select and button, the chosen shop's offer, and the values read from a shop's text by the unit catalogue.
 $pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
 // Stefan 01.01.2027 20:01 («Shop Selector ist nicht mit Suche, ist nicht diese Baumansicht»): the shared record chooser, no own select.
-$pruefe(! str_contains($buyer, '<select name="newpartshop"') && preg_match('/taxmod-record-pick[^>]*>(?:(?!taxmod-record-pick).)*name="newpartshop"/s', $buyer) === 1,
+// Earth r134: no lookahead loop over the page (JIT stack limit) — the nearest chooser before the field, by position.
+$shopAt   = strpos($buyer, 'name="newpartshop"');
+$shopPick = $shopAt === false ? false : strrpos(substr($buyer, 0, $shopAt), 'taxmod-record-pick');
+$pruefe(! str_contains($buyer, '<select name="newpartshop"') && $shopPick !== false && ! str_contains(substr($buyer, $shopPick, $shopAt - $shopPick), '</form>'),
     'Stefan 01.01.2027: the shop is chosen in the shared record chooser (search and tree), not a plain select');
 $fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
 $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));

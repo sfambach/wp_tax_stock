@@ -125,6 +125,8 @@ $under = (int) ($stock->materialRoots()[0] ?? 0);
 $made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__pa group', 'parent' => $under]]]) : [];
 $group = (int) ($made['refs']['g'] ?? 0);
 $stock = new \TaxmodStock\WordPress\StockService();
+// As material-from-part-check: without a group of its own, the first group that composes no designation.
+$group = isset($stock->tree()[$group]) ? $group : (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
 $firms = array_replace([], ...array_values($stock->firms()));
 $firm  = (string) (reset($firms) ?: 'Probe shop');
 add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
@@ -137,7 +139,7 @@ add_filter('taxmod_supplier_offers', static function (array $answer, string $ter
 $seedThing = $group > 0 ? $stock->createThing('__pa seed', $group) : 0;
 $demandAnswer = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
 $demand = (int) (array_values(array_filter((array) ($demandAnswer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
-$pruefe($group > 0 && $demand > 0, 'the test group and demand stand (group ' . $group . ', demand ' . $demand . ')');
+$pruefe($group > 0 && $demand > 0, 'the test group and demand stand (group ' . $group . ', demand ' . $demand . ')', (string) wp_json_encode(['made' => $made, 'seed' => $seedThing, 'demand' => $demandAnswer['refs'] ?? null]));
 
 wp_set_current_user($purchase);
 $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,

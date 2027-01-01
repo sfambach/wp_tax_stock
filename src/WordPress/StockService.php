@@ -11284,7 +11284,7 @@ final class StockService
      * answer the material is made as typed and the number stands as its source number alone.
      *
      * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer)
-     * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string}
+     * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string, aliased?: bool, unplaced?: string} `aliased`: the maker number was asked for «Alternative Bezeichnungen»; `unplaced`: the maker number the group has no field for
      */
     public function createThingFromPart(string $name, int $group, string $typed, array $values = []): array
     {

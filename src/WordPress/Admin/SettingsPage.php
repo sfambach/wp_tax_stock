@@ -343,6 +343,18 @@ final class SettingsPage
 
         $rows[] = ['label' => $shops === [] ? __('Default shops', 'taxmod-stock') : '', 'hint' => $shops === [] ? $hint : '',
             'control' => FirmChoice::field('taxmod_stock_standard_shops[' . count($shops) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_standard_shops_add', '1')];
+        // Stefan 01.01.2027 («bei Platinen … eher die Platinenhersteller»): a demand of bare boards starts with these instead.
+        $makers   = $stock->boardShops();
+        $makerTip = __('A new demand of bare boards has these as columns instead of the default shops; a board maker is not searched for parts, a default shop not for bare boards.', 'taxmod-stock');
+
+        foreach ($makers as $i => $firm) {
+            $rows[] = ['label' => $i === 0 ? __('Board makers', 'taxmod-stock') : '', 'hint' => $i === 0 ? $makerTip : '',
+                'control' => FirmChoice::field('taxmod_stock_board_shops[' . $i . ']', $tree, $firm)
+                    . ' ' . ListPage::iconButton('trash', __('Remove', 'taxmod-stock'), '', 'taxmod_stock_board_shops_remove', (string) $i)];
+        }
+
+        $rows[] = ['label' => $makers === [] ? __('Board makers', 'taxmod-stock') : '', 'hint' => $makers === [] ? $makerTip : '',
+            'control' => FirmChoice::field('taxmod_stock_board_shops[' . count($makers) . ']', $tree, null) . ' ' . ListPage::iconButton('plus', __('Add', 'taxmod-stock'), '', 'taxmod_stock_board_shops_add', '1')];
         // Stefan 28.12. «langsam im Hintergrund nachlesen … bis alles da ist»: when the shops of the open demands are asked.
         $rows[] = ['label' => __('Prices in the background', 'taxmod-stock'),
             'hint' => sprintf(/* translators: %d: searches per shop */ __('Asks the shops of every open demand by themselves. Every quarter hour: at most %d searches per shop, until every position has its price.', 'taxmod-stock'), NightOffers::PER_SHOP),
@@ -425,6 +437,15 @@ final class SettingsPage
             }
 
             update_option(StockService::SHOP_SHIPPING, $shipping, false);
+
+            $makers = is_array($post['taxmod_stock_board_shops'] ?? null) ? $post['taxmod_stock_board_shops'] : [];
+            $gone   = isset($post['taxmod_stock_board_shops_remove']) ? (string) $post['taxmod_stock_board_shops_remove'] : null;
+
+            if ($gone !== null) {
+                unset($makers[$gone]);
+            }
+
+            update_option(StockService::BOARD_SHOPS, array_values(array_unique(array_filter(array_map('absint', $makers), static fn (int $firm): bool => isset($known[$firm])))), false);
 
             if (isset($post['taxmod_stock_vat']) && ($vat = DecimalText::typed(trim((string) $post['taxmod_stock_vat']))) !== null && (float) $vat >= 0) {
                 update_option(StockService::VAT, (float) $vat, false);

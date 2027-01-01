@@ -1555,7 +1555,8 @@ final class PurchasePage
         // only that number — his favourite on top, the known offers below.
         $names   = array_replace([], ...array_values($this->stock->firms() ?: [[]]));
         $askedAt = $this->stock->askedFirms($demand);
-        $offered = array_values(array_unique([...$askedAt, ...$this->stock->standardShops()]));
+        // Stefan 01.01.2027: a bare board is offered at the board makers, a part at the standard shops.
+        $offered = array_values(array_unique([...$askedAt, ...$this->stock->shopsFor([$thing])]));
         $run     = isset($_GET['suchen']);
         $ticked  = isset($_GET['shops']) || $run ? array_values(array_intersect(array_map('absint', (array) ($_GET['shops'] ?? [])), $offered)) : ($askedAt !== [] ? $askedAt : $offered);
         $shops   = array_values(array_filter(array_map(static fn (int $firm): string => trim((string) ($names[$firm] ?? '')), $ticked)));

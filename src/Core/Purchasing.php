@@ -33,9 +33,10 @@ final class Purchasing
     private readonly QuantityParts $quantities;
 
     /**
-     * @param (\Closure(): list<int>)|null $standardShops Stefan 16.12. (Karte «Jetzt bauen»): the firms every new demand starts
-     *                                              «Angefragt bei» with, so their columns stand from the start; asked only
-     *                                              when a demand is made
+     * @param (\Closure(list<int>): list<int>)|null $standardShops Stefan 16.12. (Karte «Jetzt bauen»): the firms every new demand
+     *                                              starts «Angefragt bei» with, so their columns stand from the start; asked only
+     *                                              when a demand is made, with its materials (Stefan 01.01.2027: bare boards
+     *                                              start with the board makers)
      */
     public function __construct(private readonly Structure $structure, private readonly string $today, ?QuantityParts $quantities = null, private readonly ?\Closure $standardShops = null)
     {
@@ -267,7 +268,7 @@ final class Purchasing
             $record          = '@' . $this->ref('b');
             $lines           = [];
             $this->changes[] = ['op' => 'create_record', 'ref' => substr($record, 1), 'node' => $s->node('order')];
-            $this->changes[] = ['op' => 'set_values', 'record' => $record, 'values' => $this->draftValues($newName, '')];
+            $this->changes[] = ['op' => 'set_values', 'record' => $record, 'values' => $this->draftValues($newName, '', array_map('intval', array_keys($things)))];
         }
 
         $held = [];
@@ -1342,8 +1343,11 @@ final class Purchasing
         return $lines;
     }
 
-    /** @return array<string, string> */
-    private function draftValues(string $label, string $merchant): array
+    /**
+     * @param list<int> $things the materials of a new demand, for its first shops
+     * @return array<string, mixed>
+     */
+    private function draftValues(string $label, string $merchant, array $things = []): array
     {
         $s      = $this->structure;
         $values = [
@@ -1353,7 +1357,7 @@ final class Purchasing
 
         if ($merchant !== '') {
             $values[(string) $s->field('order_merchant')] = $merchant;
-        } elseif ($this->standardShops !== null && $s->hasField('order_asked') && ($shops = ($this->standardShops)()) !== []) {
+        } elseif ($this->standardShops !== null && $s->hasField('order_asked') && ($shops = ($this->standardShops)($things)) !== []) {
             $values[(string) $s->field('order_asked')] = ['values' => array_map('strval', $shops)];
         }
 

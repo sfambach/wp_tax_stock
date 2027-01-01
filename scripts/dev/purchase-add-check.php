@@ -132,7 +132,9 @@ wp_set_current_user(1);
 $stock = new \TaxmodStock\WordPress\StockService();
 $s     = $stock->structure();
 $under = (int) ($stock->materialRoots()[0] ?? 0);
-$made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__pa group', 'parent' => $under]]]) : [];
+// Earth r110: a group of its own, really made (dry_run stated from modeller 1.9.17) — it need not carry every field of the seed's groups.
+$made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__pa group', 'parent' => (string) $under]]]
+    + (version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [])) : [];
 $group = (int) ($made['refs']['g'] ?? 0);
 $stock = new \TaxmodStock\WordPress\StockService();
 // As material-from-part-check: without a group of its own, the first group that composes no designation.
@@ -163,6 +165,7 @@ try {
 }
 
 $_POST = $_REQUEST = [];
+$saidPart = get_transient($notice);
 parse_str((string) parse_url($went, PHP_URL_QUERY), $query);
 $stock = new \TaxmodStock\WordPress\StockService();
 $line  = (int) ($query['purchase'] ?? 0);
@@ -172,10 +175,18 @@ $pruefe(($query['tab'] ?? '') === 'angebote' && (int) ($query['order'] ?? 0) ===
 $pruefe($line > 0 && in_array((string) $line, $stock->table('order')->all($demand, $s->field('order_lines')), true) && $new > 0 && $new !== $seedThing,
     'purchase= is the new position of the demand, its material the one just made');
 
-if ($new > 0 && $s->hasField('thing_aliases')) {
+// Earth r110: a group of its own may lack «Alternative Bezeichnungen» — then no alias, but number and source still, and no
+// refusal swallowed: a refusal would stand as a warning.
+$groupFields = (array) (new ReflectionMethod($stock, 'modelFields'))->invoke($stock, $group);
+$hasAliases  = $s->hasField('thing_aliases') && isset($groupFields[$s->field('thing_aliases')]);
+$pruefe(! is_array($saidPart) || (! str_contains((string) ($saidPart['text'] ?? ''), 'not written') && ! str_contains((string) ($saidPart['text'] ?? ''), 'nicht geschrieben')),
+    'Earth r110: nothing of the part number was refused (' . ($hasAliases ? 'group with' : 'group without') . ' «Alternative Bezeichnungen»)', (string) wp_json_encode($saidPart));
+
+if ($new > 0 && $hasAliases) {
     $aliases = $stock->fieldWords([$new], ['thing_aliases'])['thing_aliases'] ?? [];
     $pruefe(in_array('IRM-20-5', $aliases, true), 'the new material carries the maker number', (string) wp_json_encode($aliases));
 }
+
 
 if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
     $rows = $stock->sourcesOf($stock->lagerRecordOf($new));

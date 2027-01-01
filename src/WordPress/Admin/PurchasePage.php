@@ -152,7 +152,7 @@ final class PurchasePage
                 'reorder'   => $this->stock->reorder($this->quantities(), absint($_POST['demand'] ?? 0) ?: null, $text('name')),
                 // His word 2026-11-14 «noch eine Position hinzufügen … einfach ein Material wählen»: the same as «Nachbestellen», into this demand.
                 // Stefan 01.01.2027 «anlegen von mat geht nicht»: or the material made from the dialog's «Neues Material».
-                'add'       => $this->added($order, (new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook(), $text('quantity')),
+                'add'       => $this->added($order, ($mask = new StockPage($this->stock))->postedNewThing('thing', 'add-' . $order) ?: throw StockError::nothingToBook(), $text('quantity')),
                 'assign'    => $this->stock->assignOffer($order, $purchase, $text('merchant'), $text('number'), $text('maker'), $text('euro') === '' ? null : $text('euro'), $text('stock') === '' ? null : (int) $text('stock'), esc_url_raw($text('url')), $text('net') === '' ? null : $text('net') === '1', ! empty($_POST['confirmed'])),
                 // Stefan 30.12. «einfach die Artikelnummer einfügen, ohne die große Suche»: the shop's number pasted, priced by one question to that shop.
                 'assigndirect' => $this->stock->assignNumber($order, $purchase, absint($_POST['firm'] ?? 0), $text('number'), ! empty($_POST['confirmed'])),
@@ -228,8 +228,16 @@ final class PurchasePage
             };
             /* translators: %d: number of changes the modeller applied */
             // Review 10.12.: prices alone are no change of the model — no «Gespeichert: 0 Änderungen».
-            if (! in_array($op, ['askadd', 'askall', 'apicart', 'apiorder', 'complain', 'suggestnumbers', 'takenumber', 'takenumbers', 'remove', 'removemany'], true) && ($op !== 'cartsources' || ($result['applied'] ?? []) !== [])) {
+            if (! in_array($op, ['askadd', 'askall', 'apicart', 'apiorder', 'complain', 'suggestnumbers', 'takenumber', 'takenumbers', 'remove', 'removemany'], true) && (! in_array($op, ['cartsources', 'assign'], true) || ($result['applied'] ?? []) !== [])) {
                 Notice::remember('success', sprintf(__('Saved: %d changes in one step.', 'taxmod-stock'), count((array) ($result['applied'] ?? []))));
+            }
+            // Earth r110: «✓» on a number the material already carries as its source changes no record — only the price is kept.
+            if ($op === 'assign' && ($result['applied'] ?? []) === []) {
+                Notice::remember('success', __('Offer taken: the source of supply was there already, its price is kept for this position.', 'taxmod-stock'));
+            }
+            // Earth r110 (CD-10): what the part number could not bring into the new material is said.
+            if ($op === 'add' && isset($mask) && $mask->partNote() !== '') {
+                Notice::append('warning', $mask->partNote());
             }
             // Stefan 30.12. («löschen löscht dann die Position … wie kann man das rückgängig machen?»): the way back stands in the notice.
             if ($op === 'remove' || $op === 'removemany') {

@@ -6165,10 +6165,14 @@ final class StockPage
         return preg_match('~^https?://~i', $raw) === 1 ? esc_url_raw($raw) : $raw;
     }
 
-    /** Stage 2.0 items 75/77: the material from a part number; what the shop could not give is kept for the notice. */
-    private function materialFromPart(string $name, int $group, string $part): int
+    /**
+     * Stage 2.0 items 75/77: the material from a part number; what the shop could not give is kept for the notice.
+     *
+     * @param array<int, mixed> $values raw values for the new material (manufacturer, name parts)
+     */
+    private function materialFromPart(string $name, int $group, string $part, array $values = []): int
     {
-        $made = $this->stock->createThingFromPart($name, $group, $part);
+        $made = $this->stock->createThingFromPart($name, $group, $part, $values);
 
         $this->partNote = match (true) {
             ($made['refused'] ?? '') !== '' => sprintf(__('Alternative designation and source of supply were not written: %s', 'taxmod-stock'), $made['refused']),
@@ -10471,8 +10475,14 @@ final class StockPage
 
         $values = $this->stock->manufacturerTyped($typed, $group) + $parts;
 
-        return $part === '' ? $this->stock->createThing($label, $group, $values)
-            : (int) $this->stock->createThingFromPart($label, $group, $part, $values)['thing'];
+        // Earth r110 (CD-10): what the shop could not give is said, not swallowed — {@see self::partNote()}.
+        return $part === '' ? $this->stock->createThing($label, $group, $values) : $this->materialFromPart($label, $group, $part, $values);
+    }
+
+    /** What {@see self::postedNewThing()} could not write from the part number (alias, number, source of supply); '' when all stood. */
+    public function partNote(): string
+    {
+        return $this->partNote;
     }
 
     /**

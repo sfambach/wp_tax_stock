@@ -99,7 +99,7 @@ if ($wordpress !== '' && is_readable(rtrim($wordpress, '/') . '/wp-load.php')) {
 
     foreach ([
         'a search for a name reads more than its candidates (' . json_encode($byName) . " of {$all} materials)" => $byName === [$thing] && $all > 1
-            && str_contains($code, '$stock    = $scope === null ? $this->stock : $this->stock->scopedToThings($scope);'),
+            && str_contains($code, ': $this->stock->scopedToThings($scope);'),
         'a search for the Bauform does not hold the material among its candidates' => $byForm === [$thing],
         'a search for a number does not read the whole list'   => $scopeOf('9137') === null,
         'a search for the Bauform does not find the material'  => $found($page(['s' => '__mlGehaeuse77']), $thing),

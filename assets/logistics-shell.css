@@ -136,3 +136,8 @@ html.taxmod-in-frame .taxmod-shell-side .taxmod-chooser-tree{max-height:40vh}
 	margin: 0 6px 0 0;
 	vertical-align: middle;
 }
+
+/* Stefan 01.01.2027: a bare board's order line (taxmod_board_order_line) — a copied value says so for a moment (copy-value.js). */
+.taxmod-board-line [data-taxmod-copy]{cursor:copy}
+.taxmod-board-line [data-taxmod-copy].taxmod-copied code{background:var(--taxmod-green,#00a32a);color:#fff}
+.taxmod-board-line [data-taxmod-copy].taxmod-copied::after{content:" ✓";color:var(--taxmod-green,#00a32a)}

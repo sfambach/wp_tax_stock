@@ -2283,7 +2283,14 @@ final class PurchasePage
             return '';
         }
 
-        $parts = array_values(array_filter(array_map('strval', (array) apply_filters('taxmod_board_order_line', [], $revision, $quantity))));
+        // Prüftor CD-5: what another module gives is escaped here — links, copy buttons and their words only, never a script.
+        $allowed = [
+            'a'      => ['href' => true, 'download' => true, 'target' => true, 'rel' => true, 'title' => true, 'class' => true],
+            'button' => ['type' => true, 'class' => true, 'title' => true, 'data-taxmod-copy' => true],
+            'span'   => ['class' => true, 'title' => true, 'data-taxmod-copy' => true],
+            'code'   => [],
+        ];
+        $parts   = array_values(array_filter(array_map(static fn (mixed $part): string => wp_kses((string) $part, $allowed), (array) apply_filters('taxmod_board_order_line', [], $revision, $quantity))));
 
         if ($parts === []) {
             return '';

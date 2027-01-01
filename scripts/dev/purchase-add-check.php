@@ -280,7 +280,8 @@ if ($composed > 0 && $controls !== '') {
     } elseif ($madeRule !== [] && $s->hasNode('manufacturer')) {
         $pruefe(false, 'Earth r105: the check\'s own group offers a manufacturer in the mask', (string) wp_json_encode(['group' => $composed, 'maker' => $maker, 'values' => $values]));
     } else {
-        echo "  skip: the group has no manufacturer to choose in the mask ({$composed})\n";
+        echo "  skip: the group has no manufacturer to choose in the mask ({$composed}, field {$maker}, manufacturer node " . ($s->hasNode('manufacturer') ? $s->node('manufacturer') : '-') . '): '
+            . substr((string) preg_replace('/\s+/', ' ', $stock->manufacturerControl($composed, $prefix)), 0, 600) . "\n";
     }
 }
 

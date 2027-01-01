@@ -184,7 +184,7 @@ if ($composed > 0 && $controls !== '') {
     $key    = 'add-' . $demand;
 
     // Refused without any part: no nameless material.
-    $before = count($stock->table('order')->all($demand, $s->field('order_lines')));
+    $before = count((new \TaxmodStock\WordPress\StockService())->table('order')->all($demand, $s->field('order_lines')));
     wp_set_current_user($purchase);
     $_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
         'thing' => '', 'quantity' => '2', 'newgroup' => (string) $composed, 'newname' => 'ignored'];

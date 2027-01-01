@@ -139,9 +139,26 @@ foreach (array_keys($stock->tree()) as $node) {
     }
 }
 
+// The seed has no group with a naming rule: one of the check's own, as fahrplan-1-0-check builds it (F37) — a text field «Wert»
+// as the rule's one part, under the first group of things.
+$madeRule = [];
 if ($composed === 0) {
-    echo "  --   no group with a naming rule and name parts in this data; the named case is not run\n";
-} else {
+    $under    = (int) (array_keys($stock->tree())[0] ?? 0);
+    $stated   = version_compare(\Taxmod\WordPress\Plugin::VERSION, '1.9.17', '>=') ? ['dry_run' => false] : [];
+    $madeRule = $under > 0 ? wp_get_ability('taxmod/apply')->execute(['changes' => [
+        ['op' => 'create_node', 'ref' => 'g', 'name' => '__pa Regler', 'parent' => (string) $under],
+        ['op' => 'add_field', 'ref' => 'wert', 'node' => '@g', 'name' => '__pa Wert', 'target' => 1175, 'kind' => 'composition', 'multiplicity' => '0..1'],
+        ['op' => 'set_list', 'node' => '@g', 'field' => (string) $s->field('label'), 'attribute' => 'summary_fields', 'members' => ['@wert']],
+    ]] + $stated) : null;
+    $stock    = new \TaxmodStock\WordPress\StockService();
+    $composed = (int) (is_array($madeRule) ? ($madeRule['refs']['g'] ?? 0) : 0);
+    $controls = $composed > 0 ? $stock->namePartControls($composed, '__probe') : '';
+}
+
+$pruefe($composed > 0 && $controls !== '', 'Earth r103: a group with a naming rule and its name parts to test with (' . $composed . ')',
+    (string) wp_json_encode(is_wp_error($madeRule) ? $madeRule->get_error_message() : $madeRule));
+
+if ($composed > 0 && $controls !== '') {
     // What the modeller draws for the parts, filled: a text gets a word, a choice its first value.
     $values = [];
     preg_match_all('/<(input|select)\b[^>]*name="__probe\[(\d+)\][^"]*"[^>]*>(.*?)(?:<\/select>|(?=<))/s', $controls, $found, PREG_SET_ORDER);

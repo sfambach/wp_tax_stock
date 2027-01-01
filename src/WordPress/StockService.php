@@ -8476,13 +8476,57 @@ final class StockService
     }
 
     /** Stefan 01.01.2027: the manufacturer of the register with this name (case and spaces aside); 0 where none is. */
+    /**
+     * Prüftor r124: the shop's manufacturer as the register's record for the mask's chooser — id, its word and the relation of
+     * `$group` that holds it (0 where the group has none).
+     *
+     * @return array{id: int, word: string, field: int}|null null where the register has no such manufacturer
+     */
+    public function manufacturerPick(string $name, int $group): ?array
+    {
+        [$id, $word] = $this->manufacturerMatch($name);
+
+        return $id < 1 ? null : ['id' => $id, 'word' => $word !== '' ? $word : $name, 'field' => $this->manufacturerField($group)];
+    }
+
+    /**
+     * Prüftor r124 («Typ aus der Herstellernummer»): the text name parts of `$group` a shop's maker number fills — a part named
+     * type or part number, never a choice or a reference.
+     *
+     * @return array<int, string> relation → value
+     */
+    public function namePartTexts(int $group, string $makerNumber): array
+    {
+        $makerNumber = trim($makerNumber);
+        $fields      = $group > 0 && $makerNumber !== '' ? $this->modelFields($group) : [];
+        $texts       = [];
+
+        foreach ($fields === [] ? [] : $this->namePartFields($group) as $relation => $name) {
+            $field = $fields[$relation] ?? null;
+
+            if ($field !== null && (int) $field['target'] === 0 && \TaxmodStock\Core\TextValues::takesMakerNumber($name)) {
+                $texts[(int) $relation] = $makerNumber;
+            }
+        }
+
+        return $texts;
+    }
+
     public function manufacturerNamed(string $name): int
+    {
+        return $this->manufacturerMatch($name)[0];
+    }
+
+    /** @return array{0: int, 1: string} the register's manufacturer of that name and its word; [0, ''] where there is none */
+    private function manufacturerMatch(string $name): array
     {
         $s    = $this->structure();
         $want = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
+        // Prüftor r124: «MEAN WELL» is «Mean Well» and «MeanWell» — compared without case, spaces and punctuation too.
+        $bare = static fn (string $t): string => (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($t));
 
         if ($want === '' || ! $s->hasNode('manufacturer')) {
-            return 0;
+            return [0, ''];
         }
 
         // CD-7: one read per node of the register — tableOf() keeps each node's records in memory, first() reads that array.
@@ -8490,15 +8534,17 @@ final class StockService
             $table = $this->tableOf((int) $node);
 
             foreach ($table->ids() as $id) {
-                $named = $s->hasField('firm_name') ? ($table->first($id, $s->field('firm_name')) ?? $table->first($id, $s->field('label'))) : $table->first($id, $s->field('label'));
+                $names = array_filter([$s->hasField('firm_name') ? $table->first($id, $s->field('firm_name')) : null, $table->first($id, $s->field('label'))], 'is_string');
 
-                if (mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($named ?? '')))) === $want) {
-                    return (int) $id;
+                foreach ($names as $named) {
+                    if (mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $named))) === $want || ($bare($named) !== '' && $bare($named) === $bare($want))) {
+                        return [(int) $id, trim((string) ($table->first($id, $s->field('label')) ?? $named))];
+                    }
                 }
             }
         }
 
-        return 0;
+        return [0, ''];
     }
 
     /**
@@ -11500,7 +11546,7 @@ final class StockService
 
         // Stefan 01.01.2027 («möglichst vollständige Informationen auch bei uns»): the shop's first price break stays at the new
         // source, as a receipt's price does (D-1314) — only in the site's own currency; a refusal leaves the material as it is.
-        $unpriced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer);
+        $unpriced = $this->rememberOfferPrice($thing, isset($firm) && $firm !== false ? (int) $firm : 0, $offer, $text('number') !== '' ? $text('number') : $number);
 
         return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced, 'unpriced' => $unpriced];
     }
@@ -11509,27 +11555,44 @@ final class StockService
      * @param ?array<string, mixed> $offer
      * @return string the modeller's words where the price was refused (CD-10: said, not swallowed), else ''
      */
-    private function rememberOfferPrice(int $thing, int $firm, ?array $offer): string
+    private function rememberOfferPrice(int $thing, int $firm, ?array $offer, string $number): string
     {
-        $break    = array_values((array) (array_values((array) ($offer['breaks'] ?? []))[0] ?? []));
-        $each     = $break[1] ?? null;
-
-        // The site keeps euros (see pricesInSiteCurrency); another currency stays unwritten.
-        if ($offer === null || $firm < 1 || ! is_numeric($each) || (float) $each <= 0.0 || trim((string) ($offer['number'] ?? '')) === ''
-            || strtoupper(trim((string) ($offer['currency'] ?? 'EUR'))) !== 'EUR') {
+        if ($offer === null) {
             return '';
+        }
+
+        // Prüftor r124: every way of leaving the price out is named — it was silent. Without breaks, the offer's own price.
+        $break    = array_values((array) (array_values((array) ($offer['breaks'] ?? []))[0] ?? []));
+        $each     = $break[1] ?? ($offer['price'] ?? null);
+        $each     = is_string($each) ? str_replace(',', '.', trim($each)) : $each;
+        $currency = strtoupper(trim((string) ($offer['currency'] ?? '')));
+
+        if ($firm < 1) {
+            return __('the shop is no firm of the register', 'taxmod-stock');
+        }
+
+        if (! is_numeric($each) || (float) $each <= 0.0) {
+            return __('the shop named no price', 'taxmod-stock');
+        }
+
+        // The site keeps euros: another currency at the ECB's rate of today, as the cart's prices (pricesInSiteCurrency).
+        $euro = $this->pricesInSiteCurrency([['price' => (float) $each]], $currency)[0]['price'] ?? null;
+
+        if (! is_numeric($euro) || (float) $euro <= 0.0) {
+            /* translators: %s: currency code */
+            return sprintf(__('no exchange rate for %s', 'taxmod-stock'), $currency);
         }
 
         try {
             $this->forgetTables('lager', 'source');
-            $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => trim((string) $offer['number']), 'price' => (float) $each,
+            $written = $this->rememberSourcePrices([['thing' => $thing, 'firm' => $firm, 'number' => $number, 'price' => (float) $euro,
                 'quantity' => max(1.0, (float) ($break[0] ?? 1)), 'date' => current_time('Y-m-d')]]);
         } catch (StockError $refused) {
             // The material and its source stand; the page names why the price is missing.
             return $refused->detail !== '' ? $refused->detail : $refused->reason;
         }
 
-        return '';
+        return $written > 0 ? '' : __('no source of supply of the material carries the shop and its number', 'taxmod-stock');
     }
 
     /**

@@ -217,6 +217,10 @@ if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
 $pruefe(str_contains($buyer, 'name="newpartshop"') && str_contains($buyer, 'taxmod-stock-shop-fill'), 'the mask asks for the shop and offers «Take from shop»');
 $fillCode = (string) implode('', (array) ($GLOBALS['wp_scripts']->registered['taxmod-stock-shop-fill']->extra['after'] ?? []));
 $pruefe(str_contains($fillCode, StockPage::SHOP_FILL) && str_contains($fillCode, 'a.inner'), 'the fill script asks the shop and fills unit values', substr($fillCode, 0, 300));
+$pruefe(str_contains($fillCode, 'taxmod-record-hit') && str_contains($fillCode, 'a.missing') && str_contains($fillCode, 'a.texts'),
+    'Prüftor r124: the fill script picks the manufacturer, fills the type and names what stays empty', substr($fillCode, 0, 300));
+$typeTexts = $group > 0 ? $stock->namePartTexts($group, 'IRM-20-5') : [];
+$pruefe(! in_array('', $typeTexts, true), 'Prüftor r124: name part texts from a maker number are never empty', (string) wp_json_encode($typeTexts));
 
 if ($firmId > 0) {
     $offer = $stock->partOffer('IRM-20-5', $firmId);
@@ -316,6 +320,21 @@ if ($composed > 0 && $controls !== '') {
 
     $values = array_filter($values, static fn (string $v): bool => $v !== '');
     $maker  = $stock->manufacturerField($composed);
+
+    // Prüftor r124: the shop's «MEAN WELL» is the register's «Mean Well» — the fill answer names the record and the group's field.
+    if ($maker > 0 && $s->hasNode('manufacturer')) {
+        foreach (array_keys((array) (new ReflectionMethod($stock, 'modelTree'))->invoke($stock, $s->node('manufacturer'))) as $makerNode) {
+            $probeMaker = $stock->tableOf((int) $makerNode)->ids()[0] ?? 0;
+            $probeWord  = $probeMaker > 0 ? trim((string) ($stock->tableOf((int) $makerNode)->first($probeMaker, $s->field('label')) ?? '')) : '';
+
+            if ($probeWord !== '') {
+                $picked = $stock->manufacturerPick(mb_strtoupper($probeWord), $composed);
+                $pruefe(($picked['id'] ?? 0) === $probeMaker && ($picked['field'] ?? 0) === $maker,
+                    'Prüftor r124: a manufacturer in capitals is found in the register, for the group\'s field', (string) wp_json_encode([$probeWord, $picked]));
+                break;
+            }
+        }
+    }
 
     // Earth r118: the manufacturer chooser is a remote search (no options drawn) — the check takes a manufacturer of the register
     // as the search would offer it, and posts it under the drawn field name like the page.

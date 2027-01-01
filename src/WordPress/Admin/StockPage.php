@@ -6414,7 +6414,11 @@ final class StockPage
         $text = static fn (string $key): string => trim((string) ($offer[$key] ?? ''));
         wp_send_json_success(['found' => true, 'description' => $text('description'), 'maker' => $text('maker'), 'maker_number' => $text('maker_number'),
             'merchant' => $text('merchant'), 'values' => $this->stock->valuesInText($text('description') . ' ' . $text('maker_number')), 'inner' => $this->stock->unitValueInner(),
-            'note' => __('Taken from the shop — please check and adjust.', 'taxmod-stock')]);
+            // Prüftor r124: the manufacturer chooser is a server search — the page gets the register's record, matched without case.
+            'maker_pick' => $this->stock->manufacturerPick($text('maker'), absint($_GET['group'] ?? 0)), 'texts' => $this->stock->namePartTexts(absint($_GET['group'] ?? 0), $text('maker_number')),
+            'note' => __('Taken from the shop — please check and adjust.', 'taxmod-stock'),
+            /* translators: %s: the name parts left empty */
+            'missing' => __('Taken from the shop, but still empty: %s — please fill in.', 'taxmod-stock')]);
     }
 
     /**
@@ -6432,22 +6436,35 @@ final class StockPage
             . 'function opts(els){var o=[];els.forEach(function(e){if(e.tagName==="SELECT"){[].forEach.call(e.options,function(x){if(x.value!==""){o.push({v:x.value,t:x.text});}});}'
             . 'else if(e.type==="radio"||e.type==="checkbox"){o.push({v:e.value,t:((e.closest("label")||e.parentNode).textContent||"")});}});return o;}'
             . 'function word(t,w){w=w.trim().toLowerCase();if(w.length<2){return false;}var i=t.indexOf(w);while(i>=0){var a=i===0?" ":t.charAt(i-1),b=t.charAt(i+w.length)||" ";if(!/[\p{L}\p{N}]/u.test(a)&&!/[\p{L}\p{N}]/u.test(b)){return true;}i=t.indexOf(w,i+1);}return false;}'
+            . 'function take(w,id,word){var h=w.querySelector(".taxmod-record-hits")||w,x=document.createElement("button");x.type="button";x.className="taxmod-record-hit";x.hidden=true;'
+            . 'x.setAttribute("data-taxmod-value",String(id));x.setAttribute("data-taxmod-word",word);x.textContent=word;h.appendChild(x);x.click();if(x.parentNode){x.parentNode.removeChild(x);}}'
+            . 'function own(l){return [].slice.call(l.querySelectorAll("input,select,textarea")).filter(function(e){return !e.closest(".taxmod-dialog-switch")&&!e.classList.contains("taxmod-dialog-switch")&&!e.classList.contains("taxmod-tree-filter")&&e.type!=="search"&&e.type!=="hidden";});}'
+            . 'function full(l,iv){var c=own(l),am=c.filter(function(e){return iv.amount&&e.tagName==="INPUT"&&/\\[/.test(e.name)&&e.name.indexOf("["+iv.amount+"]")>=0;})[0];if(am){return am.value.trim()!=="";}'
+            . 'if(l.querySelector(".taxmod-record-pick")){return [].some.call(l.querySelectorAll(".taxmod-record-pick input[type=radio]"),function(e){return e.checked&&e.value!=="";});}'
+            . 'return c.some(function(e){return e.type==="radio"||e.type==="checkbox"?e.checked&&e.value!=="":e.value.trim()!=="";});}'
+            . 'function head(l){var f=l.firstChild;return f&&f.nodeType===3?f.textContent.trim():"";}'
             . 'function byWord(els,t){var best=null;opts(els).forEach(function(o){var w=o.t.trim();if(w&&word(t,w)&&(!best||w.length>best.t.trim().length)){best=o;}});return best?pick(els,best.v):false;}'
             . 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest(".taxmod-stock-shop-fill");if(!b){return;}e.preventDefault();'
             . 'var d=b.closest(".taxmod-dialog-panel")||b.closest("form")||document,note=b.parentNode.querySelector(".taxmod-stock-shop-fill-note");'
             . 'var g=d.querySelector("input[name=\""+b.dataset.group+"\"]:checked")||d.querySelector("select[name=\""+b.dataset.group+"\"]"),p=d.querySelector("[name=\""+b.dataset.part+"\"]"),s=d.querySelector("[name=\""+b.dataset.shop+"\"]");'
             . 'if(!g||!g.value){note.textContent=need;return;}note.textContent=busy;'
             . 'fetch(u+"&number="+encodeURIComponent(p?p.value:"")+"&shop="+encodeURIComponent(s?s.value:"")+"&group="+encodeURIComponent(g.value),{credentials:"same-origin"}).then(function(x){return x.json();}).then(function(j){'
-            . 'var a=j&&j.data||{};note.textContent=a.note||"";if(!a.found){return;}var t=((a.description||"")+" "+(a.maker_number||"")).toLowerCase(),used={};'
+            . 'var a=j&&j.data||{};note.textContent=a.note||"";if(!a.found){return;}var t=((a.description||"")+" "+(a.maker_number||"")+" "+(a.maker||"")).toLowerCase(),used={};'
             . 'var n=d.querySelector("[name=\""+b.dataset.name+"\"]");if(n&&!(n.closest(".taxmod-form-row")||n.parentNode).hidden&&n.value.trim()===""&&a.description){n.value=a.description;ev(n);}'
-            . 'd.querySelectorAll(".taxmod-stock-maker").forEach(function(m){if(!m.dataset.parts){var sel=[].slice.call(m.querySelectorAll("select,input[type=radio]"));'
+            . 'var iv=a.inner||{},mp=a.maker_pick||null,tx=a.texts||{},miss=[],at=function(l,f){return f?[].slice.call(l.querySelectorAll("[name$=\"["+f+"]\"],[name$=\"["+f+"][]\"],[name$=\"["+f+"][values][]\"]")):[];};'
+            . 'd.querySelectorAll(".taxmod-stock-maker").forEach(function(m){if(!m.dataset.parts){var sel=[].slice.call(m.querySelectorAll("select,input[type=radio]")),rp=m.querySelector(".taxmod-record-pick");'
+            . 'if(rp&&mp){if(![].some.call(rp.querySelectorAll("input[type=radio]"),function(e){return e.checked&&e.value!=="";})){take(rp,mp.id,mp.word);}return;}'
             . 'if(a.maker){var hit=opts(sel).filter(function(o){return o.t.trim().toLowerCase()===a.maker.toLowerCase();})[0];if(hit){pick(sel,hit.v);}}return;}'
-            . 'var iv=a.inner||{},at=function(l,f){return f?[].slice.call(l.querySelectorAll("[name$=\"["+f+"]\"],[name$=\"["+f+"][]\"],[name$=\"["+f+"][values][]\"]")):[];};'
-            . 'm.querySelectorAll(":scope > label").forEach(function(l){var amount=at(l,iv.amount).filter(function(e){return e.tagName==="INPUT";})[0];'
+            . 'm.querySelectorAll(":scope > label").forEach(function(l){var rq=l.querySelector(".taxmod-record-pick");'
+            . 'if(rq){if(mp&&!full(l,iv)&&(!mp.field||at(l,mp.field).length>0)){take(rq,mp.id,mp.word);}if(!full(l,iv)){miss.push(head(l));}return;}'
+            . 'Object.keys(tx).forEach(function(f){at(l,f).filter(function(e){return e.tagName==="INPUT"&&e.type!=="hidden"&&e.value.trim()==="";}).forEach(function(e){e.value=tx[f];ev(e);});});'
+            . 'var amount=at(l,iv.amount).filter(function(e){return e.tagName==="INPUT";})[0];'
             . 'if(amount){var unitEls=at(l,iv.unit),ids=opts(unitEls).map(function(o){return String(o.v);});'
             . 'var v=(a.values||[]).filter(function(x,i){return !used[i]&&(ids.length===0||ids.indexOf(String(x.unit))>=0);})[0];if(!v){return;}used[(a.values||[]).indexOf(v)]=true;'
             . 'amount.value=v.amount;ev(amount);pick(unitEls,v.unit);var pre=at(l,iv.prefix);if(v.prefix){pick(pre,v.prefix);}return;}'
-            . 'byWord([].slice.call(l.querySelectorAll("select,input[type=radio],input[type=checkbox]")),t);});});'
+            . 'byWord([].slice.call(l.querySelectorAll("select,input[type=radio],input[type=checkbox]")),t);});'
+            . 'm.querySelectorAll(":scope > label").forEach(function(l){if(!l.querySelector(".taxmod-record-pick")&&!full(l,iv)&&head(l)){miss.push(head(l));}});});'
+            . 'miss=miss.filter(function(x,i){return x&&miss.indexOf(x)===i;});if(miss.length&&a.missing){note.textContent=a.missing.replace("%s",miss.join(", "));}'
             . '}).catch(function(){note.textContent="";});});})();');
     }
 

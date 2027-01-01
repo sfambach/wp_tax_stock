@@ -54,4 +54,13 @@ final class TextValues
 
         return $out;
     }
+
+    /**
+     * Prüftor r124 («Typ aus der Herstellernummer»): whether a name part of this name takes a shop's maker number — a part named
+     * type or part number, also behind a word of its own («__pa Typ»).
+     */
+    public static function takesMakerNumber(string $name): bool
+    {
+        return preg_match('/(^|[\s_])(typ|type|teilenummer|herstellernummer|herstellerteilenummer|part number|maker number)$/iu', trim($name)) === 1;
+    }
 }

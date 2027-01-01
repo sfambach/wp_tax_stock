@@ -110,6 +110,18 @@ $pruefe(! str_contains($html, 'taxmod-stock-materialstilllegen-' . $voll), '… 
 $answer = (new StockService())->retireThings([$neu], true);
 $pruefe(isset((new StockService())->retiredThings()[$neu]) && (int) ($answer['act'] ?? 0) > 0, 'retired, in one act');
 $pruefe((new StockService())->tableOf($teile)->has($neu), 'the material stays (records keep pointing at it)');
+// Earth 01.01. (Runde 6): the search and the material's page ask only their hits — not every material with its stock.
+$frisch = new StockService();
+$pruefe($frisch->retiredAmong([$neu, $zwei]) === [$neu => true] && $frisch->retiredAmong([$zwei]) === [], 'Earth 01.01.: «retired among these» names only the retired one of the hits');
+$lesen = 0;
+$zaehl = static function (string $q) use (&$lesen): string { $lesen++; return $q; };
+add_filter('query', $zaehl);
+(new StockService())->retiredAmong([$neu]);
+$wenig = $lesen;
+$lesen = 0;
+(new StockService())->retiredThings();
+remove_filter('query', $zaehl);
+$pruefe($wenig < $lesen, "Earth 01.01.: asking one material costs fewer statements ({$wenig}) than every material ({$lesen})");
 
 echo "Left out\n";
 $liste = $page(['tab' => 'material', 'group' => (string) $teile, \Taxmod\WordPress\Admin\ListPage::SHOW_ALL => '1']);

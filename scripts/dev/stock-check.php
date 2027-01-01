@@ -1571,7 +1571,24 @@ if (preg_match('/<strong><a href="[^"]*bedarf=(\d+)">/', (new TaxmodStock\WordPr
 $_GET = ['page' => TaxmodStock\WordPress\Admin\PurchasePage::PAGE, 'bedarf' => (string) $einBedarf];
 $bedarfsSeite = $einBedarf > 0 ? (new TaxmodStock\WordPress\Admin\PurchasePage())->render() : '';
 $_GET = [];
-$pruefe(preg_match('/<form[^>]*>(?:(?!<\/form>).)*name="op" value="add"(?:(?!<\/form>).)*Position hinzufügen(?:(?!<\/form>).)*name="thing"(?:(?!<\/form>).)*name="quantity"/s', $bedarfsSeite) === 1,
+// Earth r103: the page's form grew to 74 KB (mask «Neues Material») — a tempered regex over it ran out of JIT stack. The form that
+// sends «add» is cut out by strpos, then its parts are found in order.
+$addAt   = strpos($bedarfsSeite, 'name="op" value="add"');
+$addFrom = $addAt === false ? false : strrpos(substr($bedarfsSeite, 0, $addAt), '<form');
+$addTo   = $addAt === false ? false : strpos($bedarfsSeite, '</form>', $addAt);
+$addForm = $addFrom === false || $addTo === false ? '' : substr($bedarfsSeite, $addFrom, $addTo - $addFrom);
+$inOrder = static function (string $html, string ...$parts): bool {
+    $at = 0;
+    foreach ($parts as $part) {
+        $at = strpos($html, $part, $at);
+        if ($at === false) {
+            return false;
+        }
+    }
+
+    return true;
+};
+$pruefe($addForm !== '' && str_contains($addForm, 'Position hinzufügen') && $inOrder($addForm, 'name="thing"', 'name="quantity"'),
     'D-1320: a demand\'s page offers «Position hinzufügen»: material chooser and quantity inside the form that sends them');
 
 // Stefan 04.12. (Bild, 0.64.319): the demand's page is reached in its tab, so the menu marks «Bedarf»; its positions stand in a table of fixed columns

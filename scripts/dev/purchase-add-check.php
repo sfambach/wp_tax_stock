@@ -3,12 +3,12 @@
  * Einkauf «Position hinzufügen» (Stefan 18.12.2026 «kann hinzufügen auswählen obwohl das material nicht gefunden wird … Material
  * anlegen geht auch nicht»): the dialog's material chooser offers the modeller's «+» (F26b) only to a person who may create a
  * material, its «Hinzufügen» is locked until a material is chosen, and the server refuses a position without material.
- * Stefan 01.01.2027 «anlegen von mat geht nicht»: «+» and the tree's «anlegen» open «Neues Material» (group, designation,
- * manufacturer); the material is made with «Hinzufügen».
+ * Stefan 01.01.2027 «anlegen von mat geht nicht»: «+» and the tree's «anlegen» open «Neues Material» (group, designation, part
+ * number); the material is made with «Hinzufügen».
  *
  *     php scripts/dev/purchase-add-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller ab 0.2.410 active (WP_ROOT, TAXMOD_ROOT override the paths). Writes nothing (no-write bracket).
+ * Needs the Taxonomy Modeller ab 0.2.410 active (WP_ROOT, TAXMOD_ROOT override the paths). Writes only inside the no-write bracket (rolled back).
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
@@ -82,8 +82,8 @@ $pruefe(str_contains($buyer . $read, '.taxmod-stock-needs-material') && str_cont
 // designation — the «+» and the tree's «anlegen» open the page's «Neues Material» instead (mask, as in receipt, set and count).
 $pruefe(str_contains($picker($buyer), 'data-browse-mask="taxmod-stock-new-add-4711"') && str_contains($picker($buyer), 'data-browse-mask-name="newname"'),
     'Einkauf: the chooser\'s «+» opens the mask «Neues Material» (data-browse-mask)');
-$pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($buyer, 'name="newgroup"') && str_contains($buyer, 'name="newname"'),
-    'Einkauf: the mask asks group and designation');
+$pruefe(str_contains($buyer, 'id="taxmod-stock-new-add-4711"') && str_contains($buyer, 'name="newgroup"') && str_contains($buyer, 'name="newname"') && str_contains($buyer, 'name="newpart"'),
+    'Einkauf: the mask asks group, designation and part number or shop link');
 $pruefe(strpos($buyer, 'id="taxmod-stock-new-add-4711"') > strpos($buyer, 'name="op" value="add"') && strpos($buyer, 'id="taxmod-stock-new-add-4711"') < strpos($buyer, '</form>'),
     'Einkauf: the mask stands in the same form, beside the dialog (not nested in it)');
 // Earth r103 (F37): the mask asks the name parts of a group with a naming rule (loaded for the chosen group), its own maker
@@ -124,6 +124,63 @@ $pruefe($went !== '' && is_array($said) && ($said['type'] ?? '') === 'error',
     'the server refuses «add» without a material: an error notice, back to the demand (' . ($went === '' ? 'no redirect' : 'redirect') . ')');
 $pruefe(str_contains($went, 'bedarf=4711'), 'the refusal comes back to the demand it was pressed on');
 $_POST = $_REQUEST = [];
+
+// Stefan 01.01.2027 («material gibts aber nicht … suchfeld und dann material aus daten erstellen», Prüftor PR-9): the real handler
+// — «add» with the mask's group and a part number; a fake shop answers. The material gets the maker number and its source, the
+// position is added and the page opens that position's quotes, searched by the number. Rolled back by the no-write bracket.
+wp_set_current_user(1);
+$stock = new \TaxmodStock\WordPress\StockService();
+$s     = $stock->structure();
+$under = (int) ($stock->materialRoots()[0] ?? 0);
+$made  = $under > 0 ? (array) wp_get_ability('taxmod/apply')->execute(['changes' => [['op' => 'create_node', 'ref' => 'g', 'name' => '__pa group', 'parent' => $under]]]) : [];
+$group = (int) ($made['refs']['g'] ?? 0);
+$stock = new \TaxmodStock\WordPress\StockService();
+// As material-from-part-check: without a group of its own, the first group that composes no designation.
+$group = isset($stock->tree()[$group]) ? $group : (int) (array_keys(array_filter($stock->tree(), static fn ($row, $id): bool => ! $stock->labelComposedAt((int) $id), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+$firms = array_replace([], ...array_values($stock->firms()));
+$firm  = (string) (reset($firms) ?: 'Probe shop');
+add_filter('taxmod_supplier_offers', static function (array $answer, string $term) use ($firm): array {
+    if ($term === 'IRM-20-5') {
+        $answer['list'][] = ['merchant' => $firm, 'number' => 'IRM-20-5', 'maker' => 'MEAN WELL', 'maker_number' => 'IRM-20-5', 'description' => '__pa Converter AC/DC 20 W 5 V', 'price' => '8.93', 'currency' => 'EUR'];
+    }
+
+    return $answer;
+}, 10, 2);
+$seedThing = $group > 0 ? $stock->createThing('__pa seed', $group) : 0;
+$demandAnswer = $seedThing > 0 ? $stock->addToDemand([$seedThing => '1'], null, '__pa demand') : [];
+$demand = (int) (array_values(array_filter((array) ($demandAnswer['refs'] ?? []), static fn (mixed $id, mixed $ref): bool => str_starts_with((string) $ref, 'b'), ARRAY_FILTER_USE_BOTH))[0] ?? 0);
+$pruefe($group > 0 && $demand > 0, 'the test group and demand stand (group ' . $group . ', demand ' . $demand . ')', (string) wp_json_encode(['made' => $made, 'seed' => $seedThing, 'demand' => $demandAnswer['refs'] ?? null]));
+
+wp_set_current_user($purchase);
+$_POST = $_REQUEST = ['action' => PurchasePage::ACTION, '_wpnonce' => wp_create_nonce(PurchasePage::ACTION), 'op' => 'add', 'tab' => 'bedarf', 'order' => (string) $demand,
+    'thing' => '', 'quantity' => '10', 'newgroup' => (string) $group, 'newname' => '', 'newpart' => ' IRM-20-5 '];
+$went = '';
+
+try {
+    (new PurchasePage())->handle();
+} catch (PurchaseAddRedirect $redirect) {
+    $went = $redirect->getMessage();
+}
+
+$_POST = $_REQUEST = [];
+parse_str((string) parse_url($went, PHP_URL_QUERY), $query);
+$stock = new \TaxmodStock\WordPress\StockService();
+$line  = (int) ($query['purchase'] ?? 0);
+$new   = (int) ($stock->table('purchase')->first($line, $s->field('purchase_model')) ?? 0);
+$pruefe(($query['tab'] ?? '') === 'angebote' && (int) ($query['order'] ?? 0) === $demand && ($query['q'] ?? '') === 'IRM-20-5' && ! empty($query['suchen']),
+    'after «add» from a part number the quotes open, searched by the number (' . $went . ')');
+$pruefe($line > 0 && in_array((string) $line, $stock->table('order')->all($demand, $s->field('order_lines')), true) && $new > 0 && $new !== $seedThing,
+    'purchase= is the new position of the demand, its material the one just made');
+
+if ($new > 0 && $s->hasField('thing_aliases')) {
+    $aliases = $stock->fieldWords([$new], ['thing_aliases'])['thing_aliases'] ?? [];
+    $pruefe(in_array('IRM-20-5', $aliases, true), 'the new material carries the maker number', (string) wp_json_encode($aliases));
+}
+
+if ($new > 0 && $s->hasNode('source') && $s->hasField('lager_sources')) {
+    $rows = $stock->sourcesOf($stock->lagerRecordOf($new));
+    $pruefe(count($rows) === 1 && $rows[0]->number === 'IRM-20-5', 'the shop and its number are the new material\'s first source of supply');
+}
 
 // Earth r103: in a group with a naming rule the material is named by its parts — never «#97978». The real handler, rolled back.
 wp_set_current_user(1);

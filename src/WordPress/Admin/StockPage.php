@@ -6412,7 +6412,7 @@ final class StockPage
      * in the page's form and the material is made with its booking. Stefan 20.12. «dann brauchen wir aber nur einen Button»: it has
      * no opener of its own — the material chooser's «+» and the tree's «anlegen» open it (`mask`, {@see self::recordPicker()}).
      */
-    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = '', bool $nameParts = false): string
+    private function newThingFields(string $switch, string $group, string $name, string $fields, string $hint, int $groupValue = 0, string $nameValue = '', bool $nameParts = false, string $part = ''): string
     {
         $chooser = $this->stock->groupChooser($group, $groupValue, '', '', true);
         $body    = self::actForm([
@@ -6423,6 +6423,9 @@ final class StockPage
             ...($nameParts ? [['label' => __('Name parts', 'taxmod-stock'), 'control' => '<span class="taxmod-stock-maker" data-parts="1" data-name-field="' . esc_attr($name) . '" data-group-field="' . esc_attr($group) . '" data-prefix="' . esc_attr($fields) . '"></span>',
                 'hint' => __('The group composes the designation from these fields.', 'taxmod-stock')]] : []),
             ...(($maker = $this->manufacturerControl($fields, $group)) === '' ? [] : [['label' => __('Manufacturer', 'taxmod-stock'), 'control' => $maker]]),
+            // Stage 2.0 items 75/77, as in «Neues Material» of the lists: the shops fill designation, maker number and source.
+            ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40]),
+                'hint' => __('Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.', 'taxmod-stock')]]),
         ]);
 
         return \Taxmod\Core\Renderer\DialogMarkup::of(
@@ -10382,7 +10385,7 @@ final class StockPage
 
     /**
      * Stefan 01.01.2027 («anlegen von mat geht nicht», Einkauf › Position hinzufügen): a required material chooser whose «+» and tree
-     * «anlegen» open the page's «Neues Material» (group, designation, manufacturer) as in the receipt, the set and the
+     * «anlegen» open the page's «Neues Material» (group, designation, part number or shop link) as in the receipt, the set and the
      * count — the modeller's own create in the tree refuses every group that composes its designation. The material is made when
      * the form is sent ({@see self::postedNewThing()}); the form's button is on once a material or a group is chosen.
      */
@@ -10423,7 +10426,7 @@ final class StockPage
     public function newThingMask(string $key): string
     {
         return current_user_can(StockRights::ofKind('materialanlegen'))
-            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', self::maskFields($key), __('Created with «Add».', 'taxmod-stock'), nameParts: true) . self::makerScript() : '';
+            ? $this->newThingFields('taxmod-stock-new-' . $key, 'newgroup', 'newname', self::maskFields($key), __('Created with «Add».', 'taxmod-stock'), nameParts: true, part: 'newpart') . self::makerScript() : '';
     }
 
     /**
@@ -10444,7 +10447,7 @@ final class StockPage
 
     /**
      * The material a form with {@see self::materialPickerWithMask()} sends: the chosen one, else the one made from the mask's group,
-     * designation and manufacturer. 0 when neither is given.
+     * designation and part number (Stage 2.0 items 75/77: the shops fill what they know). 0 when neither is given.
      */
     public function postedNewThing(string $name, string $key): int
     {
@@ -10456,6 +10459,7 @@ final class StockPage
         }
 
         $label = self::typedLine((string) ($_POST['newname'] ?? ''));
+        $part  = self::postedNewPart();
         // D-1255: the manufacturer asked in the mask goes into the new material; Earth r103 (F37): the name parts as well.
         $typed = (array) wp_unslash($_POST[self::maskFields($key)] ?? []);
         $parts = $this->stock->namePartsTyped($typed, $group);
@@ -10465,7 +10469,10 @@ final class StockPage
             throw StockError::thingWithoutName();
         }
 
-        return $this->stock->createThing($label, $group, $this->stock->manufacturerTyped($typed, $group) + $parts);
+        $values = $this->stock->manufacturerTyped($typed, $group) + $parts;
+
+        return $part === '' ? $this->stock->createThing($label, $group, $values)
+            : (int) $this->stock->createThingFromPart($label, $group, $part, $values)['thing'];
     }
 
     /**
@@ -10478,6 +10485,17 @@ final class StockPage
         $line = (string) preg_replace('/<\/?[a-z][^>]*>/i', '', $line);
 
         return trim((string) preg_replace('/[\p{Cc}\s]+/u', ' ', $line));
+    }
+
+    /**
+     * The part number or shop link typed in the mask of {@see self::newThingMask()} — one reading for the material made from it
+     * and for the quotes opened after it (a link stays a link, a bare number a number, as {@see self::postedPart()}).
+     */
+    public static function postedNewPart(): string
+    {
+        $raw = trim(self::typedLine((string) ($_POST['newpart'] ?? '')));
+
+        return preg_match('~^https?://~i', $raw) === 1 ? esc_url_raw($raw) : $raw;
     }
 
     /** The wrapper of a required material chooser: its form cannot be sent without a material. */

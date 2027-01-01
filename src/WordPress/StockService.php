@@ -11284,7 +11284,7 @@ final class StockService
      * answer the material is made as typed and the number stands as its source number alone.
      *
      * @param array<int, string> $values D-1255: further fields asked with it (the manufacturer)
-     * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string}
+     * @return array{thing: int, offer: ?array<string, mixed>, number: string, refused?: string, aliased?: bool, unplaced?: string} `aliased`: the maker number was asked for «Alternative Bezeichnungen»; `unplaced`: the maker number the group has no field for
      */
     public function createThingFromPart(string $name, int $group, string $typed, array $values = []): array
     {
@@ -11307,7 +11307,10 @@ final class StockService
 
         // Earth r110: a group of its own may lack «Alternative Bezeichnungen» — the modeller then refused the whole act, number
         // and source of supply included. The alias is written only where the group has the field.
-        $changes = $s->hasField('thing_aliases') && $alias !== '' && isset($this->modelFields($group)[$s->field('thing_aliases')]) ? [$this->aliasChange($thing, $alias)] : [];
+        $aliased = $s->hasField('thing_aliases') && $alias !== '' && isset($this->modelFields($group)[$s->field('thing_aliases')]);
+        $changes = $aliased ? [$this->aliasChange($thing, $alias)] : [];
+        // Prüftor 01.01.: without the field the maker number stands nowhere — the page says so.
+        $unplaced = ! $aliased && $alias !== '' ? $alias : '';
 
         if ($s->hasNode('source') && $s->hasField('lager_sources')) {
             $firms = array_replace([], ...array_values($this->firms()));
@@ -11342,10 +11345,12 @@ final class StockService
                 $this->modelWrite($changes);
             }
         } catch (StockError $refused) {
-            return ['thing' => $thing, 'offer' => null, 'number' => $number, 'refused' => $refused->getMessage()];
+            // The modeller's own words, without the reason code («model_refused: …»).
+            return ['thing' => $thing, 'offer' => null, 'number' => $number, 'refused' => $refused->detail !== '' ? $refused->detail : $refused->reason,
+                'aliased' => $aliased, 'unplaced' => $unplaced];
         }
 
-        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => ''];
+        return ['thing' => $thing, 'offer' => $offer, 'number' => $number, 'refused' => '', 'aliased' => $aliased, 'unplaced' => $unplaced];
     }
 
     /**

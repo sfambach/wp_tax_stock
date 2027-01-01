@@ -182,6 +182,15 @@ $hasAliases  = $s->hasField('thing_aliases') && isset($groupFields[$s->field('th
 $pruefe(! is_array($saidPart) || (! str_contains((string) ($saidPart['text'] ?? ''), 'not written') && ! str_contains((string) ($saidPart['text'] ?? ''), 'nicht geschrieben')),
     'Earth r110: nothing of the part number was refused (' . ($hasAliases ? 'group with' : 'group without') . ' «Alternative Bezeichnungen»)', (string) wp_json_encode($saidPart));
 
+// Prüftor 01.01.: the notice names what really went missing — in words, no reason code; without the field, where the maker number went.
+$partText = is_array($saidPart) ? (string) ($saidPart['text'] ?? '') : '';
+$pruefe(! str_contains($partText, 'model_refused'), 'the part notice carries no reason code («model_refused:»)', $partText);
+
+if ($new > 0 && ! $hasAliases) {
+    $pruefe(str_contains($partText, 'IRM-20-5') && (str_contains($partText, 'Alternative') || str_contains($partText, 'alternative')),
+        'a group without «Alternative Bezeichnungen» says the maker number is not kept at the material', $partText);
+}
+
 if ($new > 0 && $hasAliases) {
     $aliases = $stock->fieldWords([$new], ['thing_aliases'])['thing_aliases'] ?? [];
     $pruefe(in_array('IRM-20-5', $aliases, true), 'the new material carries the maker number', (string) wp_json_encode($aliases));

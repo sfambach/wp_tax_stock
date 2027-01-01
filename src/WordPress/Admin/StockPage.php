@@ -6175,9 +6175,12 @@ final class StockPage
         $made = $this->stock->createThingFromPart($name, $group, $part, $values);
 
         $this->partNote = match (true) {
-            ($made['refused'] ?? '') !== '' => sprintf(__('Alternative designation and source of supply were not written: %s', 'taxmod-stock'), $made['refused']),
+            // Prüftor 01.01.: only what was really asked for — no alternative designation where the group has no such field.
+            ($made['refused'] ?? '') !== '' && ! empty($made['aliased']) => sprintf(__('Alternative designation and source of supply were not written: %s', 'taxmod-stock'), $made['refused']),
+            ($made['refused'] ?? '') !== '' => sprintf(__('Source of supply was not written: %s', 'taxmod-stock'), $made['refused']),
             $made['number'] !== '' && $made['offer'] === null => sprintf(__('No shop answered for %s: the number stands as the source number alone.', 'taxmod-stock'), $made['number']),
             $made['number'] === '' => __('No part number found in what was typed: the material was made as typed.', 'taxmod-stock'),
+            ($made['unplaced'] ?? '') !== '' => sprintf(__('The group has no field «Alternative designations»: the maker number %s is not kept at the material.', 'taxmod-stock'), $made['unplaced']),
             default => '',
         };
 

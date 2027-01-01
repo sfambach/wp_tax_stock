@@ -156,6 +156,8 @@ final class StockService
     public const PRICE_WARN_PERCENT = 'taxmod_stock_price_warn_percent';
     /** Stefan 16.12. (Karte «Jetzt bauen»): the firms a new demand is asked at from the start. */
     public const STANDARD_SHOPS = 'taxmod_stock_standard_shops';
+    /** Stefan 01.01.2027 («bei Platinen … eher die Platinenhersteller»): the firms a demand of bare boards is asked at instead. */
+    public const BOARD_SHOPS = 'taxmod_stock_board_shops';
     /** N14 (2.0): the shipping of each default shop as he enters it — firm → cost, free from a goods value (Settings › Purchasing). */
     public const SHOP_SHIPPING = 'taxmod_stock_shop_shipping_rules';
     /** N5 (2.0): the days within which every place with stock is counted once (rolling stocktaking). */
@@ -16203,7 +16205,7 @@ final class StockService
     /** D-1027: purchasing — demand, source, order per supplier. */
     public function purchasing(): Purchasing
     {
-        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'), $this->quantityParts(), $this->standardShops(...));
+        return new Purchasing($this->structureWithKinds(), current_time('Y-m-d'), $this->quantityParts(), $this->shopsFor(...));
     }
 
     /**
@@ -16896,6 +16898,76 @@ final class StockService
     }
 
     /**
+     * Stefan 01.01.2027: the board makers — firms of the register still there, in the order chosen; none until chosen.
+     *
+     * @return list<int>
+     */
+    public function boardShops(): array
+    {
+        $kept  = get_option(self::BOARD_SHOPS, []);
+        $firms = array_replace([], ...array_values($this->firms() ?: [[]]));
+
+        return is_array($kept) ? array_values(array_unique(array_filter(array_map('intval', $kept), static fn (int $firm): bool => isset($firms[$firm])))) : [];
+    }
+
+    /** @var array<int, true>|null */
+    private ?array $bareBoards = null;
+
+    /**
+     * Stefan 29.12.2026: the bare board materials (branch «Platine»), read once per request.
+     *
+     * @return array<int, true>
+     */
+    public function bareBoards(): array
+    {
+        if ($this->bareBoards !== null) {
+            return $this->bareBoards;
+        }
+
+        $s = $this->structure();
+
+        if (! $s->hasNode('bare_board') || ! self::nodeAlive($s->node('bare_board'))) {
+            return $this->bareBoards = [];
+        }
+
+        return $this->bareBoards = array_fill_keys(array_map('intval', $this->table('bare_board')->ids()), true);
+    }
+
+    /** @var array<int, int>|null bare board → its revision */
+    private ?array $boardRevisions = null;
+
+    /** Stefan 01.01.2027: the revision a bare board material is made for, 0 for none. */
+    public function boardRevision(int $thing): int
+    {
+        if ($this->boardRevisions === null) {
+            $this->boardRevisions = [];
+            $s = $this->structure();
+
+            if ($this->bareBoards() !== [] && $s->hasField('bare_board_revision')) {
+                $boards = $this->table('bare_board');
+
+                foreach ($boards->ids() as $board) {
+                    $this->boardRevisions[(int) $board] = (int) ($boards->first($board, $s->field('bare_board_revision')) ?? 0);
+                }
+            }
+        }
+
+        return $this->boardRevisions[$thing] ?? 0;
+    }
+
+    /**
+     * Stefan 01.01.2027: the shops a demand of these materials starts with — bare boards only: the board makers; none: the
+     * standard shops; both: both.
+     *
+     * @param list<int> $things
+     * @return list<int>
+     */
+    public function shopsFor(array $things = []): array
+    {
+        return \TaxmodStock\Core\ShopKinds::shopsFor($things, $this->bareBoards(), $this->standardShops(), $this->boardShops());
+    }
+
+    /**
      * Stefan 10.12. «Angebot angefragt (BOM gedownloaded)»: the shops a demand's cart files were fetched for — the field with
      * the role `order_asked` («Angefragt bei», firms 0..n); without that field none (the step then shows nothing).
      *
@@ -17213,6 +17285,11 @@ final class StockService
         $asked = static fn (array $o): bool => mb_strtolower(trim((string) ($o['merchant'] ?? ''))) === $shop
             && (! \TaxmodStock\Core\StoredSourcePrice::isStored($o) || (string) ($o['date'] ?? '') >= $fresh);
         $keep  = [];
+        // Stefan 01.01.2027: a board maker is not searched for a part, a shop not for a bare board.
+        $boards   = $this->bareBoards();
+        $standard = $this->standardShops();
+        $makers   = $this->boardShops();
+        $lines    = array_values(array_filter($lines, static fn (array $line): bool => \TaxmodStock\Core\ShopKinds::asks($firm, (int) $line['thing'], $boards, $standard, $makers)));
 
         foreach ($lines as $i => $line) {
             if ($line['thing'] > 0 && array_filter($line['offers'], $asked) === []) {

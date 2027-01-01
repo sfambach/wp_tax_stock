@@ -183,7 +183,11 @@ $pruefe($line > 0 && in_array((string) $line, $stock->table('order')->all($deman
 // refusal swallowed: a refusal would stand as a warning.
 $groupFields = (array) (new ReflectionMethod($stock, 'modelFields'))->invoke($stock, $group);
 $hasAliases  = $s->hasField('thing_aliases') && isset($groupFields[$s->field('thing_aliases')]);
-$pruefe(! is_array($saidPart) || (! str_contains((string) ($saidPart['text'] ?? ''), 'not written') && ! str_contains((string) ($saidPart['text'] ?? ''), 'nicht geschrieben')),
+// Prüftor r124: a price left out is named in its own sentence — without a firm (the CI seed) that is expected, not a refusal.
+$refusedText = is_array($saidPart) ? (string) preg_replace('/(The shop\'s price was not written|Der Preis des Shops wurde nicht geschrieben):[^.]*/u', '', (string) ($saidPart['text'] ?? '')) : '';
+$pruefe($firmId > 0 || ! is_array($saidPart) || str_contains((string) ($saidPart['text'] ?? ''), 'keine Firma') || str_contains((string) ($saidPart['text'] ?? ''), 'no firm'),
+    'Prüftor r124: without a firm the notice says why the price is missing', (string) wp_json_encode($saidPart));
+$pruefe(! str_contains($refusedText, 'not written') && ! str_contains($refusedText, 'nicht geschrieben'),
     'Earth r110: nothing of the part number was refused (' . ($hasAliases ? 'group with' : 'group without') . ' «Alternative Bezeichnungen»)', (string) wp_json_encode($saidPart));
 
 // Prüftor 01.01.: the notice names what really went missing — in words, no reason code; without the field, where the maker number went.

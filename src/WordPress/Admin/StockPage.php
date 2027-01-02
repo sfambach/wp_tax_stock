@@ -9303,13 +9303,13 @@ final class StockPage
         $made   = array_values(array_diff($kin['made'], [$thing]));
         $names  = $this->stock->recordLabels([$kin['revision'], ...$boards, ...$made]);
         $links  = fn (array $ids): string => implode(' · ', array_map(fn (int $id): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($id, 'bestand'), (string) ($names[$id] ?? '') === '' ? '#' . $id : (string) $names[$id]), $ids));
-        $rows   = [__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']))];
+        $rows   = [esc_html__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']))];
 
         if ($own > 0) {
-            $rows[] = __('Bare board', 'taxmod-stock') . ': ' . ($boards === [] ? esc_html__('none yet', 'taxmod-stock') : $links($boards));
+            $rows[] = esc_html__('Bare board', 'taxmod-stock') . ': ' . ($boards === [] ? esc_html__('none yet', 'taxmod-stock') : $links($boards));
         }
 
-        $rows[] = __('Finished materials', 'taxmod-stock') . ': ' . ($made === [] ? esc_html__('none yet', 'taxmod-stock') : $links($made));
+        $rows[] = esc_html__('Finished materials', 'taxmod-stock') . ': ' . ($made === [] ? esc_html__('none yet', 'taxmod-stock') : $links($made));
 
         return '<p class="taxmod-board-kin">' . implode('<br>', $rows) . '</p>';
     }

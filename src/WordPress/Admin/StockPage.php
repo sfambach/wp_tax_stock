@@ -2492,7 +2492,7 @@ final class StockPage
                         : esc_html(sprintf(/* translators: %d: parts */ _n('%d kind of part, see «Kit content» under Stock', '%d kinds of parts, see «Kit content» under Stock', count($kit['content']), 'taxmod-stock'), count($kit['content'])))) . '</p>')
                 . (isset($this->stock->retiredAmong([$thing])[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
                 . $this->discontinuedNote($thing)
-                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
+                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->boardKinLine($thing, $node, $table) . $this->chips($thing),
         ];
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.
@@ -9289,6 +9289,36 @@ final class StockPage
         $url = apply_filters('taxmod_record_home', null, $record, 0, 0);
 
         return is_string($url) && $url !== '' ? \Taxmod\WordPress\Admin\Link::to($url, $text) : esc_html($text);
+    }
+
+    /**
+     * Stefan 02.01.2027 «den Bezug von Platine zu den Fertigmaterialien herstellen» (1:n, one per assembly): at a bare board
+     * every finished and kit material of its revision, at a finished material its bare board — each a link, with the revision.
+     */
+    private function boardKinLine(int $thing, int $node, \TaxmodStock\Core\Table $table): string
+    {
+        $s    = $this->stock->structure();
+        $own  = $s->hasField('thing_revision') && isset($this->stock->fieldsOf($node)[$s->field('thing_revision')])
+            ? (int) ($table->first($thing, $s->field('thing_revision')) ?? 0) : 0;
+        $kin  = $this->stock->boardKin($thing, $own);
+
+        if ($kin['revision'] <= 0) {
+            return '';
+        }
+
+        $boards = array_values(array_diff($kin['boards'], [$thing]));
+        $made   = array_values(array_diff($kin['made'], [$thing]));
+        $names  = $this->stock->recordLabels([$kin['revision'], ...$boards, ...$made]);
+        $links  = fn (array $ids): string => implode(' · ', array_map(fn (int $id): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($id, 'bestand'), (string) ($names[$id] ?? '') === '' ? '#' . $id : (string) $names[$id]), $ids));
+        $rows   = [esc_html__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']))];
+
+        if ($own > 0) {
+            $rows[] = esc_html__('Bare board', 'taxmod-stock') . ': ' . ($boards === [] ? esc_html__('none yet', 'taxmod-stock') : $links($boards));
+        }
+
+        $rows[] = esc_html__('Finished materials', 'taxmod-stock') . ': ' . ($made === [] ? esc_html__('none yet', 'taxmod-stock') : $links($made));
+
+        return '<p class="taxmod-board-kin">' . implode('<br>', $rows) . '</p>';
     }
 
     /** B14: a place named in a list opens its stock view. */

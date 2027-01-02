@@ -1666,9 +1666,9 @@ final class Plugin
     }
 
     /** Stefan 02.01.2027: {@see self::NEW_BOX_CHANGES}; read from the posted fields of {@see self::newBoxFields()}. */
-    public static function newBoxChanges(mixed $previous, mixed $args): mixed
+    public static function newBoxChanges(mixed $previous, mixed $args): array|\WP_Error
     {
-        if ($previous !== null) {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
             return $previous;
         }
 
@@ -1686,7 +1686,7 @@ final class Plugin
     }
 
     /** Stefan 02.01.2027: {@see self::PRINT_PLACE_LABEL}. */
-    public static function printPlaceLabel(mixed $previous, mixed $place): mixed
+    public static function printPlaceLabel(mixed $previous, mixed $place): array
     {
         return is_array($previous) ? $previous : (new StockPage())->printNewPlaceLabel(absint($place));
     }

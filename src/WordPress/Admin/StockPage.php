@@ -4383,7 +4383,7 @@ final class StockPage
      *
      * @return array{0: string, 1: string} notice kind and text
      */
-    private function printNewPlaceLabel(int $place): array
+    public function printNewPlaceLabel(int $place): array
     {
         if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
             return ['warning', __('No label printed: the print service is not set up. Print at the place as PDF.', 'taxmod-stock')];
@@ -9153,6 +9153,54 @@ final class StockPage
     }
 
     /**
+     * Stefan 02.01.2027 («Anlage neuer Fertigungsauftrag … sollte es möglich sein, das Gebinde anzulegen»): the fields of «Neue
+     * Projektbox» for another module's form, never a dialog of their own (no dialog in a dialog) — name (the project's), where it
+     * stands (where the project's boxes stand, on top), place type, open stocktaking and «Etikett drucken», ticked. Each field is
+     * named `<prefix>_<field>`. Empty without the right to set up places or without places bound to projects.
+     */
+    public function newBoxFields(int $project, string $name, string $prefix, string $form = ''): string
+    {
+        $s = $this->stock->structure();
+
+        if ($project <= 0 || $prefix === '' || ! $s->hasField('location_project') || ! current_user_can(StockRights::ofKind('ort'))) {
+            return '';
+        }
+
+        $tree    = $this->stock->locationTree();
+        $parents = array_count_values(array_map(static fn (int $box): int => $tree->parentOf($box), array_keys(array_filter($this->stock->projectBoxes(), static fn (int $p): bool => $p === $project))));
+        arsort($parents);
+        $parents = array_values(array_filter(array_keys($parents)));
+        $field   = static fn (string $label, string $control, string $hint = ''): string => '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html($label) . '<br>' . $control
+            . ($hint === '' ? '' : '<br><span class="description">' . esc_html($hint) . '</span>') . '</div>';
+        $print   = class_exists(PrintService::class) && PrintService::isSetUp();
+
+        return $field(__('Name of the new box', 'taxmod-stock'), ListPage::field(InputKind::Line, $prefix . '_name', $name, ['required' => true, 'size' => 40]))
+            . $field(__('Stands in', 'taxmod-stock'), $this->stock->placeChooser($prefix . '_parent', $parents[0] ?? 0, $form, preferred: $parents, shared: true, title: __('Stands in', 'taxmod-stock')))
+            . ($this->stock->placeTypes()->names() === [] ? '' : $field(__('Place type', 'taxmod-stock'), $this->recordChoice($prefix . '_type', 'location_type', $form), __('The type of the real box, e.g. «Smartbox klein».', 'taxmod-stock')))
+            . ($s->hasField('location_inventory_open') ? '<label class="taxmod-dialog-field taxmod-mf-field">' . ListPage::field(InputKind::Tick, $prefix . '_inventory_open', '1') . ' ' . esc_html__('Stocktaking open (content not counted yet)', 'taxmod-stock') . '</label>' : '')
+            . ($print ? '<label class="taxmod-dialog-field taxmod-mf-field">' . ListPage::field(InputKind::Tick, $prefix . '_print', '1', ['checked' => true]) . ' ' . esc_html__('Print label', 'taxmod-stock') . '</label>' : '');
+    }
+
+    /**
+     * Stefan 02.01.2027: the unwritten changes of the box posted through {@see self::newBoxFields()} (ref «ort») and whether its
+     * label is to be printed once written.
+     *
+     * @return array{changes: list<array<string, mixed>>, print: bool}
+     */
+    public static function newBoxChanges(StockService $stock, int $project, string $prefix): array
+    {
+        $changes = $stock->projectBoxChanges(
+            sanitize_text_field(wp_unslash((string) ($_POST[$prefix . '_name'] ?? ''))),
+            absint($_POST[$prefix . '_parent'] ?? 0),
+            $project,
+            absint($_POST[$prefix . '_type'] ?? 0),
+            ! empty($_POST[$prefix . '_inventory_open'])
+        );
+
+        return ['changes' => $changes, 'print' => ! empty($_POST[$prefix . '_print'])];
+    }
+
+    /**
      * D-1093, his word «löschen mit vorsicht dann muss bestand im ast hochwandern» (again 2026-11-09: «wenn wir den löschen muss
      * der gesamte bestand in den vater wechseln»): the bin of a place, its dialog saying what goes where first; refused ones
      * show it greyed with the reason.
@@ -9396,11 +9444,12 @@ final class StockPage
         return $place > 0 ? \Taxmod\WordPress\Admin\Link::to(add_query_arg(['page' => self::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')), $text) : esc_html($text);
     }
 
-    private function recordChoice(string $name, string $node): string
+    private function recordChoice(string $name, string $node, string $form = ''): string
     {
         $s      = $this->stock->structure();
         $choice = (string) apply_filters('taxmod_record_chooser', '', array_filter([
             'name'        => $name,
+            'form'        => $form,
             'node'        => $s->node($node),
             'label_field' => $s->field('label'),
             // F42 rest (2.0 item 35): an archived place type is chosen no more.

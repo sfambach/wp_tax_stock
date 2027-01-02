@@ -6519,8 +6519,9 @@ final class StockPage
                 'hint' => __('Optional: only this shop is asked for the number; it becomes the source of supply. Empty: any shop.', 'taxmod-stock')]]),
             ...($part === '' ? [] : [['label' => __('Part number or shop link', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, $part, '', ['size' => 40])
                 // Stefan 01.01.2027 («einfüllen einfach, und der Benutzer kann es nochmal anpassen»): the shop's data into the mask.
-                . ' <button type="button" class="button taxmod-stock-shop-fill" data-part="' . esc_attr($part) . '" data-shop="' . esc_attr($part . 'shop') . '" data-group="' . esc_attr($group) . '" data-name="' . esc_attr($name) . '">'
-                . esc_html__('Take from shop', 'taxmod-stock') . '</button> <span class="taxmod-stock-shop-fill-note" role="status"></span>' . self::shopFillScript(),
+                // Nachtcheck 02.01. (G22): the renderer's button, not one of its own.
+                . ' ' . ListPage::button(__('Take from shop', 'taxmod-stock'), attributes: ['type' => 'button', 'class' => 'taxmod-stock-shop-fill',
+                    'data-part' => $part, 'data-shop' => $part . 'shop', 'data-group' => $group, 'data-name' => $name]) . ' <span class="taxmod-stock-shop-fill-note" role="status"></span>' . self::shopFillScript(),
                 'hint' => __('Optional: the shops are asked for it; the found offer gives the maker number, the first source of supply and the designation where the number itself was typed as designation.', 'taxmod-stock')]]),
         ]);
 

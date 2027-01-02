@@ -11674,7 +11674,8 @@ final class StockService
         // Prüftor r124: every way of leaving the price out is named — it was silent. Without breaks, the offer's own price.
         $break    = array_values((array) (array_values((array) ($offer['breaks'] ?? []))[0] ?? []));
         $each     = $break[1] ?? ($offer['price'] ?? null);
-        $each     = is_string($each) ? str_replace(',', '.', trim($each)) : $each;
+        // Nachtcheck 02.01. (G21): the shared reader — «1.234,56» stood as «1.234.56» and the price was dropped as «none named».
+        $each     = is_string($each) ? DecimalText::typed($each) : $each;
         $currency = strtoupper(trim((string) ($offer['currency'] ?? '')));
 
         if ($firm < 1) {

@@ -5963,7 +5963,8 @@ final class StockPage
         // Stefan 22.12.: «Speichern» keeps the form without booking; «Zeile hinzufügen» gives one row more, however many kinds the set has.
         $bar     = Bar::buttons([
             [ListPage::button(__('Put away set', 'taxmod-stock'), '', false, 'booking', 'seteinlagern'), \Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('booking', 'setentwurf', __('Save', 'taxmod-stock'), __('Save', 'taxmod-stock')))],
-            [ListPage::button(__('Add row', 'taxmod-stock'), '', false, 'booking', 'setzeile', '', [], 'plus-alt2')],
+            // Stefan 02.01.2027: «+» is only «create»; a further row is «Zeile einfügen».
+            [ListPage::button(__('Add row', 'taxmod-stock'), '', false, 'booking', 'setzeile', '', [], 'table-row-after')],
             [ListPage::button(__('Cancel', 'taxmod-stock'), $cancel)],
         ]);
         // Stage 1.1 P1: a kept form says since when it is kept, and can be discarded.

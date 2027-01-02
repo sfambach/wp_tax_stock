@@ -49,6 +49,7 @@ final class Messages
             'place_into_itself'         => sprintf(__('Storage place #%s cannot lie in itself or in something that lies in it.', 'taxmod-stock'), $error->detail),
             'already_received'          => sprintf(__('Order item #%s has already been received.', 'taxmod-stock'), $error->detail),
             /* translators: %s: record id */
+            'revision_as_material'      => sprintf(__('#%s is a board revision, not a material: choose its bare board or finished material.', 'taxmod-stock'), $error->detail),
             'not_a_thing'               => sprintf(__('#%s is not a material in the tree.', 'taxmod-stock'), $error->detail),
             /* translators: %s: node id */
             'not_a_group'               => sprintf(__('Node %s is not a group under Model.', 'taxmod-stock'), $error->detail),

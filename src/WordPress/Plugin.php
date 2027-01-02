@@ -153,6 +153,12 @@ final class Plugin
     public const LOT_LABEL_BUTTON = 'taxmod_stock_lot_label_button';
     /** F49 (Stefan 19.12.): «Neue Projektbox» for a project's page — `['project' => id, 'name' => proposal, 'origin' => url back]`. */
     public const PROJECT_BOX_DIALOG = 'taxmod_stock_project_box_dialog';
+    /** Stefan 02.01.2027: the fields of a new project box inside another form (the new order's dialog): (string, array{project, name, prefix, form}). */
+    public const NEW_BOX_FIELDS = 'taxmod_stock_new_box_fields';
+    /** …its unwritten changes from those fields (ref «ort»), or a WP_Error: (null, array{project, prefix}) → array{changes, print}|WP_Error. */
+    public const NEW_BOX_CHANGES = 'taxmod_stock_new_box_changes';
+    /** …and the new place's label to the print service as its print button prints it: (null, int place) → array{0: kind, 1: text}. */
+    public const PRINT_PLACE_LABEL = 'taxmod_stock_print_place_label';
     /** Action after «Neue Projektbox» created a box: (int $place, int $project, string $context) — the context the opener gave the dialog. */
     public const PROJECT_BOX_CREATED = 'taxmod_stock_project_box_created';
 
@@ -608,6 +614,9 @@ final class Plugin
         add_filter(self::MOVE_LOTS, self::booked([self::class, 'moveLots']), 10, 2);
         add_filter(self::LOT_LABEL_BUTTON, [self::class, 'lotLabelButton'], 10, 2);
         add_filter(self::PROJECT_BOX_DIALOG, [self::class, 'projectBoxDialog'], 10, 2);
+        add_filter(self::NEW_BOX_FIELDS, [self::class, 'newBoxFields'], 10, 2);
+        add_filter(self::NEW_BOX_CHANGES, [self::class, 'newBoxChanges'], 10, 2);
+        add_filter(self::PRINT_PLACE_LABEL, [self::class, 'printPlaceLabel'], 10, 2);
         add_filter(self::PLACE_PICKER, [self::class, 'placePicker'], 10, 2);
         add_filter(self::IS_KIT, static function (mixed $previous, mixed $thing): bool {
             if (is_bool($previous)) {
@@ -1640,6 +1649,48 @@ final class Plugin
      * @param mixed $previous a button another callback drew already; `mixed`: whatever it handed on
      * @param mixed $args     `mixed`: checked here
      */
+    /** Stefan 02.01.2027: {@see self::NEW_BOX_FIELDS}. */
+    public static function newBoxFields(mixed $previous, mixed $args): string
+    {
+        if (is_string($previous) && $previous !== '') {
+            return $previous;
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        try {
+            return (new StockPage())->newBoxFields(absint($args['project'] ?? 0), (string) ($args['name'] ?? ''), sanitize_key((string) ($args['prefix'] ?? '')), (string) ($args['form'] ?? ''));
+        } catch (StockError) {
+            return '';
+        }
+    }
+
+    /** Stefan 02.01.2027: {@see self::NEW_BOX_CHANGES}; read from the posted fields of {@see self::newBoxFields()}. */
+    public static function newBoxChanges(mixed $previous, mixed $args): array|\WP_Error
+    {
+        if (is_array($previous) || $previous instanceof \WP_Error) {
+            return $previous;
+        }
+
+        $args = is_array($args) ? $args : [];
+
+        if (! current_user_can(\TaxmodStock\WordPress\Admin\StockRights::ofKind('ort'))) {
+            return new \WP_Error('taxmod_stock_rights', __('You may not set up storage places.', 'taxmod-stock'));
+        }
+
+        try {
+            return StockPage::newBoxChanges(new StockService(), absint($args['project'] ?? 0), sanitize_key((string) ($args['prefix'] ?? '')));
+        } catch (StockError $e) {
+            return new \WP_Error('taxmod_stock_new_box', $e->getMessage());
+        }
+    }
+
+    /** Stefan 02.01.2027: {@see self::PRINT_PLACE_LABEL}. */
+    public static function printPlaceLabel(mixed $previous, mixed $place): array
+    {
+        return is_array($previous) ? $previous : (new StockPage())->printNewPlaceLabel(absint($place));
+    }
+
     /** F49: the dialog «Neue Projektbox» of the stock page, for the production's project page. */
     public static function projectBoxDialog(mixed $previous, mixed $args): string
     {

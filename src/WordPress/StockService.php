@@ -6342,6 +6342,19 @@ final class StockService
         return $this->structure()->hasNode('project') ? $this->labels('project') : [];
     }
 
+    /**
+     * Stefan 02.01.2027 («Anlage neuer Fertigungsauftrag … das Gebinde anlegen»): the changes of a new project box, unwritten, so
+     * a caller writes it in one act with its own record (the order) and refers to it as «@ort». Movable, bound to the project.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function projectBoxChanges(string $name, int $parent, int $project, int $type = 0, bool $inventoryOpen = false): array
+    {
+        $this->guardFit([], $type, $parent);
+
+        return (new LocationChanges($this->structure()))->create($name, $parent, true, $project, $this->locationTree(), $this->table('location'), false, $type, $this->placeTypes(), $inventoryOpen);
+    }
+
     /** @return array<string, mixed> the modeller's answer */
     public function createPlace(string $name, int $parent, bool $movable, int $project, bool $reserved = false, int $type = 0, bool $inventoryOpen = false): array
     {

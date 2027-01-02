@@ -390,6 +390,8 @@ return [
         'Wanted / ordered' => 'Gewünscht / bestellt',
         'In parts lists' => 'In Stücklisten',
         'Stock query' => 'Abfrage',
+        'Name of the new box' => 'Name der neuen Box',
+        'You may not set up storage places.' => 'Du darfst keine Lagerorte anlegen.',
         'Stands in' => 'Steht in',
         'The type of the real box, e.g. «Smartbox klein».' => 'Die Platzart der echten Box, z. B. «Smartbox klein».',
         '+ New project box' => '+ Neue Projektbox',

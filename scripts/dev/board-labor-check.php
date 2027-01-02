@@ -105,8 +105,8 @@ foreach (['oZwei', 'oGesetzt', 'oOhne', 'oFilter', 'oRolle', 'oDollar', 'oKeinKu
     }
 }
 
-if (count($pos) !== 10) {
-    echo 'data: expected 10 purchases, got ', json_encode($pos), "\n";
+if (count($pos) !== 9) {
+    echo 'data: expected 9 purchases, got ', json_encode($pos), "\n";
     exit(1);
 }
 

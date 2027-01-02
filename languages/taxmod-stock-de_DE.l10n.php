@@ -1399,6 +1399,7 @@ return [
         'Reserved'                                                                       => 'Reserviert',
         'reserved'                                                                       => 'reserviert',
         'reserved for production'                                                        => 'reserviert für Fertigung',
+        'reserved for sale'                                                              => 'reserviert für Verkauf',
         'Reserved for production'                                                        => 'Reserviert für Fertigung',
         'Reserved for production: everything that lies there and below is reserved.'     => 'Reserviert für Fertigung: alles, was dort und darunter liegt, ist reserviert.',
         'Reserved goods may only be consumed for exactly their reference; the consumption then reduces the open reservation. For any other purpose first transfer out of the reserved area.' => 'Reservierte Ware darf nur für genau ihren Bezug verbraucht werden; der Verbrauch mindert dann die offene Reservierung. Für jeden anderen Zweck erst aus dem reservierten Bereich umbuchen.',
@@ -2000,5 +2001,8 @@ return [
         'Board makers' => 'Platinenhersteller',
         'A new demand of bare boards has these as columns instead of the default shops; a board maker is not searched for parts, a default shop not for bare boards.' => 'Ein neuer Bedarf mit Leerplatinen hat diese statt der Standard-Shops als Spalten; Platinenhersteller werden nicht nach Bauteilen gefragt, Standard-Shops nicht nach Leerplatinen.',
         '#%s is a board revision, not a material: choose its bare board or finished material.' => '#%s ist eine Platinen-Revision, kein Material: bitte Leerplatine oder Fertigmaterial wählen.',
+        'Bare board' => 'Leerplatine',
+        'Finished materials' => 'Fertigmaterialien',
+        'none yet' => 'noch keins',
     ],
 ];

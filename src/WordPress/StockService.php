@@ -16991,6 +16991,33 @@ final class StockService
     }
 
     /**
+     * Stefan 02.01.2027 «den Bezug von Platine zu den Fertigmaterialien herstellen … ist ne 1:n Beziehung wegen Bestückung»:
+     * the kin of a board material through its revision — the bare board(s) «für Revision» and every finished or kit material
+     * whose «Revision» names it (one per assembly variant). Nothing is stored twice: both sides already point at the revision.
+     *
+     * @param int $revision the material's own «Revision» (finished material), 0 to take it from a bare board
+     * @return array{revision: int, boards: list<int>, made: list<int>} empty lists and revision 0 for any other material
+     */
+    public function boardKin(int $thing, int $revision = 0): array
+    {
+        $s        = $this->structure();
+        $revision = $revision > 0 ? $revision : (isset($this->bareBoards()[$thing]) ? $this->boardRevision($thing) : 0);
+
+        if ($revision <= 0) {
+            return ['revision' => 0, 'boards' => [], 'made' => []];
+        }
+
+        $this->boardRevision(0);
+        $boards = array_keys(array_filter($this->boardRevisions ?? [], static fn (int $of): bool => $of === $revision));
+        $made   = $s->hasField('thing_revision') ? ($this->modelReferrers([$revision], $s->field('thing_revision')) ?? []) : [];
+        $made   = array_values(array_diff(array_map('intval', $made), $boards));
+        sort($boards);
+        sort($made);
+
+        return ['revision' => $revision, 'boards' => array_map('intval', $boards), 'made' => $made];
+    }
+
+    /**
      * Stefan 01.01.2027: the shops a demand of these materials starts with — bare boards only: the board makers; none: the
      * standard shops; both: both.
      *

@@ -38,8 +38,12 @@ final class ReservedPlaces
     public function __construct(private readonly LocationTree $tree, array $flagged, private readonly bool $locksBetweenAreas = false, private readonly array $forSale = [])
     {
         // D-1721: a sales box is a reserved area itself.
+        $this->marked  = $flagged;
         $this->flagged = $flagged + $forSale;
     }
+
+    /** @var array<int, true> the places carrying the flag «reserviert für Produktion» themselves, sales boxes not counted */
+    private readonly array $marked;
 
     /** @var array<int, true> the reserving places: flagged ones and sales boxes */
     private readonly array $flagged;
@@ -77,6 +81,12 @@ final class ReservedPlaces
     public function isFlagged(int $place): bool
     {
         return isset($this->flagged[$place]);
+    }
+
+    /** Stefan 02.01.2027: whether `$place` carries the flag «reserviert für Produktion» itself — a sales box alone does not. */
+    public function isMarkedForProduction(int $place): bool
+    {
+        return isset($this->marked[$place]);
     }
 
     /** @return list<int> */

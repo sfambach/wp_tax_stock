@@ -153,6 +153,8 @@ final class Plugin
     public const LOT_LABEL_BUTTON = 'taxmod_stock_lot_label_button';
     /** F49 (Stefan 19.12.): «Neue Projektbox» for a project's page — `['project' => id, 'name' => proposal, 'origin' => url back]`. */
     public const PROJECT_BOX_DIALOG = 'taxmod_stock_project_box_dialog';
+    /** Action after «Neue Projektbox» created a box: (int $place, int $project, string $context) — the context the opener gave the dialog. */
+    public const PROJECT_BOX_CREATED = 'taxmod_stock_project_box_created';
 
     /**
      * Stage 2.0 item 61 (provisional): `apply_filters('taxmod_stock_place_picker', '', ['name' => …, 'chosen' => id, 'form' => …,
@@ -1648,7 +1650,7 @@ final class Plugin
         $args = is_array($args) ? $args : [];
 
         try {
-            return (new StockPage())->projectBoxDialog(absint($args['project'] ?? 0), (string) ($args['name'] ?? ''), (string) ($args['origin'] ?? ''));
+            return (new StockPage())->projectBoxDialog(absint($args['project'] ?? 0), (string) ($args['name'] ?? ''), (string) ($args['origin'] ?? ''), (string) ($args['context'] ?? ''));
         } catch (StockError) {
             return '';
         }

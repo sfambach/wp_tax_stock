@@ -987,6 +987,12 @@ final class StockPage
         // Stefan 2026-12-01: «Zerlegen» opened from another page (the Bereitstellung) goes back there; the new lots' labels wait on the material's Bestand.
         // F49 (Stefan 19.12.): «Neue Projektbox» opened on a project's page goes back there.
         if (in_array($kind, ['zerlegen', 'ort'], true) && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
+            // Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the opener learns
+            // the new box, with what it gave the dialog, and takes it (the production sets it as the order's box).
+            if ($kind === 'ort' && ($place = (int) ($result['refs']['ort'] ?? 0)) > 0 && ($context = sanitize_text_field(wp_unslash((string) ($_POST['box_context'] ?? '')))) !== '') {
+                do_action(\TaxmodStock\WordPress\Plugin::PROJECT_BOX_CREATED, $place, absint($_POST['project'] ?? 0), $context);
+            }
+
             wp_safe_redirect($origin);
             exit;
         }
@@ -2486,7 +2492,7 @@ final class StockPage
                         : esc_html(sprintf(/* translators: %d: parts */ _n('%d kind of part, see «Kit content» under Stock', '%d kinds of parts, see «Kit content» under Stock', count($kit['content']), 'taxmod-stock'), count($kit['content'])))) . '</p>')
                 . (isset($this->stock->retiredAmong([$thing])[$thing]) ? '<p class="taxmod-warning taxmod-semibold">' . esc_html__('Retired: left out of lists, search and choosers; records still show it.', 'taxmod-stock') . '</p>' : '')
                 . $this->discontinuedNote($thing)
-                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->chips($thing),
+                . ($about === '' ? '' : '<p>' . esc_html($about) . '</p>') . $this->boardKinLine($thing, $node, $table) . $this->chips($thing),
         ];
 
         // D-1677: «Bearbeiten» only for whoever may change the record; without the right the material is only read.
@@ -7899,7 +7905,7 @@ final class StockPage
                     . ListPage::iconButton('randomize', __('Re-hang', 'taxmod-stock'), '', 'booking', 'umhaengen-' . $place) . ' '
                     // His wish 2026-11-11: no way out of the Logistik into the modeller — the place's own view has the record editor.
                     . ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), add_query_arg(['page' => self::PAGE, 'tab' => 'lagerstruktur', 'ort' => $place], admin_url('admin.php'))) . ' '
-                    . $this->reserveDialog($place, $flags->isFlagged($place), $all)
+                    . $this->reserveDialog($place, $flags->isMarkedForProduction($place), $all)
                 : implode(', ', $links);
             $body .= '<tr><th scope="row" class="check-column"></th><td>' . $name . '</td><td>' . esc_html($project ?? '') . '</td>'
                 . '<td>' . esc_html((string) $row['lots']) . ($all > $row['lots'] ? ' <span class="description">(' . esc_html(sprintf(
@@ -8158,7 +8164,7 @@ final class StockPage
             [$this->newPlaceDialog($place, 'lagerstruktur'), ...($this->stock->canCreateSubPlaces($place) ? [$this->subPlacesButton($place)] : []), $this->kindChangeDialog($place, $tree),
                 ...($proposals === [] ? [] : [$this->formStart('kurzzeichen-' . $place) . $this->returnFields('lagerstruktur', $place) . ListPage::button(__('Create short codes', 'taxmod-stock'), attributes: ['title'
                     => sprintf(/* translators: %d: number of places */ _n('%d place without short code gets its own', '%d places without short code get theirs', count($proposals), 'taxmod-stock'), count($proposals))]) . '</form>']), $this->copyPlaceDialog($place, $tree, count($below) - 1), $this->movePlaceDialog($place, $tree), $this->archivePlaceDialog($place), $this->deletePlaceDialog($place, $tree)],
-            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isFlagged($place), $all) . '</form>',
+            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isMarkedForProduction($place), $all) . '</form>',
                 ...($tree->isMovable($place) ? [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveBoxDialog($place) . '</form>'] : [])],
             [$label],
         ];
@@ -9044,7 +9050,7 @@ final class StockPage
      * to the project, where it stands chosen in the place tree, its place type and the open stocktaking; it goes back to
      * `$origin`. Empty without the right to set up places or without places bound to projects.
      */
-    public function projectBoxDialog(int $project, string $name, string $origin): string
+    public function projectBoxDialog(int $project, string $name, string $origin, string $context = ''): string
     {
         $s = $this->stock->structure();
 
@@ -9062,6 +9068,7 @@ final class StockPage
         ]);
         $body   = '<input type="hidden" name="project" value="' . esc_attr((string) $project) . '">'
             . '<input type="hidden" name="origin" value="' . esc_attr($origin) . '">'
+            . ($context === '' ? '' : '<input type="hidden" name="box_context" value="' . esc_attr($context) . '">')
             . self::actForm(array_values(array_filter([
                 ['label' => __('Name', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40])],
                 ['label' => __('Stands in', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Choice, 'new_parent', '0', ['choices' => ['0' => __('— top level —', 'taxmod-stock')], 'lines' => true])
@@ -9282,6 +9289,36 @@ final class StockPage
         $url = apply_filters('taxmod_record_home', null, $record, 0, 0);
 
         return is_string($url) && $url !== '' ? \Taxmod\WordPress\Admin\Link::to($url, $text) : esc_html($text);
+    }
+
+    /**
+     * Stefan 02.01.2027 «den Bezug von Platine zu den Fertigmaterialien herstellen» (1:n, one per assembly): at a bare board
+     * every finished and kit material of its revision, at a finished material its bare board — each a link, with the revision.
+     */
+    private function boardKinLine(int $thing, int $node, \TaxmodStock\Core\Table $table): string
+    {
+        $s    = $this->stock->structure();
+        $own  = $s->hasField('thing_revision') && isset($this->stock->fieldsOf($node)[$s->field('thing_revision')])
+            ? (int) ($table->first($thing, $s->field('thing_revision')) ?? 0) : 0;
+        $kin  = $this->stock->boardKin($thing, $own);
+
+        if ($kin['revision'] <= 0) {
+            return '';
+        }
+
+        $boards = array_values(array_diff($kin['boards'], [$thing]));
+        $made   = array_values(array_diff($kin['made'], [$thing]));
+        $names  = $this->stock->recordLabels([$kin['revision'], ...$boards, ...$made]);
+        $links  = fn (array $ids): string => implode(' · ', array_map(fn (int $id): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($id, 'bestand'), (string) ($names[$id] ?? '') === '' ? '#' . $id : (string) $names[$id]), $ids));
+        $rows   = [esc_html__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']))];
+
+        if ($own > 0) {
+            $rows[] = esc_html__('Bare board', 'taxmod-stock') . ': ' . ($boards === [] ? esc_html__('none yet', 'taxmod-stock') : $links($boards));
+        }
+
+        $rows[] = esc_html__('Finished materials', 'taxmod-stock') . ': ' . ($made === [] ? esc_html__('none yet', 'taxmod-stock') : $links($made));
+
+        return '<p class="taxmod-board-kin">' . implode('<br>', $rows) . '</p>';
     }
 
     /** B14: a place named in a list opens its stock view. */
@@ -9553,8 +9590,11 @@ final class StockPage
             return '';
         }
 
+        // Stefan 02.01.2027: a sales box reserves for a sale, not for production.
+        $own = $flags->isSaleArea($holder) ? __('reserved for sale', 'taxmod-stock') : __('reserved for production', 'taxmod-stock');
+
         return ' <span class="taxmod-stock-reserved taxmod-reserved-badge">'
-            . esc_html($holder === $place ? __('reserved for production', 'taxmod-stock') : __('reserved', 'taxmod-stock')) . '</span>';
+            . esc_html($holder === $place ? $own : __('reserved', 'taxmod-stock')) . '</span>';
     }
 
     /**

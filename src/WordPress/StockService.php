@@ -18630,7 +18630,7 @@ final class StockService
     }
 
     /**
-     * Stefan 02.01.2027: no lot, stock record or booking line gets a board revision as its material — the bare board or the
+     * Stefan 02.01.2027: no lot or stock record gets a board revision as its material — the bare board or the
      * finished material is meant. Old cases can still be booked out and moved away ({@see RevisionAsMaterial}).
      *
      * @param list<array<string, mixed>> $changes
@@ -18638,7 +18638,7 @@ final class StockService
     private function refuseRevisionAsMaterial(array $changes): void
     {
         $s      = $this->structure();
-        $fields = array_values(array_map(static fn (string $key): int => $s->field($key), array_filter(['lot_thing', 'lager_thing', 'line_thing'], static fn (string $key): bool => $s->hasField($key))));
+        $fields = array_values(array_map(static fn (string $key): int => $s->field($key), array_filter(['lot_thing', 'lager_thing'], static fn (string $key): bool => $s->hasField($key))));
 
         if ($fields === [] || ! $s->hasNode('board_revision') || \TaxmodStock\Core\RevisionAsMaterial::named($changes, $fields, [0 => true], true) === []
             || ! self::nodeAlive($s->node('board_revision'))) {

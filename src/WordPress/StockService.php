@@ -6129,6 +6129,8 @@ final class StockService
                 'shared'       => $shared && $form !== '' && ! $inline,
                 // Stefan 03.12. «Wählen: Bauteile»: the dialog names what is chosen, not the first place of the tree (D-1436).
                 'title'        => $title !== '' ? $title : __('Storage place', 'taxmod-stock'),
+                // Stefan 02.01.2027 («WA Platinen», «Warenausgang»): the tree's search also finds a place by its Beschreibung (modeller 1.9.50+).
+                'search_fields' => $s->hasField('description') ? [$s->field('description')] : [],
             ], static fn (mixed $v): bool => $v !== '' && $v !== 0 && $v !== [] && $v !== false));
 
             if ($choice !== '') {

@@ -65,9 +65,9 @@ if (! isset($mehr['refs'])) {
 }
 
 $m = $mehr['refs'];
-$struktur['nodes']['bare_board']              = (int) $m['platinen'];
-$struktur['fields']['purchase_labor_share']   = (int) $m['k_arbeit'];
-$struktur['values']['currency_default']       = $eur;
+$struktur['nodes']['bare_board']        = (int) $m['platinen'];
+$struktur['values']['currency_default'] = $eur;
+// (e) runs first without the role: once a structure with it was read, the modeller's one role table keeps it (D-1394).
 update_option(StockService::OPTION, $struktur);
 
 $geld  = static function (string $betrag, int $unit, ?string $kurs = null) use ($rate): array {
@@ -114,6 +114,13 @@ $fake = static fn (mixed $given): array => ['wage' => 15.0, 'hours' => 0.5];
 add_filter(BoardLabor::FILTER, $fake);
 $heute  = '2027-01-02';
 $buche  = static fn (string $order, array $kaeufe): array => (new StockService())->bookReceipt((int) $d[$order], array_fill_keys(array_map(static fn (string $k): int => $pos[$k], $kaeufe), ReceiptChoice::keep()), $heute, 'Wareneingang ' . $heute);
+
+// (e) Without the role purchase_labor_share (field there, role not): nothing. Then the role as it will be set live.
+$buche('oRolle', ['R1']);
+$pruefe($lese->table('purchase')->all($pos['R1'], (int) $m['k_arbeit']) === [] && (new StockService())->table('purchase')->all($pos['R1'], (int) $m['k_arbeit']) === [],
+    '(e) without the role purchase_labor_share: no share');
+$struktur['fields']['purchase_labor_share'] = (int) $m['k_arbeit'];
+update_option(StockService::OPTION, $struktur);
 $anteil = static function (string $k) use ($pos, $m, $rate): array {
     $s     = new StockService();
     $teile = $s->table('purchase')->all($pos[$k], (int) $m['k_arbeit']);
@@ -150,12 +157,6 @@ remove_filter(BoardLabor::FILTER, $fake);
 $buche('oFilter', ['F1']);
 $pruefe($anteil('F1')['count'] === 0, '(e) without the manufacturing filter: no share');
 add_filter(BoardLabor::FILTER, $fake);
-$ohneRolle = $struktur;
-unset($ohneRolle['fields']['purchase_labor_share']);
-update_option(StockService::OPTION, $ohneRolle);
-$buche('oRolle', ['R1']);
-update_option(StockService::OPTION, $struktur);
-$pruefe($anteil('R1')['count'] === 0, '(e) without the role purchase_labor_share: no share');
 
 // (f) A dollar purchase: 7,50 € × 1.2 = 9 $ with the rate kept; without a rate nothing is written.
 $pruefe($rate !== null, '(f) the modeller has the rate field of money parts');

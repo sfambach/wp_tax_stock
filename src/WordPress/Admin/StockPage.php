@@ -987,6 +987,12 @@ final class StockPage
         // Stefan 2026-12-01: «Zerlegen» opened from another page (the Bereitstellung) goes back there; the new lots' labels wait on the material's Bestand.
         // F49 (Stefan 19.12.): «Neue Projektbox» opened on a project's page goes back there.
         if (in_array($kind, ['zerlegen', 'ort'], true) && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
+            // Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the opener learns
+            // the new box, with what it gave the dialog, and takes it (the production sets it as the order's box).
+            if ($kind === 'ort' && ($place = (int) ($result['refs']['ort'] ?? 0)) > 0 && ($context = sanitize_text_field(wp_unslash((string) ($_POST['box_context'] ?? '')))) !== '') {
+                do_action(\TaxmodStock\WordPress\Plugin::PROJECT_BOX_CREATED, $place, absint($_POST['project'] ?? 0), $context);
+            }
+
             wp_safe_redirect($origin);
             exit;
         }
@@ -9044,7 +9050,7 @@ final class StockPage
      * to the project, where it stands chosen in the place tree, its place type and the open stocktaking; it goes back to
      * `$origin`. Empty without the right to set up places or without places bound to projects.
      */
-    public function projectBoxDialog(int $project, string $name, string $origin): string
+    public function projectBoxDialog(int $project, string $name, string $origin, string $context = ''): string
     {
         $s = $this->stock->structure();
 
@@ -9062,6 +9068,7 @@ final class StockPage
         ]);
         $body   = '<input type="hidden" name="project" value="' . esc_attr((string) $project) . '">'
             . '<input type="hidden" name="origin" value="' . esc_attr($origin) . '">'
+            . ($context === '' ? '' : '<input type="hidden" name="box_context" value="' . esc_attr($context) . '">')
             . self::actForm(array_values(array_filter([
                 ['label' => __('Name', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Line, 'name', $name, ['required' => true, 'size' => 40])],
                 ['label' => __('Stands in', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Choice, 'new_parent', '0', ['choices' => ['0' => __('— top level —', 'taxmod-stock')], 'lines' => true])

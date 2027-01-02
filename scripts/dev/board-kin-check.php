@@ -75,11 +75,13 @@ $kopf = static function (int $thing): string {
     return (new \TaxmodStock\WordPress\Admin\StockPage())->render();
 };
 $link = static fn (int $thing): string => esc_url(\TaxmodStock\WordPress\Admin\StockPage::thingUrl($thing, 'bestand'));
+// Only the line itself: the page's own tabs link the material's «Bestand» too.
+$zeile = static fn (string $seite): string => preg_match('~<p class="taxmod-board-kin">.*?</p>~s', $seite, $t) ? $t[0] : '';
 
-$seite = $kopf($b1);
-$pruefe(str_contains($seite, 'taxmod-board-kin') && str_contains($seite, $link($f1)) && str_contains($seite, $link($f2)), 'bare board page links both finished materials');
-$seite = $kopf($f1);
-$pruefe(str_contains($seite, 'taxmod-board-kin') && str_contains($seite, $link($b1)) && str_contains($seite, $link($f2)) && ! str_contains($seite, $link($f1) . '"'), 'finished material page links its bare board and the other variant');
+$seite = $zeile($kopf($b1));
+$pruefe($seite !== '' && str_contains($seite, $link($f1)) && str_contains($seite, $link($f2)), 'bare board page links both finished materials');
+$seite = $zeile($kopf($f1));
+$pruefe($seite !== '' && str_contains($seite, $link($b1)) && str_contains($seite, $link($f2)) && ! str_contains($seite, $link($f1) . '"'), 'finished material page links its bare board and the other variant, not itself (' . wp_strip_all_tags($seite) . ')');
 $pruefe(! str_contains($kopf($x), 'taxmod-board-kin'), 'a material without revision shows no line');
 
 update_option(StockService::OPTION, $struktur);

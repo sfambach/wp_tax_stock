@@ -4391,7 +4391,7 @@ final class StockPage
 
         try {
             $label = $this->placeLabelFor($place, 0, 0);
-        } catch (\Throwable) {
+        } catch (StockError | \RuntimeException) {
             $label = null;
         }
 

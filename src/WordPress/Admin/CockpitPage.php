@@ -38,6 +38,13 @@ final class CockpitPage
      */
     public const DUE_TILES = 'taxmod_logistics_due_tiles';
 
+    /**
+     * Filter `(string $html, string $area): string` — Stefan 02.01.2027 («bei Entwicklung und Fertigung machen wir doch eine
+     * Übersichtsseite»): a module's own overview of an area — what was opened and changed last, drawn with the modeller's picture
+     * cards and stage lanes (`Tiles::pictures()`, `Tiles::lanes()`). Given, it stands in place of the area's bar and tiles.
+     */
+    public const AREA_BOARD = 'taxmod_logistics_area_board';
+
     /** How many of the last created records a tile names (D-1134: «od er5»). */
     private const LATEST = 5;
 
@@ -81,16 +88,22 @@ final class CockpitPage
                 // Stefan 28.12.2026: «Einkauf & Wareneingang» is one area with one bar; its overview keeps the order search.
                 // Stefan 30.12.2026 (screenshot «Einkauf»: three tiles without a count): every overview of the area — its groups
                 // «Einkauf», «Abgeschlossen» too — is the one bar and the search over every order, «auf allen 3 Seiten gleich».
-                : $this->processBar($found['key'], $group) . ($found['key'] === 'purchasing' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
+                : ($this->board($found['key'], $group) ?: $this->processBar($found['key'], $group) . ($found['key'] === 'purchasing' ? InboundPage::orderSearch('', __('Order, supplier, tracking number …', 'taxmod-stock')) : $this->tiles($this->overviewTiles($found, $group)))
                     // D-1385, his correction 2026-11-15: the material search on the page «Bestand» opens, below its tiles;
                     // D-1472: «Stammdaten» holds the material now, so its page carries the same search.
-                    . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : '');
+                    . (in_array($found['key'], ['stock', 'masterdata'], true) && $group === '' ? MaterialPicker::page($found['key'] === 'stock') : ''));
         } catch (StockError $e) {
             $html .= '<div class="notice notice-error"><p>' . esc_html(Messages::of($e)) . '</p></div>';
         }
 
         // D-1373: the page in the modeller's template.
         return Screen::settings($title, '', '', $html, (string) TAXMOD_STOCK_VERSION);
+    }
+
+    /** Stefan 02.01.2027: a module's own overview of the area ({@see self::AREA_BOARD}); empty leaves the bar and the tiles. */
+    private function board(string $area, string $group): string
+    {
+        return $group === '' ? (string) apply_filters(self::AREA_BOARD, '', $area) : '';
     }
 
     /**

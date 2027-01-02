@@ -7899,7 +7899,7 @@ final class StockPage
                     . ListPage::iconButton('randomize', __('Re-hang', 'taxmod-stock'), '', 'booking', 'umhaengen-' . $place) . ' '
                     // His wish 2026-11-11: no way out of the Logistik into the modeller — the place's own view has the record editor.
                     . ListPage::iconButton(ListPage::ICON_EDIT, __('Edit', 'taxmod-stock'), add_query_arg(['page' => self::PAGE, 'tab' => 'lagerstruktur', 'ort' => $place], admin_url('admin.php'))) . ' '
-                    . $this->reserveDialog($place, $flags->isFlagged($place), $all)
+                    . $this->reserveDialog($place, $flags->isMarkedForProduction($place), $all)
                 : implode(', ', $links);
             $body .= '<tr><th scope="row" class="check-column"></th><td>' . $name . '</td><td>' . esc_html($project ?? '') . '</td>'
                 . '<td>' . esc_html((string) $row['lots']) . ($all > $row['lots'] ? ' <span class="description">(' . esc_html(sprintf(
@@ -8158,7 +8158,7 @@ final class StockPage
             [$this->newPlaceDialog($place, 'lagerstruktur'), ...($this->stock->canCreateSubPlaces($place) ? [$this->subPlacesButton($place)] : []), $this->kindChangeDialog($place, $tree),
                 ...($proposals === [] ? [] : [$this->formStart('kurzzeichen-' . $place) . $this->returnFields('lagerstruktur', $place) . ListPage::button(__('Create short codes', 'taxmod-stock'), attributes: ['title'
                     => sprintf(/* translators: %d: number of places */ _n('%d place without short code gets its own', '%d places without short code get theirs', count($proposals), 'taxmod-stock'), count($proposals))]) . '</form>']), $this->copyPlaceDialog($place, $tree, count($below) - 1), $this->movePlaceDialog($place, $tree), $this->archivePlaceDialog($place), $this->deletePlaceDialog($place, $tree)],
-            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isFlagged($place), $all) . '</form>',
+            [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveDialog($place, $flags->isMarkedForProduction($place), $all) . '</form>',
                 ...($tree->isMovable($place) ? [$this->formStart('lagerstruktur') . $this->returnFields('lagerstruktur', $place) . $this->reserveBoxDialog($place) . '</form>'] : [])],
             [$label],
         ];
@@ -9553,8 +9553,11 @@ final class StockPage
             return '';
         }
 
+        // Stefan 02.01.2027: a sales box reserves for a sale, not for production.
+        $own = $flags->isSaleArea($holder) ? __('reserved for sale', 'taxmod-stock') : __('reserved for production', 'taxmod-stock');
+
         return ' <span class="taxmod-stock-reserved taxmod-reserved-badge">'
-            . esc_html($holder === $place ? __('reserved for production', 'taxmod-stock') : __('reserved', 'taxmod-stock')) . '</span>';
+            . esc_html($holder === $place ? $own : __('reserved', 'taxmod-stock')) . '</span>';
     }
 
     /**

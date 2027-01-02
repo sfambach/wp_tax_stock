@@ -2000,6 +2000,7 @@ return [
         'Assign without searching: number to the material, price from this shop' => 'Ohne Suche zuordnen: Nummer ans Material, Preis von diesem Shop',
         'Board makers' => 'Platinenhersteller',
         'A new demand of bare boards has these as columns instead of the default shops; a board maker is not searched for parts, a default shop not for bare boards.' => 'Ein neuer Bedarf mit Leerplatinen hat diese statt der Standard-Shops als Spalten; Platinenhersteller werden nicht nach Bauteilen gefragt, Standard-Shops nicht nach Leerplatinen.',
+        '#%s is a board revision, not a material: choose its bare board or finished material.' => '#%s ist eine Platinen-Revision, kein Material: bitte Leerplatine oder Fertigmaterial wählen.',
         'Bare board' => 'Leerplatine',
         'Finished materials' => 'Fertigmaterialien',
         'none yet' => 'noch keins',

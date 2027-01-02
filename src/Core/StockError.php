@@ -111,6 +111,12 @@ final class StockError extends \RuntimeException
         return new self('not_a_thing', (string) $recordId);
     }
 
+    /** Stefan 02.01.2027: a board revision is a plan; stock goes to its bare board or finished material. */
+    public static function revisionAsMaterial(int $revision): self
+    {
+        return new self('revision_as_material', (string) $revision);
+    }
+
     /** A new thing goes into a group of the tree under `Model`. */
     public static function notAGroup(int $nodeId): self
     {

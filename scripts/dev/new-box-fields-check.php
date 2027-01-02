@@ -60,7 +60,8 @@ $args    = ['project' => $project, 'name' => '__New box', 'prefix' => $prefix, '
 $html = (string) apply_filters(Plugin::NEW_BOX_FIELDS, '', $args);
 $check(str_contains($html, 'name="' . $prefix . '_name"') && str_contains($html, 'value="__New box"'), 'the name field carries the prefix and the project\'s name');
 $check(str_contains($html, $prefix . '_parent'), 'where it stands is asked, with the prefix');
-$check(! str_contains($html, 'taxmod-dialog-switch'), 'no dialog of its own (no dialog in a dialog)');
+// The place chooser opens its tree as every chooser does (as «Revision» in the same dialog); «Neue Projektbox» itself is no dialog.
+$check(! str_contains($html, 'taxmod-stock-project-box-') && ! str_contains($html, 'name="booking"'), 'not the dialog «Neue Projektbox» (no dialog in a dialog)');
 
 if (class_exists(PrintService::class) && PrintService::isSetUp()) {
     $check((bool) preg_match('/name="' . $prefix . '_print"[^>]*checked|checked[^>]*name="' . $prefix . '_print"/', $html), '«Etikett drucken» ticked');

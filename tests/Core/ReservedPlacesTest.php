@@ -168,6 +168,19 @@ final class ReservedPlacesTest extends TestCase
         }
     }
 
+    /** Stefan 02.01.2027: a sales box is reserved for a sale, it does not carry the production flag. */
+    #[Test]
+    public function a_sales_box_is_not_marked_for_production(): void
+    {
+        $places = new ReservedPlaces(new LocationTree([1 => 'Lager', 2 => 'Produktion', 7 => 'Verkauf I'], [1 => 0, 2 => 1, 7 => 1]), [2 => true], true, [7 => true]);
+
+        self::assertTrue($places->isFlagged(7), 'still a reserved area');
+        self::assertTrue($places->isSaleArea(7));
+        self::assertFalse($places->isMarkedForProduction(7));
+        self::assertTrue($places->isMarkedForProduction(2));
+        self::assertFalse($places->isSaleArea(2));
+    }
+
     private function places(bool $locksBetweenAreas = true): ReservedPlaces
     {
         return new ReservedPlaces(

@@ -1399,6 +1399,7 @@ return [
         'Reserved'                                                                       => 'Reserviert',
         'reserved'                                                                       => 'reserviert',
         'reserved for production'                                                        => 'reserviert für Fertigung',
+        'reserved for sale'                                                              => 'reserviert für Verkauf',
         'Reserved for production'                                                        => 'Reserviert für Fertigung',
         'Reserved for production: everything that lies there and below is reserved.'     => 'Reserviert für Fertigung: alles, was dort und darunter liegt, ist reserviert.',
         'Reserved goods may only be consumed for exactly their reference; the consumption then reduces the open reservation. For any other purpose first transfer out of the reserved area.' => 'Reservierte Ware darf nur für genau ihren Bezug verbraucht werden; der Verbrauch mindert dann die offene Reservierung. Für jeden anderen Zweck erst aus dem reservierten Bereich umbuchen.',

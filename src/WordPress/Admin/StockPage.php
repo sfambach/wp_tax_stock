@@ -99,6 +99,8 @@ final class StockPage
     public const GROUP_PRESET = 'taxmod_stock_group_preset';
     /** The notice after a booking; the goods receipt cockpit shows it too, when the booking came from there. */
     public const NOTICE     = 'taxmod_stock_notice';
+    /** Stefan 02.01.2027: the tick «Etikett drucken» of «Neuer Lagerort» / «Neue Projektbox», ticked by default. */
+    private const PLACE_PRINT = 'print_place_label';
     /** Earth r80/r83: posted by a row's «Ausbuchen» dialog — refused, it goes back to the dialog's page, not to «Verbrauch buchen». */
     private const IN_DIALOG = 'in_dialog';
     private const LAST_LIST = 'taxmod_stock_last_list_';
@@ -986,11 +988,28 @@ final class StockPage
 
         // Stefan 2026-12-01: «Zerlegen» opened from another page (the Bereitstellung) goes back there; the new lots' labels wait on the material's Bestand.
         // F49 (Stefan 19.12.): «Neue Projektbox» opened on a project's page goes back there.
+        // Stefan 02.01.2027 «beim Anlegen so ein Häkchen … Etikett drucken, standardmäßig getickt»: the new place's label goes to the
+        // print service as its print button would (K box, O fixed place, by the print rule); the place stands either way.
+        $placeLabel = null;
+
+        if ($kind === 'ort' && ! ($failed ?? false) && ! empty($_POST[self::PLACE_PRINT]) && ($made = (int) ($result['refs']['ort'] ?? 0)) > 0) {
+            $placeLabel = (new self(new StockService()))->printNewPlaceLabel($made);
+
+            if (self::returnUrl((string) ($_POST['origin'] ?? '')) === '') {
+                Notice::append($placeLabel[0], $placeLabel[1]);
+            }
+        }
+
         if (in_array($kind, ['zerlegen', 'ort'], true) && ! ($failed ?? false) && ($origin = self::returnUrl((string) ($_POST['origin'] ?? ''))) !== '') {
             // Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the opener learns
             // the new box, with what it gave the dialog, and takes it (the production sets it as the order's box).
             if ($kind === 'ort' && ($place = (int) ($result['refs']['ort'] ?? 0)) > 0 && ($context = sanitize_text_field(wp_unslash((string) ($_POST['box_context'] ?? '')))) !== '') {
                 do_action(\TaxmodStock\WordPress\Plugin::PROJECT_BOX_CREATED, $place, absint($_POST['project'] ?? 0), $context);
+            }
+
+            // The opener's page shows its own notices: a label that did not print is said there as its error («err»).
+            if ($placeLabel !== null && $placeLabel[0] !== 'success') {
+                $origin = add_query_arg('err', rawurlencode(__('Project box created.', 'taxmod-stock') . ' ' . $placeLabel[1]), $origin);
             }
 
             wp_safe_redirect($origin);
@@ -4345,6 +4364,51 @@ final class StockPage
 
         return self::actForm([['label' => __('Labels', 'taxmod-stock'), 'control' => '<label>' . ListPage::field(InputKind::Tick, $name, '1', ['form' => $formId]) . ' '
             . esc_html__('Print label', 'taxmod-stock') . '</label>', 'hint' => __('After booking in, each new stock lot\'s label goes to the print service, as its print rule says.', 'taxmod-stock')]]);
+    }
+
+    /** Stefan 02.01.2027: «Etikett drucken» when creating a place, ticked — visible, so nothing prints unasked. Empty without the print service. */
+    private static function placePrintTick(): string
+    {
+        if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
+            return '';
+        }
+
+        return '<label class="taxmod-block taxmod-space-above-half">' . ListPage::field(InputKind::Tick, self::PLACE_PRINT, '1', ['checked' => true]) . ' '
+            . esc_html__('Print label', 'taxmod-stock') . '</label>';
+    }
+
+    /**
+     * Stefan 02.01.2027: the label of a place just created, to the print service as its print button prints it (D-1238/D-1519:
+     * K or O, label and count by the print rule). Never throws: the place stands either way.
+     *
+     * @return array{0: string, 1: string} notice kind and text
+     */
+    private function printNewPlaceLabel(int $place): array
+    {
+        if (! class_exists(PrintService::class) || ! PrintService::isSetUp()) {
+            return ['warning', __('No label printed: the print service is not set up. Print at the place as PDF.', 'taxmod-stock')];
+        }
+
+        try {
+            $label = $this->placeLabelFor($place, 0, 0);
+        } catch (\Throwable) {
+            $label = null;
+        }
+
+        if ($label === null) {
+            return ['warning', __('No label printed: no print rule holds for this place. Print at the place.', 'taxmod-stock')];
+        }
+
+        $answer = apply_filters('taxmod_label_render', null, [$label], 'service');
+
+        if (! is_array($answer)) {
+            return ['error', sprintf(/* translators: %s: the reason */ __('Label not printed: %s', 'taxmod-stock'),
+                $answer instanceof \WP_Error ? $answer->get_error_message() : __('Labels need the module «Taxmod Labels».', 'taxmod-stock'))];
+        }
+
+        $total = (int) ($answer['labels'] ?? 1);
+
+        return ['success', sprintf(/* translators: %d: number of labels */ _n('%d label is waiting for the print service.', '%d labels are waiting for the print service.', $total, 'taxmod-stock'), $total)];
     }
 
     /**
@@ -7952,6 +8016,7 @@ final class StockPage
             . '<label>' . ListPage::field(InputKind::Tick, 'movable', '1') . ' ' . esc_html__('movable (box, carton)', 'taxmod-stock') . '</label> '
             . ($s->hasField('location_reserved') ? '<label>' . ListPage::field(InputKind::Tick, 'reserved', '1') . ' ' . esc_html__('reserved for production', 'taxmod-stock') . '</label> ' : '')
             . ($projects === [] ? '' : '<label>' . esc_html__('Project', 'taxmod-stock') . ' ' . SelectMarkup::of('project', $projects, nothingWord: '—') . '</label> ')
+            . self::placePrintTick()
             . ListPage::button(__('Create', 'taxmod-stock'), '', true, 'booking', 'ort') . '</div></form>';
     }
 
@@ -9026,6 +9091,7 @@ final class StockPage
             . ($s->hasField('location_reserved') ? '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'reserved', '1') . ' ' . esc_html__('reserved for production', 'taxmod-stock') . '</label>' : '')
             // Stefan 07.12.2026: a new box whose content is not counted yet.
             . ($s->hasField('location_inventory_open') ? '<label class="taxmod-block">' . ListPage::field(InputKind::Tick, 'inventory_open', '1') . ' ' . esc_html__('Stocktaking open (content not counted yet)', 'taxmod-stock') . '</label>' : '')
+            . self::placePrintTick()
             // Stefan 22.12.2026: a chosen project fills an empty name with its own (assets/place-name.js).
             . ($projects === [] ? '' : '<div class="taxmod-space-above-half" data-taxmod-stock-name-from-project="1">' . esc_html__('Project', 'taxmod-stock') . '<br>' . $this->recordChoice('project', 'project') . '</div>');
 
@@ -9077,6 +9143,8 @@ final class StockPage
                     'hint' => __('The type of the real box, e.g. «Smartbox klein».', 'taxmod-stock')],
                 $types === [] ? ['label' => __('Movable', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'movable', '1', ['checked' => true]) . ' ' . esc_html__('movable (box, carton)', 'taxmod-stock')] : null,
                 $s->hasField('location_inventory_open') ? ['label' => __('Stocktaking', 'taxmod-stock'), 'control' => ListPage::field(InputKind::Tick, 'inventory_open', '1') . ' ' . esc_html__('Stocktaking open (content not counted yet)', 'taxmod-stock')] : null,
+                ($tick = self::placePrintTick()) === '' ? null : ['label' => __('Labels', 'taxmod-stock'), 'control' => $tick,
+                    'hint' => __('After creating, the box\'s label (K-…) goes to the print service, as its print button prints it.', 'taxmod-stock')],
             ])));
 
         return $this->formStart('ort') . ListPage::dialogAction('taxmod-stock-project-box-' . $project, __('+ New project box', 'taxmod-stock'),

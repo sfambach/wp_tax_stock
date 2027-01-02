@@ -19,6 +19,7 @@ use TaxmodStock\Core\CutSources;
 use TaxmodStock\Core\RoundContact;
 use TaxmodStock\Core\StripCut;
 use TaxmodStock\Core\StripSplit;
+use TaxmodStock\Core\BoardLabor;
 use TaxmodStock\Core\Bookings;
 use TaxmodStock\Core\BuildPlan;
 use TaxmodStock\Core\BuildPrices;
@@ -5406,7 +5407,9 @@ final class StockService
         [$setFix, $purchases, $money, $choices, $converted] = $this->setPieceChanges($choices, $purchases, $money, $converted);
         $packFix = [...$packFix, ...$setFix];
 
-        $changes  = [...$fix, ...$packFix, ...$bookings->receipt(
+        // Stefan 02.01.2027 (card): the first receipt of bare boards of an order adds the work of ordering them to their purchases.
+        $labor    = $this->boardLaborChanges($inOrder, $choices, $things, $purchases, $money);
+        $changes  = [...$fix, ...$packFix, ...$labor, ...$bookings->receipt(
             $order,
             $choices,
             $orders,
@@ -5430,6 +5433,88 @@ final class StockService
         $this->bookedIn([...array_values($things), ...array_values(array_filter($chosen, 'is_int'))]);
 
         return $result;
+    }
+
+    /**
+     * Stefan 02.01.2027 (card «0,5 h je Bestellung»): hours × wage of the manufacturing settings, once per purchase order, spread
+     * over its bare-board purchases by quantity into «Arbeit anteilig». Only when this receipt books a bare board and no bare board
+     * of the order is in stock yet and none of its purchases holds a share — so a share he deleted or changed stays as he left it,
+     * and orders received before stay untouched. Without the field, the manufacturing module or a wage, nothing.
+     *
+     * @param list<int>                 $inOrder
+     * @param array<int, ReceiptChoice> $choices
+     * @param array<int, ?int>          $things  purchase → material chosen in this receipt
+     * @return list<array<string, mixed>>
+     */
+    private function boardLaborChanges(array $inOrder, array $choices, array $things, Table $purchases, Table $money): array
+    {
+        $s     = $this->structure();
+        $given = apply_filters(BoardLabor::FILTER, null);
+
+        if (! $s->hasField('purchase_labor_share') || ! is_array($given) || ! is_numeric($given['wage'] ?? null) || ! is_numeric($given['hours'] ?? null)) {
+            return [];
+        }
+
+        $boards   = $this->bareBoards();
+        $received = $this->receivedPurchases();
+        $field    = $s->field('purchase_labor_share');
+        $found    = [];
+        $booked   = false;
+
+        foreach ($inOrder as $purchase) {
+            if ($purchases->first($purchase, $field) !== null) {
+                return [];
+            }
+
+            $thing = $things[$purchase] ?? (int) ($purchases->first($purchase, $s->field('purchase_model')) ?? 0);
+
+            if (! isset($boards[(int) $thing])) {
+                continue;
+            }
+
+            if (isset($received[$purchase])) {
+                return [];
+            }
+
+            $booked = $booked || isset($choices[$purchase]);
+            $count  = $purchases->first($purchase, $s->field('purchase_quantity'));
+            $found[$purchase] = $count === null || (float) $count <= 0.0 ? 1.0 : (float) $count;
+        }
+
+        if (! $booked) {
+            return [];
+        }
+
+        $euro    = $s->hasValue('currency_default') ? (string) $s->value('currency_default') : '';
+        $rate    = class_exists(\Taxmod\WordPress\Persistence\UnitScaffold::class) ? \Taxmod\WordPress\Persistence\UnitScaffold::rateFieldId() : null;
+        $changes = [];
+
+        foreach (BoardLabor::shares($found, (float) $given['wage'], (float) $given['hours']) as $purchase => $cents) {
+            $part   = $purchases->first($purchase, $s->field('purchase_total_price')) ?? $purchases->first($purchase, $s->field('purchase_unit_price'));
+            $unit   = $part === null ? null : $money->first((int) $part, $s->field('money_unit'));
+            $quote  = $part === null || $rate === null ? null : $money->first((int) $part, $rate);
+            $amount = BoardLabor::inCurrency($cents, $unit === null || $unit === '' || $unit === $euro, $quote);
+
+            if ($amount === null) {
+                continue;
+            }
+
+            $value = [(string) $s->field('money_amount') => $amount];
+
+            if ($unit !== null && $unit !== '') {
+                $value[(string) $s->field('money_unit')] = $unit;
+            } elseif ($euro !== '') {
+                $value[(string) $s->field('money_unit')] = $euro;
+            }
+
+            if ($rate !== null && is_numeric($quote) && $unit !== $euro) {
+                $value[(string) $rate] = $quote;
+            }
+
+            $changes[] = ['op' => 'set_values', 'record' => (string) $purchase, 'values' => [(string) $field => ['neu' => $value]]];
+        }
+
+        return $changes;
     }
 
     /**
@@ -5513,7 +5598,7 @@ final class StockService
         $s      = $this->structure();
         $rows   = $this->table('purchase');
         $fields = array_map(static fn (string $key): int => $s->field($key), array_values(array_filter(
-            ['purchase_unit_price', 'purchase_landed_price', 'purchase_total_price', 'purchase_shipping_share', 'purchase_fees_share'],
+            ['purchase_unit_price', 'purchase_landed_price', 'purchase_total_price', 'purchase_shipping_share', 'purchase_fees_share', 'purchase_labor_share'],
             static fn (string $key): bool => $s->hasField($key)
         )));
         $parts  = [];

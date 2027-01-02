@@ -116,6 +116,8 @@ final class Structure
         'source_lead_days', 'source_min_quantity',
         // D-1022: shipping and fees of a purchase, from which the model calculates the landed price.
         'purchase_shipping_share', 'purchase_fees_share',
+        // Stefan 02.01.2027 (card): the purchase's share of the work of ordering bare boards, added to the landed price like shipping.
+        'purchase_labor_share',
         // The purchase tab of a material: who sold it, when, and what it cost in all.
         'order_merchant', 'order_platform', 'order_date', 'purchase_total_price',
         // D-1027, purchasing: the supplier's order number, the article number of a purchase, and the demand it came from.

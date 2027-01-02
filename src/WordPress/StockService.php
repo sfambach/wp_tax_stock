@@ -17004,7 +17004,7 @@ final class StockService
         $revision = $revision > 0 ? $revision : (isset($this->bareBoards()[$thing]) ? $this->boardRevision($thing) : 0);
 
         if ($revision <= 0) {
-            return ['revision' => 0, 'boards' => [], 'made' => []];
+            return ['revision' => 0, 'boards' => [], 'made' => [], 'projects' => []];
         }
 
         $this->boardRevision(0);
@@ -17014,7 +17014,28 @@ final class StockService
         sort($boards);
         sort($made);
 
-        return ['revision' => $revision, 'boards' => array_map('intval', $boards), 'made' => $made];
+        return ['revision' => $revision, 'boards' => array_map('intval', $boards), 'made' => $made, 'projects' => $this->revisionProjects($revision)];
+    }
+
+    /**
+     * Stefan 02.01.2027 «kein Link zum Projekt»: the projects a board revision belongs to, along the references revision →
+     * board (board_revisions) → project (project_boards); none while the model holds no such way.
+     *
+     * @return list<int>
+     */
+    public function revisionProjects(int $revision): array
+    {
+        $s = $this->structure();
+
+        if ($revision <= 0 || ! $s->hasField('board_revisions') || ! $s->hasField('project_boards')) {
+            return [];
+        }
+
+        $plans    = array_values(array_filter(array_map('intval', $this->modelReferrers([$revision], $s->field('board_revisions')) ?? [])));
+        $projects = $plans === [] ? [] : array_values(array_unique(array_filter(array_map('intval', $this->modelReferrers($plans, $s->field('project_boards')) ?? []))));
+        sort($projects);
+
+        return $projects;
     }
 
     /**

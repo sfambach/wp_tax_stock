@@ -9308,9 +9308,10 @@ final class StockPage
 
         $boards = array_values(array_diff($kin['boards'], [$thing]));
         $made   = array_values(array_diff($kin['made'], [$thing]));
-        $names  = $this->stock->recordLabels([$kin['revision'], ...$boards, ...$made]);
+        $names  = $this->stock->recordLabels([...$kin['projects'], $kin['revision'], ...$boards, ...$made]);
         $links  = fn (array $ids): string => implode(' · ', array_map(fn (int $id): string => \Taxmod\WordPress\Admin\Link::to($this->thingUrl($id, 'bestand'), (string) ($names[$id] ?? '') === '' ? '#' . $id : (string) $names[$id]), $ids));
-        $rows   = [esc_html__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']))];
+        $rows   = $kin['projects'] === [] ? [] : [esc_html__('Project', 'taxmod-stock') . ': ' . implode(' · ', array_map(fn (int $id): string => $this->recordLink($id, (string) ($names[$id] ?? '#' . $id)), $kin['projects']))];
+        $rows[] = esc_html__('Revision', 'taxmod-stock') . ': ' . $this->recordLink($kin['revision'], (string) ($names[$kin['revision']] ?? '#' . $kin['revision']));
 
         if ($own > 0) {
             $rows[] = esc_html__('Bare board', 'taxmod-stock') . ': ' . ($boards === [] ? esc_html__('none yet', 'taxmod-stock') : $links($boards));

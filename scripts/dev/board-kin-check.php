@@ -40,9 +40,17 @@ $m = (array) ($apply([
     ['op' => 'create_node', 'ref' => 'fm', 'name' => '__Bestückt', 'parent' => (string) $r['teile']],
     $field('pl_rev', '@pl', 'für Revision', '@rev', 'aggregation', '0..1'),
     $field('fm_rev', '@fm', 'Revision', '@rev', 'aggregation', '0..1'),
+    ['op' => 'create_node', 'ref' => 'bp', 'name' => '__Bauplan', 'parent' => (string) $r['stock']],
+    ['op' => 'create_node', 'ref' => 'pj', 'name' => '__Projekt', 'parent' => (string) $r['stock']],
+    $field('bp_revs', '@bp', 'Revisionen', '@rev', 'aggregation', '0..n'),
+    $field('pj_bps', '@pj', 'Baupläne', '@bp', 'aggregation', '0..n'),
     ['op' => 'create_record', 'ref' => 'r1', 'node' => '@rev'],
 ])['refs'] ?? []);
 $r1   = (int) ($m['r1'] ?? 0);
+$p1   = (int) ((array) ($apply([
+    ['op' => 'create_record', 'ref' => 'b1', 'node' => (string) $m['bp'], 'values' => [(string) $m['bp_revs'] => (string) $r1]],
+    ['op' => 'create_record', 'ref' => 'p1', 'node' => (string) $m['pj'], 'values' => [(string) $r['label'] => '__ISA Blaster', (string) $m['pj_bps'] => '@b1']],
+])['refs'] ?? []))['p1'] ?? 0;
 $made = static function (string $node, string $relation, string $name, int $revision) use ($apply, $m, $r): int {
     $values = [(string) $r['label'] => $name] + ($revision > 0 ? [(string) $m[$relation] => (string) $revision] : []);
     $refs   = (array) ($apply([
@@ -56,18 +64,18 @@ $b1 = $made('pl', 'pl_rev', '__Greaseweazle · Platine', $r1);
 $f1 = $made('fm', 'fm_rev', '__Greaseweazle, bestückt · A', $r1);
 $f2 = $made('fm', 'fm_rev', '__Greaseweazle, bestückt · B', $r1);
 $x  = $made('fm', 'fm_rev', '__Ohne Revision', 0);
-$pruefe($r1 > 0 && $b1 > 0 && $f1 > 0 && $f2 > 0 && $x > 0, 'revision, bare board, two finished materials and one without revision written');
+$pruefe($r1 > 0 && $p1 > 0 && $b1 > 0 && $f1 > 0 && $f2 > 0 && $x > 0, 'revision, bare board, two finished materials and one without revision written');
 
 $struktur = get_option(StockService::OPTION);
 update_option(StockService::OPTION, array_replace_recursive((array) $struktur, [
     'nodes'  => ['bare_board' => (int) $m['pl'], 'board_revision' => (int) $m['rev']],
-    'fields' => ['bare_board_revision' => (int) $m['pl_rev'], 'thing_revision' => (int) $m['fm_rev']],
+    'fields' => ['bare_board_revision' => (int) $m['pl_rev'], 'thing_revision' => (int) $m['fm_rev'], 'board_revisions' => (int) $m['bp_revs'], 'project_boards' => (int) $m['pj_bps']],
 ]));
 
 $stock = new StockService();
-$pruefe($stock->boardKin($b1) === ['revision' => $r1, 'boards' => [$b1], 'made' => [min($f1, $f2), max($f1, $f2)]], 'bare board: its revision and both finished materials (1:n)');
-$pruefe($stock->boardKin($f1, $r1) === ['revision' => $r1, 'boards' => [$b1], 'made' => [min($f1, $f2), max($f1, $f2)]], 'finished material: the same kin through its «Revision»');
-$pruefe($stock->boardKin($x) === ['revision' => 0, 'boards' => [], 'made' => []], 'without revision: no kin');
+$pruefe($stock->boardKin($b1) === ['revision' => $r1, 'boards' => [$b1], 'made' => [min($f1, $f2), max($f1, $f2)], 'projects' => [$p1]], 'bare board: its revision, project and both finished materials (1:n)');
+$pruefe($stock->boardKin($f1, $r1) === ['revision' => $r1, 'boards' => [$b1], 'made' => [min($f1, $f2), max($f1, $f2)], 'projects' => [$p1]], 'finished material: the same kin through its «Revision»');
+$pruefe($stock->boardKin($x) === ['revision' => 0, 'boards' => [], 'made' => [], 'projects' => []], 'without revision: no kin');
 
 $kopf = static function (int $thing): string {
     $_GET = ['page' => \TaxmodStock\WordPress\Admin\StockPage::PAGE, 'tab' => 'material', 'thing' => (string) $thing, 'view' => 'daten'];
@@ -80,7 +88,9 @@ $zeile = static fn (string $seite): string => preg_match('~<p class="taxmod-boar
 
 $seite = $zeile($kopf($b1));
 $pruefe($seite !== '' && str_contains($seite, $link($f1)) && str_contains($seite, $link($f2)), 'bare board page links both finished materials');
+$pruefe(str_contains(wp_strip_all_tags($seite), '__ISA Blaster'), 'bare board page names its project');
 $seite = $zeile($kopf($f1));
+$pruefe(str_contains(wp_strip_all_tags($seite), '__ISA Blaster'), 'finished material page names its project');
 $pruefe($seite !== '' && str_contains($seite, $link($b1)) && str_contains($seite, $link($f2)) && ! str_contains($seite, $link($f1) . '"'), 'finished material page links its bare board and the other variant, not itself (' . wp_strip_all_tags($seite) . ')');
 $pruefe(! str_contains($kopf($x), 'taxmod-board-kin'), 'a material without revision shows no line');
 

@@ -42,8 +42,8 @@ $m = (array) ($apply([
     $field('fm_rev', '@fm', 'Revision', '@rev', 'aggregation', '0..1'),
     ['op' => 'create_node', 'ref' => 'bp', 'name' => '__Bauplan', 'parent' => (string) $r['stock']],
     ['op' => 'create_node', 'ref' => 'pj', 'name' => '__Projekt', 'parent' => (string) $r['stock']],
-    $field('bp_revs', '@bp', 'Revisionen', '@rev', 'aggregation', '0..n'),
-    $field('pj_bps', '@pj', 'Baupläne', '@bp', 'aggregation', '0..n'),
+    $field('bp_revs', '@bp', 'Revisionen', '@rev', 'aggregation', '0..*'),
+    $field('pj_bps', '@pj', 'Baupläne', '@bp', 'aggregation', '0..*'),
     ['op' => 'create_record', 'ref' => 'r1', 'node' => '@rev'],
 ])['refs'] ?? []);
 $r1   = (int) ($m['r1'] ?? 0);
